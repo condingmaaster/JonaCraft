@@ -104,7 +104,8 @@ final class CombatDebug {
             case "kick", "roundhouse" -> {
                 Reject r = CombatServer.handle(fake, new MoveRequest(MoveRequest.KICK, (byte) 0, id));
                 say(src, move + " request -> " + r + " move=" + CombatServer.stateOf(fake).move()
-                        + " stamina=" + CombatServer.stateOf(fake).stamina());
+                        + " stamina=" + CombatServer.stateOf(fake).stamina()
+                        + " wildlife bridge calls=" + CombatServer.wildlife.calls());
                 later(now + 8, () -> say(src, move + " AFTER(+8) " + probe(target)));
                 later(now + 25, () -> {
                     say(src, move + " AFTER(+25) " + probe(target));
@@ -165,8 +166,15 @@ final class CombatDebug {
                     CombatServer.debugRemove(fake);
                 });
             }
+            case "stagger" -> {
+                // no actor needed: applies a 60-tick stagger directly (explosion / wildlife bridge checks)
+                CombatServer.debugRemove(fake);
+                CombatServer.stagger(target, 60, now);
+                say(src, "stagger applied, wildlife bridge " + (CombatServer.wildlife.enabled() ? "on" : "off")
+                        + " calls=" + CombatServer.wildlife.calls() + " " + probe(target));
+            }
             default -> {
-                say(src, "unknown move '" + move + "' (kick, roundhouse, throw, takedown, reject, dodge, heavy)");
+                say(src, "unknown move '" + move + "' (kick, roundhouse, throw, takedown, reject, dodge, heavy, stagger)");
                 CombatServer.debugRemove(fake);
                 return 0;
             }

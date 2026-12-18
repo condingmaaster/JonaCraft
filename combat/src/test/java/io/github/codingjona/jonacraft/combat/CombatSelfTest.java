@@ -4,6 +4,8 @@ import io.github.codingjona.jonacraft.combat.logic.CombatConfig;
 import io.github.codingjona.jonacraft.combat.logic.CombatMath;
 import io.github.codingjona.jonacraft.combat.logic.CombatState;
 import io.github.codingjona.jonacraft.combat.logic.CombatState.Phase;
+import io.github.codingjona.jonacraft.combat.logic.DamageRules;
+import io.github.codingjona.jonacraft.combat.logic.DamageRules.Hit;
 import io.github.codingjona.jonacraft.combat.logic.Move;
 import io.github.codingjona.jonacraft.combat.logic.MoveCatalog;
 import io.github.codingjona.jonacraft.combat.logic.MoveSpec;
@@ -15,6 +17,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Properties;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** Dependency-free self-test of the combat logic, data, config and resources. Does not start Minecraft. */
 public final class CombatSelfTest {
@@ -32,6 +38,8 @@ public final class CombatSelfTest {
         grab();
         switches();
         geometry();
+        damageRules();
+        BridgeSelfTest.run();
         PoseSelfTest.run();
         resources();
         System.out.println("CombatSelfTest passed: " + checks + " checks");
@@ -385,7 +393,72 @@ public final class CombatSelfTest {
         check(CombatMath.distanceToBox(1.5, 0, 0, 1, -1, -1, 2, 1, 1) == 0, "inside box");
     }
 
+    private static void damageRules() {
+        Hit melee = new Hit(true, false, true, false, false, false);
+        Hit explosion = new Hit(true, false, true, true, false, false); // ignited creeper: direct = causing = creeper
+        Hit arrow = new Hit(true, false, false, false, true, false);
+        Hit indirect = new Hit(true, false, false, false, false, false);
+        Hit pvp = new Hit(true, true, true, false, false, false);
+        Hit bypass = new Hit(true, false, true, false, false, true);
+        Hit noAttacker = new Hit(false, false, false, false, false, false);
+        check(DamageRules.cancelStaggeredHit(melee, true), "staggered mob melee is cancelled");
+        check(!DamageRules.cancelStaggeredHit(melee, false), "unstaggered mob melee lands");
+        check(!DamageRules.cancelStaggeredHit(explosion, true), "staggered creeper explosion still lands");
+        check(!DamageRules.cancelStaggeredHit(arrow, true), "staggered skeleton's arrow still lands");
+        check(!DamageRules.cancelStaggeredHit(indirect, true), "damage merely caused by a staggered mob lands");
+        check(!DamageRules.cancelStaggeredHit(pvp, true), "player attackers are never cancelled here");
+        check(!DamageRules.cancelStaggeredHit(noAttacker, true), "no attacker, no cancel");
+
+        check(DamageRules.parryable(melee, false, 2, true), "frontal close melee is parryable");
+        check(!DamageRules.parryable(melee, false, 2, false), "a blow from behind is not parryable");
+        check(!DamageRules.parryable(melee, false, 4.5, true), "too far is not parryable");
+        check(!DamageRules.parryable(explosion, false, 2, true), "explosions are not parryable");
+        check(!DamageRules.parryable(arrow, false, 2, true), "projectiles are not parryable");
+        check(!DamageRules.parryable(bypass, false, 2, true), "shield-bypassing damage is not parryable");
+        check(!DamageRules.parryable(pvp, false, 2, true) && DamageRules.parryable(pvp, true, 2, true), "PvP rule");
+
+        // vanilla isDamageSourceBlocked: yaw 0 looks to +Z; a source in the front half is blocked
+        check(DamageRules.frontal(0f, 0, 0, 0, 2), "source straight ahead is frontal");
+        check(DamageRules.frontal(0f, 0, 0, 1.9, 0.1), "source at the side, slightly ahead is frontal");
+        check(!DamageRules.frontal(0f, 0, 0, 2, -0.1), "source at the side, slightly behind is not");
+        check(!DamageRules.frontal(0f, 0, 0, 0, -2), "source behind is not frontal");
+        check(!DamageRules.frontal(0f, 0, 0, 0, 0), "source on the defender is not frontal (vanilla zero vector)");
+        check(DamageRules.frontal(90f, 0, 0, -2, 0), "yaw 90 looks to -X");
+        check(!DamageRules.frontal(90f, 0, 0, 2, 0), "yaw 90: +X is behind");
+        check(DamageRules.frontal(-90f, 5, 5, 7, 5.5), "yaw -90 looks to +X, any defender position");
+
+        // heavy sweep: reach to the box, height, cone, line of sight
+        check(DamageRules.sweepHits(2.5, 3, 0, 0, 1, 1, 2, true), "sweep victim in front");
+        check(!DamageRules.sweepHits(2.5, 3, 0, 0, 1, 1, 2, false), "no sweep through a wall");
+        check(!DamageRules.sweepHits(3.2, 3, 0, 0, 1, 1, 2, true), "no sweep beyond reach");
+        check(!DamageRules.sweepHits(2.5, 3, 1.5, 0, 1, 1, 2, true), "no sweep a floor up");
+        check(!DamageRules.sweepHits(2.5, 3, -1.5, 0, 1, 1, 2, true), "no sweep a floor down");
+        check(!DamageRules.sweepHits(2.5, 3, 0, 0, 1, 2, -0.5, true), "no sweep behind");
+    }
+
+    /** Keys of a flat lang JSON file (all keys are simple strings). */
+    static Set<String> langKeys(Path file) throws IOException {
+        String json = Files.readString(file, StandardCharsets.UTF_8);
+        Set<String> keys = new TreeSet<>();
+        Matcher m = Pattern.compile("\"([^\"]+)\"\\s*:\\s*\"([^\"]*)\"").matcher(json);
+        while (m.find()) {
+            check(!m.group(2).isBlank(), "lang value not blank: " + file.getFileName() + " " + m.group(1));
+            check(keys.add(m.group(1)), "lang key unique: " + m.group(1));
+        }
+        return keys;
+    }
+
     private static void resources() throws IOException {
+        Path lang = RES.resolve("assets/jonacraft_combat/lang");
+        Set<String> en = langKeys(lang.resolve("en_us.json"));
+        Set<String> de = langKeys(lang.resolve("de_de.json"));
+        check(en.size() == 5, "en_us has the five key texts: " + en);
+        check(en.equals(de), "en_us and de_de have identical keys: " + en + " vs " + de);
+        String common = Files.readString(RES.resolve("jonacraft_combat.mixins.json"), StandardCharsets.UTF_8);
+        check(common.contains("\"package\": \"io.github.codingjona.jonacraft.combat.mixin\"")
+                && common.contains("PlayerAttackMixin") && !common.contains("\"client\""), "common mixin config");
+        check(Files.readString(RES.resolve("fabric.mod.json"), StandardCharsets.UTF_8)
+                .contains("\"jonacraft_combat.mixins.json\""), "common mixins registered");
         String mod = Files.readString(RES.resolve("fabric.mod.json"), StandardCharsets.UTF_8);
         check(mod.contains("\"id\": \"jonacraft_combat\""), "mod id");
         check(mod.contains("\"license\": \"MIT\"") && mod.contains("\"java\": \">=21\""), "license and java");

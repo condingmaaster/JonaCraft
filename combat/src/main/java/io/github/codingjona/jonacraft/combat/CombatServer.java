@@ -3,6 +3,7 @@ package io.github.codingjona.jonacraft.combat;
 import io.github.codingjona.jonacraft.combat.logic.CombatConfig;
 import io.github.codingjona.jonacraft.combat.logic.CombatMath;
 import io.github.codingjona.jonacraft.combat.logic.CombatState;
+import io.github.codingjona.jonacraft.combat.logic.DamageRules;
 import io.github.codingjona.jonacraft.combat.logic.Move;
 import io.github.codingjona.jonacraft.combat.logic.MoveCatalog;
 import io.github.codingjona.jonacraft.combat.logic.MoveSpec;
@@ -10,11 +11,14 @@ import io.github.codingjona.jonacraft.combat.logic.Reject;
 import io.github.codingjona.jonacraft.combat.net.CombatPayloads;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import net.fabricmc.fabric.api.entity.FakePlayer;
 import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.core.registries.Registries;
@@ -26,6 +30,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.InteractionHand;
@@ -87,6 +92,10 @@ public final class CombatServer {
     private static final Map<UUID, Long> STAGGERED = new HashMap<>();
     private static final List<Thrown> THROWN = new ArrayList<>();
     private static final List<Finisher> FINISHERS = new ArrayList<>();
+    /** Fake actors registered by the debug command; every other FakePlayer is never kept as an actor. */
+    private static final Set<UUID> DEBUG_ACTORS = new HashSet<>();
+    /** Optional hooks into the wildlife module (set at init when it is loaded). */
+    static WildlifeBridge wildlife = WildlifeBridge.OFF;
 
     private CombatServer() {}
 
@@ -120,10 +129,14 @@ public final class CombatServer {
 
     static void reset(ServerPlayer p) {
         Actor a = actor(p);
+        boolean posed = a.state.charging() || a.state.move() != Move.NONE;
         removeModifiers(a);
         a.state.reset();
         a.held = null;
         a.lastSentStamina = -1;
+        if (posed) {
+            broadcast(p, Move.NONE, 0, (byte) 0); // viewers must not keep a charge or move pose
+        }
     }
 
     private static boolean creative(ServerPlayer p) {
@@ -232,12 +245,13 @@ public final class CombatServer {
         while (it.hasNext()) {
             Actor a = it.next();
             ServerPlayer p = a.player;
-            if (p.isRemoved() && !(p instanceof net.fabricmc.fabric.api.entity.FakePlayer)) {
+            boolean debug = DEBUG_ACTORS.contains(p.getUUID());
+            if (!debug && (p.isRemoved() || p instanceof FakePlayer)) {
                 removeModifiers(a);
                 it.remove();
                 continue;
             }
-            removeComboModifier(a);
+            removeComboModifier(a); // fallback; normally removed right after the attack (afterAttack)
             long now = now(p);
             pollShield(a, now);
             float regen = 1f;
@@ -253,7 +267,14 @@ public final class CombatServer {
             }
             float maxFactor = food == 0 ? 0.5f : 1f;
             Move before = a.state.move();
+            boolean wasCharging = a.state.charging();
+            if (wasCharging && (!p.isAlive() || p.isSpectator() || !config.enabled())) {
+                a.state.cancelCharge(); // died or left play while charging: no release will come
+            }
             Move fired = a.state.tick(now, regen, maxFactor, creative(p));
+            if (wasCharging && !a.state.charging()) {
+                broadcast(p, Move.NONE, 0, (byte) 0); // charge ended without release (timeout, death)
+            }
             if (a.state.autoThrown()) {
                 broadcast(p, Move.THROW, a.state.currentTotal(), variant(p));
             }
@@ -443,9 +464,10 @@ public final class CombatServer {
         if (sword) {
             float sweep = config.sweepFraction();
             DamageSource src = p.damageSources().playerAttack(p);
+            Vec3 look = p.getLookAngle();
             for (LivingEntity o : candidates(p, spec.reach())) {
-                if (o == t || !CombatMath.inCone(p.getLookAngle().x, 0, p.getLookAngle().z,
-                        o.getX() - p.getX(), 0, o.getZ() - p.getZ(), 50)) {
+                if (o == t || !DamageRules.sweepHits(reachTo(p, o), spec.reach(), o.getY() - p.getY(), look.x, look.z,
+                        o.getX() - p.getX(), o.getZ() - p.getZ(), p.hasLineOfSight(o))) {
                     continue;
                 }
                 o.hurt(src, attackDamage(p, o, src) * a.state.heavyMultiplier(false) * sweep);
@@ -491,6 +513,9 @@ public final class CombatServer {
         }
         t.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, ticks, 3, false, false, true));
         STAGGERED.merge(t.getUUID(), now + ticks, Math::max);
+        if (!(t instanceof Player)) {
+            wildlife.stagger(t, ticks);
+        }
     }
 
     static boolean staggered(Entity e, long now) {
@@ -500,6 +525,14 @@ public final class CombatServer {
 
     // ------------------------------------------------------------------ damage hook
 
+    /** Facts about a damage source for {@link DamageRules}. */
+    static DamageRules.Hit hitOf(DamageSource source) {
+        Entity attacker = source.getEntity();
+        return new DamageRules.Hit(attacker instanceof LivingEntity, attacker instanceof Player,
+                attacker != null && source.getDirectEntity() == attacker, source.is(DamageTypeTags.IS_EXPLOSION),
+                source.is(DamageTypeTags.IS_PROJECTILE), source.is(DamageTypeTags.BYPASSES_SHIELD));
+    }
+
     /** {@code ServerLivingEntityEvents.ALLOW_DAMAGE}: dodge i-frames, perfect parry, staggered attackers. */
     static boolean allowDamage(LivingEntity victim, DamageSource source, float amount) {
         if (victim.level().isClientSide() || !config.enabled()) {
@@ -507,31 +540,36 @@ public final class CombatServer {
         }
         Entity attacker = source.getEntity();
         long now = victim.level().getGameTime();
-        if (victim instanceof ServerPlayer p) {
-            Actor a = actor(p);
+        DamageRules.Hit hit = hitOf(source);
+        // get, never create: this runs inside the actor loop of tick() (a move's hurt() call)
+        Actor a = victim instanceof ServerPlayer p ? ACTORS.get(p.getUUID()) : null;
+        if (a != null && a.player == victim) {
+            ServerPlayer p = a.player;
             if (attacker != null && a.state.invulnerable(now)) {
                 return false;
             }
-            if (attacker instanceof LivingEntity la && source.getDirectEntity() == attacker
-                    && (!(attacker instanceof Player) || config.pvp()) && la.distanceTo(p) <= 4) {
-                pollShield(a, now);
-                if (a.shieldWas && a.state.tryParry(now, p.getTicksUsingItem())) {
-                    MoveSpec parry = catalog.get(Move.PARRY);
-                    push(p, la, parry.knockback());
-                    stagger(la, parry.stagger(), now);
-                    sound(p, SoundEvents.SHIELD_BLOCK, 1f, 1.5f);
-                    if (p.level() instanceof ServerLevel sl) {
-                        sl.sendParticles(ParticleTypes.CRIT, la.getX(), la.getY(0.7), la.getZ(), 12, 0.3, 0.3, 0.3, 0.2);
+            if (attacker instanceof LivingEntity la) {
+                Vec3 from = source.getSourcePosition();
+                boolean frontal = from != null
+                        && DamageRules.frontal(p.getYHeadRot(), p.getX(), p.getZ(), from.x, from.z);
+                if (DamageRules.parryable(hit, config.pvp(), la.distanceTo(p), frontal)) {
+                    pollShield(a, now);
+                    if (a.shieldWas && a.state.tryParry(now, p.getTicksUsingItem())) {
+                        MoveSpec parry = catalog.get(Move.PARRY);
+                        push(p, la, parry.knockback());
+                        stagger(la, parry.stagger(), now);
+                        sound(p, SoundEvents.SHIELD_BLOCK, 1f, 1.5f);
+                        if (p.level() instanceof ServerLevel sl) {
+                            sl.sendParticles(ParticleTypes.CRIT, la.getX(), la.getY(0.7), la.getZ(), 12, 0.3, 0.3, 0.3, 0.2);
+                        }
+                        broadcast(p, Move.PARRY, 10, (byte) 0);
+                        wildlife.parry(p);
+                        return false;
                     }
-                    broadcast(p, Move.PARRY, 10, (byte) 0);
-                    return false;
                 }
             }
         }
-        if (attacker instanceof LivingEntity && !(attacker instanceof Player) && staggered(attacker, now)) {
-            return false;
-        }
-        return true;
+        return !(attacker != null && DamageRules.cancelStaggeredHit(hit, staggered(attacker, now)));
     }
 
     // ------------------------------------------------------------------ light combo
@@ -539,7 +577,7 @@ public final class CombatServer {
     /** {@code AttackEntityCallback} (HEAD of ServerPlayer.attack, before vanilla computes damage). */
     static InteractionResult onAttack(Player player, Level level, InteractionHand hand, Entity entity) {
         if (level.isClientSide() || !(player instanceof ServerPlayer p) || !(entity instanceof LivingEntity target)
-                || !config.enabled() || player.isSpectator()) {
+                || !config.enabled() || player.isSpectator() || player instanceof FakePlayer) {
             return InteractionResult.PASS;
         }
         if (target instanceof Player && !config.pvp()) {
@@ -567,6 +605,16 @@ public final class CombatServer {
             sendStamina(a, true);
         }
         return InteractionResult.PASS;
+    }
+
+    /** RETURN of {@code Player.attack} (common mixin): the hit has resolved, drop the combo damage modifier now. */
+    public static void afterAttack(Player player) {
+        if (player instanceof ServerPlayer p) {
+            Actor a = ACTORS.get(p.getUUID());
+            if (a != null && a.player == p) {
+                removeComboModifier(a);
+            }
+        }
     }
 
     // ------------------------------------------------------------------ targeting
@@ -699,10 +747,12 @@ public final class CombatServer {
 
     /** Debug hook for the test command. */
     static void debugRegister(ServerPlayer fake) {
+        DEBUG_ACTORS.add(fake.getUUID());
         ACTORS.put(fake.getUUID(), new Actor(fake, new CombatState(config, catalog)));
     }
 
     static void debugRemove(ServerPlayer fake) {
+        DEBUG_ACTORS.remove(fake.getUUID());
         ACTORS.remove(fake.getUUID());
     }
 }

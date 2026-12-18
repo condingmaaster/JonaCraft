@@ -5,48 +5,29 @@ import com.mojang.math.Axis;
 import io.github.codingjona.jonacraft.combat.JonaCraftCombat;
 import io.github.codingjona.jonacraft.combat.logic.Move;
 import io.github.codingjona.jonacraft.combat.logic.PoseLibrary;
-import java.util.HashMap;
-import java.util.Map;
+import io.github.codingjona.jonacraft.combat.logic.PosePlayback;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 
 /** Client-side move playback: synced move per entity id, sampled into model rotations and first-person offsets. */
 public final class ClientAnim {
-    /** start = entity age (tickCount) when the state arrived; total 0 = charging pose. */
-    record Playing(Move move, float start, int total) {}
-
-    private static final Map<Integer, Playing> PLAYING = new HashMap<>();
+    private static final PosePlayback PLAYBACK = new PosePlayback();
+    private static long clientTicks;
 
     private ClientAnim() {}
 
     static void start(Entity e, Move move, int total) {
-        if (move == Move.NONE || !PoseLibrary.has(move)) {
-            PLAYING.remove(e.getId());
-            return;
-        }
-        PLAYING.put(e.getId(), new Playing(move, e.tickCount, total));
+        PLAYBACK.start(e.getId(), move, total, e.tickCount, clientTicks);
     }
 
     static void clear() {
-        PLAYING.clear();
+        PLAYBACK.clear();
     }
 
-    /** Current pose offsets for this entity at {@code age} (tickCount + partial tick), or null. */
-    static float[] poseFor(Entity e, float age) {
-        Playing p = PLAYING.get(e.getId());
-        if (p == null) {
-            return null;
-        }
-        float elapsed = age - p.start;
-        if (p.total <= 0) {
-            return PoseLibrary.sampleCharge(elapsed);
-        }
-        if (elapsed >= p.total || elapsed < -1) {
-            PLAYING.remove(e.getId());
-            return null;
-        }
-        return PoseLibrary.sample(p.move, Math.max(0f, elapsed) / p.total);
+    /** Once per client tick: hard expiry of every entry (a lost NONE message cannot leave a pose stuck). */
+    static void tick() {
+        PLAYBACK.prune(++clientTicks);
     }
 
     /** Called at the tail of HumanoidModel.setupAnim (third person, every humanoid model). */
@@ -54,7 +35,9 @@ public final class ClientAnim {
         if (!(entity instanceof Player) || !JonaCraftCombat.config().animThirdPerson()) {
             return;
         }
-        float[] p = poseFor(entity, ageInTicks);
+        // ageInTicks 0: vanilla is drawing the first-person arm (PlayerRenderer.renderHand), which is posed by
+        // applyFirstPerson instead; PosePlayback returns null for it and keeps the entry.
+        float[] p = PLAYBACK.poseAt(entity.getId(), ageInTicks);
         if (p == null) {
             return;
         }
@@ -88,7 +71,8 @@ public final class ClientAnim {
         if (!mainHand || !JonaCraftCombat.config().animFirstPerson()) {
             return;
         }
-        float[] p = poseFor(player, player.tickCount + partialTick);
+        // the entity's own clock (tickCount + partial tick) works here, unlike the 0 passed to renderHand
+        float[] p = PLAYBACK.poseAt(player.getId(), player.tickCount + partialTick);
         if (p == null) {
             return;
         }

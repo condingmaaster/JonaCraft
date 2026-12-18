@@ -4,6 +4,7 @@ import io.github.codingjona.jonacraft.combat.logic.CombatState;
 import io.github.codingjona.jonacraft.combat.logic.Move;
 import io.github.codingjona.jonacraft.combat.logic.MoveCatalog;
 import io.github.codingjona.jonacraft.combat.logic.PoseLibrary;
+import io.github.codingjona.jonacraft.combat.logic.PosePlayback;
 import java.util.List;
 
 /** Pose sampler: continuity, bounded speed, neutral start/end and chaining of every animation. */
@@ -95,5 +96,44 @@ final class PoseSelfTest {
         float active = (k.windup() + 1) / (float) k.total();
         CombatSelfTest.check(PoseLibrary.sample(Move.KICK, active)[PoseLibrary.R_LEG_X] < -1.2f, "kick extended when active");
         CombatSelfTest.check(CombatState.stepMove(3, true) == Move.HOOK, "hook is the unarmed finisher");
+        playback();
+    }
+
+    /** Client bookkeeping: first-person lookups (age 0) keep the entry, moves end, charges expire hard. */
+    private static void playback() {
+        PosePlayback pb = new PosePlayback();
+        int kickTotal = CombatSelfTest.defaults().get(Move.KICK).total();
+        pb.start(7, Move.KICK, kickTotal, 1000f, 1);
+        // PlayerRenderer.renderHand calls setupAnim with ageInTicks 0 every first-person frame
+        for (int i = 0; i < 5; i++) {
+            CombatSelfTest.check(pb.poseAt(7, 0f) == null, "age 0 lookup returns no pose");
+        }
+        CombatSelfTest.check(pb.has(7), "age 0 lookup does not clear the entry");
+        CombatSelfTest.check(pb.poseAt(7, 1002.5f) != null, "real clock still animates after age 0 lookups");
+        CombatSelfTest.check(pb.poseAt(7, 990f) != null && pb.has(7), "clock behind the start: pose at 0, kept");
+        CombatSelfTest.check(pb.poseAt(7, 1000f + kickTotal) == null && !pb.has(7), "move ends after its total");
+
+        // charge pose: held while charging, explicit NONE stops it, otherwise a hard limit
+        pb.start(8, Move.HEAVY, 0, 50f, 10);
+        CombatSelfTest.check(pb.poseAt(8, 80f) != null, "charge pose while charging");
+        pb.start(8, Move.NONE, 0, 90f, 12);
+        CombatSelfTest.check(!pb.has(8) && pb.poseAt(8, 95f) == null, "NONE ends the charge pose");
+        pb.start(8, Move.HEAVY, 0, 50f, 10);
+        CombatSelfTest.check(pb.poseAt(8, 50f + PosePlayback.CHARGE_LIMIT) != null, "charge held up to the limit");
+        CombatSelfTest.check(pb.poseAt(8, 51f + PosePlayback.CHARGE_LIMIT) == null && !pb.has(8),
+                "charge pose expires on the entity clock");
+
+        // prune: hard expiry on the client tick counter even if the entity is never rendered again
+        pb.start(9, Move.HEAVY, 0, 0f, 100);
+        pb.start(10, Move.KICK, kickTotal, 0f, 100);
+        pb.prune(100 + kickTotal + PosePlayback.GRACE);
+        CombatSelfTest.check(pb.has(9) && pb.has(10), "prune keeps entries inside their time");
+        pb.prune(101 + kickTotal + PosePlayback.GRACE);
+        CombatSelfTest.check(pb.has(9) && !pb.has(10), "prune drops a finished move nobody rendered");
+        pb.prune(100 + PosePlayback.CHARGE_LIMIT + PosePlayback.GRACE);
+        CombatSelfTest.check(pb.has(9), "prune keeps a charge inside its limit");
+        pb.prune(101 + PosePlayback.CHARGE_LIMIT + PosePlayback.GRACE);
+        CombatSelfTest.check(pb.size() == 0, "prune drops a stuck charge (lost NONE, died, changed dimension)");
+        CombatSelfTest.check(PosePlayback.CHARGE_LIMIT > CombatState.CHARGE_TIMEOUT, "client limit above server timeout");
     }
 }
