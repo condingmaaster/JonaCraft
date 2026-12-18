@@ -72,8 +72,13 @@ public final class TerraIds {
             List.of(RED_MAPLE_LEAVES, ORANGE_MAPLE_LEAVES, GOLDEN_MAPLE_LEAVES), MAPLE_SAPLING,
             List.of(FALLEN_MAPLE_LEAVES));
 
+    public static final String REDWOOD_LEAVES = "redwood_leaves";
+    public static final String REDWOOD_SAPLING = "redwood_sapling";
+
+    public static final Wood REDWOOD = new Wood("redwood", List.of(REDWOOD_LEAVES), REDWOOD_SAPLING, List.of());
+
     /** Every wood family, in registration order. */
-    public static final List<Wood> WOODS = List.of(MAPLE);
+    public static final List<Wood> WOODS = List.of(MAPLE, REDWOOD);
 
     /** Blocks with an axis property (pillar block states). */
     public static final List<String> PILLARS = WOODS.stream().flatMap(wood -> wood.pillars().stream()).toList();
@@ -87,6 +92,10 @@ public final class TerraIds {
     /** Configured features grown by the maple sapling: the usual tree and the rarer bigger one. */
     public static final String SAPLING_TREE = "maple_sapling_small";
     public static final String SAPLING_SECONDARY_TREE = "maple_sapling_medium";
+
+    /** Configured features grown by the redwood sapling: one sapling, and a 2x2 square of saplings. */
+    public static final String REDWOOD_TREE = "redwood";
+    public static final String REDWOOD_MEGA_TREE = "mega_redwood";
 
     public static String id(String path) { return MOD_ID + ":" + path; }
 

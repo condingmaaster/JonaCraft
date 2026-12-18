@@ -18,6 +18,22 @@
   "block.jonacraft_terra.golden_maple_leaves": "Goldenes Ahornlaub",
   "block.jonacraft_terra.maple_sapling": "Ahornsetzling",
   "block.jonacraft_terra.fallen_maple_leaves": "Gefallenes Ahornlaub",
+  "block.jonacraft_terra.redwood_log": "Rotholzstamm",
+  "block.jonacraft_terra.redwood_wood": "Rotholz",
+  "block.jonacraft_terra.stripped_redwood_log": "Entrindeter Rotholzstamm",
+  "block.jonacraft_terra.stripped_redwood_wood": "Entrindetes Rotholz",
+  "block.jonacraft_terra.redwood_planks": "Rotholzbretter",
+  "block.jonacraft_terra.redwood_stairs": "Rotholztreppe",
+  "block.jonacraft_terra.redwood_slab": "Rotholzstufe",
+  "block.jonacraft_terra.redwood_fence": "Rotholzzaun",
+  "block.jonacraft_terra.redwood_fence_gate": "Rotholzzauntor",
+  "block.jonacraft_terra.redwood_door": "Rotholztür",
+  "block.jonacraft_terra.redwood_trapdoor": "Rotholzfalltür",
+  "block.jonacraft_terra.redwood_pressure_plate": "Rotholzdruckplatte",
+  "block.jonacraft_terra.redwood_button": "Rotholzknopf",
+  "block.jonacraft_terra.redwood_leaves": "Rotholznadeln",
+  "block.jonacraft_terra.redwood_sapling": "Rotholzsetzling",
   "generator.jonacraft_terra.maple_wood_preview": "JonaCraft: Ahornwald (Vorschau)",
-  "tag.item.jonacraft_terra.maple_logs": "Ahornstämme"
+  "tag.item.jonacraft_terra.maple_logs": "Ahornstämme",
+  "tag.item.jonacraft_terra.redwood_logs": "Rotholzstämme"
 }

@@ -1,6 +1,7 @@
 {
   "replace": false,
   "values": [
-    "jonacraft_terra:maple_door"
+    "jonacraft_terra:maple_door",
+    "jonacraft_terra:redwood_door"
   ]
 }

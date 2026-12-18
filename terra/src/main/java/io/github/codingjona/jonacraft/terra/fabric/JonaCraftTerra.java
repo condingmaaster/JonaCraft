@@ -48,20 +48,28 @@ public final class JonaCraftTerra implements ModInitializer {
             Optional.of(feature(TerraIds.SAPLING_TREE)), Optional.of(feature(TerraIds.SAPLING_SECONDARY_TREE)),
             Optional.empty(), Optional.empty());
 
+    /**
+     * Redwood sapling growth: a single sapling grows the normal redwood, four saplings in a 2x2 square grow
+     * the giant one (vanilla mega tree rule, as for spruce). Argument order checked against the vanilla
+     * spruce grower: name, secondary chance, mega, secondary mega, tree, secondary tree, flowers.
+     */
+    public static final TreeGrower REDWOOD_GROWER = new TreeGrower(MOD_ID + "_redwood", 0.0f,
+            Optional.of(feature(TerraIds.REDWOOD_MEGA_TREE)), Optional.empty(),
+            Optional.of(feature(TerraIds.REDWOOD_TREE)), Optional.empty(),
+            Optional.empty(), Optional.empty());
+
     public static final WoodFamily MAPLE = new WoodFamily(TerraIds.MAPLE, MapColor.SAND, MapColor.COLOR_BROWN);
+    public static final WoodFamily REDWOOD = new WoodFamily(TerraIds.REDWOOD, MapColor.TERRACOTTA_RED,
+            MapColor.TERRACOTTA_BROWN);
     /** Every wood family; the order must be {@link TerraIds#WOODS}. */
-    public static final List<WoodFamily> WOODS = List.of(MAPLE);
+    public static final List<WoodFamily> WOODS = List.of(MAPLE, REDWOOD);
 
     public static final Block RED_MAPLE_LEAVES = leaves(MapColor.COLOR_RED);
     public static final Block ORANGE_MAPLE_LEAVES = leaves(MapColor.COLOR_ORANGE);
     public static final Block GOLDEN_MAPLE_LEAVES = leaves(MapColor.COLOR_YELLOW);
-    public static final Block MAPLE_SAPLING = new MapleSaplingBlock(MAPLE_GROWER, BlockBehaviour.Properties.of()
-            .mapColor(MapColor.COLOR_ORANGE)
-            .noCollission()
-            .randomTicks()
-            .instabreak()
-            .sound(SoundType.GRASS)
-            .pushReaction(PushReaction.DESTROY));
+    public static final Block MAPLE_SAPLING = sapling(MAPLE_GROWER, MapColor.COLOR_ORANGE);
+    public static final Block REDWOOD_LEAVES = leaves(MapColor.PLANT);
+    public static final Block REDWOOD_SAPLING = sapling(REDWOOD_GROWER, MapColor.PLANT);
     public static final Block FALLEN_MAPLE_LEAVES = new FallenLeavesBlock(BlockBehaviour.Properties.of()
             .mapColor(MapColor.TERRACOTTA_ORANGE)
             .noCollission()
@@ -129,6 +137,9 @@ public final class JonaCraftTerra implements ModInitializer {
         blocks.put(TerraIds.GOLDEN_MAPLE_LEAVES, GOLDEN_MAPLE_LEAVES);
         blocks.put(TerraIds.MAPLE_SAPLING, MAPLE_SAPLING);
         blocks.put(TerraIds.FALLEN_MAPLE_LEAVES, FALLEN_MAPLE_LEAVES);
+        blocks.putAll(REDWOOD.blocks());
+        blocks.put(TerraIds.REDWOOD_LEAVES, REDWOOD_LEAVES);
+        blocks.put(TerraIds.REDWOOD_SAPLING, REDWOOD_SAPLING);
         return blocks;
     }
 
@@ -149,6 +160,17 @@ public final class JonaCraftTerra implements ModInitializer {
 
     private static ResourceKey<ConfiguredFeature<?, ?>> feature(String path) {
         return ResourceKey.create(Registries.CONFIGURED_FEATURE, id(path));
+    }
+
+    /** Vanilla sapling behaviour and properties. */
+    private static Block sapling(TreeGrower grower, MapColor colour) {
+        return new MapleSaplingBlock(grower, BlockBehaviour.Properties.of()
+                .mapColor(colour)
+                .noCollission()
+                .randomTicks()
+                .instabreak()
+                .sound(SoundType.GRASS)
+                .pushReaction(PushReaction.DESTROY));
     }
 
     /** Same behaviour as vanilla leaves: decay, light passes, no suffocation, only parrots and ocelots spawn. */

@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/slab_top",
+  "textures": {
+    "bottom": "jonacraft_terra:block/redwood_planks",
+    "side": "jonacraft_terra:block/redwood_planks",
+    "top": "jonacraft_terra:block/redwood_planks"
+  }
+}

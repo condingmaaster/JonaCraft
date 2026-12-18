@@ -1,6 +1,7 @@
 {
   "replace": false,
   "values": [
-    "jonacraft_terra:maple_fence_gate"
+    "jonacraft_terra:maple_fence_gate",
+    "jonacraft_terra:redwood_fence_gate"
   ]
 }

@@ -2,6 +2,7 @@
   "replace": false,
   "values": [
     "#jonacraft_terra:maple_logs",
+    "#jonacraft_terra:redwood_logs",
     "jonacraft_terra:maple_planks",
     "jonacraft_terra:maple_stairs",
     "jonacraft_terra:maple_slab",
@@ -10,6 +11,15 @@
     "jonacraft_terra:maple_door",
     "jonacraft_terra:maple_trapdoor",
     "jonacraft_terra:maple_pressure_plate",
-    "jonacraft_terra:maple_button"
+    "jonacraft_terra:maple_button",
+    "jonacraft_terra:redwood_planks",
+    "jonacraft_terra:redwood_stairs",
+    "jonacraft_terra:redwood_slab",
+    "jonacraft_terra:redwood_fence",
+    "jonacraft_terra:redwood_fence_gate",
+    "jonacraft_terra:redwood_door",
+    "jonacraft_terra:redwood_trapdoor",
+    "jonacraft_terra:redwood_pressure_plate",
+    "jonacraft_terra:redwood_button"
   ]
 }

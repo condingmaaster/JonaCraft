@@ -235,6 +235,7 @@ public final class WorldgenDataSelfTest {
         check(TerraIds.BLOCKS.size() == expected && Set.copyOf(TerraIds.BLOCKS).size() == expected,
                 "distinct block ids");
         check(TerraIds.MAPLE.blocks().size() == 18, "eighteen maple blocks");
+        check(TerraIds.REDWOOD.blocks().size() == 15 && TerraIds.WOODS.size() == 2, "fifteen redwood blocks");
         check(TerraIds.BLOCKS.containsAll(List.of("maple_log", "stripped_maple_log", "maple_wood", "maple_planks",
                 "red_maple_leaves", "orange_maple_leaves", "golden_maple_leaves", "maple_sapling",
                 "fallen_maple_leaves")), "the nine original block ids are unchanged");
@@ -310,7 +311,7 @@ public final class WorldgenDataSelfTest {
         }
         check(textures.equals(textureFiles), "every texture file is used and every reference exists: "
                 + textureFiles + " vs " + textures);
-        check(textures.size() >= 14, "maple textures present");
+        check(textures.size() == 14 + 11, "14 maple and 11 redwood textures: " + textures.size());
         for (String texture : textures) {
             byte[] png = bytes(texture);
             check(png.length > 33 && (png[0] & 255) == 0x89 && png[1] == 'P' && png[2] == 'N' && png[3] == 'G'
