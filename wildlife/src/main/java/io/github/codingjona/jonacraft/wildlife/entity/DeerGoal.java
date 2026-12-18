@@ -351,7 +351,7 @@ final class DeerGoal extends Goal {
         double[] group = Locomotion.groupVector(deer.getX(), deer.getZ(), herdX, herdZ, herdSize,
                 COHESION_RADIUS * (1.0 - sociability / 3.0), SEPARATION_RADIUS);
         double pull = Math.hypot(group[0], group[1]);
-        if (pull > 0.15) {
+        if (pull > 0.05) {
             idleAct = IdleAct.SHIFT;
             double step = HerdLogic.shouldRegroup(herdDistance, 0, COHESION_RADIUS, sociability, herdSize)
                     ? Math.min(herdDistance, 8.0) : 2.0;

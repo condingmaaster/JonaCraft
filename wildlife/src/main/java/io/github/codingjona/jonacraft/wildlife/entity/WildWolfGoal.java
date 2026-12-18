@@ -2,7 +2,9 @@ package io.github.codingjona.jonacraft.wildlife.entity;
 
 import io.github.codingjona.jonacraft.wildlife.AdapterMath;
 import io.github.codingjona.jonacraft.wildlife.AnimalMind;
+import io.github.codingjona.jonacraft.wildlife.HerdLogic;
 import io.github.codingjona.jonacraft.wildlife.Locomotion;
+import io.github.codingjona.jonacraft.wildlife.Locomotion.IdleAct;
 import io.github.codingjona.jonacraft.wildlife.PathBudget;
 import io.github.codingjona.jonacraft.wildlife.Needs;
 import io.github.codingjona.jonacraft.wildlife.Needs.Activity;
@@ -46,6 +48,9 @@ public final class WildWolfGoal extends Goal {
     private static final float QUENCHED = 0.02f;
     private static final int THREAT_MEMORY_TICKS = 100;
     private static final int FLEE_REPATH_TICKS = 20;
+    private static final double PACK_RANGE = 16.0;
+    private static final double PACK_COHESION = 8.0;
+    private static final double PACK_SEPARATION = 1.5;
 
     private enum Phase { TRAVEL, CONSUME }
 
@@ -53,6 +58,14 @@ public final class WildWolfGoal extends Goal {
     private final AnimalMind mind;
     private final SmoothMoveControl control;
     private int refusals;
+    // Idle life of a calm wild wolf: one scheduled act per idle slot (a glance, or closing up with the pack).
+    private long idleSlot = Long.MIN_VALUE;
+    private IdleAct idleAct = IdleAct.STAND;
+    private boolean idleMode;
+    private long idleUntil;
+    private Vec3 idleLook;
+    private int packSize;
+    private double packDistance;
     private boolean scheduled;
     private long nextDecision;
     private Status pending = Status.RUNNING;
@@ -92,29 +105,102 @@ public final class WildWolfGoal extends Goal {
         if (control != null) control.setSmooth(wild());
         if (!eligible()) return false;
         think();
-        return action != WildlifeAction.IDLE;
+        return action != WildlifeAction.IDLE || startIdle(wolf.level().getGameTime());
     }
 
     @Override
     public boolean canContinueToUse() {
-        return eligible() && action != WildlifeAction.IDLE;
+        if (!eligible()) return false;
+        if (action != WildlifeAction.IDLE) return true;
+        return idleMode && wolf.level().getGameTime() < idleUntil && (idleLook != null || !wolf.getNavigation().isDone());
     }
+
+    // Ticked every tick so the staggered path budget slot is always reachable.
+    @Override
+    public boolean requiresUpdateEveryTick() { return true; }
 
     @Override
     public void start() {
+        if (control != null) control.setOwnMove(true);
         resetExecution();
     }
 
     @Override
     public void stop() {
+        if (control != null) control.setOwnMove(false);
         wolf.getNavigation().stop();
+        idleMode = false;
         resetExecution();
     }
 
     @Override
     public void tick() {
         think();
-        if (pending == Status.RUNNING && action != WildlifeAction.IDLE) execute(wolf.level().getGameTime());
+        if (action != WildlifeAction.IDLE) {
+            idleMode = false;
+            if (pending == Status.RUNNING) execute(wolf.level().getGameTime());
+        } else if (idleMode && idleLook != null) {
+            wolf.getLookControl().setLookAt(idleLook.x, idleLook.y, idleLook.z, 10f, 20f);
+        }
+    }
+
+    /**
+     * Once per idle slot: keep loose pack spacing (bounded neighbour box, at most four wild pack mates), or
+     * glance around. Vanilla strolling is never interrupted, and standing/sniffing slots leave the wolf to it.
+     */
+    private boolean startIdle(long now) {
+        long slot = Locomotion.idleSlot(now, wolf.getId());
+        if (slot == idleSlot) return false;
+        idleSlot = slot;
+        idleMode = false;
+        idleLook = null;
+        idleAct = IdleAct.STAND;
+        if (!wolf.getNavigation().isDone() || wolf.isInSittingPose()) return false;
+        java.util.List<Wolf> pack = wolf.level().getEntitiesOfClass(Wolf.class,
+                wolf.getBoundingBox().inflate(PACK_RANGE, 4.0, PACK_RANGE),
+                other -> other != wolf && other.isAlive() && !other.isTame() && !other.isBaby());
+        packSize = Math.min(pack.size(), HerdLogic.MAX_NEIGHBOURS);
+        double[] xs = new double[packSize], zs = new double[packSize];
+        for (int i = 0; i < packSize; i++) {
+            xs[i] = pack.get(i).getX();
+            zs[i] = pack.get(i).getZ();
+        }
+        double[] centre = HerdLogic.centroid(xs, zs, packSize);
+        packDistance = centre == null ? 0.0 : Math.hypot(centre[0] - wolf.getX(), centre[1] - wolf.getZ());
+        double[] group = Locomotion.groupVector(wolf.getX(), wolf.getZ(), xs, zs, packSize, PACK_COHESION, PACK_SEPARATION);
+        double pull = Math.hypot(group[0], group[1]);
+        if (pull > 0.05) {
+            // canUse only runs on every other tick, so the id stagger could never line up for half of all
+            // wolves: ask without the stagger (the per-tick cap still applies).
+            if (!WildlifeRuntime.budget().tryAcquire(now, wolf.getId(), true)) {
+                // No path allowance on this tick: try again on the next evaluation instead of losing the slot.
+                idleSlot = Long.MIN_VALUE;
+                return false;
+            }
+            double step = packDistance > PACK_COHESION ? Math.min(packDistance, 8.0) : 2.0;
+            Vec3 spot = new Vec3(wolf.getX() + group[0] / pull * step, wolf.getY(), wolf.getZ() + group[1] / pull * step);
+            if (!wolf.level().isLoaded(BlockPos.containing(spot))
+                    || !wolf.getNavigation().moveTo(spot.x, spot.y, spot.z, Locomotion.Gait.WALK.speed())) {
+                return false;
+            }
+            idleAct = IdleAct.SHIFT;
+            idleUntil = now + 80;
+            idleMode = true;
+            return true;
+        }
+        idleAct = Locomotion.idleAct(AdapterMath.seed(wolf.getUUID()), slot);
+        float yaw = wolf.getYRot() + switch (idleAct) {
+            case LOOK_LEFT -> -70f;
+            case LOOK_RIGHT -> 70f;
+            case LOOK_BACK -> 150f;
+            default -> Float.NaN;
+        };
+        if (yaw != yaw) return false;
+        double rad = Math.toRadians(yaw);
+        idleLook = new Vec3(wolf.getX() - Math.sin(rad) * 6.0, wolf.getEyeY(), wolf.getZ() + Math.cos(rad) * 6.0);
+        idleUntil = now + 30;
+        idleMode = true;
+        return true;
     }
 
     private void think() {
@@ -338,6 +424,8 @@ public final class WildWolfGoal extends Goal {
                 String.format(root, "memory: recent=%d durable=%d | switches=%d failures=%d | courage=%.2f curiosity=%.2f",
                         mind.memory().recentCount(), mind.memory().durableCount(), mind.switches(), mind.failures(),
                         mind.personality().courage(), mind.personality().curiosity()),
+                String.format(root, "idle: act=%s active=%s | pack: mates=%d distanceToCentroid=%.1f cohesionRadius=%.1f",
+                        idleAct, idleMode, packSize, packDistance, PACK_COHESION),
                 control == null ? "movement: vanilla control (not replaced)" : control.describe()
         };
     }

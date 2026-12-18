@@ -147,6 +147,9 @@ public class BirdEntity extends PathfinderMob {
             home = new BlockPos(tag.getInt("HomeX"), tag.getInt("HomeY"), tag.getInt("HomeZ"));
         }
         wild = tag.getBoolean("Wild");
+        // Perch and clinging are transient: a saved NoGravity from a cling or a flight leg must not survive,
+        // or the bird would hover. The move control sets it again whenever the bird really flies.
+        setNoGravity(false);
     }
 
     @Override
@@ -463,12 +466,16 @@ public class BirdEntity extends PathfinderMob {
                 bird -> bird.kind == kind && bird.isAlive()).size();
     }
 
-    // Hard local cap: naturally spawned, unnamed birds beyond the cap (stable UUID order) remove themselves.
+    // Local cap, conservative: per check at most the single highest-UUID wild bird of an over-full
+    // neighbourhood removes itself, so overlapping neighbourhoods can never take more than the surplus at once.
     private void cullSurplus() {
         if (hasCustomName() || isLeashed() || isPassenger()) return;
         double size = BirdLogic.POPULATION_RADIUS * 2.0;
+        if (isPersistenceRequired()) return;
+        // Named, leashed or player-kept birds neither count nor go.
         List<BirdEntity> near = level().getEntitiesOfClass(BirdEntity.class,
-                AABB.ofSize(position(), size, size, size), bird -> bird.kind == kind && bird.isAlive());
+                AABB.ofSize(position(), size, size, size), bird -> bird.kind == kind && bird.isAlive() && bird.wild
+                        && !bird.hasCustomName() && !bird.isPersistenceRequired() && !bird.isLeashed());
         int rank = 0;
         for (BirdEntity other : near) {
             if (other != this && other.getUUID().compareTo(getUUID()) < 0) rank++;

@@ -138,3 +138,40 @@ Pure and tested only: `SpeciesProfile.deer()`, `HerdLogic`, `Locomotion.groupVec
 5. Remaining vanilla animals (cow, sheep, pig, chicken, fox, rabbit): smooth control, gaits, idle scheduler, herd vectors; regression checks for breeding, leads and farms.
 6. Further monsters in this order: creeper (approach and fuse positioning), spider (wall and flank approach), then husk/drowned/stray as variants of the existing two goals, each behind its own config switch.
 7. More noise sources (`PLAYER_SPRINT`, doors, explosions), and optional Simple Voice Chat compatibility through its official plugin API (compileOnly, not bundled, only active when the mod is installed, switchable): the player's microphone level becomes an EXTERNAL noise event.
+
+## Development prototype: deer, wolf idle life and pack spacing, review fixes
+State after the second run of 2026-12-18. This section supersedes the "Prepared, not applied" list above for the items named here.
+
+### Deer (`jonacraft_wildlife:deer`)
+- `entity/DeerEntity` (Animal, category CREATURE, 12 health) with one behaviour goal `entity/DeerGoal`. The unchanged `AnimalMind`/`UtilitySelector` with `SpeciesProfile.deer()` chooses FORAGE, DRINK, REST, FLEE or IDLE from a bounded perception: nearest non-sneaking player within 12 blocks, untamed wolves within 10, at most 4 herd members from a fixed 24-block box, the grass block underfoot or 6 sampled columns, 6 sampled columns for water.
+- FORAGE walks to grass and grazes 3 s with the head down (non-destructive: the block stays); DRINK the same at water; REST lies down, but only near the herd; FLEE sprints away. Speeds are the shared gaits (walk 0.8, trot 1.15, sprint 1.6) ramped by `SmoothMoveControl`; paths go through the budget; decisions follow the simulation tier.
+- Herd: `Locomotion.groupVector` (cohesion radius 7, shrinking with sociability; separation 1.6) moves a calm straggler back once per idle slot. A deer that perceived a threat itself alarms herd members (threat 0.7); second-hand alarm is not passed on. Fleeing members follow the lowest-UUID fleeing neighbour's destination with an individual offset.
+- Idle life: `Locomotion.idleAct` once per 3 s slot: glance left/right, look back with the alert posture, sniff with the head down, shift a few blocks, or stand.
+- Needs (hunger, thirst, fatigue) are saved with the entity. No breeding (`isFood` is false, no offspring), no babies, no sounds, no predation by wolves (vanilla wolf targeting does not include it).
+- Spawns in `maple_wood` and `alpine_meadow` through the biome creature list (weight 6, groups of 2-4), vanilla animal placement rule plus a cap of 8 within 64 blocks for live spawns. Spawn egg, leather loot (0-2), en_us/de_de.
+- Original model: 5x6x13 body, 9-pixel legs, 8-pixel neck, skull with snout, ears, short tail with a white underside that is raised in flight, light rump patch, antlers on 40 % of individuals (by UUID). Leg swing and body bob scale with the vanilla walk animation speed; graze, alert and lying poses are blended on the client.
+- `/jonacraft_wildlife scare` (test aid) makes the nearest deer perceive a full threat at the command position for 3 s.
+
+### Wild wolves
+`WildWolfGoal` now also runs one idle act per slot while the mind is IDLE and vanilla is not already walking the wolf: closing up with up to four wild pack mates in a 16-block box (cohesion 8, separation 1.5) or a 1.5 s glance. Standing and sniffing slots leave the wolf to vanilla strolling; resting keeps the existing vanilla sitting pose. Tamed wolves are untouched. The goal now ticks every tick, because with the vanilla every-other-tick schedule half of all wolves could never hit their path-budget slot.
+
+### Noise
+Second source: sprinting players, sampled every 10 ticks (range 10). Not verified (needs a player).
+
+### Review fixes
+- `SmoothMoveControl` now has three modes (`Locomotion.smoothing`): OFF whenever the mob has an attack target and a vanilla goal is driving (zombie melee chase, skeleton bow goal, wolf combat) and for passengers, vehicles, leashed, baby and AI-less mobs; COMBAT (speed exactly as asked, turns capped only at 60 degrees per tick) during our own positioning moves with a target; FULL otherwise.
+- Baby zombies no longer get the zombie goal.
+- Birds clear a saved `NoGravity` on load, so a bird saved while clinging or flying cannot hover after a restart.
+- Bird surplus check: named, leashed, persistent and non-wild birds neither count nor go, and per check only the highest-UUID bird of an over-full neighbourhood removes itself.
+
+### Verified on the headless dev server (forceloaded chunks, no player, everything in tier FAR)
+- Deer: natural herds present after chunk generation (4 deer in 36 chunks, 7 in 42 chunks). A deer set to hunger 0.9 grazed in place: hunger 0.900 -> 0.702 -> 0.502 -> 0.105, posture GRAZE, then REST with posture LIE. `scare` produced FLEE with the speed ramp 0.412 -> 1.037 -> 1.600; neighbours fled with `fleeLeader=<leader id>`; all were calm again within about 40 s. In one run the startled deer was 8.1 blocks from the herd centroid when it lay down (radius 7), its neighbour 2.6; a deer fleeing a wolf placed 5 blocks away had 4.5 and then 1.9 blocks to the centroid. Calm herds closed up over time (14.9 -> 10.5 blocks in 11 s). Idle acts LOOK_LEFT, LOOK_RIGHT, LOOK_BACK (ALERT), SNIFF (GRAZE) and SHIFT were all observed.
+- Wolves: a wild wolf 12.6 blocks from its two pack mates walked back to 7.6 (`act=SHIFT active=true`); a glance was observed (`act=LOOK_LEFT active=true`).
+- A baby zombie is not inspectable (no goal); an adult next to it is, with `mode=FULL` while wandering.
+**Not verified:** flee from a player, the COMBAT/OFF smoothing modes in a real fight, the bird reload fix and the new cull rule in a live world, anything visual.
+
+### Only a client can show
+Deer proportions (the neck is long), pivots of neck/head when grazing, the lying pose (legs fold forward under the body), antler placement, tail flag, ear movement, how the trot and sprint look with the ramped speed, whether herds read as herds.
+
+### Still open
+Deer breeding/fawns and sounds; lying-down pose for wolves (only vanilla sitting exists); woodpecker, owl, raven; the remaining items of the "Next run" list above.

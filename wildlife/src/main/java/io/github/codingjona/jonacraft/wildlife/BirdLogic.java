@@ -172,11 +172,12 @@ public final class BirdLogic {
     }
 
     /**
-     * Whether a naturally spawned bird removes itself: only when the neighbourhood (itself included) exceeds the
-     * cap and it ranks beyond the cap in a stable order, so exactly the surplus disappears.
+     * Whether a naturally spawned bird removes itself: only when its neighbourhood (itself included) exceeds
+     * the cap and it ranks last in a stable order. One bird per neighbourhood and check, so a cluster shrinks
+     * one at a time and never below the cap.
      */
     public static boolean shouldCull(Profile profile, int countIncludingSelf, int rankAmongNeighbours) {
-        return countIncludingSelf > profile.localCap() && rankAmongNeighbours >= profile.localCap();
+        return countIncludingSelf > profile.localCap() && rankAmongNeighbours == countIncludingSelf - 1;
     }
 
     private static int range(long seed, long stream, int min, int max) {

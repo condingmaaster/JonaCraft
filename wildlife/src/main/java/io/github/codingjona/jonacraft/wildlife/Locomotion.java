@@ -33,6 +33,26 @@ public final class Locomotion {
         public int steeringInterval() { return steeringInterval; }
     }
 
+    /**
+     * How much of the smoothing may apply. OFF is the unmodified vanilla control. COMBAT keeps the speed the
+     * running goal asked for (no arrival or turn slow-down) and only rounds turns generously. FULL is for calm
+     * movement.
+     */
+    public enum Smoothing { OFF, COMBAT, FULL }
+
+    public static final float COMBAT_TURN_DEGREES = 60f;
+
+    /**
+     * A mob with an attack target that is driven by a vanilla goal (melee chase, bow strafing, wolf combat)
+     * must move exactly like vanilla. With a target but under one of our own positioning moves only the
+     * harmless part applies. Mounts, riders, leashed, baby and AI-less mobs are never smoothed.
+     */
+    public static Smoothing smoothing(boolean enabled, boolean hasTarget, boolean ownMove, boolean exempt) {
+        if (!enabled || exempt) return Smoothing.OFF;
+        if (!hasTarget) return Smoothing.FULL;
+        return ownMove ? Smoothing.COMBAT : Smoothing.OFF;
+    }
+
     public enum IdleAct { STAND, LOOK_LEFT, LOOK_RIGHT, LOOK_BACK, SNIFF, SHIFT }
 
     public static final double ACTIVE_RANGE = 16.0;

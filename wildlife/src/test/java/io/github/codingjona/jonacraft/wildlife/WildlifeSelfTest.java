@@ -528,7 +528,18 @@ public final class WildlifeSelfTest {
         check(!BirdLogic.capAllows(song, song.localCap()) && !BirdLogic.capAllows(song, -1));
         int cap = song.localCap(), culled = 0;
         for (int rank = 0; rank < cap + 3; rank++) if (BirdLogic.shouldCull(song, cap + 3, rank)) culled++;
-        check(culled == 3);
+        check(culled == 1 && BirdLogic.shouldCull(song, cap + 3, cap + 2) && !BirdLogic.shouldCull(song, cap + 3, cap));
+        // Repeated checks shrink a crowd one at a time and stop exactly at the cap.
+        int crowd = cap + 4, rounds = 0;
+        while (true) {
+            int gone = 0;
+            for (int rank = 0; rank < crowd; rank++) if (BirdLogic.shouldCull(song, crowd, rank)) gone++;
+            if (gone == 0) break;
+            check(gone == 1);
+            crowd -= gone;
+            rounds++;
+        }
+        check(crowd == cap && rounds == 4);
         check(!BirdLogic.shouldCull(song, cap, cap - 1) && !BirdLogic.shouldCull(song, cap, cap + 5));
         // Profiles sanitise their input.
         BirdLogic.Profile odd = new BirdLogic.Profile("x", false, false, Double.NaN, 1, 0, 999, 1, 0, 999, 999, 7f, -3);
@@ -625,6 +636,13 @@ public final class WildlifeSelfTest {
             double[] v = Locomotion.groupVector(random.nextDouble() * 60 - 30, random.nextDouble() * 60 - 30, hx, hz, 4, 6, 1.5);
             check(Math.sqrt(v[0] * v[0] + v[1] * v[1]) <= 1.0 + 1e-9);
         }
+        // Smoothing never touches a vanilla-driven fight, mounts, leashed, baby or AI-less mobs.
+        check(Locomotion.smoothing(true, false, false, false) == Locomotion.Smoothing.FULL);
+        check(Locomotion.smoothing(true, true, false, false) == Locomotion.Smoothing.OFF);
+        check(Locomotion.smoothing(true, true, true, false) == Locomotion.Smoothing.COMBAT);
+        check(Locomotion.smoothing(true, false, true, true) == Locomotion.Smoothing.OFF);
+        check(Locomotion.smoothing(false, false, true, false) == Locomotion.Smoothing.OFF);
+        check(Locomotion.COMBAT_TURN_DEGREES > Locomotion.MAX_TURN_DEGREES);
         // Tiers with hysteresis: no flicker at a border, correct at the extremes, unknown distance is FAR.
         check(Locomotion.tier(null, 5) == Locomotion.Tier.ACTIVE && Locomotion.tier(null, 30) == Locomotion.Tier.NEAR);
         check(Locomotion.tier(null, 100) == Locomotion.Tier.FAR && Locomotion.tier(Locomotion.Tier.ACTIVE, Double.NaN) == Locomotion.Tier.FAR);

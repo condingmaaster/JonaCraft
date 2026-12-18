@@ -110,13 +110,14 @@ public final class JonaCraftWildlife implements ModInitializer {
     /**
      * Exactly the vanilla zombie and skeleton types: husks, drowned, zombie villagers, strays, bogged and
      * wither skeletons are subclasses or siblings with their own types and stay untouched. At most one goal
-     * per monster; with the config switch off nothing is added and the move control is not replaced.
+     * per monster; baby zombies (and with them chicken jockeys) are left alone; with the config switch off nothing is added and the move control is not replaced.
      */
     private static MonsterGoal attach(Monster monster) {
         MonsterGoal goal = MonsterGoal.find(monster);
         if (goal != null) return goal;
         EntityType<?> type = monster.getType();
-        if (type == EntityType.ZOMBIE && monster instanceof Zombie zombie && WildlifeRuntime.zombiesEnabled()) {
+        if (type == EntityType.ZOMBIE && monster instanceof Zombie zombie && !zombie.isBaby()
+                && WildlifeRuntime.zombiesEnabled()) {
             goal = new ZombieGoal(zombie, SmoothMoveControl.install(zombie));
             monster.goalSelector.addGoal(ZombieGoal.PRIORITY, goal);
         } else if (type == EntityType.SKELETON && monster instanceof Skeleton skeleton

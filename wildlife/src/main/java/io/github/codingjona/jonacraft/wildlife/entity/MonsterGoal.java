@@ -62,7 +62,13 @@ abstract class MonsterGoal extends Goal {
     }
 
     @Override
+    public void start() {
+        if (control != null) control.setOwnMove(true);
+    }
+
+    @Override
     public void stop() {
+        if (control != null) control.setOwnMove(false);
         mob.getNavigation().stop();
         refusals = 0;
     }
