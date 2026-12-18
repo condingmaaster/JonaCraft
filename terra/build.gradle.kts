@@ -20,4 +20,11 @@ val terrainSelfTest by tasks.registering(JavaExec::class) {
     classpath = sourceSets["test"].runtimeClasspath
     mainClass.set("io.github.codingjona.jonacraft.terra.TerrainSelfTest")
 }
-tasks.check { dependsOn(terrainSelfTest) }
+val biomeSelfTest by tasks.registering(JavaExec::class) {
+    group = "verification"
+    description = "Runs deterministic biome selection tests (not Minecraft biome registration)."
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("io.github.codingjona.jonacraft.terra.BiomeSelfTest")
+}
+tasks.check { dependsOn(terrainSelfTest, biomeSelfTest) }

@@ -9,6 +9,12 @@ Development authorized by Jona; working branch dev/foundation, draft PR #1. Main
 - Official Gradle wrapper 8.8: 884027dc9bf4f4c2f02c7990755406ef097c2d32. JAR hash manually matched official checksum, scripts' Git object hashes matched upstream v8.8.0, shell syntax validated; [PR run 12](https://github.com/coding-jona/JonaCraft/actions/runs/50198373700) Linux succeeded, Windows pending at this writing.
 - New Terra Java-only deterministic mountain/valley preview: source and tests added, Python independent numerical check of seven seeds/adjacent slopes passed; Java test and CI pending at this point. It does not generate Minecraft worlds.
 
+## Handover 2026-12-18
+- Repository moved to https://github.com/condingmaaster/JonaCraft (main and dev/foundation with full history). Claude continues the work started by ChatGPT; the old repository is no longer the workspace.
+- First run in the new repository on 8ba885e: [run 50242028035](https://github.com/condingmaaster/JonaCraft/actions/runs/50242028035), Linux and Windows succeeded, CoreSelfTest 381 checks, TerrainSelfTest 323219 checks. This closes the pending wrapper/Windows and Terra Java checks above.
+- Terra biome selection v1 (branch agent/terra-biome-selection): pure-Java `BiomeRule`/`BiomeSelector` with `BiomeSelfTest` (519730 checks in a local JVM run; `./gradlew check build` succeeded in a Linux cloud container). Not Minecraft biome registration.
+- By Jona's instruction the mod is not started in Minecraft yet; gate 2 below stays open.
+
 ## Decisions and limits
 - 256 module IDs per session for bounded diagnostics; 3 urgent tasks at most before normal work in the same module, inter-module round-robin always; validity guards count against dequeue/elapsed budget. Counters exclude stale tasks from executed and include throwing guards as failed attempts.
 - Migration helper does not overwrite existing data; modules validate and explicitly commit the result. No automatic migration of unknown future versions.
