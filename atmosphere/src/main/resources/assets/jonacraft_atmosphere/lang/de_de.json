@@ -1,0 +1,21 @@
+{
+  "subtitles.jonacraft_atmosphere.ambient.maple_wood.loop": "Wind im Herbstlaub",
+  "subtitles.jonacraft_atmosphere.ambient.maple_wood.mood": "Wind frischt auf",
+  "subtitles.jonacraft_atmosphere.ambient.old_growth_redwood.loop": "Wind hoch in den Kronen",
+  "subtitles.jonacraft_atmosphere.ambient.old_growth_redwood.mood": "Der Wald rauscht leise",
+  "subtitles.jonacraft_atmosphere.emitter.songbird": "Singvogel singt",
+  "subtitles.jonacraft_atmosphere.emitter.owl": "Eule ruft",
+  "subtitles.jonacraft_atmosphere.emitter.raven": "Rabe krächzt",
+  "subtitles.jonacraft_atmosphere.emitter.woodpecker": "Specht klopft",
+  "subtitles.jonacraft_atmosphere.emitter.leaf_rustle": "Laub raschelt",
+  "subtitles.jonacraft_atmosphere.emitter.leaf_fall": "Blatt fällt",
+  "subtitles.jonacraft_atmosphere.emitter.litter_scuttle": "Etwas raschelt im Laub",
+  "subtitles.jonacraft_atmosphere.emitter.drip": "Wasser tropft vom Laub",
+  "subtitles.jonacraft_atmosphere.emitter.trunk_creak": "Stamm knarrt",
+  "subtitles.jonacraft_atmosphere.emitter.water_trickle": "Wasser plätschert",
+  "subtitles.jonacraft_atmosphere.block.leaf_litter.step": "Laub knirscht",
+  "subtitles.jonacraft_atmosphere.block.leaf_litter.break": "Laub zerfällt",
+  "subtitles.jonacraft_atmosphere.block.leaf_litter.place": "Laub platziert",
+  "subtitles.jonacraft_atmosphere.block.leaf_litter.hit": "Laub raschelt",
+  "subtitles.jonacraft_atmosphere.block.leaf_litter.fall": "Etwas landet im Laub"
+}

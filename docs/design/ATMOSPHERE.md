@@ -38,3 +38,41 @@ Measure median FPS, p95/p99 frametime, 1% lows, render settings, heap/RSS and GP
 4. Same gameplay outcome for all quality profiles; no server workload from cosmetic effect.
 5. Three original textures pass dimensions, alpha, tiling and model reference checks; archive provenance for each. Visually inspect in-game at distance and near.
 6. Record performance against baseline with repeatable route and at least three repeats; retain failed measurements; no public release until smoke and combined tests.
+
+## Development prototype: biome soundscapes
+Status: built and self-tested (`./gradlew :atmosphere:check :atmosphere:build`); **never started in Minecraft and never heard in game by its author**. Module `atmosphere/`, mod id `jonacraft_atmosphere`, depends only on Fabric API; Terra and Core are optional. It does not yet contain the calendar, wind or splash work described above.
+
+What exists
+- **Beds and mood (non-positional, biome effects).** `BiomeModifications` (phase `REPLACEMENTS`, selected by key, so nothing happens when Terra or a biome is absent) sets the ambient loop and the mood sound of `jonacraft_terra:maple_wood` (wind in dry autumn leaves, 32 s stereo loop) and `jonacraft_terra:old_growth_redwood` (hushed high-canopy wind with low rumble and sparse drips, 36 s stereo loop). The mood sound replaces the biome's vanilla cave mood and, as in vanilla, only plays in dark places without sky light. No biome "additions" sound is used.
+- **Step one: sounds anchored to real blocks (client only).** `client/JonaCraftAtmosphereClient` looks at 3 random columns per client tick within 24 blocks of the camera (loaded chunks only, a handful of block lookups each, no scans, nothing on the server) and plays a mono sound at the block through the normal sound engine (`ClientLevel.playLocalSound`, linear distance attenuation, ranges from `attenuation_distance` in `sounds.json`). It is active only in the two JonaCraft biomes.
+
+| Emitter | Source block | Gate | Category |
+|---|---|---|---|
+| songbird | leaves with sky access, >= 3 above and >= 10 blocks from the camera | day, no rain (more at dawn) | Ambient |
+| owl | high leaves (>= 5 above, >= 12 away) | night, redwood biome, no thunder | Ambient |
+| raven | sunlit high leaves (>= 5 above, >= 12 away) | day, no thunder, rare | Ambient |
+| woodpecker | exposed log with >= 4 logs below, >= 10 away; a few bark particles on that face | day, no rain | Ambient |
+| leaf rustle | any leaves | always; more frequent and louder in rain and thunder | Blocks |
+| leaf fall | leaves with air below | maple biome, dry | Blocks |
+| litter scuttle | block tag `jonacraft_atmosphere:leaf_litter` (optional entry `jonacraft_terra:fallen_maple_leaves`) | dry | Blocks |
+| drip | below leaves with air underneath | during rain and 2 minutes after | Blocks |
+| trunk creak | log with >= 4 logs below and >= 10 blocks of tree above | redwood biome | Blocks |
+| water trickle | flowing (non-source) water | always | Blocks |
+
+  All arithmetic lives in pure, tested classes (`logic/EmitterRules`, `EmitterScheduler`, `EmitterConfig`): per-type cooldowns (voices 25 s to 5 min, block sounds about 1 s to 2 min), a 12-tick minimum gap between any two emissions, at most 4 emitter sounds counted as playing, 3 samples per tick, fixed radius. Animal voices have no visible animal yet, so they are deliberately sparse and never close to the camera; block-owned sounds carry the soundscape. Loudness follows the vanilla Ambient/Environment and Blocks sliders; there is no custom audio code, so sound-propagation mods such as Sound Physics Remastered see ordinary positioned mono sounds.
+- **Client config** `config/jonacraft_atmosphere.properties` (written with defaults on first start): `enabled`, `woodpecker_particles`, and `emitter.<songbird|owl|raven|woodpecker|leaf_rustle|leaf_fall|litter_scuttle|drip|trunk_creak|water_trickle>`, each `true`/`false`. Malformed input falls back to defaults. No GUI.
+- **Leaf-litter block sounds.** Events `block.leaf_litter.{step,break,place,hit,fall}` and a ready `SoundType` (`JonaCraftAtmosphere.LEAF_LITTER_SOUNDS`) for the owner of fallen-leaf blocks to adopt; Terra is not modified by this module.
+
+Sound event ids (namespace `jonacraft_atmosphere`, constants in `logic/AtmosphereIds`, registered in common code so servers and other modules can use them): `ambient.maple_wood.loop`, `ambient.maple_wood.mood`, `ambient.old_growth_redwood.loop`, `ambient.old_growth_redwood.mood`, `emitter.songbird`, `emitter.owl`, `emitter.raven`, `emitter.woodpecker`, `emitter.leaf_rustle`, `emitter.leaf_fall`, `emitter.litter_scuttle`, `emitter.drip`, `emitter.trunk_creak`, `emitter.water_trickle`, `block.leaf_litter.step|break|place|hit|fall`.
+
+**Planned step two:** real small animals from the Wildlife module (songbird, woodpecker, owl, raven) emit `emitter.songbird`, `emitter.woodpecker`, `emitter.owl` and `emitter.raven` themselves from their own position. When that exists, the four voice emitters here are switched off (they already have their own config switches) and only the block-owned sounds stay in this module.
+
+How the audio is made
+- 55 OGG Vorbis files, 44.1 kHz, about 2.1 MB. Wind beds, mood swells, leaf rustle, leaf fall, litter, drips, trunk creak, water trickle, leaf-litter crunches and a few spare variants are **synthesized** from noise and oscillators by a script kept outside the repository. Songbird phrases, owl, raven and woodpecker tapping are short cleaned excerpts of **public-domain (NPS, USFWS) or CC0 field recordings** from Wikimedia Commons. `atmosphere/SOUND_SOURCES.md` lists every file with source page, author, licence, excerpt and processing, and is packed into the jar.
+- Loops are generated exactly periodic over their length; the measured seam values are in `SOUND_SOURCES.md`.
+
+Limits and open points
+- Not recorded for this project and not auditioned: excerpts were chosen by signal analysis and spectrograms. A human must listen for faint background noise in the excerpts, for synthetic-sounding drips, creaks and trickle, and for the balance between bed, block sounds and voices.
+- Bird species are North American/European forest birds chosen for plausibility, not biogeographic accuracy; the owl is a barred owl.
+- Only an in-game start can show: whether the biome modification applies to Terra's biomes in every world preset, how often the samples actually hit leaves, logs, litter and water in Terra's forests (the rates are tuned on paper), audible ranges, loop streaming, subtitles, and the frame cost (expected negligible: about 20 block lookups per tick).
+- "Height above ground" is approximated by height above the camera and by counting logs below; trees on slopes may behave differently.
