@@ -4,6 +4,7 @@ import io.github.codingjona.jonacraft.building.logic.BuildingConfig;
 import io.github.codingjona.jonacraft.building.logic.FlushRules;
 import io.github.codingjona.jonacraft.building.logic.FlushRules.Family;
 import io.github.codingjona.jonacraft.building.logic.FlushRules.Verdict;
+import io.github.codingjona.jonacraft.building.logic.SeatCache;
 import io.github.codingjona.jonacraft.building.logic.SupportMath;
 import java.io.IOException;
 import java.io.StringReader;
@@ -232,6 +233,55 @@ public final class BuildingSelfTest {
         }
         Map<String, Object> lang = object(parse(RES.resolve("assets/jonacraft_building/lang/en_us.json")));
         check(lang.containsKey("block.jonacraft_building.covered_block"), "covered block name");
+        Map<String, Object> langDe = object(parse(RES.resolve("assets/jonacraft_building/lang/de_de.json")));
+        check(langDe.keySet().equals(lang.keySet()), "de_de and en_us have the same keys");
+        for (Map.Entry<String, Object> e : langDe.entrySet()) {
+            check(!((String) e.getValue()).isBlank() && !e.getValue().equals(lang.get(e.getKey())),
+                    "German text is translated: " + e.getKey());
+        }
+        // Blast / boss protection and unbreakable originals.
+        check(FlushRules.decide(false, false, false, true, true, false, false, false, false, false, 6.0)
+                == Verdict.OK, "stone resistance 6 ok");
+        check(FlushRules.decide(false, false, false, true, true, false, false, false, false, false, 0.5)
+                == Verdict.OK, "dirt-like ok");
+        check(FlushRules.decide(false, false, false, true, true, false, false, false, false, false, 1200)
+                == Verdict.TOO_BLAST_RESISTANT, "obsidian refused");
+        check(FlushRules.decide(false, false, false, true, true, false, false, false, false, false, 9)
+                == Verdict.TOO_BLAST_RESISTANT, "end stone refused");
+        check(FlushRules.decide(false, false, false, true, true, false, false, false, false, false, Double.NaN)
+                == Verdict.TOO_BLAST_RESISTANT, "NaN resistance refused");
+        check(FlushRules.decide(false, false, false, true, true, false, false, false, false, true, 1)
+                == Verdict.BOSS_IMMUNE, "dragon/wither immune refused");
+        check(FlushRules.decide(false, false, false, true, true, false, false, false, true, false, 3_600_000)
+                == Verdict.UNBREAKABLE, "unbreakable refused");
+        // Seat cache: key logic, hits, bound, clear.
+        check(SeatCache.cacheable(false, false), "plain support cacheable");
+        check(!SeatCache.cacheable(true, false), "block-entity support not cacheable");
+        check(!SeatCache.cacheable(false, true), "offset-function support not cacheable");
+        SeatCache<Object> cache = new SeatCache<>(4);
+        Object lantern = new Object();
+        Object slab = new Object();
+        Object carpet = new Object();
+        int[] calls = {0};
+        java.util.function.ToDoubleBiFunction<Object, Object> analyse = (o, s2) -> {
+            calls[0]++;
+            return s2 == slab ? -0.5 : -15 / 16.0;
+        };
+        check(cache.get(lantern, slab, analyse) == -0.5 && calls[0] == 1, "first lookup analyses");
+        for (int i = 0; i < 1000; i++) {
+            check(cache.get(lantern, slab, analyse) == -0.5, "cached value");
+        }
+        check(calls[0] == 1 && cache.computations() == 1, "1000 repeated lookups do not analyse again");
+        check(Double.isNaN(cache.lookup(lantern, carpet)), "miss is NaN");
+        check(cache.get(lantern, carpet, analyse) == -15 / 16.0 && calls[0] == 2, "other support analysed once");
+        check(Double.isNaN(cache.lookup(carpet, slab)), "pair order matters");
+        for (int i = 0; i < 10; i++) {
+            cache.get(new Object(), slab, analyse);
+        }
+        check(cache.size() <= 4, "cache stays bounded: " + cache.size());
+        cache.clear();
+        check(cache.size() == 0 && Double.isNaN(cache.lookup(lantern, slab)), "clear empties the cache");
+        check(cache.get(lantern, slab, analyse) == -0.5, "recomputed after clear");
         Map<String, Object> entry = object(object(parse(RES.resolve("fabric.mod.json"))).get("entrypoints"));
         check(list(entry.get("client")).equals(
                 List.of("io.github.codingjona.jonacraft.building.client.JonaCraftBuildingClient")), "client entry");

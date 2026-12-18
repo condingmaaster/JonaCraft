@@ -21,7 +21,9 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.TagKey;
+import io.github.codingjona.jonacraft.building.LowSupport;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
@@ -69,7 +71,9 @@ public final class FlushFloor {
         BlockState s = level.getBlockState(pos);
         return FlushRules.decide(s.isAir(), s.is(COVERED_BLOCK), s.hasBlockEntity(),
                 s.isCollisionShapeFullBlock(level, pos), s.canOcclude() && s.isSolidRender(level, pos),
-                s.is(NEVER_COVER), s.getBlock() instanceof FallingBlock, s.isRandomlyTicking());
+                s.is(NEVER_COVER), s.getBlock() instanceof FallingBlock, s.isRandomlyTicking(),
+                s.getDestroySpeed(level, pos) < 0, s.is(BlockTags.DRAGON_IMMUNE) || s.is(BlockTags.WITHER_IMMUNE),
+                s.getBlock().getExplosionResistance());
     }
 
     /** Result of a cover attempt; {@code verdict} explains an ineligible target. */
@@ -182,6 +186,46 @@ public final class FlushFloor {
                                             ctx.getSource().sendFailure(Component.literal(msg));
                                             return 0;
                                         }))))
+                .then(Commands.literal("info")
+                        .then(Commands.argument("pos", BlockPosArgument.blockPos())
+                                .executes(ctx -> {
+                                    BlockPos pos = BlockPosArgument.getLoadedBlockPos(ctx, "pos");
+                                    Level level = ctx.getSource().getLevel();
+                                    BlockState s = level.getBlockState(pos);
+                                    String stored = level.getBlockEntity(pos) instanceof CoveredBlockEntity be
+                                            ? " original=" + BuiltInRegistries.BLOCK.getKey(be.original().getBlock())
+                                                    + " covering=" + BuiltInRegistries.BLOCK.getKey(
+                                                            be.covering().getBlock())
+                                            : "";
+                                    String msg = "[jonacraft_building] info " + pos.toShortString() + " "
+                                            + BuiltInRegistries.BLOCK.getKey(s.getBlock()) + stored
+                                            + " eligibility=" + eligibility(level, pos)
+                                            + " zombieSpawnOnTop=" + s.isValidSpawn(level, pos, EntityType.ZOMBIE)
+                                            + " blastResistance=" + s.getBlock().getExplosionResistance();
+                                    ctx.getSource().sendSuccess(() -> Component.literal(msg), false);
+                                    return 1;
+                                })))
+                .then(Commands.literal("seat")
+                        .then(Commands.argument("pos", BlockPosArgument.blockPos())
+                                .executes(ctx -> {
+                                    BlockPos pos = BlockPosArgument.getLoadedBlockPos(ctx, "pos");
+                                    Level level = ctx.getSource().getLevel();
+                                    BlockState s = level.getBlockState(pos);
+                                    long before = LowSupport.analyses();
+                                    double first = LowSupport.seatOffset(s, level, pos);
+                                    long mid = LowSupport.analyses();
+                                    double again = 0;
+                                    for (int i = 0; i < 1000; i++) {
+                                        again = LowSupport.seatOffset(s, level, pos);
+                                    }
+                                    long after = LowSupport.analyses();
+                                    String msg = "[jonacraft_building] seat " + pos.toShortString() + " "
+                                            + BuiltInRegistries.BLOCK.getKey(s.getBlock()) + " offset=" + first
+                                            + " analyses(first)=" + (mid - before) + " analyses(next 1000)="
+                                            + (after - mid) + " repeat=" + again;
+                                    ctx.getSource().sendSuccess(() -> Component.literal(msg), false);
+                                    return 1;
+                                })))
                 .then(Commands.literal("uncover")
                         .then(Commands.argument("pos", BlockPosArgument.blockPos())
                                 .executes(ctx -> {
