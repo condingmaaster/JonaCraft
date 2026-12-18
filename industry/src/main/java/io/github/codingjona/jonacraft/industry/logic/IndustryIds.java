@@ -16,7 +16,12 @@ public final class IndustryIds {
     /** Blocks whose model is split into a static part and a "_rotor" model turned by the renderer. */
     public static final List<String> ROTOR_BLOCKS = List.of(HAND_MILL, SHAFT);
     /** Paths registered as plain items. */
-    public static final List<String> ITEMS = List.of(IRON_CONCENTRATE);
+    public static final String COPPER_CONCENTRATE = "copper_concentrate";
+    public static final String GOLD_CONCENTRATE = "gold_concentrate";
+    public static final String FLOUR = "flour";
+    /** Recipe type and serializer id of milling recipes. */
+    public static final String MILLING = "milling";
+    public static final List<String> ITEMS = List.of(IRON_CONCENTRATE, COPPER_CONCENTRATE, GOLD_CONCENTRATE, FLOUR);
 
     public static String id(String path) { return MOD_ID + ":" + path; }
 

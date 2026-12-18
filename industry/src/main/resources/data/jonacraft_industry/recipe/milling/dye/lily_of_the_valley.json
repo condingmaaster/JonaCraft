@@ -1,0 +1,11 @@
+{
+  "type": "jonacraft_industry:milling",
+  "ingredient": {
+    "item": "minecraft:lily_of_the_valley"
+  },
+  "result": {
+    "id": "minecraft:white_dye",
+    "count": 2
+  },
+  "work": 15
+}

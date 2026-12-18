@@ -14,5 +14,10 @@
   "gui.jonacraft_industry.hand_mill.crank_hint": "Click to turn the mill",
   "block.jonacraft_industry.shaft": "Shaft",
   "tooltip.jonacraft_industry.shaft": "Passes rotation along its axis; place shafts end to end",
-  "tooltip.jonacraft_industry.hand_mill.shaft": "A shaft on the left or right side turns the mill for you"
+  "tooltip.jonacraft_industry.hand_mill.shaft": "A shaft on the left or right side turns the mill for you",
+  "item.jonacraft_industry.copper_concentrate": "Copper Concentrate",
+  "item.jonacraft_industry.gold_concentrate": "Gold Concentrate",
+  "item.jonacraft_industry.flour": "Flour",
+  "tooltip.jonacraft_industry.hand_mill.sides": "Hoppers: top and sides fill it, the bottom empties it",
+  "gui.jonacraft_industry.hand_mill.power": "Shaft power: %s, grinding at %sx speed"
 }

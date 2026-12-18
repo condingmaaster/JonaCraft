@@ -1,0 +1,11 @@
+{
+  "type": "jonacraft_industry:milling",
+  "ingredient": {
+    "item": "minecraft:rose_bush"
+  },
+  "result": {
+    "id": "minecraft:red_dye",
+    "count": 3
+  },
+  "work": 15
+}

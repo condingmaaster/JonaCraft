@@ -8,12 +8,25 @@ import java.util.function.Predicate;
  * Authoritative state of one hand mill. Pure integer arithmetic, no Minecraft types, single-threaded:
  * the owning block entity calls it only on the server thread.
  *
+ * <p>Slots: one input, one output and one by-product ("extra") slot. A by-product is a bonus that a
+ * recipe adds with a fixed chance; the roll is a pure function of the seed and the number of rolls made
+ * so far, so a mill with the same seed and the same history always produces the same items.
+ *
+ * <p>Conservation: every completed operation removes exactly one input item and adds exactly the
+ * recipe's output batch; by-products are only ever added by a roll; nothing else creates or deletes
+ * items. Work pauses while the output batch or a possible by-product batch would not fit.
+ *
  * <p>Invariants: counts are within 0..{@link #MAX_STACK}; an empty slot has id "" and count 0;
  * rotation is within 0..{@link #MAX_ROTATION}; progress is below the active recipe's work and is 0
  * without a processable input. One input item is consumed in the same step that inserts its output batch.
  */
 public final class MillState {
-    public static final int SCHEMA_VERSION = 1;
+    /** 1: input, output, rotation, progress. 2: adds the by-product slot, seed and roll counter. */
+    public static final int SCHEMA_VERSION = 2;
+    /** Most work steps one game tick may perform when a shaft delivers enough power. */
+    public static final int MAX_SPEED = 4;
+    /** Largest work a recipe may ask for. */
+    public static final int MAX_WORK = 100_000;
     public static final int MAX_STACK = 64;
     /** Upper bound of stored rotation, in work units (one unit is spent per working tick). */
     public static final int MAX_ROTATION = 60;
@@ -32,6 +45,10 @@ public final class MillState {
     private int inputCount;
     private String outputId = "";
     private int outputCount;
+    private String extraId = "";
+    private int extraCount;
+    private int seed;
+    private int rolls;
     private int rotation;
     private int progress;
 
@@ -39,7 +56,29 @@ public final class MillState {
     public int inputCount() { return inputCount; }
     public String outputId() { return outputId; }
     public int outputCount() { return outputCount; }
+    public String extraId() { return extraId; }
+    public int extraCount() { return extraCount; }
+    public int seed() { return seed; }
+    public int rolls() { return rolls; }
     public int rotation() { return rotation; }
+
+    /** Sets the seed of the by-product rolls; the block entity derives it from its position once. */
+    public void setSeed(int newSeed) { seed = newSeed; }
+
+    /** Work steps per tick for a delivered power: one per full rotation unit, between 1 and {@link #MAX_SPEED}. */
+    public static int speedFor(int power) {
+        return Math.max(1, Math.min(MAX_SPEED, power / RotationIntake.POWER_PER_ROTATION));
+    }
+
+    /** Roll number {@code index} of a seed, within 0..999. Pure; the same arguments give the same roll. */
+    public static int roll(int seed, int index) {
+        long z = ((long) seed << 32) ^ (index & 0xFFFFFFFFL);
+        z += 0x9E3779B97F4A7C15L;
+        z = (z ^ (z >>> 30)) * 0xBF58476D1CE4E5B9L;
+        z = (z ^ (z >>> 27)) * 0x94D049BB133111EBL;
+        z ^= z >>> 31;
+        return (int) Math.floorMod(z, 1000L);
+    }
     public int progress() { return progress; }
 
     /** Lower-case namespaced id such as {@code minecraft:raw_iron}; bounded length. */
@@ -93,8 +132,13 @@ public final class MillState {
         if (inputCount <= 0) return false;
         MillRecipes.Recipe recipe = recipes.find(inputId).orElse(null);
         if (recipe == null) return false;
-        if (outputCount == 0) return true;
-        return outputId.equals(recipe.output()) && outputCount + recipe.outputCount() <= MAX_STACK;
+        if (outputCount > 0
+                && !(outputId.equals(recipe.output()) && outputCount + recipe.outputCount() <= MAX_STACK)) {
+            return false;
+        }
+        // A by-product may or may not appear; the mill only starts when it would fit.
+        return !recipe.hasExtra() || extraCount == 0
+                || (extraId.equals(recipe.extra()) && extraCount + recipe.extraCount() <= MAX_STACK);
     }
 
     /**
@@ -118,9 +162,62 @@ public final class MillState {
             if (inputCount == 0) inputId = "";
             outputId = recipe.output();
             outputCount += recipe.outputCount();
+            if (recipe.hasExtra()) {
+                int rolled = roll(seed, rolls);
+                rolls = (rolls + 1) & Integer.MAX_VALUE;
+                if (rolled < recipe.extraPermille()) {
+                    extraId = recipe.extra();
+                    extraCount += recipe.extraCount();
+                }
+            }
             progress = 0;
         }
         return true;
+    }
+
+    /**
+     * One game tick at a given speed: the first step is a normal {@link #tick}; further steps are taken
+     * only while rotation is left and work can be done, so a faster mill never idles away rotation faster.
+     */
+    public boolean advance(MillRecipes recipes, int speed) {
+        boolean changed = tick(recipes);
+        for (int step = 1; step < Math.min(speed, MAX_SPEED) && rotation > 0 && canWork(recipes); step++) {
+            changed |= tick(recipes);
+        }
+        return changed;
+    }
+
+    /** Removes and returns up to {@code max} items of the by-product stack. */
+    public Stack takeExtra(int max) {
+        int taken = Math.min(Math.max(0, max), extraCount);
+        if (taken <= 0) return Stack.EMPTY;
+        Stack stack = new Stack(extraId, taken);
+        extraCount -= taken;
+        if (extraCount == 0) extraId = "";
+        return stack;
+    }
+
+    /**
+     * Puts items back into the output ({@code extra} false) or by-product slot, for a caller that took
+     * them and could not place them elsewhere (a hopper whose target was full, an aborted transfer).
+     * Accepts only into an empty slot or onto the same item, up to the stack limit. Returns the count
+     * accepted; the caller keeps the rest.
+     */
+    public int giveBack(boolean extra, String id, int count) {
+        if (count <= 0 || !isValidId(id)) return 0;
+        int held = extra ? extraCount : outputCount;
+        String heldId = extra ? extraId : outputId;
+        if (held > 0 && !heldId.equals(id)) return 0;
+        int accepted = Math.min(count, MAX_STACK - held);
+        if (accepted <= 0) return 0;
+        if (extra) {
+            extraId = id;
+            extraCount += accepted;
+        } else {
+            outputId = id;
+            outputCount += accepted;
+        }
+        return accepted;
     }
 
     /** Removes and returns the whole output stack. */
@@ -169,13 +266,19 @@ public final class MillState {
         map.put("inputCount", inputCount);
         map.put("outputId", outputId);
         map.put("outputCount", outputCount);
+        map.put("extraId", extraId);
+        map.put("extraCount", extraCount);
+        map.put("seed", seed);
+        map.put("rolls", rolls);
         map.put("rotation", rotation);
         map.put("progress", progress);
         return map;
     }
 
     /**
-     * Rebuilds a state from untrusted persisted data. Anything invalid is reduced to a safe value and never
+     * Rebuilds a state from untrusted persisted data of any schema version. Schema 1 data simply lacks the
+     * by-product slot, the seed and the roll counter; they start empty (the block entity then assigns a
+     * seed) and everything else is taken over unchanged, so older mills keep their contents. Anything invalid is reduced to a safe value and never
      * increased: negative, NaN or non-numeric counts become 0, counts above the stack limit are clamped,
      * malformed ids or ids rejected by {@code knownItem} empty the slot, rotation and progress are clamped.
      */
@@ -194,13 +297,42 @@ public final class MillState {
             state.outputId = out;
             state.outputCount = outCount;
         }
+        String extra = string(data.get("extraId"));
+        int extraCount = clamp(data.get("extraCount"), MAX_STACK);
+        if (extraCount > 0 && isValidId(extra) && knownItem.test(extra)) {
+            state.extraId = extra;
+            state.extraCount = extraCount;
+        }
+        state.seed = whole(data.get("seed"));
+        state.rolls = whole(data.get("rolls")) & Integer.MAX_VALUE;
         state.rotation = clamp(data.get("rotation"), MAX_ROTATION);
-        MillRecipes.Recipe recipe = state.inputCount > 0 ? recipes.find(state.inputId).orElse(null) : null;
-        state.progress = recipe == null ? 0 : clamp(data.get("progress"), recipe.workRequired() - 1);
+        if (recipes == null) {
+            // Recipes not known yet: keep the progress within what any recipe allows; settle() finishes the job.
+            state.progress = state.inputCount > 0 ? clamp(data.get("progress"), MAX_WORK - 1) : 0;
+        } else {
+            MillRecipes.Recipe recipe = state.inputCount > 0 ? recipes.find(state.inputId).orElse(null) : null;
+            state.progress = recipe == null ? 0 : clamp(data.get("progress"), recipe.workRequired() - 1);
+        }
         return state;
     }
 
+    /**
+     * Re-applies the progress bound against a recipe table, for a state that was loaded before the table
+     * was known or whose table changed (datapack reload). Never raises anything.
+     */
+    public void settle(MillRecipes recipes) {
+        MillRecipes.Recipe recipe = inputCount > 0 ? recipes.find(inputId).orElse(null) : null;
+        progress = recipe == null ? 0 : Math.min(progress, recipe.workRequired() - 1);
+    }
+
     private static String string(Object value) { return value instanceof String s ? s : ""; }
+
+    /** Any finite number as an int (saturating); everything else is 0. */
+    private static int whole(Object value) {
+        if (!(value instanceof Number number)) return 0;
+        double d = number.doubleValue();
+        return Double.isNaN(d) ? 0 : (int) d;
+    }
 
     private static int clamp(Object value, int max) {
         if (!(value instanceof Number number)) return 0;

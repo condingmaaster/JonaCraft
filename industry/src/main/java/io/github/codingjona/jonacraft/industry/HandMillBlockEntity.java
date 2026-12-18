@@ -2,10 +2,12 @@ package io.github.codingjona.jonacraft.industry;
 
 import io.github.codingjona.jonacraft.core.JonaCraftCore;
 import io.github.codingjona.jonacraft.industry.logic.MillMotion;
+import io.github.codingjona.jonacraft.industry.logic.MillRecipes;
 import io.github.codingjona.jonacraft.industry.logic.MillSlots;
 import io.github.codingjona.jonacraft.industry.logic.MillState;
 import io.github.codingjona.jonacraft.industry.logic.RotationIntake;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
@@ -21,6 +23,7 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.Container;
 import net.minecraft.world.Containers;
 import net.minecraft.world.MenuProvider;
+import net.minecraft.world.WorldlyContainer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -37,26 +40,38 @@ import java.util.Map;
 
 /**
  * Server-authoritative holder of one {@link MillState}. All mutation happens on the server thread.
- * The menu sees the two stacks through {@link MillContainer}, a view that stores nothing itself.
+ *
+ * <p>Items: the state stores ids and counts only. The block entity is a {@link WorldlyContainer} whose
+ * slots are a <em>view</em> of the state that stores nothing itself, so the menu, vanilla hoppers and
+ * Fabric's {@code ItemStorage.SIDED} (whose fallback wraps any container block entity) all go through the
+ * same validated operations. Faces: the bottom gives out the output and by-product slots; every other
+ * face takes millable items into the input slot.
+ *
+ * <p>Power: cranking and shafts fill the same bounded rotation store. A shaft that delivers more than one
+ * rotation unit per tick makes the mill take several work steps per tick, up to {@link MillState#MAX_SPEED}.
  *
  * <p>Clients receive the saved values through the block entity update packet, but only when the motion
- * changes meaningfully: a crank, work starting or stopping, the stored rotation running out, or an external
- * data change. In between, the client predicts the rotor with {@link MillMotion}; nothing is sent per tick.
+ * changes meaningfully: a crank, work starting or stopping, the stored rotation running out, a shaft
+ * starting or stopping, or an external data change. In between, the client predicts the rotor with
+ * {@link MillMotion}; nothing is sent per tick.
  */
-public final class HandMillBlockEntity extends BlockEntity implements MenuProvider, RotationReceiver {
-    private static final String[] STRING_KEYS = {"inputId", "outputId"};
-    private static final String[] NUMBER_KEYS = {"schema", "inputCount", "outputCount", "rotation", "progress"};
+public final class HandMillBlockEntity extends BlockEntity implements MenuProvider, RotationReceiver, WorldlyContainer {
+    private static final String[] STRING_KEYS = {"inputId", "outputId", "extraId"};
+    private static final String[] NUMBER_KEYS = {"schema", "inputCount", "outputCount", "extraCount", "seed", "rolls",
+            "rotation", "progress"};
     /** Derived, synced flag: the next tick with rotation will do work. Written for the client; the server recomputes it. */
     private static final String WORKING_KEY = "Working";
     /** Synced flag: a shaft is delivering rotation, so the client must not predict a run-out. */
     private static final String DRIVEN_KEY = "Driven";
     /** Shortest pause between two grinding sounds of one mill, in ticks. */
     private static final int GRIND_SOUND_INTERVAL = 30;
+    private static final int[] INPUT_SLOTS = {MillSlots.INPUT};
+    private static final int[] OUTPUT_SLOTS = {MillSlots.OUTPUT, MillSlots.EXTRA};
 
     private MillState state = new MillState();
     /** Client-side prediction of the rotor; advanced by the renderer only, never on the server. */
     private final MillMotion motion = new MillMotion();
-    /** Last values sent to clients: rotation is stored / the next tick will do work. */
+    /** Last values sent to clients: the rotor turns / the next tick will do work / a shaft delivers. */
     private boolean turning;
     private boolean working;
     private boolean driven;
@@ -66,34 +81,52 @@ public final class HandMillBlockEntity extends BlockEntity implements MenuProvid
     private long lastGrindSound = Long.MIN_VALUE / 2;
     private final MillContainer container = new MillContainer();
     private final ContainerData menuData = new ContainerData() {
-        @Override public int get(int index) { return MillSlots.data(state, index, JonaCraftIndustry.MILL_RECIPES); }
+        @Override public int get(int index) {
+            if (index == MillSlots.DATA_POWER) return intake.lastRate();
+            if (index == MillSlots.DATA_SPEED) return intake.lastRate() > 0 ? MillState.speedFor(intake.lastRate()) : 0;
+            return MillSlots.data(state, index, recipes());
+        }
         @Override public void set(int index, int value) { /* read-only: nothing may write mill values */ }
         @Override public int getCount() { return MillSlots.DATA_COUNT; }
     };
 
     public HandMillBlockEntity(BlockPos pos, BlockState blockState) {
         super(JonaCraftIndustry.HAND_MILL_ENTITY, pos, blockState);
+        state.setSeed(seedFor(pos));
+    }
+
+    /** By-product rolls are seeded by the position, so they are reproducible but differ from mill to mill. */
+    private static int seedFor(BlockPos pos) {
+        int seed = Long.hashCode(pos.asLong() * 0x9E3779B97F4A7C15L);
+        return seed == 0 ? 1 : seed;
+    }
+
+    /** The world's milling recipes; the built-in table before the block entity is in a world. */
+    private MillRecipes recipes() {
+        return level == null ? JonaCraftIndustry.MILL_RECIPES : JonaCraftIndustry.MILLING.table(level);
     }
 
     public static void serverTick(Level level, BlockPos pos, BlockState blockState, HandMillBlockEntity mill) {
-        // O(1) per tick; returns immediately while no rotation is stored.
+        // O(1) per tick; returns immediately while nothing is stored and nothing arrives.
         boolean worked = mill.working;
         long gameTime = level.getGameTime();
         int delivered = mill.intake.draw(gameTime);
-        boolean drivenNow = mill.intake.lastRate() > 0;
+        int power = mill.intake.lastRate();
+        boolean drivenNow = power > 0;
+        if (delivered == 0 && !drivenNow && !mill.turning && !mill.working && !mill.driven && mill.state.rotation() <= 0) {
+            return;
+        }
+        MillRecipes recipes = mill.recipes();
         boolean changed = delivered > 0 && mill.state.addRotation(delivered) > 0;
-        if (mill.state.tick(JonaCraftIndustry.MILL_RECIPES)) {
-            mill.setChanged();
+        if (mill.state.advance(recipes, drivenNow ? MillState.speedFor(power) : 1)) {
+            changed = true;
             // A quiet grind while work progresses, rate-limited and never right after a crank sound.
             if (worked && gameTime - mill.lastGrindSound >= GRIND_SOUND_INTERVAL) {
                 mill.lastGrindSound = gameTime;
                 level.playSound(null, pos, SoundEvents.GRINDSTONE_USE, SoundSource.BLOCKS, 0.2f, 0.55f);
             }
-        } else if (changed) {
-            mill.setChanged();
-        } else if (!mill.turning && !mill.working && !mill.driven && !drivenNow) {
-            return;
         }
+        if (changed) mill.markDirty();
         mill.driven = drivenNow;
         mill.syncMotion(false);
     }
@@ -101,7 +134,7 @@ public final class HandMillBlockEntity extends BlockEntity implements MenuProvid
     /** Sends the block entity to clients when the motion flags changed, or always when {@code force} is set. */
     private void syncMotion(boolean force) {
         boolean nowTurning = state.rotation() > 0 || driven;
-        boolean nowWorking = nowTurning && state.canWork(JonaCraftIndustry.MILL_RECIPES);
+        boolean nowWorking = nowTurning && state.canWork(recipes());
         if (!force && nowTurning == turning && nowWorking == working && driven == sentDriven) return;
         sentDriven = driven;
         turning = nowTurning;
@@ -125,17 +158,23 @@ public final class HandMillBlockEntity extends BlockEntity implements MenuProvid
     }
 
     /** Only plain stacks (no custom components) of items with a recipe: the mill stores ids and counts only. */
-    public static boolean isMillable(ItemStack stack) {
+    public static boolean isMillable(Level level, ItemStack stack) {
         return !stack.isEmpty() && stack.getComponentsPatch().isEmpty()
-                && JonaCraftIndustry.MILL_RECIPES.find(idOf(stack.getItem())).isPresent();
+                && JonaCraftIndustry.MILLING.table(level).find(idOf(stack.getItem())).isPresent();
+    }
+
+    private boolean accepts(ItemStack stack) {
+        return !stack.isEmpty() && stack.getComponentsPatch().isEmpty()
+                && recipes().find(idOf(stack.getItem())).isPresent();
     }
 
     void insertFrom(Player player, ItemStack held) {
-        if (!isMillable(held)) return;
-        int accepted = state.insert(idOf(held.getItem()), held.getCount(), JonaCraftIndustry.MILL_RECIPES);
+        if (!accepts(held)) return;
+        container.reconcileAll();
+        int accepted = state.insert(idOf(held.getItem()), held.getCount(), recipes());
         if (accepted > 0) {
             held.shrink(accepted);
-            setChanged();
+            markDirty();
             player.displayClientMessage(status(), true);
         } else {
             player.displayClientMessage(Component.translatable("message.jonacraft_industry.hand_mill.input_blocked"), true);
@@ -152,7 +191,7 @@ public final class HandMillBlockEntity extends BlockEntity implements MenuProvid
     /** One crank interaction, from the block or from the screen's crank button. */
     void crank() {
         if (state.crank()) {
-            setChanged();
+            markDirty();
             if (level != null) {
                 level.playSound(null, worldPosition, SoundEvents.GRINDSTONE_USE, SoundSource.BLOCKS, 0.4f, 0.8f);
                 lastGrindSound = level.getGameTime();
@@ -166,16 +205,18 @@ public final class HandMillBlockEntity extends BlockEntity implements MenuProvid
     }
 
     @Override public AbstractContainerMenu createMenu(int containerId, Inventory inventory, Player player) {
-        return new HandMillMenu(containerId, inventory, container, menuData, this::crank);
+        return new HandMillMenu(containerId, inventory, this, menuData, this::crank);
     }
 
-    /** Drops both slots exactly once; the state is emptied before the block entity is removed. */
+    /** Drops all slots exactly once; the state is emptied before the block entity is removed. */
     void dropContents() {
         if (level == null || level.isClientSide) return;
+        container.reconcileAll();
         container.forget();
         drop(state.takeOutput());
+        drop(state.takeExtra(MillState.MAX_STACK));
         drop(state.takeInput());
-        setChanged();
+        markDirty();
     }
 
     private void drop(MillState.Stack taken) {
@@ -192,7 +233,7 @@ public final class HandMillBlockEntity extends BlockEntity implements MenuProvid
 
     private MutableComponent status() {
         return Component.translatable("message.jonacraft_industry.hand_mill.status",
-                state.inputCount(), state.outputCount(), state.progressPercent(JonaCraftIndustry.MILL_RECIPES),
+                state.inputCount(), state.outputCount(), state.progressPercent(recipes()),
                 state.rotation(), MillState.MAX_ROTATION);
     }
 
@@ -212,8 +253,27 @@ public final class HandMillBlockEntity extends BlockEntity implements MenuProvid
         return item == null ? ItemStack.EMPTY : new ItemStack(item, stack.count());
     }
 
+    /** Marks the chunk as changed without touching the container view. */
+    private void markDirty() { super.setChanged(); }
+
+    /**
+     * Also the container's "contents changed" notification: callers that edited a handed-out stack in place
+     * (hoppers, transfer API) announce it here, so the edits are applied to the state first.
+     */
+    @Override public void setChanged() {
+        container.reconcileAll();
+        super.setChanged();
+    }
+
+    @Override public void setLevel(Level newLevel) {
+        super.setLevel(newLevel);
+        // Loading happens before the world (and its recipes) is known; finish the sanitizing now.
+        state.settle(recipes());
+    }
+
     @Override protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.saveAdditional(tag, registries);
+        container.reconcileAll();
         CompoundTag mill = new CompoundTag();
         for (Map.Entry<String, Object> entry : state.save().entrySet()) {
             if (entry.getValue() instanceof String text) mill.putString(entry.getKey(), text);
@@ -236,35 +296,69 @@ public final class HandMillBlockEntity extends BlockEntity implements MenuProvid
                 if (mill.contains(key, Tag.TAG_ANY_NUMERIC)) data.put(key, mill.getDouble(key));
             }
         }
-        // Sanitizes ranges and drops ids that are malformed or no longer registered.
-        state = MillState.load(data, JonaCraftIndustry.MILL_RECIPES, id -> itemOf(id) != null);
+        // Sanitizes ranges and drops ids that are malformed or no longer registered. Data of schema 1
+        // (no by-product slot, no seed) loads unchanged; the missing seed is derived from the position.
+        // Without a world the recipes are unknown: progress is then only bounded here and settled in setLevel.
+        state = MillState.load(data, level == null ? null : recipes(), id -> itemOf(id) != null);
+        if (state.seed() == 0) state.setSeed(seedFor(worldPosition));
         container.forget();
-        // The flag is trusted only as far as it is possible; the server corrects it on its next tick.
         boolean wasDriven = tag.getBoolean(DRIVEN_KEY);
+        // The flags are trusted only as far as they are possible; the server corrects them on its next tick.
         turning = state.rotation() > 0 || wasDriven;
         working = turning && tag.getBoolean(WORKING_KEY);
-        // Only the client believes the flag; the server finds out from its leases on the next tick.
         motion.setDriven(level != null && level.isClientSide && wasDriven);
         if (level != null && level.isClientSide) motion.syncAt(level.getGameTime(), state.rotation(), working);
         else motion.sync(state.rotation(), working);
     }
 
+    // ------------------------------------------------------------------ container (menu, hoppers, transfer API)
+
+    @Override public int[] getSlotsForFace(Direction side) { return side == Direction.DOWN ? OUTPUT_SLOTS : INPUT_SLOTS; }
+
+    @Override public boolean canPlaceItemThroughFace(int slot, ItemStack stack, Direction side) {
+        return MillSlots.canInsert(slot, side == Direction.DOWN) && accepts(stack);
+    }
+
+    @Override public boolean canTakeItemThroughFace(int slot, ItemStack stack, Direction side) {
+        return MillSlots.canExtract(slot, side == Direction.DOWN);
+    }
+
+    @Override public int getContainerSize() { return container.getContainerSize(); }
+    @Override public boolean isEmpty() { return container.isEmpty(); }
+    @Override public ItemStack getItem(int slot) { return container.getItem(slot); }
+    @Override public ItemStack removeItem(int slot, int amount) { return container.removeItem(slot, amount); }
+    @Override public ItemStack removeItemNoUpdate(int slot) { return container.removeItemNoUpdate(slot); }
+    @Override public void setItem(int slot, ItemStack stack) { container.setItem(slot, stack); }
+    @Override public int getMaxStackSize() { return MillState.MAX_STACK; }
+    @Override public boolean stillValid(Player player) { return Container.stillValidBlockEntity(this, player); }
+    @Override public boolean canPlaceItem(int slot, ItemStack stack) { return slot == MillSlots.INPUT && accepts(stack); }
+    /** Deliberately keeps the contents: this view never deletes items; breaking the block drops them. */
+    @Override public void clearContent() { }
+
     /**
-     * Container view of the mill for the menu. It owns no items: every read builds a stack from
-     * {@link MillState} and every write is converted by {@link MillSlots} into a validated state change.
+     * The slot view. It owns no items: every read builds a stack from {@link MillState} and every write is
+     * converted by {@link MillSlots} into a validated state change.
      *
-     * <p>Vanilla menu code either calls {@code setItem}/{@code removeItem} or edits the stack returned by
+     * <p>Vanilla code either calls {@code setItem}/{@code removeItem} or edits the stack returned by
      * {@code getItem} in place and then calls {@code setChanged}. For the second style the view remembers the
      * stack it handed out ({@code mirror}) and what that stack showed ({@code seen}); the difference is applied
-     * to the state at the next call. Items that cannot be stored are dropped at the block, never deleted.
+     * to the state at the next call. Like a vanilla container, {@code removeItem} splits from the handed-out
+     * stack, so a caller that puts a taken item back by restoring the count (a hopper whose target was full)
+     * is understood. Items that cannot be stored are dropped at the block, never deleted.
      */
-    private final class MillContainer implements Container {
+    private final class MillContainer {
         private final ItemStack[] mirror = new ItemStack[MillSlots.SIZE];
-        private final MillState.Stack[] seen = {MillState.Stack.EMPTY, MillState.Stack.EMPTY};
+        private final MillState.Stack[] seen = new MillState.Stack[MillSlots.SIZE];
+
+        MillContainer() { forget(); }
 
         /** Discards handed-out stacks without applying them; used when the state was replaced or emptied. */
         void forget() {
             for (int slot = 0; slot < MillSlots.SIZE; slot++) clear(slot);
+        }
+
+        void reconcileAll() {
+            for (int slot = 0; slot < MillSlots.SIZE; slot++) reconcile(slot);
         }
 
         private void clear(int slot) {
@@ -276,19 +370,33 @@ public final class HandMillBlockEntity extends BlockEntity implements MenuProvid
 
         /** Applies "the slot should now hold {@code wanted}" relative to what the caller last saw. */
         private void apply(int slot, ItemStack wanted) {
-            MillSlots.Result result = MillSlots.replace(state, slot, seen[slot], describe(wanted),
-                    wanted.getComponentsPatch().isEmpty(), JonaCraftIndustry.MILL_RECIPES);
+            MillState.Stack before = seen[slot];
+            MillState.Stack after = describe(wanted);
+            boolean plain = wanted.getComponentsPatch().isEmpty();
             clear(slot);
-            if (!result.rejected().isEmpty() && level != null && !level.isClientSide) {
+            int rejected;
+            int missing = 0;
+            boolean grows = !after.isEmpty() && (before.isEmpty() || before.id().equals(after.id()))
+                    && after.count() > before.count();
+            if (slot != MillSlots.INPUT && plain && grows) {
+                // Something taken from a take-only slot comes back.
+                int returned = after.count() - before.count();
+                rejected = returned - MillSlots.giveBack(state, slot, after.id(), returned);
+            } else {
+                MillSlots.Result result = MillSlots.replace(state, slot, before, after, plain, recipes());
+                rejected = result.rejected().count();
+                missing = result.missing();
+            }
+            if (rejected > 0 && level != null && !level.isClientSide) {
                 // The copy keeps the components of a refused stack.
                 Containers.dropItemStack(level, worldPosition.getX() + 0.5, worldPosition.getY() + 1.0,
-                        worldPosition.getZ() + 0.5, wanted.copyWithCount(result.rejected().count()));
+                        worldPosition.getZ() + 0.5, wanted.copyWithCount(rejected));
             }
-            if (result.missing() > 0) {
+            if (missing > 0) {
                 JonaCraftCore.LOGGER.warn("Hand mill at {} could not cover {} removed item(s) in slot {}",
-                        worldPosition, result.missing(), slot);
+                        worldPosition, missing, slot);
             }
-            HandMillBlockEntity.this.setChanged();
+            markDirty();
         }
 
         /** Applies an in-place edit of a handed-out stack, if there was one. */
@@ -302,11 +410,11 @@ public final class HandMillBlockEntity extends BlockEntity implements MenuProvid
             }
         }
 
-        @Override public int getContainerSize() { return MillSlots.SIZE; }
+        int getContainerSize() { return MillSlots.SIZE; }
 
-        @Override public boolean isEmpty() { return state.inputCount() <= 0 && state.outputCount() <= 0; }
+        boolean isEmpty() { return state.inputCount() <= 0 && state.outputCount() <= 0 && state.extraCount() <= 0; }
 
-        @Override public ItemStack getItem(int slot) {
+        ItemStack getItem(int slot) {
             if (!valid(slot)) return ItemStack.EMPTY;
             reconcile(slot);
             MillState.Stack now = MillSlots.view(state, slot);
@@ -317,39 +425,32 @@ public final class HandMillBlockEntity extends BlockEntity implements MenuProvid
             return mirror[slot];
         }
 
-        @Override public ItemStack removeItem(int slot, int amount) {
+        ItemStack removeItem(int slot, int amount) {
             if (!valid(slot) || amount <= 0) return ItemStack.EMPTY;
             reconcile(slot);
             MillState.Stack current = MillSlots.view(state, slot);
-            if (current.isEmpty() || itemOf(current.id()) == null) return ItemStack.EMPTY;
-            ItemStack removed = toItemStack(MillSlots.remove(state, slot, amount));
-            clear(slot);
-            HandMillBlockEntity.this.setChanged();
-            return removed;
+            Item item = current.isEmpty() ? null : itemOf(current.id());
+            if (item == null) return ItemStack.EMPTY;
+            MillState.Stack taken = MillSlots.remove(state, slot, amount);
+            // Keep the handed-out stack in step, exactly as a split from it would.
+            ItemStack handedOut = mirror[slot];
+            if (handedOut != null && handedOut.getCount() >= taken.count() && describe(handedOut).equals(current)) {
+                handedOut.shrink(taken.count());
+                seen[slot] = describe(handedOut);
+            } else {
+                clear(slot);
+            }
+            markDirty();
+            return new ItemStack(item, taken.count());
         }
 
-        @Override public ItemStack removeItemNoUpdate(int slot) { return removeItem(slot, MillState.MAX_STACK); }
+        ItemStack removeItemNoUpdate(int slot) { return removeItem(slot, MillState.MAX_STACK); }
 
-        @Override public void setItem(int slot, ItemStack stack) {
-            if (valid(slot)) apply(slot, stack);
+        void setItem(int slot, ItemStack stack) {
+            if (!valid(slot)) return;
+            // An in-place edit of the handed-out stack followed by setItem with that same stack is one change.
+            if (mirror[slot] != null && mirror[slot] != stack) reconcile(slot);
+            apply(slot, stack);
         }
-
-        @Override public int getMaxStackSize() { return MillState.MAX_STACK; }
-
-        @Override public void setChanged() {
-            for (int slot = 0; slot < MillSlots.SIZE; slot++) reconcile(slot);
-            HandMillBlockEntity.this.setChanged();
-        }
-
-        @Override public boolean stillValid(Player player) {
-            return Container.stillValidBlockEntity(HandMillBlockEntity.this, player);
-        }
-
-        @Override public boolean canPlaceItem(int slot, ItemStack stack) {
-            return slot == MillSlots.INPUT && isMillable(stack);
-        }
-
-        /** Deliberately keeps the contents: this view never deletes items; breaking the block drops them. */
-        @Override public void clearContent() { }
     }
 }

@@ -103,7 +103,7 @@ public final class HandMillBlock extends BaseEntityBlock implements RotationPart
                                                         Player player, InteractionHand hand, BlockHitResult hit) {
         if (stack.isEmpty()) return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
         if (!level.isClientSide && level.getBlockEntity(pos) instanceof HandMillBlockEntity mill) {
-            if (HandMillBlockEntity.isMillable(stack)) mill.insertFrom(player, stack);
+            if (HandMillBlockEntity.isMillable(level, stack)) mill.insertFrom(player, stack);
             else player.openMenu(mill);
         }
         return ItemInteractionResult.sidedSuccess(level.isClientSide);
@@ -123,6 +123,8 @@ public final class HandMillBlock extends BaseEntityBlock implements RotationPart
                                           TooltipFlag flag) {
         tooltip.add(Component.translatable("tooltip.jonacraft_industry.hand_mill.crank").withStyle(ChatFormatting.GRAY));
         tooltip.add(Component.translatable("tooltip.jonacraft_industry.hand_mill.open").withStyle(ChatFormatting.GRAY));
+        tooltip.add(Component.translatable("tooltip.jonacraft_industry.hand_mill.shaft").withStyle(ChatFormatting.GRAY));
+        tooltip.add(Component.translatable("tooltip.jonacraft_industry.hand_mill.sides").withStyle(ChatFormatting.GRAY));
     }
 
     @Override protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean moved) {
