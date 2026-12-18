@@ -1,0 +1,457 @@
+{
+  "parent": "minecraft:block/block",
+  "ambientocclusion": false,
+  "textures": {
+    "particle": "jonacraft_industry:block/hand_mill_stone_side",
+    "stone_top": "jonacraft_industry:block/hand_mill_stone_top",
+    "stone_side": "jonacraft_industry:block/hand_mill_stone_side",
+    "wood": "jonacraft_industry:block/hand_mill_wood",
+    "metal": "jonacraft_industry:block/hand_mill_metal"
+  },
+  "elements": [
+    {
+      "name": "runner_core",
+      "from": [
+        5,
+        7,
+        3
+      ],
+      "to": [
+        11,
+        11,
+        13
+      ],
+      "faces": {
+        "up": {
+          "uv": [
+            5,
+            3,
+            11,
+            13
+          ],
+          "texture": "#stone_top"
+        },
+        "north": {
+          "uv": [
+            5,
+            5,
+            11,
+            9
+          ],
+          "texture": "#stone_side"
+        },
+        "south": {
+          "uv": [
+            5,
+            5,
+            11,
+            9
+          ],
+          "texture": "#stone_side"
+        },
+        "west": {
+          "uv": [
+            3,
+            5,
+            13,
+            9
+          ],
+          "texture": "#stone_side"
+        },
+        "east": {
+          "uv": [
+            3,
+            5,
+            13,
+            9
+          ],
+          "texture": "#stone_side"
+        }
+      }
+    },
+    {
+      "name": "runner_west_inner",
+      "from": [
+        4,
+        7,
+        4
+      ],
+      "to": [
+        5,
+        11,
+        12
+      ],
+      "faces": {
+        "up": {
+          "uv": [
+            4,
+            4,
+            5,
+            12
+          ],
+          "texture": "#stone_top"
+        },
+        "north": {
+          "uv": [
+            11,
+            5,
+            12,
+            9
+          ],
+          "texture": "#stone_side"
+        },
+        "south": {
+          "uv": [
+            4,
+            5,
+            5,
+            9
+          ],
+          "texture": "#stone_side"
+        },
+        "west": {
+          "uv": [
+            4,
+            5,
+            12,
+            9
+          ],
+          "texture": "#stone_side"
+        }
+      }
+    },
+    {
+      "name": "runner_west_outer",
+      "from": [
+        3,
+        7,
+        5
+      ],
+      "to": [
+        4,
+        11,
+        11
+      ],
+      "faces": {
+        "up": {
+          "uv": [
+            3,
+            5,
+            4,
+            11
+          ],
+          "texture": "#stone_top"
+        },
+        "north": {
+          "uv": [
+            12,
+            5,
+            13,
+            9
+          ],
+          "texture": "#stone_side"
+        },
+        "south": {
+          "uv": [
+            3,
+            5,
+            4,
+            9
+          ],
+          "texture": "#stone_side"
+        },
+        "west": {
+          "uv": [
+            5,
+            5,
+            11,
+            9
+          ],
+          "texture": "#stone_side"
+        }
+      }
+    },
+    {
+      "name": "runner_east_inner",
+      "from": [
+        11,
+        7,
+        4
+      ],
+      "to": [
+        12,
+        11,
+        12
+      ],
+      "faces": {
+        "up": {
+          "uv": [
+            11,
+            4,
+            12,
+            12
+          ],
+          "texture": "#stone_top"
+        },
+        "north": {
+          "uv": [
+            4,
+            5,
+            5,
+            9
+          ],
+          "texture": "#stone_side"
+        },
+        "south": {
+          "uv": [
+            11,
+            5,
+            12,
+            9
+          ],
+          "texture": "#stone_side"
+        },
+        "east": {
+          "uv": [
+            4,
+            5,
+            12,
+            9
+          ],
+          "texture": "#stone_side"
+        }
+      }
+    },
+    {
+      "name": "runner_east_outer",
+      "from": [
+        12,
+        7,
+        5
+      ],
+      "to": [
+        13,
+        11,
+        11
+      ],
+      "faces": {
+        "up": {
+          "uv": [
+            12,
+            5,
+            13,
+            11
+          ],
+          "texture": "#stone_top"
+        },
+        "north": {
+          "uv": [
+            3,
+            5,
+            4,
+            9
+          ],
+          "texture": "#stone_side"
+        },
+        "south": {
+          "uv": [
+            12,
+            5,
+            13,
+            9
+          ],
+          "texture": "#stone_side"
+        },
+        "east": {
+          "uv": [
+            5,
+            5,
+            11,
+            9
+          ],
+          "texture": "#stone_side"
+        }
+      }
+    },
+    {
+      "name": "crank_arm",
+      "from": [
+        13,
+        9,
+        7
+      ],
+      "to": [
+        16,
+        10,
+        9
+      ],
+      "faces": {
+        "down": {
+          "uv": [
+            13,
+            7,
+            16,
+            9
+          ],
+          "texture": "#metal"
+        },
+        "up": {
+          "uv": [
+            13,
+            7,
+            16,
+            9
+          ],
+          "texture": "#metal"
+        },
+        "north": {
+          "uv": [
+            0,
+            6,
+            3,
+            7
+          ],
+          "texture": "#metal"
+        },
+        "south": {
+          "uv": [
+            13,
+            6,
+            16,
+            7
+          ],
+          "texture": "#metal"
+        },
+        "east": {
+          "uv": [
+            7,
+            6,
+            9,
+            7
+          ],
+          "texture": "#metal"
+        }
+      }
+    },
+    {
+      "name": "crank_handle",
+      "from": [
+        14,
+        10,
+        7
+      ],
+      "to": [
+        16,
+        15,
+        9
+      ],
+      "faces": {
+        "up": {
+          "uv": [
+            14,
+            7,
+            16,
+            9
+          ],
+          "texture": "#wood"
+        },
+        "north": {
+          "uv": [
+            0,
+            1,
+            2,
+            6
+          ],
+          "texture": "#wood"
+        },
+        "south": {
+          "uv": [
+            14,
+            1,
+            16,
+            6
+          ],
+          "texture": "#wood"
+        },
+        "west": {
+          "uv": [
+            7,
+            1,
+            9,
+            6
+          ],
+          "texture": "#wood"
+        },
+        "east": {
+          "uv": [
+            7,
+            1,
+            9,
+            6
+          ],
+          "texture": "#wood"
+        }
+      }
+    },
+    {
+      "name": "crank_cap",
+      "from": [
+        14,
+        15,
+        7
+      ],
+      "to": [
+        16,
+        16,
+        9
+      ],
+      "faces": {
+        "up": {
+          "uv": [
+            14,
+            7,
+            16,
+            9
+          ],
+          "texture": "#metal"
+        },
+        "north": {
+          "uv": [
+            0,
+            0,
+            2,
+            1
+          ],
+          "texture": "#metal"
+        },
+        "south": {
+          "uv": [
+            14,
+            0,
+            16,
+            1
+          ],
+          "texture": "#metal"
+        },
+        "west": {
+          "uv": [
+            7,
+            0,
+            9,
+            1
+          ],
+          "texture": "#metal"
+        },
+        "east": {
+          "uv": [
+            7,
+            0,
+            9,
+            1
+          ],
+          "texture": "#metal"
+        }
+      }
+    }
+  ]
+}

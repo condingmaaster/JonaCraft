@@ -1,6 +1,7 @@
 package io.github.codingjona.jonacraft.industry;
 
 import io.github.codingjona.jonacraft.industry.logic.IndustryIds;
+import io.github.codingjona.jonacraft.industry.logic.MillMotion;
 import io.github.codingjona.jonacraft.industry.logic.MillRecipes;
 import io.github.codingjona.jonacraft.industry.logic.MillSlots;
 import io.github.codingjona.jonacraft.industry.logic.MillState;
@@ -46,7 +47,13 @@ public final class IndustrySelfTest {
         slotWritesAcrossProcessing();
         slotMenuData();
         slotRandomizedConservation();
+        motionSpinUpAndSteadyTurning();
+        motionSpinDownAndRest();
+        motionSyncIsContinuous();
+        motionPausesWhenOutputIsFull();
+        motionClockAndBounds();
         resources();
+        splitModels();
         System.out.println("IndustrySelfTest passed: " + checks + " checks");
     }
 
@@ -698,6 +705,313 @@ public final class IndustrySelfTest {
         }
     }
 
+    // --------------------------------------------------------------- motion
+
+    private static MillState mill(String in, int inCount, String out, int outCount, int rotation, int progress) {
+        Map<String, Object> data = new HashMap<>();
+        data.put("inputId", in);
+        data.put("inputCount", inCount);
+        data.put("outputId", out);
+        data.put("outputCount", outCount);
+        data.put("rotation", rotation);
+        data.put("progress", progress);
+        return MillState.load(data, RECIPES, ANY);
+    }
+
+    /** Smallest turn between two angles, in degrees (0..180). */
+    private static float turn(float from, float to) {
+        float difference = Math.abs(to - from) % 360.0f;
+        return difference > 180.0f ? 360.0f - difference : difference;
+    }
+
+    private static void sane(MillMotion motion) {
+        check(motion.angle() >= 0.0f && motion.angle() < 360.0f);
+        check(motion.speed() >= 0.0f && motion.speed() <= MillMotion.TURN_SPEED);
+        check(motion.rotation() >= 0 && motion.rotation() <= MillState.MAX_ROTATION);
+        check(Float.isFinite(motion.sin()) && Float.isFinite(motion.cos()));
+    }
+
+    /** Drives a motion the way the game does: the server state decides what is synced and when. */
+    private static final class Rig {
+        final MillState mill;
+        final MillMotion motion = new MillMotion();
+        boolean turning;
+        boolean working;
+        int syncs;
+        long time;
+
+        Rig(MillState mill) {
+            this.mill = mill;
+            motion.advance(time);
+        }
+
+        void crank() {
+            if (mill.crank()) sync(true);
+        }
+
+        private void sync(boolean force) {
+            boolean nowTurning = mill.rotation() > 0;
+            boolean nowWorking = nowTurning && mill.canWork(RECIPES);
+            if (!force && nowTurning == turning && nowWorking == working) return;
+            turning = nowTurning;
+            working = nowWorking;
+            syncs++;
+            motion.syncAt(time, mill.rotation(), working);
+        }
+
+        void tick() {
+            time++;
+            if (mill.tick(RECIPES) || turning || working) sync(false);
+            motion.advance(time);
+            sane(motion);
+        }
+    }
+
+    private static void motionSpinUpAndSteadyTurning() {
+        MillMotion still = new MillMotion();
+        check(still.atRest());
+        for (int i = 0; i < 100; i++) still.step();
+        equal(0.0f, still.angle());
+        equal(0.0f, still.speed());
+
+        Rig rig = new Rig(mill(RAW_IRON, 8, "", 0, 0, 0));
+        rig.crank();
+        rig.crank();
+        rig.crank();
+        equal(MillState.MAX_ROTATION, rig.motion.rotation());
+        check(rig.motion.working());
+        equal(0.0f, rig.motion.angle());
+        float previousSpeed = 0.0f;
+        float previousAngle = 0.0f;
+        float travelled = 0.0f;
+        for (int tick = 1; tick <= MillState.MAX_ROTATION; tick++) {
+            rig.tick();
+            // The prediction follows the server without any further packet.
+            equal(rig.mill.rotation(), rig.motion.rotation());
+            check(rig.motion.speed() >= previousSpeed);
+            check(rig.motion.speed() > 0.0f);
+            equal(rig.motion.speed(), turn(previousAngle, rig.motion.angle()), 1.0e-3f);
+            travelled += rig.motion.speed();
+            previousSpeed = rig.motion.speed();
+            previousAngle = rig.motion.angle();
+            if (tick == 1) check(rig.motion.speed() < MillMotion.TURN_SPEED / 2);   // eased, not instant
+            if (tick >= 20) equal(MillMotion.TURN_SPEED, rig.motion.speed(), 0.01f); // steady while working
+        }
+        check(travelled > 360.0f);          // more than one full revolution: the angle wrapped
+        // Three cranks, then the rotation running out: four updates in sixty ticks, not one per tick.
+        equal(4, rig.syncs);
+        equal(0, rig.motion.rotation());
+        check(!rig.motion.atRest());
+    }
+
+    private static void motionSpinDownAndRest() {
+        Rig rig = new Rig(mill(RAW_IRON, 8, "", 0, 0, 0));
+        rig.crank();
+        for (int i = 0; i < MillState.CRANK_ROTATION; i++) rig.tick();
+        equal(0, rig.mill.rotation());
+        float previousSpeed = rig.motion.speed();
+        check(previousSpeed > MillMotion.TURN_SPEED * 0.9f);
+        int ticks = 0;
+        while (!rig.motion.atRest()) {
+            rig.tick();
+            check(rig.motion.speed() < previousSpeed);                       // strictly slower every tick
+            check(previousSpeed - rig.motion.speed() <= MillMotion.TURN_SPEED * 0.15f); // and never abruptly
+            previousSpeed = rig.motion.speed();
+            if (++ticks > 200) throw new AssertionError("rotor never came to rest");
+        }
+        check(ticks >= 10 && ticks <= 60);
+        float restAngle = rig.motion.angle();
+        for (int i = 0; i < 500; i++) rig.tick();
+        equal(restAngle, rig.motion.angle());
+        equal(restAngle, rig.motion.angle(0.0f));
+        equal(restAngle, rig.motion.angle(0.5f));
+        equal(2, rig.syncs);
+        // A crank on an empty mill still swings the rotor visibly before it settles.
+        Rig empty = new Rig(new MillState());
+        empty.crank();
+        check(!empty.motion.working());
+        float swept = 0.0f;
+        for (int i = 0; i < 200; i++) {
+            empty.tick();
+            swept += empty.motion.speed();
+        }
+        check(empty.motion.atRest());
+        check(swept > 90.0f && swept < 360.0f);
+        equal(2, empty.syncs);
+    }
+
+    private static void motionSyncIsContinuous() {
+        Rig rig = new Rig(mill(RAW_IRON, 8, "", 0, 0, 0));
+        rig.crank();
+        for (int i = 0; i < 7; i++) rig.tick();
+        // An update changes neither the angle nor the speed, at any point of the frame interpolation.
+        for (float partial : new float[]{0.0f, 0.25f, 0.5f, 1.0f}) {
+            float angleBefore = rig.motion.angle(partial);
+            float speedBefore = rig.motion.speed();
+            rig.crank();
+            equal(angleBefore, rig.motion.angle(partial));
+            equal(speedBefore, rig.motion.speed());
+            rig.motion.sync(0, false);
+            equal(angleBefore, rig.motion.angle(partial));
+            rig.motion.sync(rig.mill.rotation(), true);
+            equal(angleBefore, rig.motion.angle(partial));
+        }
+        // Frames between two ticks move monotonically from the previous angle to the current one.
+        float before = rig.motion.angle();
+        rig.tick();
+        equal(before, rig.motion.angle(0.0f), 1.0e-3f);
+        equal(rig.motion.angle(), rig.motion.angle(1.0f));
+        float last = 0.0f;
+        for (int frame = 0; frame <= 20; frame++) {
+            float travelled = turn(before, rig.motion.angle(frame / 20.0f));
+            check(travelled >= last - 1.0e-3f && travelled <= rig.motion.speed() + 1.0e-3f);
+            last = travelled;
+        }
+        // Across many ticks and random updates no frame-to-frame turn exceeds the top speed.
+        Random random = new Random(99);
+        float shown = rig.motion.angle(1.0f);
+        for (int tick = 0; tick < 2_000; tick++) {
+            if (random.nextInt(15) == 0) rig.crank();
+            if (random.nextInt(40) == 0) rig.motion.sync(random.nextInt(200) - 50, random.nextBoolean());
+            rig.tick();
+            for (float partial : new float[]{0.0f, 0.3f, 0.7f, 1.0f}) {
+                float next = rig.motion.angle(partial);
+                check(next >= 0.0f && next < 360.0f);
+                check(turn(shown, next) <= MillMotion.TURN_SPEED + 1.0e-2f);
+                shown = next;
+            }
+        }
+        // Out-of-range interpolation factors fall back to the tick's end.
+        equal(rig.motion.angle(), rig.motion.angle(Float.NaN));
+        equal(rig.motion.angle(), rig.motion.angle(7.0f));
+        equal(rig.motion.angle(), rig.motion.angle(-1.0f));
+        // Trigonometry matches the shown angle and is reused while it does not change.
+        rig.motion.aim(0.5f);
+        equal((float) Math.sin(Math.toRadians(rig.motion.angle(0.5f))), rig.motion.sin());
+        equal((float) Math.cos(Math.toRadians(rig.motion.angle(0.5f))), rig.motion.cos());
+        MillMotion fresh = new MillMotion();
+        equal(0.0f, fresh.sin());
+        equal(1.0f, fresh.cos());
+    }
+
+    private static void motionPausesWhenOutputIsFull() {
+        // Output full of another product: the mill cannot work, the rotation decays twice as fast.
+        Rig blocked = new Rig(mill(RAW_IRON, 8, BONE_MEAL, 64, 0, 0));
+        Rig free = new Rig(mill(RAW_IRON, 8, "", 0, 0, 0));
+        blocked.crank();
+        free.crank();
+        check(!blocked.motion.working());
+        check(free.motion.working());
+        int blockedTicks = 0;
+        int freeTicks = 0;
+        float blockedSweep = 0.0f;
+        float freeSweep = 0.0f;
+        for (int i = 0; i < 300; i++) {
+            blocked.tick();
+            free.tick();
+            equal(blocked.mill.rotation(), blocked.motion.rotation());
+            equal(free.mill.rotation(), free.motion.rotation());
+            if (!blocked.motion.atRest()) blockedTicks++;
+            if (!free.motion.atRest()) freeTicks++;
+            blockedSweep += blocked.motion.speed();
+            freeSweep += free.motion.speed();
+        }
+        check(blocked.motion.atRest() && free.motion.atRest());
+        check(blockedTicks < freeTicks);
+        check(blockedSweep < freeSweep);
+        equal(8, blocked.mill.inputCount());
+        equal(0, blocked.mill.progress());
+        // The paused rotor stays exactly where it stopped until the next crank.
+        float paused = blocked.motion.angle();
+        for (int i = 0; i < 200; i++) blocked.tick();
+        equal(paused, blocked.motion.angle());
+        // Work stopping mid-turn (the output fills up) is synced once and the rotor runs out early.
+        Rig filling = new Rig(mill(RAW_IRON, 8, CONCENTRATE, 62, 0, 39));
+        equal(39, filling.mill.progress());
+        filling.crank();
+        filling.crank();
+        check(filling.motion.working());
+        filling.tick();                      // finishes one item: 64 concentrate, no room for more
+        equal(64, filling.mill.outputCount());
+        check(!filling.motion.working());
+        equal(3, filling.syncs);
+        int left = 0;
+        while (filling.mill.rotation() > 0) {
+            filling.tick();
+            equal(filling.mill.rotation(), filling.motion.rotation());
+            left++;
+        }
+        equal(MillState.CRANK_ROTATION, left);   // 39 units at 2 per idle tick
+        equal(4, filling.syncs);
+    }
+
+    private static void motionClockAndBounds() {
+        // The first advance only records the clock; a standing or reversed clock integrates nothing.
+        MillMotion motion = new MillMotion();
+        motion.sync(MillState.MAX_ROTATION, true);
+        motion.advance(1_000);
+        equal(0.0f, motion.angle());
+        motion.advance(1_000);
+        motion.advance(990);
+        equal(0.0f, motion.angle());
+        equal(MillState.MAX_ROTATION, motion.rotation());
+        motion.advance(991);
+        check(motion.angle() > 0.0f);
+        equal(MillState.MAX_ROTATION - 1, motion.rotation());
+        // A huge gap is bounded and equals stepping the full run-out one tick at a time.
+        MillMotion stepped = new MillMotion();
+        stepped.sync(MillState.MAX_ROTATION, true);
+        stepped.step();
+        for (int i = 0; i < MillMotion.MAX_CATCH_UP; i++) stepped.step();
+        motion.advance(Long.MAX_VALUE);
+        check(motion.atRest() && stepped.atRest());
+        equal(stepped.angle(), motion.angle());
+        motion.advance(Long.MIN_VALUE + 5);
+        motion.advance(0);
+        check(motion.atRest());
+        // Hostile values are clamped.
+        motion.sync(Integer.MAX_VALUE, true);
+        equal(MillState.MAX_ROTATION, motion.rotation());
+        motion.sync(Integer.MIN_VALUE, true);
+        equal(0, motion.rotation());
+        check(!motion.working());
+        // Determinism and long-run stability under arbitrary input.
+        float[] first = motionRun(4242);
+        float[] second = motionRun(4242);
+        equal(first.length, second.length);
+        for (int i = 0; i < first.length; i++) equal(first[i], second[i]);
+        // Constant cranking for a long time: the angle keeps wrapping and nothing drifts out of range.
+        MillMotion endless = new MillMotion();
+        endless.advance(0);
+        for (long tick = 1; tick <= 200_000; tick++) {
+            if (tick % 10 == 0) endless.sync(MillState.MAX_ROTATION, true);
+            endless.advance(tick);
+            if (tick % 997 == 0) sane(endless);
+        }
+        equal(MillMotion.TURN_SPEED, endless.speed(), 0.01f);
+    }
+
+    private static float[] motionRun(long seed) {
+        Random random = new Random(seed);
+        MillMotion motion = new MillMotion();
+        float[] trace = new float[3_000];
+        long time = random.nextInt(1_000);
+        for (int i = 0; i < trace.length; i++) {
+            int action = random.nextInt(20);
+            if (action == 0) motion.sync(random.nextInt(MillState.MAX_ROTATION + 1), random.nextBoolean());
+            else if (action == 1) motion.syncAt(time, random.nextInt(300) - 100, random.nextBoolean());
+            time += action == 2 ? random.nextInt(400) : action == 3 ? -random.nextInt(5) : 1;
+            motion.advance(time);
+            float partial = random.nextFloat();
+            motion.aim(partial);
+            sane(motion);
+            float angle = motion.angle(partial);
+            check(angle >= 0.0f && angle < 360.0f);
+            trace[i] = angle;
+        }
+        return trace;
+    }
+
     // ------------------------------------------------------------ resources
 
     private static final String ASSETS = "assets/" + IndustryIds.MOD_ID + "/";
@@ -719,6 +1033,7 @@ public final class IndustrySelfTest {
         check(exists(clientEntrypoint.replace('.', '/') + ".class"));
         String clientPackage = clientEntrypoint.substring(0, clientEntrypoint.lastIndexOf('.')).replace('.', '/');
         check(exists(clientPackage + "/HandMillScreen.class"));
+        check(exists(clientPackage + "/HandMillRenderer.class"));
         check(exists(entrypoint.substring(0, entrypoint.lastIndexOf('.')).replace('.', '/') + "/HandMillMenu.class"));
         equal("*", mod.get("environment"));
 
@@ -787,6 +1102,88 @@ public final class IndustrySelfTest {
         equal(1, placeholders((String) en.get("gui." + IndustryIds.MOD_ID + ".hand_mill.progress")));
         // Classic blit layout: 256x256 canvas holding the 176x166 panel and its overlays.
         png(ASSETS + "textures/gui/container/" + IndustryIds.HAND_MILL + ".png", 256, 256);
+    }
+
+    /**
+     * The block model is split for the animation: the blockstate model holds what stands still, the rotor
+     * model what the renderer turns, and the item model everything. Nothing may be lost, doubled or changed
+     * by the split, and the rotor must clear the static parts at every angle.
+     */
+    private static void splitModels() throws IOException {
+        String block = IndustryIds.HAND_MILL;
+        Map<String, Object> base = object(json(ASSETS + "models/block/" + block + ".json"));
+        Map<String, Object> rotor = object(json(ASSETS + "models/block/" + block + "_rotor.json"));
+        Map<String, Object> item = object(json(ASSETS + "models/item/" + block + ".json"));
+        model(ASSETS + "models/block/" + block + "_rotor.json");
+        // Every blockstate variant uses the static model.
+        Map<String, Object> variants = object(object(json(ASSETS + "blockstates/" + block + ".json")).get("variants"));
+        equal(4, variants.size());
+        for (Object variant : variants.values()) {
+            equal(IndustryIds.id("block/" + block), object(variant).get("model"));
+        }
+        // The item model is self-contained and complete, with its display transforms.
+        equal("minecraft:block/block", item.get("parent"));
+        check(object(item.get("display")).containsKey("gui"));
+        List<Object> staticElements = list(base.get("elements"));
+        List<Object> rotorElements = list(rotor.get("elements"));
+        List<Object> itemElements = list(item.get("elements"));
+        equal(itemElements.size(), staticElements.size() + rotorElements.size());
+        List<Object> joined = new ArrayList<>(staticElements);
+        joined.addAll(rotorElements);
+        for (Object element : itemElements) check(joined.remove(element));
+        check(joined.isEmpty());
+        Map<String, Object> itemTextures = object(item.get("textures"));
+        for (Map<String, Object> part : List.of(base, rotor)) {
+            for (Map.Entry<String, Object> texture : object(part.get("textures")).entrySet()) {
+                if (!texture.getKey().equals("particle")) equal(itemTextures.get(texture.getKey()), texture.getValue());
+            }
+        }
+        // Moving parts are exactly the runner stone and the crank; none of them is left in the static model.
+        boolean runner = false;
+        boolean crank = false;
+        for (Object raw : rotorElements) {
+            Map<String, Object> element = object(raw);
+            String name = (String) element.get("name");
+            check(name.startsWith("runner_") || name.startsWith("crank_"));
+            runner |= name.startsWith("runner_");
+            crank |= name.startsWith("crank_");
+            check(!element.containsKey("rotation"));
+            // A turning face can never be hidden by a neighbouring block.
+            for (Object face : object(element.get("faces")).values()) check(!object(face).containsKey("cullface"));
+        }
+        check(runner && crank);
+        for (Object raw : staticElements) {
+            String name = (String) object(raw).get("name");
+            check(!name.startsWith("runner_") && !name.startsWith("crank_"));
+        }
+        // Clearance: where a rotor box and a static box share a height range, one lies entirely inside the
+        // circle the other one stays outside of (axis through the block centre). Touching is allowed.
+        for (Object rawMoving : rotorElements) {
+            double[] movingFrom = numbers(object(rawMoving).get("from"), 3);
+            double[] movingTo = numbers(object(rawMoving).get("to"), 3);
+            check(outerRadius(movingFrom, movingTo) <= 8.1);   // stays within the block column while turning
+            for (Object rawStatic : staticElements) {
+                double[] from = numbers(object(rawStatic).get("from"), 3);
+                double[] to = numbers(object(rawStatic).get("to"), 3);
+                if (movingFrom[1] >= to[1] || movingTo[1] <= from[1]) continue;
+                check(innerRadius(movingFrom, movingTo) >= outerRadius(from, to)
+                        || innerRadius(from, to) >= outerRadius(movingFrom, movingTo));
+            }
+        }
+    }
+
+    /** Largest horizontal distance of a box from the vertical axis through (8, 8). */
+    private static double outerRadius(double[] from, double[] to) {
+        double x = Math.max(Math.abs(from[0] - 8), Math.abs(to[0] - 8));
+        double z = Math.max(Math.abs(from[2] - 8), Math.abs(to[2] - 8));
+        return Math.hypot(x, z);
+    }
+
+    /** Smallest horizontal distance of a box from the vertical axis through (8, 8); 0 when it contains the axis. */
+    private static double innerRadius(double[] from, double[] to) {
+        double x = from[0] > 8 ? from[0] - 8 : to[0] < 8 ? 8 - to[0] : 0;
+        double z = from[2] > 8 ? from[2] - 8 : to[2] < 8 ? 8 - to[2] : 0;
+        return Math.hypot(x, z);
     }
 
     /** Counts %s arguments; a literal percent sign is written as %%. */
@@ -1020,6 +1417,13 @@ public final class IndustrySelfTest {
     private static void equal(Object expected, Object actual) {
         checks++;
         if (!Objects.equals(expected, actual)) {
+            throw new AssertionError("check " + checks + ": expected " + expected + " but got " + actual);
+        }
+    }
+
+    private static void equal(float expected, float actual, float tolerance) {
+        checks++;
+        if (!(Math.abs(expected - actual) <= tolerance)) {
             throw new AssertionError("check " + checks + ": expected " + expected + " but got " + actual);
         }
     }

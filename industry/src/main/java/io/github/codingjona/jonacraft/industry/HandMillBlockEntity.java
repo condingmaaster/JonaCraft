@@ -1,6 +1,7 @@
 package io.github.codingjona.jonacraft.industry;
 
 import io.github.codingjona.jonacraft.core.JonaCraftCore;
+import io.github.codingjona.jonacraft.industry.logic.MillMotion;
 import io.github.codingjona.jonacraft.industry.logic.MillSlots;
 import io.github.codingjona.jonacraft.industry.logic.MillState;
 import net.minecraft.core.BlockPos;
@@ -10,6 +11,9 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientGamePacketListener;
+import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
@@ -23,6 +27,7 @@ import net.minecraft.world.inventory.ContainerData;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 
@@ -32,12 +37,26 @@ import java.util.Map;
 /**
  * Server-authoritative holder of one {@link MillState}. All mutation happens on the server thread.
  * The menu sees the two stacks through {@link MillContainer}, a view that stores nothing itself.
+ *
+ * <p>Clients receive the saved values through the block entity update packet, but only when the motion
+ * changes meaningfully: a crank, work starting or stopping, the stored rotation running out, or an external
+ * data change. In between, the client predicts the rotor with {@link MillMotion}; nothing is sent per tick.
  */
 public final class HandMillBlockEntity extends BlockEntity implements MenuProvider {
     private static final String[] STRING_KEYS = {"inputId", "outputId"};
     private static final String[] NUMBER_KEYS = {"schema", "inputCount", "outputCount", "rotation", "progress"};
+    /** Derived, synced flag: the next tick with rotation will do work. Written for the client; the server recomputes it. */
+    private static final String WORKING_KEY = "Working";
+    /** Shortest pause between two grinding sounds of one mill, in ticks. */
+    private static final int GRIND_SOUND_INTERVAL = 30;
 
     private MillState state = new MillState();
+    /** Client-side prediction of the rotor; advanced by the renderer only, never on the server. */
+    private final MillMotion motion = new MillMotion();
+    /** Last values sent to clients: rotation is stored / the next tick will do work. */
+    private boolean turning;
+    private boolean working;
+    private long lastGrindSound = Long.MIN_VALUE / 2;
     private final MillContainer container = new MillContainer();
     private final ContainerData menuData = new ContainerData() {
         @Override public int get(int index) { return MillSlots.data(state, index, JonaCraftIndustry.MILL_RECIPES); }
@@ -51,7 +70,42 @@ public final class HandMillBlockEntity extends BlockEntity implements MenuProvid
 
     public static void serverTick(Level level, BlockPos pos, BlockState blockState, HandMillBlockEntity mill) {
         // O(1) per tick; returns immediately while no rotation is stored.
-        if (mill.state.tick(JonaCraftIndustry.MILL_RECIPES)) mill.setChanged();
+        boolean worked = mill.working;
+        if (mill.state.tick(JonaCraftIndustry.MILL_RECIPES)) {
+            mill.setChanged();
+            // A quiet grind while work progresses, rate-limited and never right after a crank sound.
+            long now = level.getGameTime();
+            if (worked && now - mill.lastGrindSound >= GRIND_SOUND_INTERVAL) {
+                mill.lastGrindSound = now;
+                level.playSound(null, pos, SoundEvents.GRINDSTONE_USE, SoundSource.BLOCKS, 0.2f, 0.55f);
+            }
+        } else if (!mill.turning && !mill.working) {
+            return;
+        }
+        mill.syncMotion(false);
+    }
+
+    /** Sends the block entity to clients when the motion flags changed, or always when {@code force} is set. */
+    private void syncMotion(boolean force) {
+        boolean nowTurning = state.rotation() > 0;
+        boolean nowWorking = nowTurning && state.canWork(JonaCraftIndustry.MILL_RECIPES);
+        if (!force && nowTurning == turning && nowWorking == working) return;
+        turning = nowTurning;
+        working = nowWorking;
+        if (level != null && !level.isClientSide) {
+            level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
+        }
+    }
+
+    /** The rotor's predicted motion; meaningful on the client only. */
+    public MillMotion motion() { return motion; }
+
+    @Override public Packet<ClientGamePacketListener> getUpdatePacket() {
+        return ClientboundBlockEntityDataPacket.create(this);
+    }
+
+    @Override public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
+        return saveCustomOnly(registries);
     }
 
     /** Only plain stacks (no custom components) of items with a recipe: the mill stores ids and counts only. */
@@ -85,7 +139,9 @@ public final class HandMillBlockEntity extends BlockEntity implements MenuProvid
             setChanged();
             if (level != null) {
                 level.playSound(null, worldPosition, SoundEvents.GRINDSTONE_USE, SoundSource.BLOCKS, 0.4f, 0.8f);
+                lastGrindSound = level.getGameTime();
             }
+            syncMotion(true);
         }
     }
 
@@ -148,6 +204,7 @@ public final class HandMillBlockEntity extends BlockEntity implements MenuProvid
             else if (entry.getValue() instanceof Integer number) mill.putInt(entry.getKey(), number);
         }
         tag.put("Mill", mill);
+        tag.putBoolean(WORKING_KEY, working);
     }
 
     @Override protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
@@ -165,6 +222,11 @@ public final class HandMillBlockEntity extends BlockEntity implements MenuProvid
         // Sanitizes ranges and drops ids that are malformed or no longer registered.
         state = MillState.load(data, JonaCraftIndustry.MILL_RECIPES, id -> itemOf(id) != null);
         container.forget();
+        // The flag is trusted only as far as it is possible; the server corrects it on its next tick.
+        turning = state.rotation() > 0;
+        working = turning && tag.getBoolean(WORKING_KEY);
+        if (level != null && level.isClientSide) motion.syncAt(level.getGameTime(), state.rotation(), working);
+        else motion.sync(state.rotation(), working);
     }
 
     /**

@@ -1,3 +1,1290 @@
 {
-  "parent": "jonacraft_industry:block/hand_mill"
+  "parent": "minecraft:block/block",
+  "ambientocclusion": true,
+  "textures": {
+    "particle": "jonacraft_industry:block/hand_mill_base",
+    "base": "jonacraft_industry:block/hand_mill_base",
+    "stone_top": "jonacraft_industry:block/hand_mill_stone_top",
+    "stone_side": "jonacraft_industry:block/hand_mill_stone_side",
+    "wood": "jonacraft_industry:block/hand_mill_wood",
+    "metal": "jonacraft_industry:block/hand_mill_metal"
+  },
+  "elements": [
+    {
+      "name": "plinth",
+      "from": [
+        0,
+        0,
+        0
+      ],
+      "to": [
+        16,
+        2,
+        16
+      ],
+      "faces": {
+        "down": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": "#base",
+          "cullface": "down"
+        },
+        "up": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": "#base"
+        },
+        "north": {
+          "uv": [
+            0,
+            14,
+            16,
+            16
+          ],
+          "texture": "#base"
+        },
+        "south": {
+          "uv": [
+            0,
+            14,
+            16,
+            16
+          ],
+          "texture": "#base"
+        },
+        "west": {
+          "uv": [
+            0,
+            14,
+            16,
+            16
+          ],
+          "texture": "#base"
+        },
+        "east": {
+          "uv": [
+            0,
+            14,
+            16,
+            16
+          ],
+          "texture": "#base"
+        }
+      }
+    },
+    {
+      "name": "base",
+      "from": [
+        1,
+        2,
+        1
+      ],
+      "to": [
+        15,
+        5,
+        15
+      ],
+      "faces": {
+        "up": {
+          "uv": [
+            1,
+            1,
+            15,
+            15
+          ],
+          "texture": "#base"
+        },
+        "north": {
+          "uv": [
+            1,
+            11,
+            15,
+            14
+          ],
+          "texture": "#base"
+        },
+        "south": {
+          "uv": [
+            1,
+            11,
+            15,
+            14
+          ],
+          "texture": "#base"
+        },
+        "west": {
+          "uv": [
+            1,
+            11,
+            15,
+            14
+          ],
+          "texture": "#base"
+        },
+        "east": {
+          "uv": [
+            1,
+            11,
+            15,
+            14
+          ],
+          "texture": "#base"
+        }
+      }
+    },
+    {
+      "name": "bedstone_core",
+      "from": [
+        4,
+        5,
+        2
+      ],
+      "to": [
+        12,
+        7,
+        14
+      ],
+      "faces": {
+        "up": {
+          "uv": [
+            4,
+            2,
+            12,
+            14
+          ],
+          "texture": "#stone_top"
+        },
+        "north": {
+          "uv": [
+            4,
+            9,
+            12,
+            11
+          ],
+          "texture": "#stone_side"
+        },
+        "south": {
+          "uv": [
+            4,
+            9,
+            12,
+            11
+          ],
+          "texture": "#stone_side"
+        },
+        "west": {
+          "uv": [
+            2,
+            9,
+            14,
+            11
+          ],
+          "texture": "#stone_side"
+        },
+        "east": {
+          "uv": [
+            2,
+            9,
+            14,
+            11
+          ],
+          "texture": "#stone_side"
+        }
+      }
+    },
+    {
+      "name": "bedstone_west_inner",
+      "from": [
+        3,
+        5,
+        3
+      ],
+      "to": [
+        4,
+        7,
+        13
+      ],
+      "faces": {
+        "up": {
+          "uv": [
+            3,
+            3,
+            4,
+            13
+          ],
+          "texture": "#stone_top"
+        },
+        "north": {
+          "uv": [
+            12,
+            9,
+            13,
+            11
+          ],
+          "texture": "#stone_side"
+        },
+        "south": {
+          "uv": [
+            3,
+            9,
+            4,
+            11
+          ],
+          "texture": "#stone_side"
+        },
+        "west": {
+          "uv": [
+            3,
+            9,
+            13,
+            11
+          ],
+          "texture": "#stone_side"
+        }
+      }
+    },
+    {
+      "name": "bedstone_west_outer",
+      "from": [
+        2,
+        5,
+        4
+      ],
+      "to": [
+        3,
+        7,
+        12
+      ],
+      "faces": {
+        "up": {
+          "uv": [
+            2,
+            4,
+            3,
+            12
+          ],
+          "texture": "#stone_top"
+        },
+        "north": {
+          "uv": [
+            13,
+            9,
+            14,
+            11
+          ],
+          "texture": "#stone_side"
+        },
+        "south": {
+          "uv": [
+            2,
+            9,
+            3,
+            11
+          ],
+          "texture": "#stone_side"
+        },
+        "west": {
+          "uv": [
+            4,
+            9,
+            12,
+            11
+          ],
+          "texture": "#stone_side"
+        }
+      }
+    },
+    {
+      "name": "bedstone_east_inner",
+      "from": [
+        12,
+        5,
+        3
+      ],
+      "to": [
+        13,
+        7,
+        13
+      ],
+      "faces": {
+        "up": {
+          "uv": [
+            12,
+            3,
+            13,
+            13
+          ],
+          "texture": "#stone_top"
+        },
+        "north": {
+          "uv": [
+            3,
+            9,
+            4,
+            11
+          ],
+          "texture": "#stone_side"
+        },
+        "south": {
+          "uv": [
+            12,
+            9,
+            13,
+            11
+          ],
+          "texture": "#stone_side"
+        },
+        "east": {
+          "uv": [
+            3,
+            9,
+            13,
+            11
+          ],
+          "texture": "#stone_side"
+        }
+      }
+    },
+    {
+      "name": "bedstone_east_outer",
+      "from": [
+        13,
+        5,
+        4
+      ],
+      "to": [
+        14,
+        7,
+        12
+      ],
+      "faces": {
+        "up": {
+          "uv": [
+            13,
+            4,
+            14,
+            12
+          ],
+          "texture": "#stone_top"
+        },
+        "north": {
+          "uv": [
+            2,
+            9,
+            3,
+            11
+          ],
+          "texture": "#stone_side"
+        },
+        "south": {
+          "uv": [
+            13,
+            9,
+            14,
+            11
+          ],
+          "texture": "#stone_side"
+        },
+        "east": {
+          "uv": [
+            4,
+            9,
+            12,
+            11
+          ],
+          "texture": "#stone_side"
+        }
+      }
+    },
+    {
+      "name": "runner_core",
+      "from": [
+        5,
+        7,
+        3
+      ],
+      "to": [
+        11,
+        11,
+        13
+      ],
+      "faces": {
+        "up": {
+          "uv": [
+            5,
+            3,
+            11,
+            13
+          ],
+          "texture": "#stone_top"
+        },
+        "north": {
+          "uv": [
+            5,
+            5,
+            11,
+            9
+          ],
+          "texture": "#stone_side"
+        },
+        "south": {
+          "uv": [
+            5,
+            5,
+            11,
+            9
+          ],
+          "texture": "#stone_side"
+        },
+        "west": {
+          "uv": [
+            3,
+            5,
+            13,
+            9
+          ],
+          "texture": "#stone_side"
+        },
+        "east": {
+          "uv": [
+            3,
+            5,
+            13,
+            9
+          ],
+          "texture": "#stone_side"
+        }
+      }
+    },
+    {
+      "name": "runner_west_inner",
+      "from": [
+        4,
+        7,
+        4
+      ],
+      "to": [
+        5,
+        11,
+        12
+      ],
+      "faces": {
+        "up": {
+          "uv": [
+            4,
+            4,
+            5,
+            12
+          ],
+          "texture": "#stone_top"
+        },
+        "north": {
+          "uv": [
+            11,
+            5,
+            12,
+            9
+          ],
+          "texture": "#stone_side"
+        },
+        "south": {
+          "uv": [
+            4,
+            5,
+            5,
+            9
+          ],
+          "texture": "#stone_side"
+        },
+        "west": {
+          "uv": [
+            4,
+            5,
+            12,
+            9
+          ],
+          "texture": "#stone_side"
+        }
+      }
+    },
+    {
+      "name": "runner_west_outer",
+      "from": [
+        3,
+        7,
+        5
+      ],
+      "to": [
+        4,
+        11,
+        11
+      ],
+      "faces": {
+        "up": {
+          "uv": [
+            3,
+            5,
+            4,
+            11
+          ],
+          "texture": "#stone_top"
+        },
+        "north": {
+          "uv": [
+            12,
+            5,
+            13,
+            9
+          ],
+          "texture": "#stone_side"
+        },
+        "south": {
+          "uv": [
+            3,
+            5,
+            4,
+            9
+          ],
+          "texture": "#stone_side"
+        },
+        "west": {
+          "uv": [
+            5,
+            5,
+            11,
+            9
+          ],
+          "texture": "#stone_side"
+        }
+      }
+    },
+    {
+      "name": "runner_east_inner",
+      "from": [
+        11,
+        7,
+        4
+      ],
+      "to": [
+        12,
+        11,
+        12
+      ],
+      "faces": {
+        "up": {
+          "uv": [
+            11,
+            4,
+            12,
+            12
+          ],
+          "texture": "#stone_top"
+        },
+        "north": {
+          "uv": [
+            4,
+            5,
+            5,
+            9
+          ],
+          "texture": "#stone_side"
+        },
+        "south": {
+          "uv": [
+            11,
+            5,
+            12,
+            9
+          ],
+          "texture": "#stone_side"
+        },
+        "east": {
+          "uv": [
+            4,
+            5,
+            12,
+            9
+          ],
+          "texture": "#stone_side"
+        }
+      }
+    },
+    {
+      "name": "runner_east_outer",
+      "from": [
+        12,
+        7,
+        5
+      ],
+      "to": [
+        13,
+        11,
+        11
+      ],
+      "faces": {
+        "up": {
+          "uv": [
+            12,
+            5,
+            13,
+            11
+          ],
+          "texture": "#stone_top"
+        },
+        "north": {
+          "uv": [
+            3,
+            5,
+            4,
+            9
+          ],
+          "texture": "#stone_side"
+        },
+        "south": {
+          "uv": [
+            12,
+            5,
+            13,
+            9
+          ],
+          "texture": "#stone_side"
+        },
+        "east": {
+          "uv": [
+            5,
+            5,
+            11,
+            9
+          ],
+          "texture": "#stone_side"
+        }
+      }
+    },
+    {
+      "name": "hopper_neck",
+      "from": [
+        5,
+        11,
+        5
+      ],
+      "to": [
+        11,
+        12,
+        11
+      ],
+      "faces": {
+        "up": {
+          "uv": [
+            5,
+            5,
+            11,
+            11
+          ],
+          "texture": "#wood"
+        },
+        "north": {
+          "uv": [
+            5,
+            4,
+            11,
+            5
+          ],
+          "texture": "#wood"
+        },
+        "south": {
+          "uv": [
+            5,
+            4,
+            11,
+            5
+          ],
+          "texture": "#wood"
+        },
+        "west": {
+          "uv": [
+            5,
+            4,
+            11,
+            5
+          ],
+          "texture": "#wood"
+        },
+        "east": {
+          "uv": [
+            5,
+            4,
+            11,
+            5
+          ],
+          "texture": "#wood"
+        }
+      }
+    },
+    {
+      "name": "hopper_north",
+      "from": [
+        4,
+        12,
+        4
+      ],
+      "to": [
+        12,
+        16,
+        5
+      ],
+      "faces": {
+        "down": {
+          "uv": [
+            4,
+            11,
+            12,
+            12
+          ],
+          "texture": "#wood"
+        },
+        "up": {
+          "uv": [
+            4,
+            4,
+            12,
+            5
+          ],
+          "texture": "#wood"
+        },
+        "north": {
+          "uv": [
+            4,
+            0,
+            12,
+            4
+          ],
+          "texture": "#wood"
+        },
+        "south": {
+          "uv": [
+            4,
+            0,
+            12,
+            4
+          ],
+          "texture": "#wood"
+        },
+        "west": {
+          "uv": [
+            4,
+            0,
+            5,
+            4
+          ],
+          "texture": "#wood"
+        },
+        "east": {
+          "uv": [
+            11,
+            0,
+            12,
+            4
+          ],
+          "texture": "#wood"
+        }
+      }
+    },
+    {
+      "name": "hopper_south",
+      "from": [
+        4,
+        12,
+        11
+      ],
+      "to": [
+        12,
+        16,
+        12
+      ],
+      "faces": {
+        "down": {
+          "uv": [
+            4,
+            4,
+            12,
+            5
+          ],
+          "texture": "#wood"
+        },
+        "up": {
+          "uv": [
+            4,
+            11,
+            12,
+            12
+          ],
+          "texture": "#wood"
+        },
+        "north": {
+          "uv": [
+            4,
+            0,
+            12,
+            4
+          ],
+          "texture": "#wood"
+        },
+        "south": {
+          "uv": [
+            4,
+            0,
+            12,
+            4
+          ],
+          "texture": "#wood"
+        },
+        "west": {
+          "uv": [
+            11,
+            0,
+            12,
+            4
+          ],
+          "texture": "#wood"
+        },
+        "east": {
+          "uv": [
+            4,
+            0,
+            5,
+            4
+          ],
+          "texture": "#wood"
+        }
+      }
+    },
+    {
+      "name": "hopper_west",
+      "from": [
+        4,
+        12,
+        5
+      ],
+      "to": [
+        5,
+        16,
+        11
+      ],
+      "faces": {
+        "down": {
+          "uv": [
+            4,
+            5,
+            5,
+            11
+          ],
+          "texture": "#wood"
+        },
+        "up": {
+          "uv": [
+            4,
+            5,
+            5,
+            11
+          ],
+          "texture": "#wood"
+        },
+        "west": {
+          "uv": [
+            5,
+            0,
+            11,
+            4
+          ],
+          "texture": "#wood"
+        },
+        "east": {
+          "uv": [
+            5,
+            0,
+            11,
+            4
+          ],
+          "texture": "#wood"
+        }
+      }
+    },
+    {
+      "name": "hopper_east",
+      "from": [
+        11,
+        12,
+        5
+      ],
+      "to": [
+        12,
+        16,
+        11
+      ],
+      "faces": {
+        "down": {
+          "uv": [
+            11,
+            5,
+            12,
+            11
+          ],
+          "texture": "#wood"
+        },
+        "up": {
+          "uv": [
+            11,
+            5,
+            12,
+            11
+          ],
+          "texture": "#wood"
+        },
+        "west": {
+          "uv": [
+            5,
+            0,
+            11,
+            4
+          ],
+          "texture": "#wood"
+        },
+        "east": {
+          "uv": [
+            5,
+            0,
+            11,
+            4
+          ],
+          "texture": "#wood"
+        }
+      }
+    },
+    {
+      "name": "crank_arm",
+      "from": [
+        13,
+        9,
+        7
+      ],
+      "to": [
+        16,
+        10,
+        9
+      ],
+      "faces": {
+        "down": {
+          "uv": [
+            13,
+            7,
+            16,
+            9
+          ],
+          "texture": "#metal"
+        },
+        "up": {
+          "uv": [
+            13,
+            7,
+            16,
+            9
+          ],
+          "texture": "#metal"
+        },
+        "north": {
+          "uv": [
+            0,
+            6,
+            3,
+            7
+          ],
+          "texture": "#metal"
+        },
+        "south": {
+          "uv": [
+            13,
+            6,
+            16,
+            7
+          ],
+          "texture": "#metal"
+        },
+        "east": {
+          "uv": [
+            7,
+            6,
+            9,
+            7
+          ],
+          "texture": "#metal"
+        }
+      }
+    },
+    {
+      "name": "crank_handle",
+      "from": [
+        14,
+        10,
+        7
+      ],
+      "to": [
+        16,
+        15,
+        9
+      ],
+      "faces": {
+        "up": {
+          "uv": [
+            14,
+            7,
+            16,
+            9
+          ],
+          "texture": "#wood"
+        },
+        "north": {
+          "uv": [
+            0,
+            1,
+            2,
+            6
+          ],
+          "texture": "#wood"
+        },
+        "south": {
+          "uv": [
+            14,
+            1,
+            16,
+            6
+          ],
+          "texture": "#wood"
+        },
+        "west": {
+          "uv": [
+            7,
+            1,
+            9,
+            6
+          ],
+          "texture": "#wood"
+        },
+        "east": {
+          "uv": [
+            7,
+            1,
+            9,
+            6
+          ],
+          "texture": "#wood"
+        }
+      }
+    },
+    {
+      "name": "crank_cap",
+      "from": [
+        14,
+        15,
+        7
+      ],
+      "to": [
+        16,
+        16,
+        9
+      ],
+      "faces": {
+        "up": {
+          "uv": [
+            14,
+            7,
+            16,
+            9
+          ],
+          "texture": "#metal"
+        },
+        "north": {
+          "uv": [
+            0,
+            0,
+            2,
+            1
+          ],
+          "texture": "#metal"
+        },
+        "south": {
+          "uv": [
+            14,
+            0,
+            16,
+            1
+          ],
+          "texture": "#metal"
+        },
+        "west": {
+          "uv": [
+            7,
+            0,
+            9,
+            1
+          ],
+          "texture": "#metal"
+        },
+        "east": {
+          "uv": [
+            7,
+            0,
+            9,
+            1
+          ],
+          "texture": "#metal"
+        }
+      }
+    }
+  ],
+  "display": {
+    "gui": {
+      "rotation": [
+        30,
+        225,
+        0
+      ],
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        0.625,
+        0.625,
+        0.625
+      ]
+    },
+    "ground": {
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "translation": [
+        0,
+        3,
+        0
+      ],
+      "scale": [
+        0.25,
+        0.25,
+        0.25
+      ]
+    },
+    "fixed": {
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        0.5,
+        0.5,
+        0.5
+      ]
+    },
+    "head": {
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "translation": [
+        0,
+        14,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ]
+    },
+    "thirdperson_righthand": {
+      "rotation": [
+        75,
+        45,
+        0
+      ],
+      "translation": [
+        0,
+        2.5,
+        0
+      ],
+      "scale": [
+        0.375,
+        0.375,
+        0.375
+      ]
+    },
+    "thirdperson_lefthand": {
+      "rotation": [
+        75,
+        45,
+        0
+      ],
+      "translation": [
+        0,
+        2.5,
+        0
+      ],
+      "scale": [
+        0.375,
+        0.375,
+        0.375
+      ]
+    },
+    "firstperson_righthand": {
+      "rotation": [
+        0,
+        45,
+        0
+      ],
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        0.4,
+        0.4,
+        0.4
+      ]
+    },
+    "firstperson_lefthand": {
+      "rotation": [
+        0,
+        225,
+        0
+      ],
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        0.4,
+        0.4,
+        0.4
+      ]
+    }
+  }
 }
