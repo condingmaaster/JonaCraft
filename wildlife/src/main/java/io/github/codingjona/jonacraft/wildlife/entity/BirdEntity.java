@@ -75,6 +75,8 @@ public class BirdEntity extends PathfinderMob {
     private static final int COLUMN_LIMIT = 14;
     private static final int STUCK_STEPS = 4;
     private static final int LOW_FAILURES = 2;
+    private static final double GLANCE_DISTANCE = 8.0;
+    private static final long GLANCE_WINDOW = 60;
     private static final String[] ROUTE_NAMES = {"canopy", "direct", "side+2.5", "side-2.5", "side+5", "side-5"};
 
     private final BirdKind kind;
@@ -106,6 +108,10 @@ public class BirdEntity extends PathfinderMob {
     private long strollCount;
     private Player watched;
     private boolean foraging;
+    // Client side only: the synced state as last shown and when it changed, for take-off and landing poses.
+    private State shownState = State.FLYING;
+    private State shownPrevious = State.FLYING;
+    private int shownSince = -1000;
     // Low-flight bookkeeping; the arrays are reused so a route costs no allocation.
     private final int[] freeRise = new int[LEG_SAMPLES];
     private final boolean[] sideClear = new boolean[BirdLogic.SIDE_OFFSETS.length];
@@ -132,6 +138,24 @@ public class BirdEntity extends PathfinderMob {
     public BirdKind kind() { return kind; }
     public State birdState() { return STATES[Mth.clamp(entityData.get(DATA_STATE), 0, STATES.length - 1)]; }
     public boolean isClinging() { return entityData.get(DATA_CLINGING); }
+    /** Client: the state shown before the current one. */
+    public State previousShownState() { return shownPrevious == null ? State.FLYING : shownPrevious; }
+    /** Client: ticks (with partial tick) since the synced state last changed. */
+    public float ticksInShownState(float partialTick) { return tickCount - shownSince + partialTick; }
+
+    @Override
+    public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
+        super.onSyncedDataUpdated(key);
+        // Called from the LivingEntity constructor too, before this class's fields exist.
+        if (DATA_STATE.equals(key) && shownState != null && level().isClientSide) {
+            State now = birdState();
+            if (now != shownState) {
+                shownPrevious = shownState;
+                shownState = now;
+                shownSince = tickCount;
+            }
+        }
+    }
     /** Texture variant, stable per individual and identical on both sides. */
     public int variant() { return (int) Math.floorMod(AdapterMath.seed(getUUID()), (long) kind.variants()); }
 
@@ -213,7 +237,7 @@ public class BirdEntity extends PathfinderMob {
             getMoveControl().setWantedPosition(flightAim.x, flightAim.y, flightAim.z, flightSpeed);
         }
         if (watched != null) {
-            if (watched.isAlive() && (state == State.PERCHED || state == State.SINGING)) {
+            if (watched.isAlive() && (state == State.PERCHED || state == State.SINGING || state == State.GROUND)) {
                 getLookControl().setLookAt(watched, 20f, 40f);
             } else {
                 watched = null;
@@ -236,6 +260,12 @@ public class BirdEntity extends PathfinderMob {
             Player near = level().getNearestPlayer(this, BirdLogic.WATCH_DISTANCE);
             watched = near != null && !near.isSpectator()
                     && BirdLogic.watches(profile, state, distanceTo(near), awake) ? near : null;
+        } else if (!profile.clings()) {
+            // Day birds glance at a nearby player now and then (synced head rotation, the same for every viewer).
+            Player near = level().getNearestPlayer(this, GLANCE_DISTANCE);
+            watched = near != null && !near.isSpectator() && awake
+                    && (state == State.PERCHED || state == State.GROUND)
+                    && BirdLogic.roll(AdapterMath.seed(getUUID()), now / GLANCE_WINDOW) < 0.5f ? near : null;
         }
         if (state == State.FLYING && perch != null && perch.side() == null && !profile.clings()) {
             // A low route that found no way, or a bird pressing against leaves or a trunk, gives the target up.
