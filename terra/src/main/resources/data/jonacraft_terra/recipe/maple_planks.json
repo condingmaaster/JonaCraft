@@ -1,0 +1,14 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "building",
+  "group": "planks",
+  "ingredients": [
+    {
+      "tag": "jonacraft_terra:maple_logs"
+    }
+  ],
+  "result": {
+    "count": 4,
+    "id": "jonacraft_terra:maple_planks"
+  }
+}

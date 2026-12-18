@@ -81,7 +81,8 @@
     [
       "minecraft:glow_lichen",
       "minecraft:forest_flowers",
-      "minecraft:trees_birch_and_oak",
+      "jonacraft_terra:trees_maple_wood",
+      "jonacraft_terra:fallen_maple_leaves_patch",
       "minecraft:flower_default",
       "minecraft:patch_grass_forest",
       "minecraft:brown_mushroom_normal",

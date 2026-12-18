@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:random_selector",
+  "config": {
+    "default": "jonacraft_terra:maple_medium_golden_checked",
+    "features": [
+      {
+        "chance": 0.3333,
+        "feature": "jonacraft_terra:maple_medium_red_checked"
+      },
+      {
+        "chance": 0.5,
+        "feature": "jonacraft_terra:maple_medium_orange_checked"
+      }
+    ]
+  }
+}
