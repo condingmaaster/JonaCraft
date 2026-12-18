@@ -44,6 +44,7 @@ public final class VisualsHooks {
 
     static void configure(VisualsConfig loaded) {
         config = loaded == null ? VisualsConfig.DISABLED : loaded;
+        PassThroughPlants.configure(loaded);
     }
 
     /** Called right before the first-person item of one hand is drawn; the caller pops the pose afterwards. */

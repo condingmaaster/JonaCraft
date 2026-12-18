@@ -25,13 +25,14 @@ public record VisualsConfig(
         boolean fireOverlayEnabled,
         float fireOverlayHeight,
         float fireOverlayOpacity,
-        boolean fireOverlayHideWithFireResistance) {
+        boolean fireOverlayHideWithFireResistance,
+        boolean passThroughPlantsEnabled) {
 
     public static final String FILE_NAME = "jonacraft_visuals.properties";
 
     /** Config file format. Files without it (or with a lower number) are migrated once, see {@link #migrate}. */
     public static final String KEY_FORMAT = "format";
-    public static final int FORMAT = 2;
+    public static final int FORMAT = 3;
     public static final String KEY_ENABLED = "enabled";
     public static final String KEY_HELD_ENABLED = "held_items.enabled";
     public static final String KEY_HELD_SCALE = "held_items.scale";
@@ -41,6 +42,7 @@ public record VisualsConfig(
     public static final String KEY_FIRE_HEIGHT = "fire_overlay.height";
     public static final String KEY_FIRE_OPACITY = "fire_overlay.opacity";
     public static final String KEY_FIRE_HIDE_WITH_RESISTANCE = "fire_overlay.hide_with_fire_resistance";
+    public static final String KEY_PASS_THROUGH_PLANTS = "pass_through_plants.enabled";
 
     public static final float MIN_SCALE = 0.3f;
     public static final float MAX_SCALE = 1.0f;
@@ -64,11 +66,11 @@ public record VisualsConfig(
     /** Safe defaults, used for every missing or malformed key. */
     public static final VisualsConfig DEFAULTS = new VisualsConfig(
             true, true, DEFAULT_SCALE, DEFAULT_OFFSET_Y, parseIds(DEFAULT_IDS),
-            true, DEFAULT_FIRE_HEIGHT, DEFAULT_FIRE_OPACITY, false);
+            true, DEFAULT_FIRE_HEIGHT, DEFAULT_FIRE_OPACITY, false, true);
 
     /** Everything vanilla. Also the state before the client entrypoint has loaded the file. */
     public static final VisualsConfig DISABLED = new VisualsConfig(
-            false, false, 1.0f, 0.0f, Set.of(), false, 1.0f, 1.0f, false);
+            false, false, 1.0f, 0.0f, Set.of(), false, 1.0f, 1.0f, false, false);
 
     public VisualsConfig {
         heldItemsScale = clamp(heldItemsScale, MIN_SCALE, MAX_SCALE, DEFAULT_SCALE);
@@ -90,6 +92,11 @@ public record VisualsConfig(
         return enabled && fireOverlayEnabled;
     }
 
+    /** True when attacks may pass through pass-through plants (master switch and section switch). */
+    public boolean passThroughPlantsActive() {
+        return enabled && passThroughPlantsEnabled;
+    }
+
     /** Parses properties leniently. Null input gives the defaults. Never throws. */
     public static VisualsConfig parse(Properties properties) {
         if (properties == null) return DEFAULTS;
@@ -103,7 +110,8 @@ public record VisualsConfig(
                 bool(properties.getProperty(KEY_FIRE_ENABLED), DEFAULTS.fireOverlayEnabled),
                 number(properties.getProperty(KEY_FIRE_HEIGHT), DEFAULT_FIRE_HEIGHT),
                 number(properties.getProperty(KEY_FIRE_OPACITY), DEFAULT_FIRE_OPACITY),
-                bool(properties.getProperty(KEY_FIRE_HIDE_WITH_RESISTANCE), DEFAULTS.fireOverlayHideWithFireResistance));
+                bool(properties.getProperty(KEY_FIRE_HIDE_WITH_RESISTANCE), DEFAULTS.fireOverlayHideWithFireResistance),
+                bool(properties.getProperty(KEY_PASS_THROUGH_PLANTS), DEFAULTS.passThroughPlantsEnabled));
     }
 
     /** Result of {@link #loadReport}: the effective config and whether an old file was upgraded. */
@@ -139,9 +147,11 @@ public record VisualsConfig(
     }
 
     /**
-     * Upgrades properties of an older format in place. Format 1 to 2 changes no value (the defaults
-     * stayed the same); it only adds the {@code format} line so the file is rewritten once. Returns
-     * false (and changes nothing) when the properties already are of the current format or newer.
+     * Upgrades properties of an older format in place. Format 1 to 2 changed no value (the defaults
+     * stayed the same); 2 to 3 only added the {@code pass_through_plants.enabled} key, which a file
+     * without it gets at its default. Neither touches an existing value: only the {@code format}
+     * line is set so the file is rewritten once (with the new key visible). Returns false (and
+     * changes nothing) when the properties already are of the current format or newer.
      */
     public static boolean migrate(Properties properties) {
         if (properties == null) return false;
@@ -206,6 +216,10 @@ public record VisualsConfig(
                 KEY_FIRE_OPACITY + "=" + raw(p, KEY_FIRE_OPACITY, Float.toString(DEFAULT_FIRE_OPACITY)),
                 "# With Fire Resistance the overlay is always halved again in height and opacity; true hides it completely.",
                 KEY_FIRE_HIDE_WITH_RESISTANCE + "=" + raw(p, KEY_FIRE_HIDE_WITH_RESISTANCE, "false"),
+                "",
+                "# Attack and use mobs behind tall grass, flowers, saplings and crops (block tag",
+                "# jonacraft_visuals:pass_through_plants) instead of breaking the plant. Vanilla reach; never through solid blocks.",
+                KEY_PASS_THROUGH_PLANTS + "=" + raw(p, KEY_PASS_THROUGH_PLANTS, "true"),
                 "");
     }
 

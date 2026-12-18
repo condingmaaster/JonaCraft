@@ -3,7 +3,7 @@
   "id": "jonacraft_visuals",
   "version": "${version}",
   "name": "JonaCraft Visuals",
-  "description": "Client-only view tweaks for JonaCraft. Development prototype: smaller first-person shield/totem and a lower, more transparent on-fire overlay.",
+  "description": "Client-only view tweaks for JonaCraft. Development prototype: smaller first-person shield/totem and a lower, more transparent on-fire overlay, and hitting mobs through tall grass and flowers.",
   "authors": [
     "JonaCraft contributors"
   ],
