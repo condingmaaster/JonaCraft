@@ -96,7 +96,10 @@ throw 0.3, takedown 0.3 (vanilla attack = 0.1, sprint jump = 0.2). Creative mode
   in bytecode). We read `getTicksUsingItem()` (raw ticks since raising) in `ALLOW_DAMAGE`, which in
   `LivingEntity.hurt` runs **before** `isDamageSourceBlocked`/`blockUsingShield`.
 - Perfect parry = shield in use (`getUseItem()` is a shield / `UseAnim.BLOCK`) and `getTicksUsingItem() ≤ 6`, the
-  attacker is a `LivingEntity` within 4 blocks and the source is direct melee (`getDirectEntity() == getEntity()`).
+  attacker is a `LivingEntity` within 4 blocks, the source is direct melee (`getDirectEntity() == getEntity()`), not
+  an explosion (`DamageTypeTags.IS_EXPLOSION`), not a projectile, not `BYPASSES_SHIELD`, and it comes from the front
+  half — the vanilla `isDamageSourceBlocked` rule (bytecode): horizontal `sourcePos → defender` vector, normalised,
+  dotted with the defender's view vector at head yaw must be `< 0` (`DamageRules.frontal`).
   This deliberately covers ticks 0–4 where vanilla would **not** block yet — that is the "perfect timing" reward.
 - Effect: damage cancelled entirely (no shield durability loss), attacker knocked back 0.6 and staggered 30 ticks,
   the player gets a 30-tick counter window: the next melee hit (light, heavy or kick) gets +50 % damage.
@@ -110,8 +113,9 @@ throw 0.3, takedown 0.3 (vanilla attack = 0.1, sprint jump = 0.2). Creative mode
   clicking (low attack strength) resets the combo instead of ramping it.
 - Window: the next step must land within 25 ticks of the previous one; otherwise the combo resets to step 1.
 - The multiplier is applied as a transient `AttributeModifier` on `ATTACK_DAMAGE`
-  (`ADD_MULTIPLIED_TOTAL`, id `jonacraft_combat:combo`) added in the callback and removed at the end of the same
-  server tick, so vanilla's own damage pipeline (crits, enchantments, sweeping) stays intact.
+  (`ADD_MULTIPLIED_TOTAL`, id `jonacraft_combat:combo`) added in the callback and removed at the `RETURN` of
+  `Player.attack` (common mixin), i.e. right after the hit resolved; the end-of-tick removal stays as a fallback.
+  Vanilla's own damage pipeline (crits, enchantments, sweeping) stays intact.
 - Unarmed (empty main hand): steps are named jab, cross, hook and use the unarmed multipliers.
 
 ### Heavy attack details
@@ -125,7 +129,9 @@ throw 0.3, takedown 0.3 (vanilla attack = 0.1, sprint jump = 0.2). Creative mode
 ### Stagger
 Verified mechanism without a mob mixin: a staggered mob gets `MobEffects.MOVEMENT_SLOWDOWN` (amplifier 3, no
 particles) for the stagger duration, and the server keeps a "staggered until game time" map; in `ALLOW_DAMAGE`
-any damage whose `getEntity()` is a staggered mob is cancelled — the swing/shot happens but does nothing. Knockdown =
+the staggered mob's own **direct melee** blow is cancelled (`getDirectEntity() == getEntity()`, not an explosion,
+not a projectile) — the swing happens but does nothing. An ignited creeper's explosion, arrows and other damage the
+mob merely caused still land (`DamageRules.cancelStaggeredHit`). Knockdown =
 long stagger plus (client, later) a tipped-over render pose.
 
 ## 4. Stamina model
@@ -257,7 +263,7 @@ works against players, axe heavy disables shields (vanilla `Player.disableShield
   Single-player has no visible delay. Option: client-side prediction of the impulse.
 - **Other mods** hooking `ALLOW_DAMAGE` may cancel first; order is not guaranteed.
 - **Damage upgrade path**: combo multiplier via a transient attribute modifier must be removed reliably even if the
-  attack is cancelled — removed at end of tick in all cases.
+  attack is cancelled — removed at the `RETURN` of `Player.attack`, and at end of tick as a fallback.
 - **Animation conflicts** with other model mods (e.g. emote mods) — our mixin only writes while a move is active.
 - Open: should stamina replace part of the sprint mechanic? (V1: no.) Should parry also deflect arrows? (V1: no.)
 - Open: knockdown render pose for mobs (needs a renderer hook) and break-fall for players.
@@ -284,9 +290,12 @@ works against players, axe heavy disables shields (vanilla `Player.disableShield
     vanilla's `setupAttackAnimation` rule.
   - `ItemInHandRenderer.renderArmWithItem(Lnet/minecraft/client/player/AbstractClientPlayer;FFLnet/minecraft/world/InteractionHand;FLnet/minecraft/world/item/ItemStack;FLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V`
     @ `INVOKE PoseStack.pushPose()V ordinal 0, shift AFTER` (intermediary `class_759.method_3228`).
-  - No common mixins: all server behaviour uses Fabric events.
-- Debug command `/jonacraft_combat test <kick|roundhouse|throw|takedown|reject|dodge|heavy> <target>` (permission 2):
-  runs the real request handler with a Fabric `FakePlayer` actor placed 1.6 blocks west of the target.
+  - Common (`jonacraft_combat.mixins.json`): `Player.attack(Lnet/minecraft/world/entity/Entity;)V` @ `RETURN`
+    (intermediary `class_1657.method_7324`) — removes the combo damage modifier right after the hit.
+- Debug command `/jonacraft_combat test <kick|roundhouse|throw|takedown|reject|dodge|heavy|stagger> <target>`
+  (permission 2): runs the real request handler with a Fabric `FakePlayer` actor placed 1.6 blocks west of the
+  target; `stagger` applies a 60-tick stagger directly.
+- Languages: `en_us.json` and `de_de.json` (same key set, checked by the self-test).
 
 ### Deviations from the draft
 - Dodge wind-up 0 (was 1): the impulse and i-frames start on the request tick — more responsive, same 5 i-frames.
@@ -317,6 +326,42 @@ works against players, axe heavy disables shields (vanilla `Player.disableShield
     the hit itself needs a real player.
   - No client classes were loaded on the dedicated server (client mixin config is `environment: client`).
 
+### Review fixes and integration hooks (follow-up)
+Independent review of the merged module; every finding verified against the code, all were real:
+1. **Staggered-attacker cancel too broad** (any damage whose `getEntity()` was staggered, incl. a creeper's own
+   explosion and arrows): now only direct melee, see *Stagger* above (`DamageRules.cancelStaggeredHit`).
+2. **First-person arm cleared the pose**: `PlayerRenderer.renderHand` calls `setupAnim(player, 0,0,0,0,0)`; the old
+   lookup saw elapsed < −1 and deleted the entry every frame. Playback moved to the pure `logic/PosePlayback`: a
+   lookup with age ≤ 0 returns no pose and keeps the entry, negative elapsed never deletes; first person keeps using
+   the entity clock (`tickCount + partialTick`) in `renderArmWithItem`.
+3. **Heavy sword sweep through walls**: sweep victims now need reach to their bounding box, |Δy| ≤ 1 and line of
+   sight, besides the 50° horizontal cone (`DamageRules.sweepHits`).
+4. **Charge pose stuck for viewers**: the server broadcasts `NONE` when a charge ends without release (timeout,
+   death/spectator/disabled — the tick cancels the charge, since `handle()` refuses a dead player's release) and in
+   `reset()` (respawn, dimension change) when a pose was active. Client entries have a hard expiry on a client tick
+   counter: a move after `total + 20` ticks, a charge after `CHARGE_TIMEOUT + 20 + 20` ticks.
+5. **Parry without facing check**: frontal rule and exclusions as in *Parry details* (`DamageRules.parryable`).
+6. **Actor map**: the damage hook uses `get` (no insertion while `tick()` iterates the map — the CME path) and
+   skips unknown players; FakePlayers are never kept as actors unless registered by the debug command, removed
+   players are pruned; other mods' FakePlayers do not drive combos.
+7. **Combo modifier lived until next tick**: removed at `RETURN` of `Player.attack` (common mixin).
+8. **German**: `assets/jonacraft_combat/lang/de_de.json`; self-test asserts identical key sets with `en_us`.
+9. **Wildlife bridge** (`WildlifeBridge`): only when mod `jonacraft_wildlife` is loaded, resolved once at init by
+   reflection + `MethodHandles.publicLookup()` (no compile dependency, no edits in `wildlife/`) to
+   `WildlifeRuntime.postStagger(Entity, int)` and `postPlayerAction(Entity, PlayerAction.PARRY)`. Called on every
+   stagger applied to a non-player and on every perfect parry. If the class, a method or `PARRY` is missing, or a
+   call ever throws, one warning is logged and the bridge switches itself off (all fallback paths unit-tested
+   against stand-in classes in `BridgeSelfTest`).
+
+Evidence (`:candidate:runServer`, all modules, flat world, port 25590, FakePlayer actor):
+- Startup log: `wildlife bridge on`.
+- Zombie before the kick: wildlife `inspect` → `mode=ROAM`. Kick (stagger 20): health 20.0 → 18.1, staggered; about
+  one second later `inspect` → `mode=STAGGERED target=player`, ~3 s later `mode=APPROACH` (pause over). Bridge
+  call counter 2 after kick + a direct `test stagger` (`inspect` again `mode=STAGGERED`).
+- Creeper `{Fuse:30s, ignited:1b}` next to a NoAI iron golem, staggered with `test stagger` (slowness, staggered
+  true): it still exploded and the golem went 100.0 → 77.56 health — the explosion is no longer cancelled.
+- `./gradlew --no-daemon :combat:check :combat:build`: BUILD SUCCESSFUL, `CombatSelfTest passed: 138144 checks`.
+
 ### Owner test checklist (needs a real client, priority order)
 1. Keys appear under Controls → "JonaCraft Combat"; Left Alt is not grabbed by your desktop.
 2. Kick (V) a zombie with a sword in hand: knockback distance feels fair (~4 blocks), zombie cannot hit you for 1 s.
@@ -328,6 +373,7 @@ works against players, axe heavy disables shields (vanilla `Player.disableShield
 6. Light combo: three full-strength hits within 1.25 s; spam clicking must not ramp.
 7. Unarmed: jab/cross/hook visible in F5; G on a pig grabs (arms forward), G again throws, V instead takes it down.
 8. Animations: watch in F5 and on a second player (LAN) — limbs must not snap or stay bent; first-person arm
-   motion must not cover the crosshair.
+   motion must play through (not just one frame) and must not cover the crosshair; a second player who dies or
+   changes dimension while charging must not keep the charge pose.
 9. HUD: bar hidden when full, red flash on "no stamina".
 10. Config: set `moves.dodge=false` etc. and confirm the move is refused.

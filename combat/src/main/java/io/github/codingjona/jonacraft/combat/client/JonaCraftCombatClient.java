@@ -76,6 +76,7 @@ public final class JonaCraftCombatClient implements ClientModInitializer {
     }
 
     private static void tick(Minecraft mc) {
+        ClientAnim.tick();
         if (rejectFlash > 0) {
             rejectFlash--;
         }

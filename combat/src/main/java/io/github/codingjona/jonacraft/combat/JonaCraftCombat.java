@@ -41,6 +41,10 @@ public final class JonaCraftCombat implements ModInitializer {
         MoveCatalog catalog = MoveCatalog.parse(MoveCatalog.bundledDefaults(), raw);
         CombatServer.configure(config, catalog);
         CombatPayloads.register();
+        if (FabricLoader.getInstance().isModLoaded(WildlifeBridge.WILDLIFE_MOD_ID)) {
+            CombatServer.wildlife = WildlifeBridge.resolve(JonaCraftCombat.class.getClassLoader(),
+                    WildlifeBridge.RUNTIME_CLASS, msg -> LOG.warn("[jonacraft_combat] {}", msg));
+        }
 
         ServerPlayNetworking.registerGlobalReceiver(CombatPayloads.MoveRequest.TYPE,
                 (payload, context) -> CombatServer.handle(context.player(), payload));
@@ -62,6 +66,7 @@ public final class JonaCraftCombat implements ModInitializer {
         LOG.info("[jonacraft_combat] enabled={} moves={} stamina max={} regen={}/t delay={} pvp={}",
                 config.enabled(), config.enabledMoves(), config.staminaMax(), config.regenPerTick(),
                 config.regenDelay(), config.pvp());
+        LOG.info("[jonacraft_combat] wildlife bridge {}", CombatServer.wildlife.enabled() ? "on" : "off");
     }
 
     /** Reads the config, writing defaults when it is missing. Never throws. */
