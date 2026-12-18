@@ -47,6 +47,8 @@
   "generator.jonacraft_terra.terra_preview": "JonaCraft: Ahorn und Rotholz (Vorschau)",
   "pack.jonacraft_terra.signs": "JonaCraft-Schilder",
   "pack.jonacraft_terra.signs.description": "Vanilla-Schilder im JonaCraft-Stil neu gezeichnet",
+  "pack.jonacraft_terra.signs_light": "JonaCraft-Schilder: helle dunkle Hölzer",
+  "pack.jonacraft_terra.signs_light.description": "Hellere Fichten-, Schwarzeichen-, Mangroven- und Karmesinschilder, besser lesbar",
   "tag.item.jonacraft_terra.maple_logs": "Ahornstämme",
   "tag.item.jonacraft_terra.redwood_logs": "Rotholzstämme"
 }

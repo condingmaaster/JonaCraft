@@ -168,6 +168,8 @@ public final class WorldgenDataSelfTest {
             for (String preset : PRESETS) keys.add("generator.jonacraft_terra." + preset);
             keys.add(TerraIds.SIGN_PACK_NAME_KEY);
             keys.add(TerraIds.SIGN_PACK_NAME_KEY + ".description");
+            keys.add(TerraIds.SIGN_PACK_LIGHT_NAME_KEY);
+            keys.add(TerraIds.SIGN_PACK_LIGHT_NAME_KEY + ".description");
             for (TerraIds.Wood wood : TerraIds.WOODS) keys.add("tag.item.jonacraft_terra." + wood.logsTag());
             for (String block : TerraIds.BLOCKS) keys.add("block.jonacraft_terra." + block);
             // Wall signs have no item, but vanilla names them too (shown by /setblock feedback and debug tools).
@@ -404,46 +406,75 @@ public final class WorldgenDataSelfTest {
     }
 
     /**
-     * The built-in resource pack that redraws the vanilla sign textures: metadata, exactly five files per
-     * vanilla wood with the sizes the vanilla sign models and edit screen expect, and boards light enough
-     * for the default black sign text.
+     * The two built-in resource packs that redraw the vanilla sign textures. The default pack covers all
+     * eleven vanilla woods, with spruce, dark oak, mangrove and crimson as dark as their planks; the optional
+     * light pack holds lighter boards for exactly those four.
      */
     private static void vanillaSignPack() throws IOException {
-        String pack = "resourcepacks/" + TerraIds.SIGN_PACK + "/";
-        check(TerraIds.SIGN_PACK.matches("[a-z_]+") && files(pack).equals(Set.of("pack.mcmeta")),
-                "pack root holds only pack.mcmeta");
+        List<String> woods = TerraIds.VANILLA_SIGN_WOODS;
+        check(woods.equals(List.of("oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "cherry",
+                "bamboo", "crimson", "warped")), "the eleven vanilla 1.21.1 sign woods");
+        for (TerraIds.Wood own : TerraIds.WOODS) check(!woods.contains(own.name()), "own wood is not vanilla");
+        List<String> dark = TerraIds.DARK_SIGN_WOODS;
+        check(dark.equals(List.of("spruce", "dark_oak", "mangrove", "crimson")) && woods.containsAll(dark),
+                "the four dark woods");
+        check(TerraIds.SIGN_PACK_NAME_KEY.equals("pack.jonacraft_terra.signs")
+                && TerraIds.SIGN_PACK_LIGHT_NAME_KEY.equals("pack.jonacraft_terra.signs_light")
+                && !TerraIds.SIGN_PACK.equals(TerraIds.SIGN_PACK_LIGHT), "pack ids and name keys");
+        String client = (String) list(object(object(load("fabric.mod.json")).get("entrypoints")).get("client")).get(0);
+        String clientClass = new String(bytes(client.replace('.', '/') + ".class"), StandardCharsets.ISO_8859_1);
+        check(clientClass.contains("registerBuiltinResourcePack") && clientClass.contains("DEFAULT_ENABLED")
+                && clientClass.contains("NORMAL") && !clientClass.contains("ALWAYS_ENABLED"),
+                "packs are registered by the client entrypoint: one enabled by default, one optional");
+
+        // Black text on a board of relative luminance L has the WCAG contrast (L + 0.05) / 0.05. 3:1, the
+        // WCAG minimum for large or bold text (sign glyphs are bold pixel letters), needs L >= 0.10. The light
+        // pack must reach it. The default pack follows the planks instead: its dark woods are reported, and
+        // only a floor of 0.02 (1.4:1, a board that is not simply black) is enforced.
+        Map<String, Double> standard = signPack(TerraIds.SIGN_PACK, TerraIds.SIGN_PACK_NAME_KEY, woods, 0.02);
+        Map<String, Double> light = signPack(TerraIds.SIGN_PACK_LIGHT, TerraIds.SIGN_PACK_LIGHT_NAME_KEY, dark, 0.10);
+        check(standard.size() == 11 && light.size() == 4, "55 and 20 pack textures measured");
+        for (String wood : woods) {
+            double board = standard.get(wood);
+            if (dark.contains(wood)) {
+                check(board < light.get(wood), "light pack is lighter for " + wood);
+                System.out.printf(java.util.Locale.ROOT, "Sign board %s: default luminance %.3f = %.2f:1 against"
+                        + " black text, light pack %.3f = %.2f:1%n", wood, board, (board + 0.05) / 0.05,
+                        light.get(wood), (light.get(wood) + 0.05) / 0.05);
+            } else {
+                check(board >= 0.10, "board of " + wood + " carries black text at 3:1 or better: " + board);
+            }
+        }
+    }
+
+    /**
+     * Checks one sign pack: metadata, exactly five textures per wood with the sizes the vanilla sign models
+     * and edit screen expect, opaque boards. Returns the lowest board luminance per wood.
+     */
+    private static Map<String, Double> signPack(String id, String nameKey, List<String> woods, double floor)
+            throws IOException {
+        String pack = "resourcepacks/" + id + "/";
+        check(id.matches("[a-z_]+") && files(pack).equals(Set.of("pack.mcmeta")), "pack root holds only pack.mcmeta");
         Map<String, Object> meta = object(load(pack + "pack.mcmeta"));
         Map<String, Object> info = object(meta.get("pack"));
         // 34 is pack_version.resource in version.json of the 1.21.1 jar.
         check(meta.size() == 1 && info.size() == 2 && number(info, "pack_format") == 34, "resource pack format 34");
         Map<String, Object> description = object(info.get("description"));
-        check((TerraIds.SIGN_PACK_NAME_KEY + ".description").equals(description.get("translate"))
-                && description.get("fallback") instanceof String text && !text.isBlank(), "pack description");
-        check(TerraIds.SIGN_PACK_NAME_KEY.equals("pack.jonacraft_terra.signs"), "pack name key");
-        String client = (String) list(object(object(load("fabric.mod.json")).get("entrypoints")).get("client")).get(0);
-        String clientClass = new String(bytes(client.replace('.', '/') + ".class"), StandardCharsets.ISO_8859_1);
-        check(clientClass.contains("registerBuiltinResourcePack") && clientClass.contains("DEFAULT_ENABLED"),
-                "pack is registered by the client entrypoint, enabled by default");
+        check((nameKey + ".description").equals(description.get("translate"))
+                && description.get("fallback") instanceof String text && !text.isBlank(), "pack description " + id);
 
-        List<String> woods = TerraIds.VANILLA_SIGN_WOODS;
-        check(woods.equals(List.of("oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "cherry",
-                "bamboo", "crimson", "warped")), "the eleven vanilla 1.21.1 sign woods");
-        for (TerraIds.Wood own : TerraIds.WOODS) check(!woods.contains(own.name()), "own wood is not vanilla");
         String textures = pack + "assets/minecraft/textures/";
         Set<String> items = new TreeSet<>(suffixed(woods, "_sign.png"));
         items.addAll(suffixed(woods, "_hanging_sign.png"));
-        check(files(textures + "entity/signs/").equals(suffixed(woods, ".png")), "pack sign textures");
-        check(files(textures + "entity/signs/hanging/").equals(suffixed(woods, ".png")), "pack hanging sign textures");
-        check(files(textures + "gui/hanging_signs/").equals(suffixed(woods, ".png")), "pack edit screen textures");
-        check(files(textures + "item/").equals(items), "pack item icons");
-        check(woods.size() * 3 + items.size() == 55, "55 pack textures");
-        for (String name : List.of("", "assets/", "assets/minecraft/", "assets/minecraft/textures/",
+        check(files(textures + "entity/signs/").equals(suffixed(woods, ".png")), "pack sign textures " + id);
+        check(files(textures + "entity/signs/hanging/").equals(suffixed(woods, ".png")), "pack hanging signs " + id);
+        check(files(textures + "gui/hanging_signs/").equals(suffixed(woods, ".png")), "pack edit screens " + id);
+        check(files(textures + "item/").equals(items), "pack item icons " + id);
+        for (String name : List.of("assets/", "assets/minecraft/", "assets/minecraft/textures/",
                 "assets/minecraft/textures/entity/", "assets/minecraft/textures/gui/")) {
-            check(files(pack + name).size() == (name.isEmpty() ? 1 : 0), "no stray pack file in " + name);
+            check(files(pack + name).isEmpty(), "no stray pack file in " + id + " " + name);
         }
-        // Black text on a board of relative luminance L has the WCAG contrast (L + 0.05) / 0.05. 3:1, the
-        // WCAG minimum for large or bold text (sign glyphs are bold pixel letters), needs L >= 0.10.
-        double darkest = 1;
+        Map<String, Double> lowest = new LinkedHashMap<>();
         for (String wood : woods) {
             png(textures + "entity/signs/" + wood + ".png", 64, 32);
             png(textures + "entity/signs/hanging/" + wood + ".png", 64, 32);
@@ -458,12 +489,14 @@ public final class WorldgenDataSelfTest {
                     boardLuminance(textures + "entity/signs/hanging/" + wood + ".png", 3, 15, 12, 8),
                     boardLuminance(textures + "entity/signs/hanging/" + wood + ".png", 19, 15, 12, 8),
                     boardLuminance(textures + "gui/hanging_signs/" + wood + ".png", 2, 7, 12, 8)};
+            double darkest = 1;
             for (double board : boards) {
-                check(board >= 0.10, "board of " + wood + " carries black text at 3:1 or better: " + board);
+                check(board >= floor && board < 0.9, "board luminance of " + wood + " in " + id + ": " + board);
                 darkest = Math.min(darkest, board);
             }
+            lowest.put(wood, darkest);
         }
-        check(darkest < 0.5, "luminance was measured on real pixels: " + darkest);
+        return lowest;
     }
 
     /** Average relative luminance (sRGB, 0 black to 1 white) of an opaque rectangle of a PNG. */

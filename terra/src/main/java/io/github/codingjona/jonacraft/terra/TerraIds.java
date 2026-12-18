@@ -127,6 +127,15 @@ public final class TerraIds {
     public static final List<String> VANILLA_SIGN_WOODS = List.of("oak", "spruce", "birch", "jungle", "acacia",
             "dark_oak", "mangrove", "cherry", "bamboo", "crimson", "warped");
 
+    /**
+     * Optional second built-in pack, off by default: lighter boards for {@link #DARK_SIGN_WOODS}, whose
+     * default redraws are as dark as their planks. It only overrides when placed above {@link #SIGN_PACK}.
+     */
+    public static final String SIGN_PACK_LIGHT = "jonacraft_signs_light";
+    public static final String SIGN_PACK_LIGHT_NAME_KEY = "pack." + MOD_ID + ".signs_light";
+    /** Vanilla woods whose default sign boards are dark; the only woods in {@link #SIGN_PACK_LIGHT}. */
+    public static final List<String> DARK_SIGN_WOODS = List.of("spruce", "dark_oak", "mangrove", "crimson");
+
     public static String id(String path) { return MOD_ID + ":" + path; }
 
     private TerraIds() {}

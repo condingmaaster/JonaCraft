@@ -1,0 +1,9 @@
+{
+  "pack": {
+    "pack_format": 34,
+    "description": {
+      "translate": "pack.jonacraft_terra.signs_light.description",
+      "fallback": "Lighter spruce, dark oak, mangrove and crimson signs for easier reading"
+    }
+  }
+}
