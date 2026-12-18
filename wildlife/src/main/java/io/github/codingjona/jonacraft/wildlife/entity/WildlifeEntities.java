@@ -48,6 +48,7 @@ public final class WildlifeEntities {
      * is bounded by BirdLogic's local cap in the spawn rule and by the birds' own surplus check.
      */
     public static final EntityType<BirdEntity> SONGBIRD = bird(BirdKind.SONGBIRD);
+    public static final EntityType<BirdEntity> WOODPECKER = bird(BirdKind.WOODPECKER);
 
     /** Most deer allowed around a new spawn position (live spawns only; herds arrive as groups of 2-4). */
     public static final int DEER_LOCAL_CAP = 8;
@@ -59,6 +60,7 @@ public final class WildlifeEntities {
                     .sized(0.8f, 1.3f).eyeHeight(1.1f).clientTrackingRange(10).build());
 
     public static final Item SONGBIRD_EGG = egg("songbird", SONGBIRD, 0x7B5A3C, 0xD8622A);
+    public static final Item WOODPECKER_EGG = egg("woodpecker", WOODPECKER, 0x2B2B2B, 0xC8322A);
 
     public static final Item DEER_EGG = egg("deer", DEER, 0x9A6A3F, 0xE9DCC3);
 
@@ -67,11 +69,14 @@ public final class WildlifeEntities {
     public static void register() {
         ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.SPAWN_EGGS).register(entries -> {
             entries.accept(SONGBIRD_EGG);
+            entries.accept(WOODPECKER_EGG);
             entries.accept(DEER_EGG);
         });
         // Keyed by biome id: without the terra mod the selectors match nothing and nothing else changes.
         BiomeModifications.addSpawn(BiomeSelectors.includeByKey(biome("maple_wood"), biome("old_growth_redwood"),
                 biome("alpine_meadow")), MobCategory.CREATURE, SONGBIRD, 6, 2, 3);
+        BiomeModifications.addSpawn(BiomeSelectors.includeByKey(biome("maple_wood"), biome("old_growth_redwood")),
+                MobCategory.CREATURE, WOODPECKER, 2, 1, 1);
         BiomeModifications.addSpawn(BiomeSelectors.includeByKey(biome("maple_wood"), biome("alpine_meadow")),
                 MobCategory.CREATURE, DEER, 6, 2, 4);
     }

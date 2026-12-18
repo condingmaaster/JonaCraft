@@ -28,6 +28,7 @@ import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.SpawnGroupData;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.ai.control.BodyRotationControl;
 import net.minecraft.world.entity.ai.control.FlyingMoveControl;
 import net.minecraft.world.entity.ai.navigation.FlyingPathNavigation;
 import net.minecraft.world.entity.ai.navigation.PathNavigation;
@@ -53,6 +54,9 @@ public class BirdEntity extends PathfinderMob {
     private static final int DECISION_INTERVAL = 10;
     private static final int SAMPLES = 8;
     private static final int CLING_SAMPLES = 24;
+    private static final int KNOWN_TRUNKS = 3;
+    private static final int OWL_HEAD_TURN = 135;
+    private static final float GROUND_WALK_SPEED = 0.36f;
     private static final int VERTICAL_LEASH = 20;
     private static final int CULL_INTERVAL = 600;
     private static final double FLY_SPEED = 1.0;
@@ -78,6 +82,13 @@ public class BirdEntity extends PathfinderMob {
     private long perchCount;
     private long callCount;
     private boolean lastAwake = true;
+    // Trunks this bird has clung to before; transient, re-checked on every use.
+    private final BlockPos[] knownTrunks = new BlockPos[KNOWN_TRUNKS];
+    private int trunkSlot;
+    private boolean fallbackPerch;
+    private long groundCount;
+    private long strollCount;
+    private Player watched;
 
     public BirdEntity(EntityType<? extends BirdEntity> type, Level level, BirdKind kind) {
         super(type, level);
@@ -129,6 +140,12 @@ public class BirdEntity extends PathfinderMob {
     @Override protected void checkFallDamage(double y, boolean onGround, BlockState state, BlockPos pos) { }
     @Override public boolean isPushable() { return !isClinging(); }
 
+    // An owl turns its head far round instead of shuffling on its perch.
+    @Override public int getMaxHeadYRot() { return profile != null && profile.nocturnal() ? OWL_HEAD_TURN : 75; }
+
+    // Called from the Mob constructor, before this class's fields exist: the control reads them lazily.
+    @Override protected BodyRotationControl createBodyControl() { return new BirdBodyControl(this); }
+
     @Override
     public void addAdditionalSaveData(CompoundTag tag) {
         super.addAdditionalSaveData(tag);
@@ -170,6 +187,13 @@ public class BirdEntity extends PathfinderMob {
             if (flightAim == null || (now + getId()) % 5 == 0) flightAim = route(flightTarget, state);
             getMoveControl().setWantedPosition(flightAim.x, flightAim.y, flightAim.z, flightSpeed);
         }
+        if (watched != null) {
+            if (watched.isAlive() && (state == State.PERCHED || state == State.SINGING)) {
+                getLookControl().setLookAt(watched, 20f, 40f);
+            } else {
+                watched = null;
+            }
+        }
         if (wild && (tickCount + getId()) % CULL_INTERVAL == 0) cullSurplus();
     }
 
@@ -183,6 +207,11 @@ public class BirdEntity extends PathfinderMob {
         Player player = level().getNearestPlayer(this, profile.fleeDistance() + 1.0);
         boolean threatened = hurtTime > 0 || (player != null && !player.isSpectator() && player.isAlive()
                 && BirdLogic.fleeTriggered(profile, distanceTo(player), player.isShiftKeyDown(), state));
+        if (profile.nocturnal()) {
+            Player near = level().getNearestPlayer(this, BirdLogic.WATCH_DISTANCE);
+            watched = near != null && !near.isSpectator()
+                    && BirdLogic.watches(profile, state, distanceTo(near), awake) ? near : null;
+        }
         if (state == State.FLYING && now >= stateUntil) searchPerch(now, awake);
         boolean arrived = switch (state) {
             case FLYING -> perch != null && near(perch.landing(), 0.8, 1.0);
@@ -227,8 +256,10 @@ public class BirdEntity extends PathfinderMob {
             case PERCHED, ROOSTING, GROUND -> {
                 if (previous == State.FLYING) {
                     land();
-                    perchUntil = now + (next == State.GROUND ? 160
-                            : BirdLogic.perchDuration(profile, AdapterMath.seed(getUUID()), perchCount));
+                    long seed = AdapterMath.seed(getUUID());
+                    perchUntil = now + (next == State.GROUND ? BirdLogic.groundDuration(seed, ++groundCount)
+                            : fallbackPerch ? BirdLogic.fallbackPerchDuration(profile)
+                            : BirdLogic.perchDuration(profile, seed, perchCount));
                     stateUntil = now + 40;
                     // A fresh perch gets a call fairly soon, but never instantly.
                     nextCall = Math.max(nextCall, now + 30);
@@ -237,7 +268,7 @@ public class BirdEntity extends PathfinderMob {
             case SINGING, DRUMMING -> {
                 call(next == State.DRUMMING);
                 stateUntil = now + profile.callPoseTicks();
-                nextCall = now + BirdLogic.callDelay(profile, AdapterMath.seed(getUUID()), ++callCount);
+                nextCall = now + BirdLogic.nextCallDelay(profile, AdapterMath.seed(getUUID()), ++callCount);
             }
         }
         entityData.set(DATA_STATE, (byte) next.ordinal());
@@ -289,7 +320,7 @@ public class BirdEntity extends PathfinderMob {
         int y = level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, column.getX(), column.getZ());
         if (Math.abs(y - getBlockY()) > 1) return;
         flyTo(new Vec3(column.getX() + 0.5, y, column.getZ() + 0.5), 0.5);
-        stateUntil = now + 50;
+        stateUntil = now + BirdLogic.strollDelay(seed, ++strollCount);
     }
 
     private void flyTo(Vec3 target, double speed) {
@@ -362,16 +393,26 @@ public class BirdEntity extends PathfinderMob {
     /** One bounded search round: a fixed number of heightmap samples around home, best score wins. */
     private void searchPerch(long now, boolean awake) {
         long seed = AdapterMath.seed(getUUID());
-        boolean ground = awake && profile.groundChance() > 0f
-                && BirdLogic.roll(seed, perchCount) < profile.groundChance();
-        int samples = profile.clings() ? CLING_SAMPLES : SAMPLES;
+        boolean ground = BirdLogic.wantsGround(profile, seed, perchCount, awake);
+        int fresh = profile.clings() ? CLING_SAMPLES : SAMPLES;
+        int samples = profile.clings() ? fresh + KNOWN_TRUNKS : fresh;
         Perch[] found = new Perch[samples];
         float[] scores = new float[samples];
         searchRound++;
+        fallbackPerch = false;
         for (int i = 0; i < samples; i++) {
-            int x = home.getX() + AdapterMath.sampleOffset(seed, searchRound, i * 2, profile.homeRadius());
-            int z = home.getZ() + AdapterMath.sampleOffset(seed, searchRound, i * 2 + 1, profile.homeRadius());
+            int x, z;
             scores[i] = -1f;
+            if (i < fresh) {
+                x = home.getX() + AdapterMath.sampleOffset(seed, searchRound, i * 2, profile.homeRadius());
+                z = home.getZ() + AdapterMath.sampleOffset(seed, searchRound, i * 2 + 1, profile.homeRadius());
+            } else {
+                // Trunks used before are offered again, so the bird commutes between a few known trees.
+                BlockPos known = knownTrunks[i - fresh];
+                if (known == null) continue;
+                x = known.getX();
+                z = known.getZ();
+            }
             if (!level().isLoaded(new BlockPos(x, home.getY(), z))) continue;
             Perch candidate = profile.clings() ? trunkAt(x, z, seed + i) : topAt(x, z, ground);
             if (candidate == null || Math.abs(candidate.block().getY() - home.getY()) > VERTICAL_LEASH) continue;
@@ -384,12 +425,22 @@ public class BirdEntity extends PathfinderMob {
         if (best < 0 && profile.clings()) {
             // No trunk in this round: rest in the canopy like any other bird and try again after that perch.
             best = fallbackTop(seed, found, scores);
+            fallbackPerch = best >= 0;
         }
         stateUntil = now + (best < 0 ? 40 : BirdLogic.MAX_FLIGHT_TICKS);
         if (best < 0) return;
         perch = found[best];
+        if (perch.kind() == PerchKind.LOG_SIDE) rememberTrunk(perch.block());
         perchCount++;
         flyTo(perch.landing(), FLY_SPEED);
+    }
+
+    private void rememberTrunk(BlockPos log) {
+        for (BlockPos known : knownTrunks) {
+            if (known != null && known.getX() == log.getX() && known.getZ() == log.getZ()) return;
+        }
+        knownTrunks[trunkSlot] = log.immutable();
+        trunkSlot = (trunkSlot + 1) % KNOWN_TRUNKS;
     }
 
     private int fallbackTop(long seed, Perch[] found, float[] scores) {
@@ -434,9 +485,9 @@ public class BirdEntity extends PathfinderMob {
         int top = level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
         if (!level().getBlockState(new BlockPos(x, top - 1, z)).is(BlockTags.LOGS)) return null;
         int floor = lowestNeighbourFloor(x, z);
-        int trunk = top - floor;
-        if (trunk < 4) return null;
-        int y = floor + 2 + (int) Math.floorMod(salt, (long) Math.min(4, trunk - 3) + 1);
+        int up = BirdLogic.clingHeight(top - floor, salt + searchRound);
+        if (up < 0) return null;
+        int y = floor + up;
         BlockPos log = new BlockPos(x, y, z);
         if (!level().getBlockState(log).is(BlockTags.LOGS)) return null;
         for (Direction side : Direction.Plane.HORIZONTAL) {
@@ -489,16 +540,49 @@ public class BirdEntity extends PathfinderMob {
         String perchText = perch == null ? "-" : perch.kind() + "@" + perch.block().toShortString()
                 + (perch.side() == null ? "" : " side=" + perch.side().getName()) + " height=" + perch.height();
         return new String[] {
-                String.format(Locale.ROOT, "state=%s awake=%s clinging=%s onGround=%s variant=%d wild=%s",
-                        birdState(), lastAwake, isClinging(), onGround(), variant(), wild),
-                String.format(Locale.ROOT, "perch=%s home=%s", perchText, home == null ? "-" : home.toShortString()),
+                String.format(Locale.ROOT, "kind=%s state=%s awake=%s clinging=%s noGravity=%s onGround=%s variant=%d wild=%s",
+                        kind.path(), birdState(), lastAwake, isClinging(), isNoGravity(), onGround(), variant(), wild),
+                String.format(Locale.ROOT, "perch=%s fallback=%s home=%s pos=%.2f,%.2f,%.2f", perchText, fallbackPerch,
+                        home == null ? "-" : home.toShortString(), getX(), getY(), getZ()),
+                String.format(Locale.ROOT, "knownTrunks=%d groundVisits=%d strolls=%d watching=%s headTurn=%.0f perchIn=%d",
+                        knownTrunkCount(), groundCount, strollCount, watched != null,
+                        Mth.wrapDegrees(getYHeadRot() - yBodyRot), Math.max(0, perchUntil - now)),
                 String.format(Locale.ROOT, "calls=%d nextCallIn=%d perches=%d searchRounds=%d nearbySameKind=%d/%d flightSpeed=%.2f",
                         callCount, nextCall == Long.MIN_VALUE ? 0L : Math.max(0, nextCall - now), perchCount, searchRound,
                         countNear(level(), kind, position()), profile.localCap(), flightSpeed)
         };
     }
 
-    /** Vanilla flying control, except that a clinging bird is held motionless against its trunk. */
+    private int knownTrunkCount() {
+        int count = 0;
+        for (BlockPos known : knownTrunks) if (known != null) count++;
+        return count;
+    }
+
+    /** Vanilla body control, except that a perched owl keeps its body still and only turns its head. */
+    private static final class BirdBodyControl extends BodyRotationControl {
+        private final BirdEntity bird;
+
+        BirdBodyControl(BirdEntity bird) {
+            super(bird);
+            this.bird = bird;
+        }
+
+        @Override
+        public void clientTick() {
+            State state = bird.profile == null ? State.FLYING : bird.birdState();
+            if (bird.profile != null && bird.profile.nocturnal() && (state == State.PERCHED || state == State.SINGING)) {
+                bird.yBodyRot = Mth.rotateIfNecessary(bird.yBodyRot, bird.yHeadRot, bird.getMaxHeadYRot());
+                return;
+            }
+            super.clientTick();
+        }
+    }
+
+    /**
+     * Vanilla flying control, except that a clinging bird is held motionless against its trunk and a bird on
+     * the ground walks under gravity instead of skimming.
+     */
     private static final class BirdMoveControl extends FlyingMoveControl {
         private final BirdEntity bird;
 
@@ -515,7 +599,31 @@ public class BirdEntity extends PathfinderMob {
                 bird.setDeltaMovement(Vec3.ZERO);
                 return;
             }
+            if (bird.birdState() == State.GROUND) {
+                walk();
+                return;
+            }
             super.tick();
+        }
+
+        private void walk() {
+            bird.setNoGravity(false);
+            bird.setYya(0f);
+            if (operation != Operation.MOVE_TO) {
+                bird.setZza(0f);
+                return;
+            }
+            operation = Operation.WAIT;
+            double dx = wantedX - bird.getX(), dz = wantedZ - bird.getZ();
+            if (dx * dx + dz * dz < 0.09) {
+                bird.setZza(0f);
+                return;
+            }
+            float yaw = (float) (Mth.atan2(dz, dx) * Mth.RAD_TO_DEG) - 90f;
+            bird.setYRot(rotlerp(bird.getYRot(), yaw, 30f));
+            bird.setSpeed((float) (GROUND_WALK_SPEED * speedModifier));
+            // A one-block rise is taken with a hop.
+            if (bird.horizontalCollision && bird.onGround()) bird.getJumpControl().jump();
         }
     }
 }
