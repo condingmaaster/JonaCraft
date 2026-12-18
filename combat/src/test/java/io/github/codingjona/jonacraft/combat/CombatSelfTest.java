@@ -404,12 +404,14 @@ public final class CombatSelfTest {
         // the common package must not reference client classes
         try (var files = Files.walk(Path.of("src/main/java/io/github/codingjona/jonacraft/combat"))) {
             for (Path f : (Iterable<Path>) files.filter(x -> x.toString().endsWith(".java"))::iterator) {
-                if (f.toString().contains("/client/")) {
+                // Compare with forward slashes so the check is the same on Windows.
+                String path = f.toString().replace('\\', '/');
+                if (path.contains("/client/")) {
                     continue;
                 }
                 String src = Files.readString(f, StandardCharsets.UTF_8);
                 check(!src.contains("net.minecraft.client") && !src.contains(".client."), "no client import in " + f);
-                if (f.toString().contains("/logic/")) {
+                if (path.contains("/logic/")) {
                     check(!src.contains("import net.minecraft") && !src.contains("import net.fabricmc"),
                             "logic is pure: " + f);
                 }
