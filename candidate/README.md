@@ -1,51 +1,52 @@
-# JonaCraft developer candidate 0.1.0-dev.3
+# JonaCraft developer candidate 0.1.0-dev.4
 
 A first look for developers at one biome, one machine and one animal behaviour. This is not a release:
 content is small, balance is untuned and nothing here has been seen in a game window yet.
 
 ## Install
 Minecraft Java 1.21.1 with Fabric Loader 0.16.14 or newer, Java 21 and Fabric API for 1.21.1 (built against
-0.116.7+1.21.1). Put Fabric API and these five JARs into `mods/`:
-`jonacraft-core`, `jonacraft-terra`, `jonacraft-industry`, `jonacraft-wildlife`, `jonacraft-atmosphere`.
+0.116.7+1.21.1). Put Fabric API and these six JARs into `mods/`:
+`jonacraft-core`, `jonacraft-terra`, `jonacraft-industry`, `jonacraft-wildlife`, `jonacraft-atmosphere`, `jonacraft-voicechat`.
 Use a new, disposable world. Worlds made with this candidate are not guaranteed to load in later builds.
 
 ## What to look at
-- **Maple wood and redwood**: Create New World -> World tab -> World Type. Three previews on vanilla terrain:
-  "JonaCraft: Maple Wood (preview)", the old-growth redwood preview, and a combined preview that alternates
-  both biomes in 256-block squares. Both woods are complete building sets: log, stripped log, wood,
-  stripped wood, planks, stairs, slab, fence, fence gate, door, trapdoor, button and pressure plate, plus
-  leaves and sapling (maple leaves in red, orange and gold, and fallen leaves on the forest floor). Maple
-  trees come in three sizes; redwoods grow tall, and four saplings in a 2x2 square grow a giant redwood.
-  Signs and hanging signs exist for both woods (their rendering is unverified). No boats.
-- **Soundscape** (in the two JonaCraft biomes): a quiet wind bed per biome, and sounds that come from real
-  blocks around you: leaves rustle (more in rain), drips fall from leaves after rain, old redwood trunks
-  creak, flowing water trickles, leaf litter scuttles. Birds are sparse and distant until real bird
-  animals exist: songbirds by day, woodpecker tapping on a trunk, raven, and an owl at night in the
-  redwoods. Bird, owl, raven and woodpecker-tapping sounds are public-domain or CC0 field recordings
-  (sources in `atmosphere/SOUND_SOURCES.md`); wind, rustle, drips, creaks and water are synthesized.
-  Switches: `config/jonacraft_atmosphere.properties`. Nobody has listened to these in game yet.
-- **Hand mill**: craft it (planks, stick, planks / three cobblestone / three stone) or take it from the
-  Functional Blocks creative tab. Right-click with an empty hand to crank. Sneak + right-click with empty
-  hands (or right-click holding any non-millable item) opens its screen with input slot, output slot,
-  progress arrow, rotation gauge and a crank button. Right-click with raw iron or bones quick-inserts.
-  Raw iron gives 2 iron concentrate, which smelts into iron ingots; bones give 4 bone meal.
-- **Wild wolves**: untamed adult wolves now act on hunger, thirst, fatigue and fear: they eat dropped meat,
-  walk to water, rest, and keep away from players who are not sneaking. Tamed wolves are unchanged.
-  `/jonacraft_wildlife debug true` shows each wild wolf's current action as a name tag and
-  `/jonacraft_wildlife inspect` prints the nearest wolf's needs and memory (both need operator permission).
-- `/jonacraft diagnostics` prints the Core scheduler counters.
+- **Worlds**: Create New World -> World tab -> World Type. "terra preview" alternates maple wood, old-growth
+  redwood and alpine meadow in 256-block squares on vanilla terrain; each biome also has its own preview.
+- **Woods**: maple, redwood and larch are complete building sets (log, stripped log, wood, stripped wood,
+  planks, stairs, slab, fence, gate, door, trapdoor, button, pressure plate, sign, hanging sign, leaves,
+  sapling). Four redwood saplings in a square grow a giant. No boats.
+- **Alpine meadow**: gentian, edelweiss, alpine aster, alpine grass (short and tall), mountain heather,
+  lichen stone boulders, scattered larches. Flowers give dyes.
+- **Caves under the JonaCraft biomes**: glowcap mushrooms and blue/violet crystal clusters. Shards make
+  crystal blocks and crystal lamps; glowcaps make stew (night vision) and cyan dye.
+- **Signs resource pack**: "JonaCraft Signs" restyles all vanilla signs (on by default); "lighter dark woods"
+  is an optional second pack. Options -> Resource Packs.
+- **Machines** (no redstone): hand mill (41 datapack recipes, by-product slot), saw bench (log -> 6 planks,
+  sawdust), shaft, water wheel. Crank by right-click, open the screen with sneak + right-click (empty
+  hands). Hoppers feed from top/sides and collect below. A water wheel over flowing water drives shafts,
+  which drive a mill or saw bench on its left/right face.
+- **Animals**: songbird, woodpecker, owl, raven (their voices come from the animals) and deer in herds.
+  Wild wolves, zombies and skeletons move with the new smoothing; combat values are vanilla.
+  `/jonacraft_wildlife debug true` shows states as name tags, `inspect` prints details, `scare` startles.
+  Switches: `config/jonacraft_wildlife.properties`.
+- **Soundscape**: quiet wind bed per biome and block-anchored sounds; volume sliders under Options ->
+  Music & Sounds -> "JonaCraft Sounds...".
+- **Voice chat (optional)**: with Simple Voice Chat installed, monsters hear the microphone
+  (`config/jonacraft_voicechat.properties`; creative players are ignored by default).
 
 ## Verified so far
-`./gradlew --no-daemon check build` passes with all pure-Java self-tests. On a headless dedicated server
-(no client) the four mods loaded without errors; a preview world generated with maple logs, all three leaf
-tones and fallen leaves around spawn; every maple tree feature could be placed by command; loot tables
-dropped the expected items; the mill block placed with its block entity. Candidate 1 was also started as a
-client by the project owner (biome, mill and wolf were used in game).
+`./gradlew --no-daemon check build` passes with all pure-Java self-tests. On headless dedicated servers
+(no client): all modules load together without errors; the three-biome world generates; machines process
+with exact item counts through hoppers and shafts; signs keep text across restarts; every animal can be
+summoned and runs its state machine; deer graze and flee as a herd; the voice chat bridge registers with
+Simple Voice Chat 2.6.28. The project owner played earlier candidates in a client and confirmed the maple
+and redwood sets, signs, the turning mill crank and Sound Physics Remastered.
 
 ## Not verified
-How the new maple blocks, trees and the mill screen look and behave in a client (the screen cannot open
-on a headless server), sapling growth, axe stripping, leaf decay, behaviour feel, performance, and
-compatibility with other mods. Wolf needs and memory are not saved and restart fresh after a reload.
+In a client: everything added after candidate 3's first client session — vanilla sign restyle, volume
+screen, wind/leaf sounds after the loudness pass, alpine meadow and larch, cave life, water wheel, shaft and
+saw bench models, all animal models and animations, monster movement in a real fight, natural water flow
+driving the wheel, microphone-driven noise. Performance is unmeasured.
 
 ## Optional companion mods
 Third-party mods are not part of JonaCraft, are not bundled in any JAR and are not used by CI. To try one in

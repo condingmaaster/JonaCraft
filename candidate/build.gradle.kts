@@ -3,7 +3,7 @@
 plugins {
     id("fabric-loom")
 }
-version = "0.1.0-dev.3"
+version = "0.1.0-dev.4"
 base.archivesName.set("jonacraft-dev-candidate")
 val jonaCraftModules = listOf(":core", ":terra", ":industry", ":wildlife", ":atmosphere", ":voicechat")
 dependencies {
