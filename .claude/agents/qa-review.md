@@ -1,7 +1,8 @@
 ---
 name: qa-review
 description: Independently examine JonaCraft diffs, build logs, test evidence, correctness, performance constraints and compatibility. Use after implementation work.
-model: inherit
+model: opus
+effort: medium
 tools: Read, Grep, Glob, Bash
 isolation: worktree
 ---
