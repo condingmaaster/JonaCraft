@@ -1364,6 +1364,38 @@ public final class WildlifeSelfTest {
         check(TacticsLogic.shieldSide(20, 0) == TacticsLogic.SHIELD_SIDE && TacticsLogic.shieldSide(-20, 0) == -TacticsLogic.SHIELD_SIDE);
         check(Math.abs(TacticsLogic.shieldSide(0, 7)) == TacticsLogic.SHIELD_SIDE);
 
+        // Skeleton: shift after a few shots or a hit; hurt and in the open after every shot.
+        check(!TacticsLogic.shouldShift(2, false, false, false) && TacticsLogic.shouldShift(3, false, false, false));
+        check(TacticsLogic.shouldShift(0, true, false, true));
+        check(TacticsLogic.shouldShift(1, false, true, false) && !TacticsLogic.shouldShift(1, false, true, true));
+        // Candidates: lateral on both sides, never towards the target, all distinct.
+        java.util.Set<String> cells = new java.util.HashSet<>();
+        boolean left = false, right = false;
+        for (int i = 0; i < TacticsLogic.FIRING_CANDIDATES; i++) {
+            double[] o = TacticsLogic.firingOffset(i);
+            check(o[0] <= 0 && Math.abs(o[1]) >= 2 && Math.abs(o[1]) <= 4);
+            left |= o[1] < 0;
+            right |= o[1] > 0;
+            cells.add(o[0] + "/" + o[1]);
+        }
+        check(left && right && cells.size() == TacticsLogic.FIRING_CANDIDATES);
+        double[] r = TacticsLogic.rotate(1, 0, 0, 1);
+        check(Math.abs(r[0]) < 1e-9 && Math.abs(r[1] - 1) < 1e-9);
+        r = TacticsLogic.rotate(0, 2, 1, 0);
+        check(Math.abs(r[0]) < 1e-9 && Math.abs(Math.abs(r[1]) - 2) < 1e-9);
+        // Scores: sight required; cover preferred; hurt archers need cover or shade.
+        check(TacticsLogic.firingScore(false, true, true, false) == -1);
+        check(TacticsLogic.firingScore(true, true, false, false) > TacticsLogic.firingScore(true, false, false, false));
+        check(TacticsLogic.firingScore(true, false, false, true) == -1 && TacticsLogic.firingScore(true, false, true, true) >= 0);
+        check(TacticsLogic.firingScore(true, true, true, true) > TacticsLogic.firingScore(true, true, false, true));
+        // Hide: close, closing in, cover at hand, cooldown.
+        check(TacticsLogic.hide(5, 7, true, 100, Long.MIN_VALUE));
+        check(!TacticsLogic.hide(5, 5.5, true, 100, Long.MIN_VALUE));
+        check(!TacticsLogic.hide(10, 13, true, 100, Long.MIN_VALUE));
+        check(!TacticsLogic.hide(5, 7, false, 100, Long.MIN_VALUE));
+        check(!TacticsLogic.hide(5, 7, true, 100, 50) && TacticsLogic.hide(5, 7, true, 200, 50));
+        check(!TacticsLogic.hide(5, Double.NaN, true, 100, Long.MIN_VALUE));
+
         // Hook pause is bounded.
         check(TacticsLogic.clampPause(500) == TacticsLogic.MAX_HOOK_PAUSE_TICKS && TacticsLogic.clampPause(-1) == 0);
 

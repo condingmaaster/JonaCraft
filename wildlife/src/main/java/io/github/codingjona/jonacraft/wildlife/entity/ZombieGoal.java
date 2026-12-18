@@ -263,7 +263,7 @@ final class ZombieGoal extends MonsterGoal {
         double[] p = TacticsLogic.pointAt(target.getX(), target.getZ(), target.getYHeadRot(), flankSlot + shift,
                 TacticsLogic.FLANK_RADIUS);
         double dx = p[0] - zombie.getX(), dz = p[1] - zombie.getZ();
-        if (dx * dx + dz * dz <= 1.44) {
+        if (dx * dx + dz * dz <= TacticsLogic.SLOT_ARRIVE * TacticsLogic.SLOT_ARRIVE) {
             if (arrivedAt == Long.MIN_VALUE) arrivedAt = now;
             mode = Mode.WAIT;
             if (now - arrivedAt >= TacticsLogic.staggerDelay(order)) {

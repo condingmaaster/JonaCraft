@@ -103,8 +103,12 @@ abstract class MonsterGoal extends Goal {
         hearWalking = false;
     }
 
+    /** Cheap per-call observation (every goal-selector evaluation, i.e. every one or two ticks). */
+    protected void observe(long now) {}
+
     private void consider() {
         long now = mob.level().getGameTime();
+        observe(now);
         int interval = control == null ? Locomotion.Tier.ACTIVE.decisionInterval() : control.tier().decisionInterval();
         // A monster that is following a sound thinks at the fastest rate whatever its tier, and gaining or
         // losing a target is noticed at once so the vanilla attack goal is never held up by our own move.

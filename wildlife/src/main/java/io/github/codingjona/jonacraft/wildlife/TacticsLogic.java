@@ -49,6 +49,11 @@ public final class TacticsLogic {
     public static final float[] FLANK_SLOTS = {0f, 90f, -90f, 180f, 135f, -135f};
     /** Radius of the flank ring; a little wider than the plain spread so flankers stay out of reach first. */
     public static final double FLANK_RADIUS = 3.2;
+    /**
+     * A flanker within this distance of its slot point counts as arrived. Vanilla path following ends one block
+     * short of a target block (path accuracy 1), so anything tighter than about 1.5 blocks is never reached.
+     */
+    public static final double SLOT_ARRIVE = 1.6;
     /** Largest angle (degrees) a flanker walks around the target per waypoint while circling. */
     public static final double CIRCLE_STEP = 60.0;
     /** A flanker never cuts through this cone in front of the target while circling to its slot. */
@@ -183,6 +188,61 @@ public final class TacticsLogic {
         double b = wrap(bearing);
         int side = b > 1.0 ? 1 : b < -1.0 ? -1 : (Math.floorMod(seed, 2L) == 0 ? 1 : -1);
         return side * SHIELD_SIDE;
+    }
+
+    // ---- Skeleton tactics ----------------------------------------------------------------------------------
+
+    /** Shots from one spot before the archer shifts to another one. */
+    public static final int SHOTS_PER_MOVE = 3;
+    /** Number of candidate firing cells sampled per shift (each costs at most five ray tests). */
+    public static final int FIRING_CANDIDATES = 8;
+    public static final double LOW_HEALTH = 0.35;
+    /** A target closer than this that is still closing in makes the archer step behind cover while it reloads. */
+    public static final double HIDE_DISTANCE = 8.0;
+    /** Blocks the target must have closed in since the last shot to count as aggressive. */
+    public static final double APPROACH_RATE = 1.0;
+    public static final int HIDE_TICKS = 20;
+    public static final int HIDE_COOLDOWN_TICKS = 80;
+    public static final int SHIFT_TICKS = 40;
+
+    /** Whether the archer shifts its firing position now. Low health: after every shot while in the open. */
+    public static boolean shouldShift(int shotsHere, boolean hitSinceMove, boolean lowHealth, boolean coverHere) {
+        if (hitSinceMove) return true;
+        if (lowHealth && !coverHere) return shotsHere >= 1;
+        return shotsHere >= SHOTS_PER_MOVE;
+    }
+
+    /**
+     * Offset {forward, side} in blocks of firing candidate {@code index} relative to the archer, where forward
+     * points at the target: short lateral steps on both sides, some a little back, never towards the target.
+     */
+    public static double[] firingOffset(int index) {
+        int i = Math.floorMod(index, FIRING_CANDIDATES);
+        double side = (i % 2 == 0 ? 1 : -1) * (2 + (i / 2) % 3);
+        double forward = i >= 6 ? -2.0 : (i >= 4 ? -1.0 : 0.0);
+        return new double[] {forward, side};
+    }
+
+    /** World offset {dx, dz} of a {forward, side} offset when the target lies in direction (ux, uz) (unit). */
+    public static double[] rotate(double forward, double side, double ux, double uz) {
+        return new double[] {ux * forward - uz * side, uz * forward + ux * side};
+    }
+
+    /**
+     * Score of a firing candidate with line of sight (-1: unusable). Cover (a neighbouring cell out of sight of
+     * the target to step behind) is preferred; a badly hurt archer needs cover or, by day, shade and prefers both.
+     */
+    public static int firingScore(boolean lineOfSight, boolean cover, boolean shade, boolean lowHealth) {
+        if (!lineOfSight) return -1;
+        if (lowHealth && !cover && !shade) return -1;
+        return (cover ? 2 : 0) + (lowHealth && shade ? 1 : 0);
+    }
+
+    /** Whether the archer breaks line of sight while reloading: close, still closing in, cover at hand, not too often. */
+    public static boolean hide(double distance, double previousDistance, boolean coverNextToMe, long now, long lastHide) {
+        if (!coverNextToMe || distance != distance || previousDistance != previousDistance) return false;
+        if (lastHide != Long.MIN_VALUE && now - lastHide < HIDE_COOLDOWN_TICKS) return false;
+        return distance < HIDE_DISTANCE && previousDistance - distance > APPROACH_RATE;
     }
 
     /** Longest pause any one hook call can impose (2 s). */
