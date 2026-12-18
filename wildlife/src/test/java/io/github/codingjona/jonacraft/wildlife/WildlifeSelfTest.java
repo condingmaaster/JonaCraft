@@ -1396,6 +1396,44 @@ public final class WildlifeSelfTest {
         check(!TacticsLogic.hide(5, 7, true, 100, 50) && TacticsLogic.hide(5, 7, true, 200, 50));
         check(!TacticsLogic.hide(5, Double.NaN, true, 100, Long.MIN_VALUE));
 
+        // Spider: climb above the eye line, lurk while unseen (bounded), pounce; give up out of reach or too long.
+        check(TacticsLogic.spider(-1, 3, false, 0, 10) == TacticsLogic.SpiderStep.CLIMB);
+        check(TacticsLogic.spider(1, 3, false, 0, 10) == TacticsLogic.SpiderStep.LURK);
+        check(TacticsLogic.spider(1, 3, false, TacticsLogic.LURK_TICKS, 10) == TacticsLogic.SpiderStep.POUNCE);
+        check(TacticsLogic.spider(1, 3, true, 0, 10) == TacticsLogic.SpiderStep.POUNCE);
+        check(TacticsLogic.spider(1, 5, false, 0, 10) == TacticsLogic.SpiderStep.GIVE_UP);
+        check(TacticsLogic.spider(-1, 9, false, 0, 10) == TacticsLogic.SpiderStep.GIVE_UP);
+        check(TacticsLogic.spider(-1, 3, false, 0, TacticsLogic.WALL_MAX_TICKS + 1) == TacticsLogic.SpiderStep.GIVE_UP);
+        check(TacticsLogic.looking(10) && TacticsLogic.looking(-30) && !TacticsLogic.looking(45) && !TacticsLogic.looking(180));
+        double[] leap = TacticsLogic.leap(3, 4, 0, 0);
+        check(Math.abs(leap[0] - 0.24) < 1e-9 && Math.abs(leap[1] - 0.32) < 1e-9);
+        leap = TacticsLogic.leap(0, 0, 0.1, 0.2);
+        check(leap[0] == 0.1 && leap[1] == 0.2);
+        java.util.Set<String> wallCells = new java.util.HashSet<>();
+        for (int i = 0; i < TacticsLogic.WALL_SAMPLES; i++) {
+            double[] o = TacticsLogic.wallOffset(i);
+            double rr = Math.sqrt(o[0] * o[0] + o[1] * o[1]);
+            check(rr >= TacticsLogic.WALL_RING_MIN - 1e-9 && rr <= TacticsLogic.WALL_RING_MAX + 1e-9 && rr <= TacticsLogic.POUNCE_REACH);
+            wallCells.add(Math.round(o[0] * 10) + "/" + Math.round(o[1] * 10));
+        }
+        check(wallCells.size() == TacticsLogic.WALL_SAMPLES);
+
+        // Creeper: vanilla inside hand-over (fuse and swell untouched), abort when spotted at mid range only.
+        check(TacticsLogic.creeper(4.0, 0, true, 0) == TacticsLogic.CreeperStep.VANILLA);
+        check(TacticsLogic.creeper(2.0, 180, false, 0) == TacticsLogic.CreeperStep.VANILLA);
+        check(TacticsLogic.creeper(8, 5, true, 0) == TacticsLogic.CreeperStep.ABORT);
+        check(TacticsLogic.creeper(8, 5, false, 0) == TacticsLogic.CreeperStep.SNEAK); // a wall in between: not spotted
+        check(TacticsLogic.creeper(20, 5, true, 0) == TacticsLogic.CreeperStep.SNEAK); // too far to count as spotted
+        check(TacticsLogic.creeper(8, 40, true, 0) == TacticsLogic.CreeperStep.SNEAK);
+        check(TacticsLogic.creeper(8, 90, true, 0) == TacticsLogic.CreeperStep.CIRCLE);
+        check(TacticsLogic.creeper(8, 170, true, 0) == TacticsLogic.CreeperStep.CLOSE_IN);
+        check(TacticsLogic.creeper(8, 5, true, TacticsLogic.MAX_ABORTS) == TacticsLogic.CreeperStep.VANILLA);
+        check(TacticsLogic.creeper(Double.NaN, 5, true, 0) == TacticsLogic.CreeperStep.VANILLA);
+        check(TacticsLogic.creeperSpeed(8, 20) == TacticsLogic.SNEAK_SPEED && TacticsLogic.creeperSpeed(8, 150) == 1.0
+                && TacticsLogic.creeperSpeed(14, 20) == 1.0);
+        // The creeper's own moves never reach into the swell range.
+        check(TacticsLogic.CREEPER_HANDOVER > 3.0);
+
         // Hook pause is bounded.
         check(TacticsLogic.clampPause(500) == TacticsLogic.MAX_HOOK_PAUSE_TICKS && TacticsLogic.clampPause(-1) == 0);
 

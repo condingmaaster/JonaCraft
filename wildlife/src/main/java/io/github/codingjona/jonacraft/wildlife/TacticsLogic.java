@@ -245,6 +245,98 @@ public final class TacticsLogic {
         return distance < HIDE_DISTANCE && previousDistance - distance > APPROACH_RATE;
     }
 
+    // ---- Spider tactics ------------------------------------------------------------------------------------
+
+    /** Wall cells sampled around the target per search (fixed, small). */
+    public static final int WALL_SAMPLES = 8;
+    public static final double WALL_RING_MIN = 2.5;
+    public static final double WALL_RING_MAX = 4.0;
+    /** Vanilla LeapAtTargetGoal leaps at 2..4 blocks; the pounce uses the same reach. */
+    public static final double POUNCE_REACH = 4.0;
+    public static final double LURK_HEIGHT = 0.5;
+    public static final int LURK_TICKS = 20;
+    public static final int LURK_MAX_TICKS = 40;
+    /** The target counts as looking at something inside this half-angle of its facing. */
+    public static final double LOOK_CONE = 30.0;
+    public static final int WALL_MAX_TICKS = 120;
+
+    public enum SpiderStep { CLIMB, LURK, POUNCE, GIVE_UP }
+
+    /** Offset {dx, dz} of wall candidate {@code index} around the target (two rings, alternating sides). */
+    public static double[] wallOffset(int index) {
+        int i = Math.floorMod(index, WALL_SAMPLES);
+        double radius = i % 2 == 0 ? WALL_RING_MAX : WALL_RING_MIN;
+        double angle = Math.toRadians(i * 45.0 + (i % 2) * 22.5);
+        return new double[] {Math.cos(angle) * radius, Math.sin(angle) * radius};
+    }
+
+    /**
+     * What a spider on a wall near its target does: climb until it is above the target's eye line, then lurk
+     * while the target is not looking at it (at most {@link #LURK_TICKS}), then pounce. A spider the target is
+     * watching pounces at once (no point hiding). Out of reach or after too long on the wall it gives up and
+     * vanilla takes over.
+     */
+    public static SpiderStep spider(double heightAboveEye, double horizontalDistance, boolean targetLooking,
+                                    int lurkTicks, int wallTicks) {
+        if (wallTicks > WALL_MAX_TICKS || horizontalDistance > POUNCE_REACH + 2.0) return SpiderStep.GIVE_UP;
+        if (heightAboveEye < LURK_HEIGHT) return SpiderStep.CLIMB;
+        if (horizontalDistance > POUNCE_REACH) return SpiderStep.GIVE_UP;
+        if (targetLooking || lurkTicks >= LURK_TICKS) return SpiderStep.POUNCE;
+        return SpiderStep.LURK;
+    }
+
+    /** Whether a target looking along {@code targetYaw} looks at something at relative bearing {@code bearing}. */
+    public static boolean looking(double bearing) {
+        return Math.abs(wrap(bearing)) <= LOOK_CONE;
+    }
+
+    /**
+     * Horizontal leap velocity {x, z} like vanilla LeapAtTargetGoal: 0.4 towards the target plus a fifth of the
+     * current motion (the vertical part stays the vanilla 0.4 set by the adapter).
+     */
+    public static double[] leap(double dx, double dz, double motionX, double motionZ) {
+        double length = Math.sqrt(dx * dx + dz * dz);
+        if (length * length <= 1.0e-7) return new double[] {motionX, motionZ};
+        return new double[] {dx / length * 0.4 + motionX * 0.2, dz / length * 0.4 + motionZ * 0.2};
+    }
+
+    // ---- Creeper tactics -----------------------------------------------------------------------------------
+
+    /** Half-angle of the target's field of view for the creeper's sneaking rules. */
+    public static final double VIEW_CONE = 60.0;
+    /** Looking this straight at the creeper from mid distance means it was spotted. */
+    public static final double SPOTTED_CONE = 15.0;
+    public static final double SPOT_MIN = 5.0;
+    public static final double SPOT_MAX = 16.0;
+    /** The creeper hands over to the vanilla goals (melee approach, then swell) at this distance. */
+    public static final double CREEPER_HANDOVER = 4.5;
+    public static final double SNEAK_SPEED = 0.6;
+    public static final double CREEPER_RING = 6.0;
+    public static final int CREEPER_RETREAT_TICKS = 40;
+    public static final int CREEPER_PAUSE_TICKS = 60;
+    public static final int MAX_ABORTS = 3;
+
+    public enum CreeperStep { VANILLA, CIRCLE, SNEAK, CLOSE_IN, ABORT }
+
+    /**
+     * One creeper decision. Inside the hand-over distance (or after too many aborts) vanilla runs everything,
+     * including the unchanged swell rule. Spotted (looked at straight on from mid distance with a clear line):
+     * abort and back off out of sight. Otherwise circle round to the target's back, sneaking slowly while inside
+     * its field of view, and close in once behind or beside it.
+     */
+    public static CreeperStep creeper(double distance, double bearing, boolean lineOfSight, int aborts) {
+        if (distance != distance || distance <= CREEPER_HANDOVER || aborts >= MAX_ABORTS) return CreeperStep.VANILLA;
+        double b = Math.abs(wrap(bearing));
+        if (lineOfSight && b <= SPOTTED_CONE && distance >= SPOT_MIN && distance <= SPOT_MAX) return CreeperStep.ABORT;
+        if (b >= 180.0 - VIEW_CONE - 10.0) return CreeperStep.CLOSE_IN;
+        return b <= VIEW_CONE ? CreeperStep.SNEAK : CreeperStep.CIRCLE;
+    }
+
+    /** Speed factor of the creeper's own approach: slow inside the target's view at medium range. */
+    public static double creeperSpeed(double distance, double bearing) {
+        return Math.abs(wrap(bearing)) <= VIEW_CONE && distance <= 12.0 ? SNEAK_SPEED : 1.0;
+    }
+
     /** Longest pause any one hook call can impose (2 s). */
     public static final int MAX_HOOK_PAUSE_TICKS = 40;
 
