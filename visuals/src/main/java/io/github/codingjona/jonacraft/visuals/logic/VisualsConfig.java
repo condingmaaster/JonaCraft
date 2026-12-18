@@ -29,6 +29,9 @@ public record VisualsConfig(
 
     public static final String FILE_NAME = "jonacraft_visuals.properties";
 
+    /** Config file format. Files without it (or with a lower number) are migrated once, see {@link #migrate}. */
+    public static final String KEY_FORMAT = "format";
+    public static final int FORMAT = 2;
     public static final String KEY_ENABLED = "enabled";
     public static final String KEY_HELD_ENABLED = "held_items.enabled";
     public static final String KEY_HELD_SCALE = "held_items.scale";
@@ -45,8 +48,17 @@ public record VisualsConfig(
     public static final float MAX_OFFSET_Y = 0.25f;
     public static final int MAX_IDS = 64;
 
-    public static final float DEFAULT_SCALE = 0.7f;
-    public static final float DEFAULT_OFFSET_Y = -0.12f;
+    /*
+     * Derived from the projected first-person geometry (docs/design/VISUALS.md, "On-screen effect"):
+     * scale 0.8 + offset -0.10 leaves the idle shield ~48 % of its vanilla screen area with its top
+     * edge at ~21 % instead of ~36 % of the screen height; the totem keeps ~58 % (top ~37 % instead
+     * of ~69 %). The format-1 defaults 0.7 / -0.12 gave ~31 % / ~40 %.
+     */
+    public static final float DEFAULT_SCALE = 0.8f;
+    public static final float DEFAULT_OFFSET_Y = -0.10f;
+    /** Defaults written by format 1 (no {@code format} line); untouched values are upgraded. */
+    public static final float LEGACY_DEFAULT_SCALE = 0.7f;
+    public static final float LEGACY_DEFAULT_OFFSET_Y = -0.12f;
     public static final float DEFAULT_FIRE_HEIGHT = 0.33f;
     public static final float DEFAULT_FIRE_OPACITY = 0.6f;
     public static final String DEFAULT_IDS = "minecraft:shield,minecraft:totem_of_undying";
@@ -98,63 +110,133 @@ public record VisualsConfig(
                 bool(properties.getProperty(KEY_FIRE_HIDE_WITH_RESISTANCE), DEFAULTS.fireOverlayHideWithFireResistance));
     }
 
+    /** Result of {@link #loadReport}: the effective config and whether an old file was upgraded. */
+    public record Loaded(VisualsConfig config, boolean migrated) {}
+
+    /** Reads the file once, see {@link #loadReport}. Never throws. */
+    public static VisualsConfig load(Path file) {
+        return loadReport(file).config();
+    }
+
     /**
      * Reads the file once. A missing file is created with the commented defaults; any I/O or syntax
-     * problem yields the defaults. Never throws.
+     * problem yields the defaults. A file of an older format is migrated ({@link #migrate}) and
+     * rewritten once with its effective raw values. Never throws.
      */
-    public static VisualsConfig load(Path file) {
-        if (file == null) return DEFAULTS;
+    public static Loaded loadReport(Path file) {
+        if (file == null) return new Loaded(DEFAULTS, false);
         try {
             if (!Files.exists(file)) {
-                writeDefaults(file);
-                return DEFAULTS;
+                write(file, defaultFileText());
+                return new Loaded(DEFAULTS, false);
             }
             Properties properties = new Properties();
             try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
                 properties.load(reader);
             }
-            return parse(properties);
+            boolean migrated = migrate(properties);
+            if (migrated) write(file, fileText(properties));
+            return new Loaded(parse(properties), migrated);
         } catch (IOException | RuntimeException e) {
-            return DEFAULTS;
+            return new Loaded(DEFAULTS, false);
         }
     }
 
-    private static void writeDefaults(Path file) {
+    /**
+     * Upgrades properties of an older format in place. Held-item values that still equal the
+     * format-1 defaults get the current defaults; hand-edited values stay. Returns false (and
+     * changes nothing) when the properties already are of the current format or newer.
+     */
+    public static boolean migrate(Properties properties) {
+        if (properties == null) return false;
+        String format = properties.getProperty(KEY_FORMAT);
+        int version = 1;
+        if (format != null) {
+            try {
+                version = Integer.parseInt(format.trim());
+            } catch (NumberFormatException e) {
+                version = 1;
+            }
+        }
+        if (version >= FORMAT) return false;
+        upgrade(properties, KEY_HELD_SCALE, LEGACY_DEFAULT_SCALE, DEFAULT_SCALE);
+        upgrade(properties, KEY_HELD_OFFSET_Y, LEGACY_DEFAULT_OFFSET_Y, DEFAULT_OFFSET_Y);
+        properties.setProperty(KEY_FORMAT, Integer.toString(FORMAT));
+        return true;
+    }
+
+    private static void upgrade(Properties properties, String key, float legacy, float current) {
+        String raw = properties.getProperty(key);
+        if (raw == null) return;
+        float value = number(raw, Float.NaN);
+        if (Float.isFinite(value) && Math.abs(value - legacy) < 1.0e-4f) {
+            properties.setProperty(key, Float.toString(current));
+        }
+    }
+
+    private static void write(Path file, String text) {
         try {
             if (file.getParent() != null) Files.createDirectories(file.getParent());
-            Files.writeString(file, defaultFileText(), StandardCharsets.UTF_8);
+            Files.writeString(file, text, StandardCharsets.UTF_8);
         } catch (IOException | RuntimeException ignored) {
-            // Read-only config directory: run with defaults, do not crash.
+            // Read-only config directory: run with the values in memory, do not crash.
         }
     }
 
     /** Commented default file. Parsing it gives {@link #DEFAULTS} (checked by the self-test). */
     public static String defaultFileText() {
+        return fileText(new Properties());
+    }
+
+    /**
+     * Commented file with the raw values of {@code properties} (defaults for missing keys), so a
+     * rewrite keeps hand-edited text exactly. Unknown keys are dropped.
+     */
+    public static String fileText(Properties properties) {
+        Properties p = properties == null ? new Properties() : properties;
         return String.join("\n",
                 "# JonaCraft Visuals (client only). Read once at client start.",
                 "# Malformed values fall back to the default; numbers are clamped to the stated range.",
                 "",
+                "# File format, do not edit (older files are upgraded once at client start).",
+                KEY_FORMAT + "=" + FORMAT,
+                "",
                 "# Master switch. false = everything is rendered exactly like vanilla.",
-                KEY_ENABLED + "=true",
+                KEY_ENABLED + "=" + raw(p, KEY_ENABLED, "true"),
                 "",
                 "# Smaller, lower first-person items (first person only).",
-                KEY_HELD_ENABLED + "=true",
+                KEY_HELD_ENABLED + "=" + raw(p, KEY_HELD_ENABLED, "true"),
                 "# Size factor " + MIN_SCALE + " .. " + MAX_SCALE + " (1.0 = vanilla size). Half of the reduction applies while blocking.",
-                KEY_HELD_SCALE + "=" + DEFAULT_SCALE,
+                KEY_HELD_SCALE + "=" + raw(p, KEY_HELD_SCALE, Float.toString(DEFAULT_SCALE)),
                 "# Vertical shift " + MIN_OFFSET_Y + " .. " + MAX_OFFSET_Y + " (negative = lower, 0 = vanilla). Half applies while blocking.",
-                KEY_HELD_OFFSET_Y + "=" + DEFAULT_OFFSET_Y,
+                KEY_HELD_OFFSET_Y + "=" + raw(p, KEY_HELD_OFFSET_Y, Float.toString(DEFAULT_OFFSET_Y)),
                 "# Comma separated item ids. Empty = no item is changed.",
-                KEY_HELD_IDS + "=" + DEFAULT_IDS,
+                KEY_HELD_IDS + "=" + raw(p, KEY_HELD_IDS, DEFAULT_IDS),
                 "",
                 "# Lower, more transparent on-fire screen overlay.",
-                KEY_FIRE_ENABLED + "=true",
+                KEY_FIRE_ENABLED + "=" + raw(p, KEY_FIRE_ENABLED, "true"),
                 "# Approximate share of the screen height the flames may reach, 0 .. 1 (vanilla is about 0.79; 0 hides them).",
-                KEY_FIRE_HEIGHT + "=" + DEFAULT_FIRE_HEIGHT,
+                KEY_FIRE_HEIGHT + "=" + raw(p, KEY_FIRE_HEIGHT, Float.toString(DEFAULT_FIRE_HEIGHT)),
                 "# Opacity factor 0 .. 1 relative to vanilla (0 hides them).",
-                KEY_FIRE_OPACITY + "=" + DEFAULT_FIRE_OPACITY,
+                KEY_FIRE_OPACITY + "=" + raw(p, KEY_FIRE_OPACITY, Float.toString(DEFAULT_FIRE_OPACITY)),
                 "# With Fire Resistance the overlay is always halved again in height and opacity; true hides it completely.",
-                KEY_FIRE_HIDE_WITH_RESISTANCE + "=false",
+                KEY_FIRE_HIDE_WITH_RESISTANCE + "=" + raw(p, KEY_FIRE_HIDE_WITH_RESISTANCE, "false"),
                 "");
+    }
+
+    /** Raw value (or fallback) escaped for a properties file line. */
+    private static String raw(Properties p, String key, String fallback) {
+        String value = p.getProperty(key, fallback);
+        StringBuilder out = new StringBuilder(value.length());
+        for (char c : value.toCharArray()) {
+            switch (c) {
+                case '\\' -> out.append("\\\\");
+                case '\n' -> out.append("\\n");
+                case '\r' -> out.append("\\r");
+                default -> out.append(c);
+            }
+        }
+        return out.toString();
     }
 
     /** Lenient id list: trims, lower-cases, adds the minecraft namespace, drops invalid entries and duplicates. */

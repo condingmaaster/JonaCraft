@@ -17,8 +17,10 @@ import net.minecraft.world.item.UseAnim;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Render-thread glue between the mixins and the pure logic. Every hook is wrapped: an unexpected
@@ -34,6 +36,9 @@ public final class VisualsHooks {
     private static boolean fireFailed;
     /** True between a modified renderFire HEAD and its RETURN (pose pushed, shader colour changed). */
     private static boolean fireOpen;
+    /** Items whose first transformed frame has been logged (render thread only). */
+    private static final Set<Item> LOGGED_HELD = Collections.newSetFromMap(new IdentityHashMap<>());
+    private static boolean fireLogged;
 
     private VisualsHooks() {}
 
@@ -54,6 +59,11 @@ public final class VisualsHooks {
             if (transform.isIdentity()) return;
             poseStack.translate(0.0f, transform.offsetY(), 0.0f);
             poseStack.scale(transform.scale(), transform.scale(), transform.scale());
+            if (LOGGED_HELD.add(stack.getItem())) {
+                LOGGER.info("JonaCraft Visuals: first-person item transform applied to {} ({} hand, scale {}, offset {}, blocking {})",
+                        BuiltInRegistries.ITEM.getKey(stack.getItem()), hand == InteractionHand.MAIN_HAND ? "main" : "off",
+                        transform.scale(), transform.offsetY(), blocking);
+            }
         } catch (RuntimeException e) {
             heldFailed = true;
             LOGGER.warn("First-person item tweak disabled for this session", e);
@@ -77,12 +87,23 @@ public final class VisualsHooks {
         try {
             boolean resistant = minecraft.player != null && minecraft.player.hasEffect(MobEffects.FIRE_RESISTANCE);
             FireTransform transform = VisualsMath.fire(current, resistant);
-            if (!transform.render()) return true;
+            if (!transform.render()) {
+                if (!fireLogged) {
+                    fireLogged = true;
+                    LOGGER.info("JonaCraft Visuals: fire overlay hidden (fire resistance {})", resistant);
+                }
+                return true;
+            }
             if (transform.isVanilla()) return false;
             poseStack.pushPose();
             poseStack.translate(0.0f, transform.offsetY(), 0.0f);
             RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, transform.opacity());
             fireOpen = true;
+            if (!fireLogged) {
+                fireLogged = true;
+                LOGGER.info("JonaCraft Visuals: fire overlay transformed (shift {} view units, opacity factor {}, fire resistance {})",
+                        transform.offsetY(), transform.opacity(), resistant);
+            }
         } catch (RuntimeException e) {
             fireFailed = true;
             LOGGER.warn("Fire overlay tweak disabled for this session", e);
