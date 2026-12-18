@@ -77,6 +77,7 @@ public final class IndustrySelfTest {
         shaftSpeed();
         automationConservation();
         millingRecipeFiles();
+        sounds();
         System.out.println("IndustrySelfTest passed: " + checks + " checks");
     }
 
@@ -2666,6 +2667,32 @@ public final class IndustrySelfTest {
             if (next == 's') count++;
         }
         return count;
+    }
+
+    /** sounds.json parses, matches the registered events both ways, every file is Ogg, subtitles in both languages. */
+    private static void sounds() throws IOException {
+        Map<String, Object> sounds = object(json(ASSETS + "sounds.json"));
+        equal(Set.copyOf(IndustryIds.SOUND_EVENTS), sounds.keySet());
+        Map<String, Object> en = object(json(ASSETS + "lang/en_us.json"));
+        Map<String, Object> de = object(json(ASSETS + "lang/de_de.json"));
+        for (String event : IndustryIds.SOUND_EVENTS) {
+            Map<String, Object> entry = object(sounds.get(event));
+            String subtitle = (String) entry.get("subtitle");
+            equal("subtitles." + IndustryIds.MOD_ID + "." + event, subtitle);
+            check(en.get(subtitle) instanceof String s && !s.isBlank());
+            check(de.get(subtitle) instanceof String s && !s.isBlank());
+            List<Object> files = list(entry.get("sounds"));
+            check(files.size() >= 3);
+            for (Object file : files) {
+                String name = (String) file;
+                check(name.startsWith(IndustryIds.MOD_ID + ":"));
+                try (InputStream in = open(ASSETS + "sounds/" + name.substring(IndustryIds.MOD_ID.length() + 1) + ".ogg")) {
+                    byte[] head = in.readNBytes(4);
+                    equal("OggS", new String(head, StandardCharsets.US_ASCII));
+                    check(in.readAllBytes().length > 1000);
+                }
+            }
+        }
     }
 
     private static void shapedRecipe(Map<String, Object> recipe) {

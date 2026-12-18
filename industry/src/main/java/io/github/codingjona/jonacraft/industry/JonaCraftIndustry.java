@@ -9,7 +9,7 @@ import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.flag.FeatureFlags;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.item.BlockItem;
@@ -52,12 +52,15 @@ public final class JonaCraftIndustry implements ModInitializer {
     /** Sawing recipes of the loaded datapacks ({@code "type": "jonacraft_industry:sawing"}). */
     public static final MachineRecipe.Kind SAWING = new MachineRecipe.Kind(IndustryIds.SAWING);
     public static final Item SAWDUST = new Item(new Item.Properties());
+    /** Own synthesized working sounds (see industry/SOUND_SOURCES.md); played in the BLOCKS category. */
+    public static final SoundEvent SAW_SOUND = SoundEvent.createVariableRangeEvent(id(IndustryIds.SOUND_SAW));
+    public static final SoundEvent GRIND_SOUND = SoundEvent.createVariableRangeEvent(id(IndustryIds.SOUND_GRIND));
     public static final Machine HAND_MILL_MACHINE = new Machine(IndustryIds.HAND_MILL, MILLING, MILL_RECIPES,
             () -> JonaCraftIndustry.HAND_MILL_ENTITY, () -> JonaCraftIndustry.HAND_MILL_MENU,
-            SoundEvents.GRINDSTONE_USE, 0.2f, 0.55f);
+            GRIND_SOUND, 0.5f, 1.0f);
     public static final Machine SAW_BENCH_MACHINE = new Machine(IndustryIds.SAW_BENCH, SAWING, new MillRecipes(List.of()),
             () -> JonaCraftIndustry.SAW_BENCH_ENTITY, () -> JonaCraftIndustry.SAW_BENCH_MENU,
-            SoundEvents.AXE_STRIP, 0.35f, 1.3f);
+            SAW_SOUND, 0.55f, 1.0f);
     public static final BlockEntityType<ProcessingBlockEntity> HAND_MILL_ENTITY = BlockEntityType.Builder.of(
             (pos, state) -> new ProcessingBlockEntity(JonaCraftIndustry.HAND_MILL_MACHINE, pos, state), HAND_MILL).build(null);
     public static final Block SAW_BENCH = new SawBenchBlock(BlockBehaviour.Properties.of()
@@ -124,6 +127,8 @@ public final class JonaCraftIndustry implements ModInitializer {
     }
 
     @Override public void onInitialize() {
+        Registry.register(BuiltInRegistries.SOUND_EVENT, id(IndustryIds.SOUND_SAW), SAW_SOUND);
+        Registry.register(BuiltInRegistries.SOUND_EVENT, id(IndustryIds.SOUND_GRIND), GRIND_SOUND);
         Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.HAND_MILL), HAND_MILL);
         Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.HAND_MILL), HAND_MILL_ITEM);
         Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.IRON_CONCENTRATE), IRON_CONCENTRATE);

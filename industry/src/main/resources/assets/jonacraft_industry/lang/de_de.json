@@ -43,5 +43,7 @@
   "message.jonacraft_industry.water_wheel.blocked": "Das Rad braucht die acht Blöcke um sich herum frei",
   "block.jonacraft_industry.gearbox": "Getriebe",
   "tooltip.jonacraft_industry.gearbox": "Leitet Drehung um Ecken: Wellen und Maschinen schließen an allen sechs Seiten an",
-  "tooltip.jonacraft_industry.gearbox.split": "Die Kraft wird gleichmäßig auf alle erreichten Maschinen verteilt"
+  "tooltip.jonacraft_industry.gearbox.split": "Die Kraft wird gleichmäßig auf alle erreichten Maschinen verteilt",
+  "subtitles.jonacraft_industry.block.saw_bench.saw": "Sägebank sägt",
+  "subtitles.jonacraft_industry.block.hand_mill.grind": "Mühlstein mahlt"
 }

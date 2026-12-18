@@ -19,7 +19,6 @@ import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.Container;
 import net.minecraft.world.Containers;
@@ -138,8 +137,9 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
             // A quiet grind while work progresses, rate-limited and never right after a crank sound.
             if (worked && gameTime - mill.lastGrindSound >= GRIND_SOUND_INTERVAL) {
                 mill.lastGrindSound = gameTime;
+                // A slight random pitch so repeated strokes do not sound mechanical, as vanilla does for blocks.
                 level.playSound(null, pos, mill.machine.workSound(), SoundSource.BLOCKS, mill.machine.workVolume(),
-                        mill.machine.workPitch());
+                        mill.machine.workPitch() * (0.92f + 0.16f * level.random.nextFloat()));
             }
         }
         if (changed) mill.markDirty();
@@ -203,7 +203,7 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
         if (state.crank()) {
             markDirty();
             if (level != null) {
-                level.playSound(null, worldPosition, SoundEvents.GRINDSTONE_USE, SoundSource.BLOCKS, 0.4f, 0.8f);
+                level.playSound(null, worldPosition, machine.crankSound(), SoundSource.BLOCKS, 0.4f, machine.crankPitch());
                 lastGrindSound = level.getGameTime();
             }
             syncMotion(true);

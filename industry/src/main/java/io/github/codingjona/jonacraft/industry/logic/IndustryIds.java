@@ -33,6 +33,11 @@ public final class IndustryIds {
     public static final String MILLING = "milling";
     public static final List<String> ITEMS = List.of(IRON_CONCENTRATE, COPPER_CONCENTRATE, GOLD_CONCENTRATE, FLOUR, SAWDUST);
 
+    /** Sound event paths (as registered and as keys of assets/jonacraft_industry/sounds.json). */
+    public static final String SOUND_SAW = "block.saw_bench.saw";
+    public static final String SOUND_GRIND = "block.hand_mill.grind";
+    public static final List<String> SOUND_EVENTS = List.of(SOUND_SAW, SOUND_GRIND);
+
     public static String id(String path) { return MOD_ID + ":" + path; }
 
     private IndustryIds() {}
