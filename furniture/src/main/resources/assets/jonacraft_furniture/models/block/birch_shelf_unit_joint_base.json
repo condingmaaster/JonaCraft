@@ -1,0 +1,8 @@
+{
+  "parent": "jonacraft_furniture:block/template_shelf_unit_joint_base",
+  "textures": {
+    "surface": "jonacraft_furniture:block/birch_laminate",
+    "edge": "jonacraft_furniture:block/birch_laminate_edge",
+    "panel": "jonacraft_furniture:block/birch_laminate_fitted"
+  }
+}

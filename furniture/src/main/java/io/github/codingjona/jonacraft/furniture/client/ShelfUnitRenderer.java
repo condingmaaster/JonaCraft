@@ -1,6 +1,7 @@
 package io.github.codingjona.jonacraft.furniture.client;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import io.github.codingjona.jonacraft.furniture.ShelfUnitBlock;
 import io.github.codingjona.jonacraft.furniture.StorageBlockEntity;
 import io.github.codingjona.jonacraft.furniture.logic.ShelfLayout;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -40,6 +41,7 @@ public final class ShelfUnitRenderer implements BlockEntityRenderer<StorageBlock
             return;
         }
         Direction facing = state.getValue(HorizontalDirectionalBlock.FACING);
+        boolean down = state.hasProperty(ShelfUnitBlock.DOWN) && state.getValue(ShelfUnitBlock.DOWN);
         long seed = shelf.getBlockPos().asLong();
         pose.pushPose();
         pose.translate(0.5f, 0f, 0.5f);
@@ -54,7 +56,7 @@ public final class ShelfUnitRenderer implements BlockEntityRenderer<StorageBlock
             boolean block = items.getModel(stack, shelf.getLevel(), null, 0).isGui3d();
             float yaw = ShelfLayout.yawDegrees(seed, slot, block);
             pose.pushPose();
-            pose.translate(ShelfLayout.x(slot) * PX, ShelfLayout.y(slot) * PX, ShelfLayout.z(slot, block) * PX);
+            pose.translate(ShelfLayout.x(slot) * PX, ShelfLayout.y(slot, down) * PX, ShelfLayout.z(slot, block) * PX);
             pose.mulPose(rotation.rotationY((float) Math.toRadians(yaw)));
             if (block) {
                 float size = ShelfLayout.BLOCK_SIZE;

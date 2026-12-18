@@ -23,9 +23,12 @@ public final class ShelfLayout {
         return slot < 4 ? UPPER_X[slot] : LOWER_X[slot - 4];
     }
 
-    /** Height of the board the slot stands on. */
-    public static float y(int slot) {
-        return slot < 4 ? 9f : 2f;
+    /**
+     * Height of the board the slot stands on. A shelf connected to one below has no base of its own: its lower row
+     * stands on the lower shelf's top board, level with this block's floor.
+     */
+    public static float y(int slot, boolean connectedBelow) {
+        return slot < 4 ? 9f : connectedBelow ? 0f : 2f;
     }
 
     /** Flat items lean against the back, staggered a little; blocks stand in the middle of the board. */

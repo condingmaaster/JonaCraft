@@ -2,6 +2,8 @@ package io.github.codingjona.jonacraft.furniture;
 
 import io.github.codingjona.jonacraft.furniture.logic.Boxes;
 import io.github.codingjona.jonacraft.furniture.logic.FurnitureIds;
+import io.github.codingjona.jonacraft.furniture.logic.ShelfGroups;
+import io.github.codingjona.jonacraft.furniture.logic.ShelfLayout;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -14,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Random;
 import java.util.Set;
 import java.util.stream.Stream;
 
@@ -31,7 +34,9 @@ public final class FurnitureSelfTest {
 
     public static void main(String[] args) throws IOException {
         boxes();
+        shelfLogic();
         resources();
+        shelfModels();
         System.out.println("FurnitureSelfTest passed: " + checks + " checks");
     }
 
@@ -75,6 +80,144 @@ public final class FurnitureSelfTest {
         check(Boxes.CHAIR_SEAT_HEIGHT == bounds(new double[][] {Boxes.CHAIR[0]})[4], "seat height is the seat top");
         check(FurnitureIds.allBlocks().size() == 1 + 3 * 4 + 3 * 6, "block count");
         check(new HashSet<>(FurnitureIds.allBlocks()).size() == FurnitureIds.allBlocks().size(), "duplicate ids");
+    }
+
+    // ------------------------------------------------------------------ shelf groups
+    private static void shelfLogic() {
+        // Layout: every slot stands inside its compartment, clear of walls and boards.
+        for (int slot = 0; slot < ShelfLayout.SLOTS; slot++) {
+            for (boolean block : new boolean[] {true, false}) {
+                float half = (block ? ShelfLayout.BLOCK_SIZE : 3f) / 2f;
+                check(ShelfLayout.x(slot) - half >= 1f && ShelfLayout.x(slot) + half <= 15f, "slot x " + slot);
+                check(ShelfLayout.z(slot, block) - half >= 0f && ShelfLayout.z(slot, block) + (block ? half : 0f) <= 15f,
+                        "slot z " + slot);
+                float yaw = ShelfLayout.yawDegrees(12345L, slot, block);
+                check(Math.abs(yaw) <= 15f && yaw == ShelfLayout.yawDegrees(12345L, slot, block), "slot yaw " + slot);
+            }
+            float top = slot < 4 ? 15f : 8f;
+            check(ShelfLayout.y(slot, false) + ShelfLayout.FLAT_SIZE * Math.cos(Math.toRadians(ShelfLayout.LEAN_DEGREES))
+                    <= top + 0.01f, "flat item fits under the board above, slot " + slot);
+            check(ShelfLayout.y(slot, true) <= ShelfLayout.y(slot, false), "connected below lowers the bottom row");
+        }
+        // Discovery: a 2 x 3 wall, a gap, a stray far shelf; bounded; no recursion needed for a long line.
+        Set<String> wall = new HashSet<>();
+        for (int c = 0; c < 2; c++) {
+            for (int r = 0; r < 3; r++) {
+                wall.add(c + "," + r);
+            }
+        }
+        wall.add("5,0");
+        List<int[]> group = ShelfGroups.discover((c, r) -> wall.contains(c + "," + r), ShelfGroups.MAX_GROUP);
+        check(group.size() == 6 && group.get(0)[0] == 0 && group.get(0)[1] == 0, "2x3 group");
+        List<int[]> line = ShelfGroups.discover((c, r) -> r == 0 && c >= 0, ShelfGroups.MAX_GROUP);
+        check(line.size() == ShelfGroups.MAX_GROUP, "discovery is bounded");
+        List<int[]> lone = ShelfGroups.discover((c, r) -> false, ShelfGroups.MAX_GROUP);
+        check(lone.size() == 1, "lone shelf");
+        // Window: the 2 x 3 wall (2 wide, 3 high) fits one screen, top row first, left to right.
+        for (int[] clicked : group) {
+            List<int[]> w = ShelfGroups.window(group, clicked[0], clicked[1]);
+            check(w.size() == 6, "2x3 opens as one screen");
+            check(w.get(0)[0] == 0 && w.get(0)[1] == 2 && w.get(1)[0] == 1 && w.get(5)[0] == 1 && w.get(5)[1] == 0,
+                    "screen order");
+        }
+        // Window: a row of 10 opens as 6 + 4, the same tile for every member of it.
+        List<int[]> row10 = new ArrayList<>();
+        for (int c = 0; c < 10; c++) {
+            row10.add(new int[] {c, 0});
+        }
+        for (int[] clicked : row10) {
+            List<int[]> w = ShelfGroups.window(row10, clicked[0], clicked[1]);
+            check(w.size() == (clicked[0] < 6 ? 6 : 4) && w.get(0)[0] == (clicked[0] < 6 ? 0 : 6), "row window");
+            check(w.stream().anyMatch(cell -> cell[0] == clicked[0]), "window holds the clicked shelf");
+        }
+        // Window: every member of a 4 x 4 block lands in exactly one tile of at most six, tiles never overlap.
+        List<int[]> square = new ArrayList<>();
+        for (int c = -2; c < 2; c++) {
+            for (int r = -1; r < 3; r++) {
+                square.add(new int[] {c, r});
+            }
+        }
+        int covered = 0;
+        Set<String> seenTiles = new HashSet<>();
+        for (int[] clicked : square) {
+            List<int[]> w = ShelfGroups.window(square, clicked[0], clicked[1]);
+            check(w.size() <= ShelfGroups.MAX_WINDOW && !w.isEmpty(), "window size");
+            StringBuilder key = new StringBuilder();
+            for (int[] cell : w) {
+                key.append(cell[0]).append(',').append(cell[1]).append(';');
+            }
+            if (seenTiles.add(key.toString())) {
+                covered += w.size();
+            }
+        }
+        check(covered == square.size(), "tiles partition the group");
+        // Slot mapping is a bijection onto (member, local).
+        Set<Integer> pairs = new HashSet<>();
+        for (int slot = 0; slot < ShelfGroups.MAX_WINDOW * 9; slot++) {
+            check(ShelfGroups.local(slot) >= 0 && ShelfGroups.local(slot) < 9, "local slot");
+            check(pairs.add(ShelfGroups.member(slot) * 100 + ShelfGroups.local(slot)), "slot mapping collides");
+        }
+        // Conservation: random moves through the compound slot mapping never create or lose items, and removing a
+        // member takes away exactly its own nine slots.
+        Random random = new Random(42);
+        int[][] members = new int[6][9];
+        int total = 0;
+        for (int[] m : members) {
+            for (int i = 0; i < 9; i++) {
+                m[i] = random.nextInt(65);
+                total += m[i];
+            }
+        }
+        for (int step = 0; step < 20000; step++) {
+            int from = random.nextInt(54);
+            int to = random.nextInt(54);
+            int[] a = members[ShelfGroups.member(from)];
+            int[] b = members[ShelfGroups.member(to)];
+            int move = Math.min(a[ShelfGroups.local(from)], Math.min(random.nextInt(65), 64 - b[ShelfGroups.local(to)]));
+            if (from != to && move > 0) {
+                a[ShelfGroups.local(from)] -= move;
+                b[ShelfGroups.local(to)] += move;
+            }
+        }
+        int after = 0;
+        for (int[] m : members) {
+            for (int v : m) {
+                check(v >= 0 && v <= 64, "stack size");
+                after += v;
+            }
+        }
+        check(after == total, "compound view conserves items");
+        int own = Arrays.stream(members[2]).sum();
+        int rest = 0;
+        for (int slot = 0; slot < 54; slot++) {
+            if (ShelfGroups.member(slot) != 2) {
+                rest += members[ShelfGroups.member(slot)][ShelfGroups.local(slot)];
+            }
+        }
+        check(own + rest == total, "removing a member drops exactly its own slots");
+    }
+
+    /** A free-standing shelf (no connection) is made of exactly the elements of the old single model. */
+    private static void shelfModels() {
+        List<String> parts = List.of("core", "side", "base", "base_open", "joint", "joint_base", "joint_base_open");
+        Set<String> standalone = new HashSet<>();
+        for (String part : List.of("core", "side", "base")) {
+            standalone.addAll(elementBoxes("template_shelf_unit_" + part));
+        }
+        check(standalone.equals(new HashSet<>(elementBoxes("template_shelf_unit"))), "standalone shelf parts");
+        for (String finish : FurnitureIds.FINISHES) {
+            for (String part : parts) {
+                check(MODELS.containsKey(NS + ":block/" + finish + "_shelf_unit_" + part), "shelf part " + part);
+            }
+        }
+    }
+
+    private static List<String> elementBoxes(String model) {
+        List<String> out = new ArrayList<>();
+        for (Object element : (List<?>) MODELS.get(NS + ":block/" + model).get("elements")) {
+            out.add(Arrays.toString(vector(object(element).get("from"))) + Arrays.toString(vector(object(element).get("to"))));
+        }
+        return out;
     }
 
     private static double[] bounds(double[][] boxes) {
@@ -227,6 +370,8 @@ public final class FurnitureSelfTest {
                 } else if (id.endsWith("_stairs")) {
                     check(variants.size() == 40, "stairs variants");
                 }
+            } else if (id.endsWith("_shelf_unit")) {
+                check(((List<?>) state.get("multipart")).size() == 4 * 7, "multipart " + id);
             } else {
                 check(id.endsWith("_dining_table") && ((List<?>) state.get("multipart")).size() == 6, "multipart " + id);
             }

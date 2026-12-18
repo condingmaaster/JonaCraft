@@ -62,6 +62,16 @@ public class StorageBlockEntity extends BaseContainerBlockEntity {
                 : new ChestMenu(MenuType.GENERIC_9x1, id, inventory, this, 1);
     }
 
+    /** Not saved: true until the first server tick after this block entity was created or loaded. */
+    private boolean connectionCheckPending = true;
+
+    /** Returns true exactly once per loaded block entity (see {@link ShelfUnitBlock#getTicker}). */
+    boolean needsConnectionCheck() {
+        boolean pending = connectionCheckPending;
+        connectionCheckPending = false;
+        return pending;
+    }
+
     /** Shelf units show their contents, so their nine slots are sent to clients; chests of drawers send nothing. */
     public boolean showsContents() {
         return rows == 1;
