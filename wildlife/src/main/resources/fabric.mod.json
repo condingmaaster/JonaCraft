@@ -3,12 +3,13 @@
   "id": "jonacraft_wildlife",
   "version": "${version}",
   "name": "JonaCraft Wildlife",
-  "description": "Development prototype: need-driven utility behaviour for wild vanilla wolves.",
+  "description": "Development prototype: need-driven wildlife behaviour, perching birds and a shared movement foundation.",
   "authors": ["JonaCraft contributors"],
   "license": "MIT",
   "environment": "*",
   "entrypoints": {
-    "main": ["io.github.codingjona.jonacraft.wildlife.entity.JonaCraftWildlife"]
+    "main": ["io.github.codingjona.jonacraft.wildlife.entity.JonaCraftWildlife"],
+    "client": ["io.github.codingjona.jonacraft.wildlife.client.WildlifeClient"]
   },
   "accessWidener": "jonacraft_wildlife.accesswidener",
   "depends": {
