@@ -1,0 +1,20 @@
+{
+  "fabric:load_conditions": [
+    {
+      "condition": "fabric:registry_contains",
+      "registry": "minecraft:item",
+      "values": [
+        "jonacraft_terra:gentian"
+      ]
+    }
+  ],
+  "type": "jonacraft_industry:milling",
+  "ingredient": {
+    "item": "jonacraft_terra:gentian"
+  },
+  "result": {
+    "id": "minecraft:blue_dye",
+    "count": 2
+  },
+  "work": 15
+}

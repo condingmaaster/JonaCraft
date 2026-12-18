@@ -1,0 +1,11 @@
+{
+  "type": "jonacraft_industry:milling",
+  "ingredient": {
+    "item": "minecraft:raw_copper"
+  },
+  "result": {
+    "id": "jonacraft_industry:copper_concentrate",
+    "count": 2
+  },
+  "work": 40
+}

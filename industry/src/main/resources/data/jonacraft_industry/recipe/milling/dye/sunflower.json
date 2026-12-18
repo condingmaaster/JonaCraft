@@ -1,0 +1,11 @@
+{
+  "type": "jonacraft_industry:milling",
+  "ingredient": {
+    "item": "minecraft:sunflower"
+  },
+  "result": {
+    "id": "minecraft:yellow_dye",
+    "count": 3
+  },
+  "work": 15
+}

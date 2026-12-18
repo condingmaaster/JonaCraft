@@ -1,0 +1,11 @@
+{
+  "type": "jonacraft_industry:milling",
+  "ingredient": {
+    "tag": "minecraft:wool"
+  },
+  "result": {
+    "id": "minecraft:string",
+    "count": 4
+  },
+  "work": 20
+}

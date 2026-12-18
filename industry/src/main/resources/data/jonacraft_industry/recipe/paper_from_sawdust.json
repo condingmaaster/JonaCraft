@@ -1,0 +1,22 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "jonacraft_industry:sawdust"
+    },
+    {
+      "item": "jonacraft_industry:sawdust"
+    },
+    {
+      "item": "jonacraft_industry:sawdust"
+    },
+    {
+      "item": "jonacraft_industry:sawdust"
+    }
+  ],
+  "result": {
+    "id": "minecraft:paper",
+    "count": 1
+  }
+}

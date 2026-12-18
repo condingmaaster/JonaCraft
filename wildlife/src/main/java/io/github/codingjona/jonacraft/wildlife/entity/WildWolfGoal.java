@@ -2,6 +2,8 @@ package io.github.codingjona.jonacraft.wildlife.entity;
 
 import io.github.codingjona.jonacraft.wildlife.AdapterMath;
 import io.github.codingjona.jonacraft.wildlife.AnimalMind;
+import io.github.codingjona.jonacraft.wildlife.Locomotion;
+import io.github.codingjona.jonacraft.wildlife.PathBudget;
 import io.github.codingjona.jonacraft.wildlife.Needs;
 import io.github.codingjona.jonacraft.wildlife.Needs.Activity;
 import io.github.codingjona.jonacraft.wildlife.PerceptionSnapshot;
@@ -37,8 +39,6 @@ public final class WildWolfGoal extends Goal {
     public static final String DEBUG_NAME_PREFIX = "[jc-wildlife] ";
 
     private static final SpeciesProfile SPECIES = SpeciesProfile.wolf();
-    private static final double WALK_SPEED = 1.0;
-    private static final double FLEE_SPEED = 1.5;
     private static final double REACH_HORIZONTAL = 2.0;
     private static final double REACH_VERTICAL = 2.0;
     private static final int EAT_TICKS = 40;
@@ -51,6 +51,8 @@ public final class WildWolfGoal extends Goal {
 
     private final Wolf wolf;
     private final AnimalMind mind;
+    private final SmoothMoveControl control;
+    private int refusals;
     private boolean scheduled;
     private long nextDecision;
     private Status pending = Status.RUNNING;
@@ -66,8 +68,9 @@ public final class WildWolfGoal extends Goal {
     private Spot knownWater;
     private boolean sittingByUs;
 
-    public WildWolfGoal(Wolf wolf) {
+    public WildWolfGoal(Wolf wolf, SmoothMoveControl control) {
         this.wolf = wolf;
+        this.control = control;
         this.mind = new AnimalMind(SPECIES, AdapterMath.personalityFor(wolf.getUUID()),
                 AdapterMath.initialNeeds(wolf.getUUID()));
         setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK));
@@ -85,6 +88,8 @@ public final class WildWolfGoal extends Goal {
 
     @Override
     public boolean canUse() {
+        // Tamed wolves keep the unmodified vanilla movement: smoothing is only ever on for wild ones.
+        if (control != null) control.setSmooth(wild());
         if (!eligible()) return false;
         think();
         return action != WildlifeAction.IDLE;
@@ -115,11 +120,11 @@ public final class WildWolfGoal extends Goal {
     private void think() {
         long now = wolf.level().getGameTime();
         if (!scheduled) {
-            nextDecision = AdapterMath.firstDecisionTick(now, wolf.getId(), AdapterMath.DECISION_INTERVAL_TICKS);
+            nextDecision = AdapterMath.firstDecisionTick(now, wolf.getId(), interval());
             scheduled = true;
         }
-        if (!AdapterMath.decisionDue(now, nextDecision, AdapterMath.DECISION_INTERVAL_TICKS)) return;
-        nextDecision = now + AdapterMath.DECISION_INTERVAL_TICKS;
+        if (!AdapterMath.decisionDue(now, nextDecision, interval())) return;
+        nextDecision = now + interval();
         boolean reported = pending != Status.RUNNING;
         Decision decision = mind.think(now, activity, perceive(now), pending);
         pending = Status.RUNNING;
@@ -203,9 +208,18 @@ public final class WildWolfGoal extends Goal {
             return;
         }
         if (needsPath) {
+            if (!WildlifeRuntime.budget().tryAcquire(now, wolf.getId(), false)) {
+                // No path allowance this tick: wait; after too many refusals give the action up cleanly.
+                if (PathBudget.starved(++refusals)) {
+                    refusals = 0;
+                    report(Status.BLOCKED, now);
+                }
+                return;
+            }
+            refusals = 0;
             needsPath = false;
             Path path = navigation.createPath(pos, 1);
-            if (path == null || !navigation.moveTo(path, WALK_SPEED)) {
+            if (path == null || !navigation.moveTo(path, gaitSpeed())) {
                 report(Status.BLOCKED, now);
                 return;
             }
@@ -242,12 +256,13 @@ public final class WildWolfGoal extends Goal {
 
     private void flee(long now) {
         PathNavigation navigation = wolf.getNavigation();
-        if ((needsPath || navigation.isDone()) && now >= nextFleePathTick) {
+        if ((needsPath || navigation.isDone()) && now >= nextFleePathTick
+                && WildlifeRuntime.budget().tryAcquire(now, wolf.getId(), true)) {
             needsPath = false;
             if (threatPos != null && AdapterMath.elapsedTicks(now, threatSeenTick) <= THREAT_MEMORY_TICKS) {
                 nextFleePathTick = now + FLEE_REPATH_TICKS;
                 Vec3 away = DefaultRandomPos.getPosAway(wolf, 16, 7, threatPos);
-                if (away == null || !navigation.moveTo(away.x, away.y, away.z, FLEE_SPEED)) {
+                if (away == null || !navigation.moveTo(away.x, away.y, away.z, gaitSpeed())) {
                     activity = Activity.IDLE;
                     report(Status.BLOCKED, now);
                     return;
@@ -255,6 +270,23 @@ public final class WildWolfGoal extends Goal {
             }
         }
         activity = navigation.isDone() ? Activity.IDLE : Activity.FLEEING;
+    }
+
+    // Decisions slow down with distance to the nearest player (simulation tier).
+    private int interval() {
+        return control == null ? AdapterMath.DECISION_INTERVAL_TICKS : control.tier().decisionInterval();
+    }
+
+    // Walk, trot or sprint from the action and how pressing it is; the move control ramps toward it.
+    private double gaitSpeed() {
+        Needs n = mind.needs();
+        float urgency = switch (action) {
+            case FLEE -> n.fear();
+            case FORAGE -> n.hunger();
+            case DRINK -> n.thirst();
+            default -> 0f;
+        };
+        return Locomotion.groundGait(action, urgency).speed();
     }
 
     private void report(Status status, long now) {
@@ -305,7 +337,8 @@ public final class WildWolfGoal extends Goal {
                         n.hunger(), n.thirst(), n.fatigue(), n.fear()),
                 String.format(root, "memory: recent=%d durable=%d | switches=%d failures=%d | courage=%.2f curiosity=%.2f",
                         mind.memory().recentCount(), mind.memory().durableCount(), mind.switches(), mind.failures(),
-                        mind.personality().courage(), mind.personality().curiosity())
+                        mind.personality().courage(), mind.personality().curiosity()),
+                control == null ? "movement: vanilla control (not replaced)" : control.describe()
         };
     }
 

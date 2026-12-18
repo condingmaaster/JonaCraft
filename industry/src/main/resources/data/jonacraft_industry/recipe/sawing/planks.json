@@ -1,0 +1,11 @@
+{
+  "type": "jonacraft_industry:sawing",
+  "ingredient": {
+    "tag": "minecraft:planks"
+  },
+  "result": {
+    "id": "minecraft:stick",
+    "count": 3
+  },
+  "work": 10
+}

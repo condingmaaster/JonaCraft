@@ -7,10 +7,23 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-/** Immutable milling recipe table: one input item id maps to one output batch. */
+/**
+ * Immutable recipe table of a one-input machine: one input item id maps to one output batch and,
+ * optionally, a by-product that appears with a fixed chance. In the game the table is built from the
+ * datapack recipes of the world; {@link #defaults()} is the small built-in table used by tests and
+ * published to Core.
+ */
 public final class MillRecipes {
-    /** One input item is consumed for {@code outputCount} output items after {@code workRequired} work units. */
-    public record Recipe(String input, String output, int outputCount, int workRequired) {
+    /** Chances are counted in thousandths. */
+    public static final int ALWAYS = 1000;
+
+    /**
+     * One input item is consumed for {@code outputCount} output items after {@code workRequired} work
+     * units. With a by-product, {@code extraCount} items of {@code extra} are added in
+     * {@code extraPermille} of 1000 completions; without one, {@code extra} is "" and the rest is 0.
+     */
+    public record Recipe(String input, String output, int outputCount, int workRequired,
+                         String extra, int extraCount, int extraPermille) {
         public Recipe {
             if (!MillState.isValidId(input) || !MillState.isValidId(output)) {
                 throw new IllegalArgumentException("Invalid recipe id: " + input + " -> " + output);
@@ -21,7 +34,21 @@ public final class MillRecipes {
             if (workRequired < 1 || workRequired > 100_000) {
                 throw new IllegalArgumentException("Work out of range: " + workRequired);
             }
+            if (extra == null) extra = "";
+            if (extra.isEmpty() || extraCount <= 0 || extraPermille <= 0) {
+                extra = "";
+                extraCount = 0;
+                extraPermille = 0;
+            } else if (!MillState.isValidId(extra) || extraCount > MillState.MAX_STACK || extraPermille > ALWAYS) {
+                throw new IllegalArgumentException("Invalid by-product: " + extraCount + " x " + extra + " at " + extraPermille);
+            }
         }
+
+        public Recipe(String input, String output, int outputCount, int workRequired) {
+            this(input, output, outputCount, workRequired, "", 0, 0);
+        }
+
+        public boolean hasExtra() { return extraCount > 0; }
     }
 
     private final Map<String, Recipe> byInput;
@@ -48,4 +75,6 @@ public final class MillRecipes {
     }
 
     public Collection<Recipe> all() { return byInput.values(); }
+
+    public boolean isEmpty() { return byInput.isEmpty(); }
 }

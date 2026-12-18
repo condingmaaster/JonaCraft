@@ -28,6 +28,8 @@ public final class MillMotion {
 
     private int rotation;
     private boolean working;
+    /** A shaft keeps the mill turning: the stored rotation is held instead of predicted to drain. */
+    private boolean driven;
     private float speed;
     private float angle;
     /** Angle added by the last step; used to interpolate between ticks. */
@@ -45,7 +47,12 @@ public final class MillMotion {
     public float angle() { return angle; }
 
     /** True when nothing moves and nothing is stored: steps are no-ops. */
-    public boolean atRest() { return rotation <= 0 && speed == 0.0f; }
+    public boolean atRest() { return rotation <= 0 && speed == 0.0f && !driven; }
+
+    public boolean driven() { return driven; }
+
+    /** Whether a shaft currently turns the mill. Like {@link #sync}, this never touches angle or speed. */
+    public void setDriven(boolean isDriven) { driven = isDriven; }
 
     /** Takes over the server's values. Angle and speed are kept, so the rotor never jumps. */
     public void sync(int storedRotation, boolean isWorking) {
@@ -65,9 +72,11 @@ public final class MillMotion {
             delta = 0.0f;
             return;
         }
-        if (rotation > 0) {
-            rotation = Math.max(0, rotation - (working ? 1 : MillState.IDLE_DECAY));
-            if (rotation == 0) working = false;
+        if (rotation > 0 || driven) {
+            if (!driven) {
+                rotation = Math.max(0, rotation - (working ? 1 : MillState.IDLE_DECAY));
+                if (rotation == 0) working = false;
+            }
             speed += (TURN_SPEED - speed) * SPIN_UP;
             if (speed > TURN_SPEED) speed = TURN_SPEED;
         } else {

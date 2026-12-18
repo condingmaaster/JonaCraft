@@ -1,0 +1,94 @@
+package io.github.codingjona.jonacraft.wildlife;
+
+import java.util.UUID;
+
+/**
+ * Bounded store of recent noises in one level. Fixed capacity, short lifetime, nearby noises of one kind merge
+ * into one entry. Pure data structure; the adapter posts events and listeners ask for the loudest audible one.
+ */
+public final class NoiseBuffer {
+    /** EXTERNAL is reserved for sources outside this mod (for example a later voice-level bridge). */
+    public enum Source { PLAYER_SPRINT, BLOCK_BREAK, EXTERNAL }
+
+    /** {@code range} is the distance in blocks at which the noise fades to nothing. */
+    public record Noise(double x, double y, double z, float range, Source source, UUID sourceId, long time) {
+        public Noise {
+            range = range != range ? 0f : Math.max(0f, Math.min(MAX_RANGE, range));
+            if (source == null) source = Source.EXTERNAL;
+        }
+
+        /** Loudness heard at a point: 1 at the origin, 0 at or beyond the range. */
+        public float loudnessAt(double px, double py, double pz) {
+            if (range <= 0f) return 0f;
+            double dx = x - px, dy = y - py, dz = z - pz;
+            double d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+            return d >= range ? 0f : (float) (1.0 - d / range);
+        }
+    }
+
+    public static final int CAPACITY = 32;
+    public static final int LIFETIME_TICKS = 200;
+    public static final double MERGE_DISTANCE = 3.0;
+    public static final float MAX_RANGE = 48f;
+
+    private final Noise[] slots = new Noise[CAPACITY];
+    private long posted;
+    private long merged;
+
+    /** Adds a noise; one of the same kind within the merge distance is refreshed instead (louder range wins). */
+    public void post(Noise noise) {
+        if (noise == null || noise.range() <= 0f || noise.x() != noise.x() || noise.y() != noise.y()
+                || noise.z() != noise.z()) {
+            return;
+        }
+        posted++;
+        int free = -1, oldest = 0;
+        for (int i = 0; i < CAPACITY; i++) {
+            Noise n = slots[i];
+            if (n == null || expired(n, noise.time())) {
+                slots[i] = null;
+                if (free < 0) free = i;
+                continue;
+            }
+            double dx = n.x() - noise.x(), dy = n.y() - noise.y(), dz = n.z() - noise.z();
+            if (n.source() == noise.source() && dx * dx + dy * dy + dz * dz <= MERGE_DISTANCE * MERGE_DISTANCE) {
+                slots[i] = new Noise(noise.x(), noise.y(), noise.z(), Math.max(n.range(), noise.range()),
+                        noise.source(), noise.sourceId(), noise.time());
+                merged++;
+                return;
+            }
+            if (slots[oldest] == null || n.time() < slots[oldest].time()) oldest = i;
+        }
+        slots[free >= 0 ? free : oldest] = noise;
+    }
+
+    /** The loudest unexpired noise audible at a point, or null. At most CAPACITY comparisons. */
+    public Noise loudestAt(double x, double y, double z, long now) {
+        Noise best = null;
+        float bestLoudness = 0f;
+        for (Noise n : slots) {
+            if (n == null || expired(n, now)) continue;
+            float loudness = n.loudnessAt(x, y, z);
+            if (loudness > bestLoudness) {
+                best = n;
+                bestLoudness = loudness;
+            }
+        }
+        return best;
+    }
+
+    public int size(long now) {
+        int count = 0;
+        for (Noise n : slots) if (n != null && !expired(n, now)) count++;
+        return count;
+    }
+
+    public void clear() { java.util.Arrays.fill(slots, null); }
+    public long posted() { return posted; }
+    public long merged() { return merged; }
+
+    // A clock that moved backwards (time set) also expires the entry.
+    private static boolean expired(Noise n, long now) {
+        return now < n.time() || now - n.time() > LIFETIME_TICKS;
+    }
+}

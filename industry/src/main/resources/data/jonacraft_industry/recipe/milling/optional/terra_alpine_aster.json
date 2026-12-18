@@ -1,0 +1,20 @@
+{
+  "fabric:load_conditions": [
+    {
+      "condition": "fabric:registry_contains",
+      "registry": "minecraft:item",
+      "values": [
+        "jonacraft_terra:alpine_aster"
+      ]
+    }
+  ],
+  "type": "jonacraft_industry:milling",
+  "ingredient": {
+    "item": "jonacraft_terra:alpine_aster"
+  },
+  "result": {
+    "id": "minecraft:purple_dye",
+    "count": 2
+  },
+  "work": 15
+}

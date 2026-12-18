@@ -1,0 +1,11 @@
+{
+  "type": "jonacraft_industry:milling",
+  "ingredient": {
+    "item": "minecraft:pink_tulip"
+  },
+  "result": {
+    "id": "minecraft:pink_dye",
+    "count": 2
+  },
+  "work": 15
+}
