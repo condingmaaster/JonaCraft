@@ -18,6 +18,8 @@ import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.block.state.BlockState;
 
+import java.util.List;
+
 /** Client entrypoint of the Industry module; the only place that references client-only classes. */
 public final class JonaCraftIndustryClient implements ClientModInitializer {
     /** Turning parts are not part of any blockstate, so they are requested as extra models. */
@@ -37,6 +39,16 @@ public final class JonaCraftIndustryClient implements ClientModInitializer {
                 new RotatingPartRenderer<>(rotorModel(IndustryIds.HAND_MILL), JonaCraftIndustryClient::aimMill));
         BlockEntityRenderers.register(JonaCraftIndustry.SHAFT_ENTITY, context ->
                 new RotatingPartRenderer<>(rotorModel(IndustryIds.SHAFT), JonaCraftIndustryClient::aimShaft));
+        // One rotor model (an axle with a gear near each end), drawn once along each of the three axes.
+        BlockEntityRenderers.register(JonaCraftIndustry.GEARBOX_ENTITY, context -> {
+            List<RotatingPartRenderer<ShaftBlockEntity>> axles = List.of(
+                    new RotatingPartRenderer<>(rotorModel(IndustryIds.GEARBOX), (box, partial, turn) -> aimGear(box, partial, turn, Direction.Axis.X)),
+                    new RotatingPartRenderer<>(rotorModel(IndustryIds.GEARBOX), (box, partial, turn) -> aimGear(box, partial, turn, Direction.Axis.Y)),
+                    new RotatingPartRenderer<>(rotorModel(IndustryIds.GEARBOX), (box, partial, turn) -> aimGear(box, partial, turn, Direction.Axis.Z)));
+            return (box, partialTick, poseStack, buffers, light, overlay) -> {
+                for (RotatingPartRenderer<ShaftBlockEntity> axle : axles) axle.render(box, partialTick, poseStack, buffers, light, overlay);
+            };
+        });
         // The wheel is three blocks across; it stays visible from further away than small parts.
         BlockEntityRenderers.register(JonaCraftIndustry.WATER_WHEEL_ENTITY, context ->
                 new RotatingPartRenderer<>(rotorModel(IndustryIds.WATER_WHEEL), JonaCraftIndustryClient::aimWheel, 128));
@@ -77,6 +89,21 @@ public final class JonaCraftIndustryClient implements ClientModInitializer {
         motion.advance(shaft.getLevel().getGameTime());
         turn.degrees = motion.angle(partialTick);
         Direction.Axis axis = state.getValue(ShaftBlock.AXIS);
+        turn.stateX = axis == Direction.Axis.Y ? 0.0f : 90.0f;
+        turn.stateY = axis == Direction.Axis.X ? 90.0f : 0.0f;
+        return true;
+    }
+
+    /**
+     * One of the gearbox's three axles. The rotor model lies along Y and is laid over like a shaft; the
+     * axle along Y turns against the other two and half a tooth ahead, as meshing gears do.
+     */
+    private static boolean aimGear(ShaftBlockEntity box, float partialTick, RotatingPartRenderer.Turn turn, Direction.Axis axis) {
+        if (box.getLevel() == null) return false;
+        SpinMotion motion = box.motion();
+        motion.advance(box.getLevel().getGameTime());
+        float angle = motion.angle(partialTick);
+        turn.degrees = axis == Direction.Axis.Y ? 22.5f - angle : angle;
         turn.stateX = axis == Direction.Axis.Y ? 0.0f : 90.0f;
         turn.stateY = axis == Direction.Axis.X ? 90.0f : 0.0f;
         return true;

@@ -58,6 +58,7 @@ public final class IndustrySelfTest {
         motionPausesWhenOutputIsFull();
         motionClockAndBounds();
         rotationNetwork();
+        gearboxNetwork();
         rotationIntake();
         millAcceptsShaftRotation();
         spinMotion();
@@ -994,6 +995,174 @@ public final class IndustrySelfTest {
         for (int x = fromX; x <= toX; x++) cells.put(x + ",0,0", part);
     }
 
+    /** Gearboxes: corners, branches, loops and several sources, always conserving the supply. */
+    private static void gearboxNetwork() {
+        final int X = RotationNetwork.AXIS_X;
+        final int Y = RotationNetwork.AXIS_Y;
+        final int Z = RotationNetwork.AXIS_Z;
+        RotationNetwork.Part box = RotationNetwork.Part.GEARBOX;
+        RotationNetwork.Part any = RotationNetwork.Part.consumer(RotationNetwork.ANY_AXIS);
+        equal(RotationNetwork.Kind.GEARBOX, box.kind());
+        throwsIae(() -> new RotationNetwork.Part(RotationNetwork.Kind.GEARBOX, X));
+
+        // Corner: source along X, gearbox, shaft along Z, a consumer that only accepts Z.
+        Map<String, RotationNetwork.Part> cells = new HashMap<>();
+        cells.put("0,0,0", RotationNetwork.Part.source(X));
+        cells.put("1,0,0", RotationNetwork.Part.shaft(X));
+        cells.put("2,0,0", box);
+        cells.put("2,0,1", RotationNetwork.Part.shaft(Z));
+        cells.put("2,0,2", RotationNetwork.Part.consumer(Z));
+        RotationNetwork.Result result = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 10, 0);
+        equal(5, result.count());
+        equal(10, result.delivered());
+        equal(10, result.power(result.find(2, 0, 2)));
+        equal(10, result.power(result.find(2, 0, 0)));   // the gearbox turns with the supply
+        equal(RotationNetwork.Kind.GEARBOX, result.kind(result.find(2, 0, 0)));
+        // Without the gearbox the corner does not connect.
+        cells.put("2,0,0", RotationNetwork.Part.shaft(X));
+        equal(0, RotationNetwork.evaluate(grid(cells), 0, 0, 0, 10, 0).delivered());
+        cells.put("2,0,0", box);
+        // A shaft lying across a gearbox face does not join; a consumer bound to another axis refuses.
+        cells.put("2,0,1", RotationNetwork.Part.shaft(X));
+        equal(0, RotationNetwork.evaluate(grid(cells), 0, 0, 0, 10, 0).delivered());
+        cells.put("2,0,1", RotationNetwork.Part.shaft(Z));
+        cells.put("2,0,2", RotationNetwork.Part.consumer(X));
+        equal(0, RotationNetwork.evaluate(grid(cells), 0, 0, 0, 10, 0).delivered());
+        cells.put("2,0,2", RotationNetwork.Part.consumer(Z));
+
+        // Branching: machines straight on, up, down and to both sides share the supply fairly.
+        cells.put("3,0,0", any);
+        cells.put("2,1,0", RotationNetwork.Part.shaft(Y));
+        cells.put("2,2,0", any);
+        cells.put("2,-1,0", any);
+        cells.put("2,0,-1", RotationNetwork.Part.consumer(Z));
+        int[] totals = new int[5];
+        int[][] at = {{3, 0, 0}, {2, 2, 0}, {2, -1, 0}, {2, 0, -1}, {2, 0, 2}};
+        for (int turn = 0; turn < 5; turn++) {
+            result = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 12, turn);
+            equal(5, result.consumers());
+            equal(12, result.delivered());
+            for (int i = 0; i < at.length; i++) {
+                int share = result.power(result.find(at[i][0], at[i][1], at[i][2]));
+                check(share == 2 || share == 3);
+                totals[i] += share;
+            }
+        }
+        for (int total : totals) equal(12, total);
+        // A gearbox directly on a source, and gearbox to gearbox.
+        cells.clear();
+        cells.put("0,0,0", RotationNetwork.Part.source(Z));
+        cells.put("0,0,1", box);
+        cells.put("0,1,1", box);
+        cells.put("1,1,1", any);
+        cells.put("0,0,2", any);
+        result = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 9, 0);
+        equal(2, result.consumers());
+        equal(9, result.delivered());
+        // A gearbox beside the source's axle, not on it, is not driven.
+        cells.clear();
+        cells.put("0,0,0", RotationNetwork.Part.source(Z));
+        cells.put("1,0,0", box);
+        cells.put("2,0,0", any);
+        equal(0, RotationNetwork.evaluate(grid(cells), 0, 0, 0, 9, 0).delivered());
+        // Starting on a gearbox is allowed (it transmits) and gives a network, not an error.
+        equal(2, RotationNetwork.evaluate(grid(cells), 1, 0, 0, 9, 0).count());
+
+        // Loop: four gearboxes in a square joined by shafts, one machine on it. One network, walked once,
+        // and the machine gets the supply exactly once.
+        cells.clear();
+        cells.put("0,0,-1", RotationNetwork.Part.source(Z));
+        cells.put("0,0,0", box);
+        cells.put("1,0,0", RotationNetwork.Part.shaft(X));
+        cells.put("2,0,0", box);
+        cells.put("2,0,1", RotationNetwork.Part.shaft(Z));
+        cells.put("2,0,2", box);
+        cells.put("1,0,2", RotationNetwork.Part.shaft(X));
+        cells.put("0,0,2", box);
+        cells.put("0,0,1", RotationNetwork.Part.shaft(Z));
+        cells.put("3,0,2", any);
+        result = RotationNetwork.evaluate(grid(cells), 0, 0, -1, 10, 0);
+        equal(10, result.count());
+        equal(1, result.consumers());
+        equal(10, result.delivered());
+        check(!result.truncated());
+        for (int node = 0; node < result.count(); node++) equal(node, result.find(result.x(node), result.y(node), result.z(node)));
+        // A solid block of gearboxes (loops everywhere) stays within the node bound and creates nothing.
+        RotationNetwork.Grid solid = (x, y, z) -> x == 0 && y == 0 && z == -1 ? RotationNetwork.Part.source(Z)
+                : x == 100 ? any : box;
+        result = RotationNetwork.evaluate(solid, 0, 0, -1, 10, 0);
+        equal(RotationNetwork.MAX_NODES, result.count());
+        check(result.truncated());
+        equal(0, result.delivered());
+        RotationNetwork.Grid cube = (x, y, z) -> x == 0 && y == 0 && z == -1 ? RotationNetwork.Part.source(Z)
+                : x >= 0 && x < 3 && y >= 0 && y < 3 && z >= 0 && z < 3 ? box
+                : x == 3 && y == 1 && z == 1 ? any : null;
+        result = RotationNetwork.evaluate(cube, 0, 0, -1, 10, 0);
+        equal(29, result.count());
+        equal(10, result.delivered());
+
+        // Two sources into one gearbox: each is evaluated by itself and delivers its own supply, the
+        // other source passing rotation through; together the machines receive exactly the sum.
+        cells.clear();
+        cells.put("-1,0,0", RotationNetwork.Part.source(X));
+        cells.put("0,0,-1", RotationNetwork.Part.source(Z));
+        cells.put("0,0,0", box);
+        cells.put("1,0,0", any);
+        cells.put("0,1,0", any);
+        RotationNetwork.Result first = RotationNetwork.evaluate(grid(cells), -1, 0, 0, 7, 0);
+        RotationNetwork.Result second = RotationNetwork.evaluate(grid(cells), 0, 0, -1, 4, 0);
+        equal(7, first.delivered());
+        equal(4, second.delivered());
+        equal(2, first.consumers());
+        equal(2, second.consumers());
+        equal(11, first.power(first.find(1, 0, 0)) + first.power(first.find(0, 1, 0))
+                + second.power(second.find(1, 0, 0)) + second.power(second.find(0, 1, 0)));
+        // A source is never fed, whichever way it is reached.
+        equal(RotationNetwork.Kind.SOURCE, first.kind(first.find(0, 0, -1)));
+
+        // Randomized conservation with gearboxes in small worlds.
+        Random random = new Random(11);
+        for (int round = 0; round < 300; round++) {
+            Map<String, RotationNetwork.Part> world = new HashMap<>();
+            for (int i = 0; i < 50; i++) {
+                String key = random.nextInt(5) + "," + random.nextInt(3) + "," + random.nextInt(5);
+                int roll = random.nextInt(10);
+                world.put(key, roll < 3 ? box
+                        : roll < 6 ? RotationNetwork.Part.shaft(random.nextInt(3))
+                        : roll < 8 ? RotationNetwork.Part.consumer(random.nextInt(4) - 1)
+                        : RotationNetwork.Part.source(random.nextInt(3)));
+            }
+            world.put("2,1,2", random.nextBoolean() ? box : RotationNetwork.Part.source(random.nextInt(3)));
+            int supply = random.nextInt(80) - 5;
+            int turn = random.nextInt();
+            RotationNetwork.Result r = RotationNetwork.evaluate(grid(world), 2, 1, 2, supply, turn);
+            int clamped = Math.max(0, Math.min(RotationNetwork.MAX_POWER, supply));
+            equal(r.consumers() == 0 ? 0 : clamped, r.delivered());
+            check(r.count() <= RotationNetwork.MAX_NODES);
+            int consumers = 0;
+            int least = Integer.MAX_VALUE;
+            int most = 0;
+            for (int node = 0; node < r.count(); node++) {
+                check(r.power(node) >= 0 && r.power(node) <= clamped);
+                equal(node, r.find(r.x(node), r.y(node), r.z(node)));
+                if (r.kind(node) == RotationNetwork.Kind.CONSUMER) {
+                    consumers++;
+                    least = Math.min(least, r.power(node));
+                    most = Math.max(most, r.power(node));
+                }
+            }
+            equal(consumers, r.consumers());
+            if (consumers > 0) check(most - least <= 1);
+            // Deterministic.
+            RotationNetwork.Result again = RotationNetwork.evaluate(grid(world), 2, 1, 2, supply, turn);
+            equal(r.count(), again.count());
+            for (int node = 0; node < r.count(); node++) {
+                equal(r.x(node) + "," + r.y(node) + "," + r.z(node) + "=" + r.power(node),
+                        again.x(node) + "," + again.y(node) + "," + again.z(node) + "=" + again.power(node));
+            }
+        }
+    }
+
     private static void rotationNetwork() {
         final int X = RotationNetwork.AXIS_X;
         RotationNetwork.Part shaftX = RotationNetwork.Part.shaft(X);
@@ -1334,11 +1503,15 @@ public final class IndustrySelfTest {
             List<Object> rotorElements = list(rotor.get("elements"));
             List<Object> itemElements = list(item.get("elements"));
             check(!rotorElements.isEmpty());
-            equal(itemElements.size(), staticElements.size() + rotorElements.size());
+            // The gearbox draws its one rotor along all three axes; its item holds the two re-laid copies too.
+            int copies = block.equals(IndustryIds.GEARBOX) ? 3 : 1;
+            equal(itemElements.size(), staticElements.size() + copies * rotorElements.size());
             List<Object> joined = new ArrayList<>(staticElements);
             joined.addAll(rotorElements);
-            for (Object element : itemElements) check(joined.remove(element));
+            int extra = 0;
+            for (Object element : itemElements) if (!joined.remove(element)) extra++;
             check(joined.isEmpty());
+            equal((copies - 1) * rotorElements.size(), extra);
             check(object(item.get("display")).containsKey("gui"));
             for (Object raw : rotorElements) {
                 // A turning face can never be hidden by a neighbouring block.

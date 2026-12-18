@@ -40,5 +40,8 @@
   "gui.jonacraft_industry.saw_bench.crank_hint": "Klicken, um das Sägeblatt zu drehen",
   "gui.jonacraft_industry.saw_bench.power": "Wellenleistung: %s, sägt mit %s-facher Geschwindigkeit",
   "block.jonacraft_industry.water_wheel_part": "Wasserrad",
-  "message.jonacraft_industry.water_wheel.blocked": "Das Rad braucht die acht Blöcke um sich herum frei"
+  "message.jonacraft_industry.water_wheel.blocked": "Das Rad braucht die acht Blöcke um sich herum frei",
+  "block.jonacraft_industry.gearbox": "Getriebe",
+  "tooltip.jonacraft_industry.gearbox": "Leitet Drehung um Ecken: Wellen und Maschinen schließen an allen sechs Seiten an",
+  "tooltip.jonacraft_industry.gearbox.split": "Die Kraft wird gleichmäßig auf alle erreichten Maschinen verteilt"
 }

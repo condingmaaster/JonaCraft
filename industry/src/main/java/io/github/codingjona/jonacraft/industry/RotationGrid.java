@@ -10,8 +10,8 @@ import net.minecraft.world.level.block.state.BlockState;
 /**
  * Applies {@link RotationNetwork} to the world for one source. Server thread only.
  *
- * <p>Bounded work: one call looks at no more than {@link RotationNetwork#MAX_NODES} + 2 block positions,
- * all on the source's own line. Positions in chunks that are not loaded count as empty, so nothing is ever
+ * <p>Bounded work: one call reaches no more than {@link RotationNetwork#MAX_NODES} parts and reads at most
+ * six positions around each of them (two for anything but a gearbox), all connected to the source. Positions in chunks that are not loaded count as empty, so nothing is ever
  * loaded and a line simply ends at the edge of the loaded world. Sources call this about once a second
  * ({@link #INTERVAL}); in between, receivers live on the lease they were granted.
  */

@@ -294,6 +294,8 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
         tag.put("Mill", mill);
         tag.putBoolean(WORKING_KEY, working);
         tag.putBoolean(DRIVEN_KEY, driven);
+        // Diagnostic only (shown by /data get, like a shaft's Power): the shaft power arriving; never loaded.
+        tag.putInt("Power", intake.lastRate());
         if (!spill.isEmpty()) {
             // Saved before it could be dropped: keep it for the next load.
             ListTag list = new ListTag();

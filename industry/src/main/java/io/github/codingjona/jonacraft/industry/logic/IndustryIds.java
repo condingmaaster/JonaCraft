@@ -12,16 +12,17 @@ public final class IndustryIds {
     /** Invisible body part of the water wheel: a block without item, drops, recipe or block entity. */
     public static final String WATER_WHEEL_PART = "water_wheel_part";
     public static final String SAW_BENCH = "saw_bench";
+    public static final String GEARBOX = "gearbox";
     public static final String SAWDUST = "sawdust";
     /** Recipe type and serializer id of sawing recipes. */
     public static final String SAWING = "sawing";
 
     /** Paths registered as blocks (each also has a block item and a block entity of the same path). */
-    public static final List<String> BLOCKS = List.of(HAND_MILL, SHAFT, WATER_WHEEL, SAW_BENCH);
+    public static final List<String> BLOCKS = List.of(HAND_MILL, SHAFT, WATER_WHEEL, SAW_BENCH, GEARBOX);
     /** Wooden blocks: mined with an axe; all others in {@link #BLOCKS} need a pickaxe. */
-    public static final List<String> AXE_BLOCKS = List.of(SHAFT, WATER_WHEEL, SAW_BENCH);
+    public static final List<String> AXE_BLOCKS = List.of(SHAFT, WATER_WHEEL, SAW_BENCH, GEARBOX);
     /** Blocks whose model is split into a static part and a "_rotor" model turned by the renderer. */
-    public static final List<String> ROTOR_BLOCKS = List.of(HAND_MILL, SHAFT, WATER_WHEEL, SAW_BENCH);
+    public static final List<String> ROTOR_BLOCKS = List.of(HAND_MILL, SHAFT, WATER_WHEEL, SAW_BENCH, GEARBOX);
     /** Processing machines: blocks with the shared slots, screen, hopper faces and shaft input. */
     public static final List<String> MACHINES = List.of(HAND_MILL, SAW_BENCH);
     /** Paths registered as plain items. */

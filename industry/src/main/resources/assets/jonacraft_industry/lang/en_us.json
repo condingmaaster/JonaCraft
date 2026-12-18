@@ -40,5 +40,8 @@
   "gui.jonacraft_industry.saw_bench.crank_hint": "Click to turn the blade",
   "gui.jonacraft_industry.saw_bench.power": "Shaft power: %s, cutting at %sx speed",
   "block.jonacraft_industry.water_wheel_part": "Water Wheel",
-  "message.jonacraft_industry.water_wheel.blocked": "The wheel needs the eight blocks around it free"
+  "message.jonacraft_industry.water_wheel.blocked": "The wheel needs the eight blocks around it free",
+  "block.jonacraft_industry.gearbox": "Gearbox",
+  "tooltip.jonacraft_industry.gearbox": "Passes rotation around corners: shafts and machines connect on all six sides",
+  "tooltip.jonacraft_industry.gearbox.split": "The power is shared evenly among all machines it reaches"
 }
