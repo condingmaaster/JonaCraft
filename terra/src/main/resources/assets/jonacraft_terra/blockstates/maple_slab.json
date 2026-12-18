@@ -1,0 +1,13 @@
+{
+  "variants": {
+    "type=bottom": {
+      "model": "jonacraft_terra:block/maple_slab"
+    },
+    "type=double": {
+      "model": "jonacraft_terra:block/maple_planks"
+    },
+    "type=top": {
+      "model": "jonacraft_terra:block/maple_slab_top"
+    }
+  }
+}

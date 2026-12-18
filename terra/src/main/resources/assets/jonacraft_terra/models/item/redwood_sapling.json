@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "jonacraft_terra:block/redwood_sapling"
+  }
+}

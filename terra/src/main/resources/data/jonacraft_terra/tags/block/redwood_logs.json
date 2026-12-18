@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    "jonacraft_terra:redwood_log",
+    "jonacraft_terra:redwood_wood",
+    "jonacraft_terra:stripped_redwood_log",
+    "jonacraft_terra:stripped_redwood_wood"
+  ]
+}

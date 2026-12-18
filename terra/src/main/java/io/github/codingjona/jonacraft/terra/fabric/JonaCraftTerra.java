@@ -1,6 +1,7 @@
 package io.github.codingjona.jonacraft.terra.fabric;
 
 import io.github.codingjona.jonacraft.terra.TerraIds;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -9,8 +10,6 @@ import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
 import net.fabricmc.fabric.api.registry.CompostingChanceRegistry;
 import net.fabricmc.fabric.api.registry.FlammableBlockRegistry;
-import net.fabricmc.fabric.api.registry.StrippableBlockRegistry;
-import net.minecraft.core.Direction;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
@@ -19,14 +18,14 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.CreativeModeTabs;
+import net.minecraft.world.item.DoubleHighBlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.LeavesBlock;
-import net.minecraft.world.level.block.RotatedPillarBlock;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.grower.TreeGrower;
 import net.minecraft.world.level.block.state.BlockBehaviour;
-import net.minecraft.world.level.block.state.properties.NoteBlockInstrument;
 import net.minecraft.world.level.levelgen.feature.ConfiguredFeature;
 import net.minecraft.world.level.material.MapColor;
 import net.minecraft.world.level.material.PushReaction;
@@ -34,8 +33,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Common entry point of the Terra module: registers the maple blocks and their items. The biome,
- * the trees and the preview world preset are pure data (see {@code data/jonacraft_terra/worldgen}).
+ * Common entry point of the Terra module: registers the wood families (see {@link WoodFamily}), their
+ * leaves, saplings and extra blocks, and the block items. Biomes, trees and preview world presets are pure
+ * data (see {@code data/jonacraft_terra/worldgen}).
  * No client-only code; render layers are set in {@code client.JonaCraftTerraClient}.
  */
 public final class JonaCraftTerra implements ModInitializer {
@@ -48,25 +48,28 @@ public final class JonaCraftTerra implements ModInitializer {
             Optional.of(feature(TerraIds.SAPLING_TREE)), Optional.of(feature(TerraIds.SAPLING_SECONDARY_TREE)),
             Optional.empty(), Optional.empty());
 
-    public static final Block MAPLE_LOG = pillar(MapColor.SAND, MapColor.COLOR_BROWN);
-    public static final Block STRIPPED_MAPLE_LOG = pillar(MapColor.SAND, MapColor.SAND);
-    public static final Block MAPLE_WOOD = pillar(MapColor.COLOR_BROWN, MapColor.COLOR_BROWN);
-    public static final Block MAPLE_PLANKS = new Block(BlockBehaviour.Properties.of()
-            .mapColor(MapColor.SAND)
-            .instrument(NoteBlockInstrument.BASS)
-            .strength(2.0f, 3.0f)
-            .sound(SoundType.WOOD)
-            .ignitedByLava());
+    /**
+     * Redwood sapling growth: a single sapling grows the normal redwood, four saplings in a 2x2 square grow
+     * the giant one (vanilla mega tree rule, as for spruce). Argument order checked against the vanilla
+     * spruce grower: name, secondary chance, mega, secondary mega, tree, secondary tree, flowers.
+     */
+    public static final TreeGrower REDWOOD_GROWER = new TreeGrower(MOD_ID + "_redwood", 0.0f,
+            Optional.of(feature(TerraIds.REDWOOD_MEGA_TREE)), Optional.empty(),
+            Optional.of(feature(TerraIds.REDWOOD_TREE)), Optional.empty(),
+            Optional.empty(), Optional.empty());
+
+    public static final WoodFamily MAPLE = new WoodFamily(TerraIds.MAPLE, MapColor.SAND, MapColor.COLOR_BROWN);
+    public static final WoodFamily REDWOOD = new WoodFamily(TerraIds.REDWOOD, MapColor.TERRACOTTA_RED,
+            MapColor.TERRACOTTA_BROWN);
+    /** Every wood family; the order must be {@link TerraIds#WOODS}. */
+    public static final List<WoodFamily> WOODS = List.of(MAPLE, REDWOOD);
+
     public static final Block RED_MAPLE_LEAVES = leaves(MapColor.COLOR_RED);
     public static final Block ORANGE_MAPLE_LEAVES = leaves(MapColor.COLOR_ORANGE);
     public static final Block GOLDEN_MAPLE_LEAVES = leaves(MapColor.COLOR_YELLOW);
-    public static final Block MAPLE_SAPLING = new MapleSaplingBlock(MAPLE_GROWER, BlockBehaviour.Properties.of()
-            .mapColor(MapColor.COLOR_ORANGE)
-            .noCollission()
-            .randomTicks()
-            .instabreak()
-            .sound(SoundType.GRASS)
-            .pushReaction(PushReaction.DESTROY));
+    public static final Block MAPLE_SAPLING = sapling(MAPLE_GROWER, MapColor.COLOR_ORANGE);
+    public static final Block REDWOOD_LEAVES = leaves(MapColor.PLANT);
+    public static final Block REDWOOD_SAPLING = sapling(REDWOOD_GROWER, MapColor.PLANT);
     public static final Block FALLEN_MAPLE_LEAVES = new FallenLeavesBlock(BlockBehaviour.Properties.of()
             .mapColor(MapColor.TERRACOTTA_ORANGE)
             .noCollission()
@@ -90,71 +93,84 @@ public final class JonaCraftTerra implements ModInitializer {
         Map<String, Item> items = new LinkedHashMap<>();
         BLOCKS.forEach((path, block) -> {
             Registry.register(BuiltInRegistries.BLOCK, id(path), block);
-            items.put(path, Registry.register(BuiltInRegistries.ITEM, id(path),
-                    new BlockItem(block, new Item.Properties())));
+            // Doors need the vanilla two-block item so the upper half is placed correctly.
+            Item item = block instanceof DoorBlock ? new DoubleHighBlockItem(block, new Item.Properties())
+                    : new BlockItem(block, new Item.Properties());
+            items.put(path, Registry.register(BuiltInRegistries.ITEM, id(path), item));
         });
 
-        StrippableBlockRegistry.register(MAPLE_LOG, STRIPPED_MAPLE_LOG);
-
-        // Same burn values as the vanilla equivalents (logs 5/5, planks 5/20, leaves 30/60).
+        // Same burn values as the vanilla equivalents (logs 5/5, planks 5/20, leaves 30/60). Furnace fuel
+        // needs no code: vanilla derives it from the item tags (logs, planks, wooden_slabs, ...).
+        WOODS.forEach(WoodFamily::registerBehaviour);
         FlammableBlockRegistry flammable = FlammableBlockRegistry.getDefaultInstance();
-        flammable.add(MAPLE_LOG, 5, 5);
-        flammable.add(STRIPPED_MAPLE_LOG, 5, 5);
-        flammable.add(MAPLE_WOOD, 5, 5);
-        flammable.add(MAPLE_PLANKS, 5, 20);
-        flammable.add(RED_MAPLE_LEAVES, 30, 60);
-        flammable.add(ORANGE_MAPLE_LEAVES, 30, 60);
-        flammable.add(GOLDEN_MAPLE_LEAVES, 30, 60);
+        for (String leaves : TerraIds.LEAVES) flammable.add(BLOCKS.get(leaves), 30, 60);
         flammable.add(FALLEN_MAPLE_LEAVES, 30, 60);
 
-        for (String path : List.of(TerraIds.RED_MAPLE_LEAVES, TerraIds.ORANGE_MAPLE_LEAVES,
-                TerraIds.GOLDEN_MAPLE_LEAVES, TerraIds.MAPLE_SAPLING, TerraIds.FALLEN_MAPLE_LEAVES)) {
-            CompostingChanceRegistry.INSTANCE.add(items.get(path), 0.3f);
+        for (TerraIds.Wood wood : TerraIds.WOODS) {
+            for (String path : wood.blocks().subList(wood.woodBlocks().size(), wood.blocks().size())) {
+                CompostingChanceRegistry.INSTANCE.add(items.get(path), 0.3f);
+            }
         }
 
         ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.BUILDING_BLOCKS).register(entries -> {
-            for (String path : List.of(TerraIds.MAPLE_LOG, TerraIds.MAPLE_WOOD, TerraIds.STRIPPED_MAPLE_LOG,
-                    TerraIds.MAPLE_PLANKS)) {
-                entries.accept(items.get(path));
+            for (TerraIds.Wood wood : TerraIds.WOODS) {
+                for (String path : wood.woodBlocks()) entries.accept(items.get(path));
             }
         });
         ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.NATURAL_BLOCKS).register(entries -> {
-            for (String path : List.of(TerraIds.MAPLE_LOG, TerraIds.RED_MAPLE_LEAVES, TerraIds.ORANGE_MAPLE_LEAVES,
-                    TerraIds.GOLDEN_MAPLE_LEAVES, TerraIds.MAPLE_SAPLING, TerraIds.FALLEN_MAPLE_LEAVES)) {
-                entries.accept(items.get(path));
+            for (TerraIds.Wood wood : TerraIds.WOODS) {
+                entries.accept(items.get(wood.log()));
+                for (String path : wood.blocks().subList(wood.woodBlocks().size(), wood.blocks().size())) {
+                    entries.accept(items.get(path));
+                }
             }
         });
 
-        LOGGER.info("JonaCraft Terra loaded: {} maple blocks, biome {}:maple_wood and its preview world preset",
-                BLOCKS.size(), MOD_ID);
+        LOGGER.info("JonaCraft Terra loaded: {} blocks in {} wood families, data-driven biomes and preview presets",
+                BLOCKS.size(), WOODS.size());
     }
 
     private static Map<String, Block> blocks() {
-        Map<String, Block> blocks = new LinkedHashMap<>();
-        blocks.put(TerraIds.MAPLE_LOG, MAPLE_LOG);
-        blocks.put(TerraIds.STRIPPED_MAPLE_LOG, STRIPPED_MAPLE_LOG);
-        blocks.put(TerraIds.MAPLE_WOOD, MAPLE_WOOD);
-        blocks.put(TerraIds.MAPLE_PLANKS, MAPLE_PLANKS);
+        Map<String, Block> blocks = new LinkedHashMap<>(MAPLE.blocks());
         blocks.put(TerraIds.RED_MAPLE_LEAVES, RED_MAPLE_LEAVES);
         blocks.put(TerraIds.ORANGE_MAPLE_LEAVES, ORANGE_MAPLE_LEAVES);
         blocks.put(TerraIds.GOLDEN_MAPLE_LEAVES, GOLDEN_MAPLE_LEAVES);
         blocks.put(TerraIds.MAPLE_SAPLING, MAPLE_SAPLING);
         blocks.put(TerraIds.FALLEN_MAPLE_LEAVES, FALLEN_MAPLE_LEAVES);
+        blocks.putAll(REDWOOD.blocks());
+        blocks.put(TerraIds.REDWOOD_LEAVES, REDWOOD_LEAVES);
+        blocks.put(TerraIds.REDWOOD_SAPLING, REDWOOD_SAPLING);
         return blocks;
+    }
+
+    /** Blocks drawn on the cutout layer: saplings, litter, doors and trapdoors (see the client entrypoint). */
+    public static List<Block> cutoutBlocks() {
+        List<Block> cutout = new ArrayList<>();
+        for (TerraIds.Wood wood : TerraIds.WOODS) {
+            for (String path : List.of(wood.door(), wood.trapdoor(), wood.sapling())) cutout.add(BLOCKS.get(path));
+            for (String path : wood.extras()) cutout.add(BLOCKS.get(path));
+        }
+        return cutout;
+    }
+
+    /** Leaf blocks, drawn on the mipped cutout layer. */
+    public static List<Block> leafBlocks() {
+        return TerraIds.LEAVES.stream().map(BLOCKS::get).toList();
     }
 
     private static ResourceKey<ConfiguredFeature<?, ?>> feature(String path) {
         return ResourceKey.create(Registries.CONFIGURED_FEATURE, id(path));
     }
 
-    /** Like a vanilla log: the map colour depends on whether the end grain or the side faces up. */
-    private static Block pillar(MapColor end, MapColor side) {
-        return new RotatedPillarBlock(BlockBehaviour.Properties.of()
-                .mapColor(state -> state.getValue(RotatedPillarBlock.AXIS) == Direction.Axis.Y ? end : side)
-                .instrument(NoteBlockInstrument.BASS)
-                .strength(2.0f)
-                .sound(SoundType.WOOD)
-                .ignitedByLava());
+    /** Vanilla sapling behaviour and properties. */
+    private static Block sapling(TreeGrower grower, MapColor colour) {
+        return new MapleSaplingBlock(grower, BlockBehaviour.Properties.of()
+                .mapColor(colour)
+                .noCollission()
+                .randomTicks()
+                .instabreak()
+                .sound(SoundType.GRASS)
+                .pushReaction(PushReaction.DESTROY));
     }
 
     /** Same behaviour as vanilla leaves: decay, light passes, no suffocation, only parrots and ocelots spawn. */

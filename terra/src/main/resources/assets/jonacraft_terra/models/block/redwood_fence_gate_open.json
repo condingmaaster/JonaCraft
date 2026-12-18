@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:block/template_fence_gate_open",
+  "textures": {
+    "texture": "jonacraft_terra:block/redwood_planks"
+  }
+}
