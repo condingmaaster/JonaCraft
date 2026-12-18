@@ -95,8 +95,8 @@ Evidence collected without starting Minecraft (bytecode of the Loom-mapped 1.21.
    `BufferUploader.drawWithShader`; `ShaderInstance.setDefaultUniforms` copies
    `RenderSystem.getShaderColor()` into `ColorModulator`, and `position_tex_color.fsh` multiplies
    by it after the `alpha < 0.1` discard. The translate and the alpha both apply.
-6. **The old values were not too subtle.** Projected (see "On-screen effect"), the format-1
-   defaults 0.7 / -0.12 left the idle shield at ~31 % of its vanilla screen area (top edge 16 %
+6. **The values were not too subtle.** Projected (see "On-screen effect"), the defaults
+   0.7 / -0.12 left the idle shield at ~31 % of its vanilla screen area (top edge 16 %
    instead of 36 % of the screen height) and moved the fire's top edge from 79 % to 33 %.
 
 Conclusion: no defect was found in the code path. The most likely cause is (1): the observation was
@@ -116,13 +116,14 @@ the screen height (right hand; left within ±0.02):
 | Transform | Shield area | Shield top | Totem area | Totem top |
 | --- | --- | --- | --- | --- |
 | vanilla | 14.8 % | 36 % | 14.0 % | 69 % |
-| 0.7 / -0.12 (format 1) | 4.5 % (0.31×) | 16 % | 5.6 % (0.40×) | 26 % |
-| **0.8 / -0.10 (default)** | 7.0 % (**0.48×**) | 21 % | 8.1 % (**0.58×**) | 37 % |
-| 0.9 / -0.05 (default, blocking share) | 10.9 % (0.74×) | 28 % | 11.2 % (0.79×) | 52 % |
+| **0.7 / -0.12 (default)** | 4.5 % (**0.31×**) | 16 % | 5.6 % (**0.40×**) | 26 % |
+| 0.8 / -0.10 | 7.0 % (0.48×) | 21 % | 8.1 % (0.58×) | 37 % |
+| 0.9 / -0.05 | 10.9 % (0.74×) | 28 % | 11.2 % (0.79×) | 52 % |
 
-The target "idle shield covers about half of its vanilla area" is met by 0.8 / -0.10; stronger
-values fall off quickly (0.6 / -0.2 leaves 6 %, the shield is practically gone). The blocking pose
-uses a different vanilla transform, so its row is only indicative.
+0.8 / -0.10 would meet a "half the area" target, but the owner asked for clearly smaller items, so
+the coordinator kept 0.7 / -0.12 (shield at about a third of its vanilla area) as the default.
+Stronger values fall off quickly (0.6 / -0.2 leaves 6 %, the shield is practically gone). The
+blocking pose uses a different vanilla transform, so it is not tabulated.
 
 ## Arithmetic
 
@@ -151,8 +152,8 @@ are clamped, nothing in the file can crash the game.
 | `format` | `2` | File format, written by the mod; do not edit. |
 | `enabled` | `true` | Master switch; `false` renders everything like vanilla. |
 | `held_items.enabled` | `true` | Switch for the held-item tweak. |
-| `held_items.scale` | `0.8` | 0.3 … 1.0, 1.0 = vanilla size. |
-| `held_items.offset_y` | `-0.1` | -0.5 … 0.25, negative = lower, 0 = vanilla (roughly view-space units). |
+| `held_items.scale` | `0.7` | 0.3 … 1.0, 1.0 = vanilla size. |
+| `held_items.offset_y` | `-0.12` | -0.5 … 0.25, negative = lower, 0 = vanilla (roughly view-space units). |
 | `held_items.ids` | `minecraft:shield,minecraft:totem_of_undying` | Comma separated item ids, at most 64; ids without namespace get `minecraft:`; invalid entries are dropped; empty = no item changed. |
 | `fire_overlay.enabled` | `true` | Switch for the fire overlay tweak. |
 | `fire_overlay.height` | `0.33` | 0 … 1, approximate share of the screen height the flame quads reach. |
@@ -162,20 +163,19 @@ are clamped, nothing in the file can crash the game.
 Booleans accept `true/false`, `yes/no`, `on/off`, `1/0`. Decimal commas are accepted.
 
 **Upgrade of older files.** A file without `format` (written by the first version) or with a
-`format` below 2 is migrated once at client start: `held_items.scale` / `held_items.offset_y` that
-still equal the old defaults `0.7` / `-0.12` get the new defaults, hand-edited values stay. The
-file is then rewritten once with `format=2` and the raw values (unknown keys and comments are
-dropped). A file with `format=2` keeps `0.7` if the player sets it deliberately.
+`format` below 2 is rewritten once at client start with `format=2` and its raw values unchanged
+(unknown keys and comments are dropped). No value is migrated: the defaults are the same as in
+format 1. The version line exists so later default changes can upgrade untouched values.
 
 ## Log lines
 
 At client start (as before): `JonaCraft Visuals: enabled=…, held items active=… (scale …, offset …,
 ids […]), fire overlay active=… (height …, opacity …)`. After an upgrade additionally
-`JonaCraft Visuals: config upgraded to format 2 (…)`.
+`JonaCraft Visuals: config upgraded to format 2 (values unchanged, file rewritten)`.
 
 During play, once per session (per item for held items):
 
-- `JonaCraft Visuals: first-person item transform applied to minecraft:shield (off hand, scale 0.8, offset -0.1, blocking false)`
+- `JonaCraft Visuals: first-person item transform applied to minecraft:shield (off hand, scale 0.7, offset -0.12, blocking false)`
 - `JonaCraft Visuals: fire overlay transformed (shift -0.319… view units, opacity factor 0.6, fire resistance false)`
   (or `fire overlay hidden (…)` when the configuration hides it)
 
@@ -197,7 +197,7 @@ Verified statically, not by running a server:
 
 `./gradlew :visuals:check` runs `VisualsSelfTest` (plain main class, no JUnit, never starts
 Minecraft): defaults, lenient parsing, clamping, id list handling, file handling with broken
-files, the format-2 migration (old defaults upgraded, edits kept, rewritten exactly once), held-item and fire arithmetic over the whole range, mod metadata (client-only, mixin classes
+files, the format-2 upgrade (values kept, format line added, rewritten exactly once), held-item and fire arithmetic over the whole range, mod metadata (client-only, mixin classes
 exist and name the documented targets) and purity of the logic package.
 
 ## Limits

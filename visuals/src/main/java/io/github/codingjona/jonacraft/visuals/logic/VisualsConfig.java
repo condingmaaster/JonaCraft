@@ -49,16 +49,12 @@ public record VisualsConfig(
     public static final int MAX_IDS = 64;
 
     /*
-     * Derived from the projected first-person geometry (docs/design/VISUALS.md, "On-screen effect"):
-     * scale 0.8 + offset -0.10 leaves the idle shield ~48 % of its vanilla screen area with its top
-     * edge at ~21 % instead of ~36 % of the screen height; the totem keeps ~58 % (top ~37 % instead
-     * of ~69 %). The format-1 defaults 0.7 / -0.12 gave ~31 % / ~40 %.
+     * Projected first-person geometry (docs/design/VISUALS.md, "On-screen effect"): scale 0.7 +
+     * offset -0.12 leaves the idle shield ~31 % of its vanilla screen area with its top edge at
+     * ~16 % instead of ~36 % of the screen height; the totem keeps ~40 % (top ~26 % instead of ~69 %).
      */
-    public static final float DEFAULT_SCALE = 0.8f;
-    public static final float DEFAULT_OFFSET_Y = -0.10f;
-    /** Defaults written by format 1 (no {@code format} line); untouched values are upgraded. */
-    public static final float LEGACY_DEFAULT_SCALE = 0.7f;
-    public static final float LEGACY_DEFAULT_OFFSET_Y = -0.12f;
+    public static final float DEFAULT_SCALE = 0.7f;
+    public static final float DEFAULT_OFFSET_Y = -0.12f;
     public static final float DEFAULT_FIRE_HEIGHT = 0.33f;
     public static final float DEFAULT_FIRE_OPACITY = 0.6f;
     public static final String DEFAULT_IDS = "minecraft:shield,minecraft:totem_of_undying";
@@ -143,9 +139,9 @@ public record VisualsConfig(
     }
 
     /**
-     * Upgrades properties of an older format in place. Held-item values that still equal the
-     * format-1 defaults get the current defaults; hand-edited values stay. Returns false (and
-     * changes nothing) when the properties already are of the current format or newer.
+     * Upgrades properties of an older format in place. Format 1 to 2 changes no value (the defaults
+     * stayed the same); it only adds the {@code format} line so the file is rewritten once. Returns
+     * false (and changes nothing) when the properties already are of the current format or newer.
      */
     public static boolean migrate(Properties properties) {
         if (properties == null) return false;
@@ -159,19 +155,8 @@ public record VisualsConfig(
             }
         }
         if (version >= FORMAT) return false;
-        upgrade(properties, KEY_HELD_SCALE, LEGACY_DEFAULT_SCALE, DEFAULT_SCALE);
-        upgrade(properties, KEY_HELD_OFFSET_Y, LEGACY_DEFAULT_OFFSET_Y, DEFAULT_OFFSET_Y);
         properties.setProperty(KEY_FORMAT, Integer.toString(FORMAT));
         return true;
-    }
-
-    private static void upgrade(Properties properties, String key, float legacy, float current) {
-        String raw = properties.getProperty(key);
-        if (raw == null) return;
-        float value = number(raw, Float.NaN);
-        if (Float.isFinite(value) && Math.abs(value - legacy) < 1.0e-4f) {
-            properties.setProperty(key, Float.toString(current));
-        }
     }
 
     private static void write(Path file, String text) {

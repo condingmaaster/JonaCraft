@@ -49,8 +49,8 @@ public final class VisualsSelfTest {
     private static void defaults() throws IOException {
         VisualsConfig d = VisualsConfig.DEFAULTS;
         check(d.enabled() && d.heldItemsEnabled() && d.fireOverlayEnabled());
-        near(0.8f, d.heldItemsScale());
-        near(-0.10f, d.heldItemsOffsetY());
+        near(0.7f, d.heldItemsScale());
+        near(-0.12f, d.heldItemsOffsetY());
         equal(Set.of("minecraft:shield", "minecraft:totem_of_undying"), d.heldItemIds());
         near(0.33f, d.fireOverlayHeight());
         near(0.6f, d.fireOverlayOpacity());
@@ -194,7 +194,7 @@ public final class VisualsSelfTest {
     }
 
     private static void migration() throws IOException {
-        // Format-1 file exactly as the previous version wrote it: untouched defaults are upgraded.
+        // Format-1 file exactly as the previous version wrote it: only the format line is added.
         String legacy = String.join("\n",
                 "enabled=true",
                 "held_items.enabled=true",
@@ -208,34 +208,28 @@ public final class VisualsSelfTest {
         Properties p = props(legacy);
         check(VisualsConfig.migrate(p));
         equal("2", p.getProperty(VisualsConfig.KEY_FORMAT));
+        equal("0.7", p.getProperty(VisualsConfig.KEY_HELD_SCALE));
+        equal("-0.12", p.getProperty(VisualsConfig.KEY_HELD_OFFSET_Y));
         equal(VisualsConfig.DEFAULTS, VisualsConfig.parse(p));
         // Second run: already format 2, nothing changes.
         check(!VisualsConfig.migrate(p));
         check(!VisualsConfig.migrate(null));
 
-        // Hand-edited values stay; only the value still equal to the old default moves.
-        Properties edited = props("held_items.scale=0.5\nheld_items.offset_y=-0,12\nfire_overlay.height=0.2");
+        // Hand-edited values are never touched.
+        Properties edited = props("held_items.scale=0.5\nheld_items.offset_y=-0,3\nfire_overlay.height=0.2");
         check(VisualsConfig.migrate(edited));
         VisualsConfig e = VisualsConfig.parse(edited);
         near(0.5f, e.heldItemsScale());
-        near(VisualsConfig.DEFAULT_OFFSET_Y, e.heldItemsOffsetY());
+        near(-0.3f, e.heldItemsOffsetY());
         near(0.2f, e.fireOverlayHeight());
-        Properties edited2 = props("held_items.scale=0.70\nheld_items.offset_y=-0.3");
-        check(VisualsConfig.migrate(edited2));
-        near(VisualsConfig.DEFAULT_SCALE, VisualsConfig.parse(edited2).heldItemsScale());
-        near(-0.3f, VisualsConfig.parse(edited2).heldItemsOffsetY());
         // Malformed format numbers count as format 1; newer formats are left alone.
-        Properties weird = props("format=abc\nheld_items.scale=0.7");
+        Properties weird = props("format=abc\nheld_items.scale=0.6");
         check(VisualsConfig.migrate(weird));
-        near(VisualsConfig.DEFAULT_SCALE, VisualsConfig.parse(weird).heldItemsScale());
-        Properties newer = props("format=3\nheld_items.scale=0.7");
+        equal("2", weird.getProperty(VisualsConfig.KEY_FORMAT));
+        near(0.6f, VisualsConfig.parse(weird).heldItemsScale());
+        Properties newer = props("format=3\nheld_items.scale=0.6");
         check(!VisualsConfig.migrate(newer));
-        near(0.7f, VisualsConfig.parse(newer).heldItemsScale());
-        // A format-2 file keeps 0.7 when the player chose it deliberately.
-        Properties chosen = props("format=2\nheld_items.scale=0.7\nheld_items.offset_y=-0.12");
-        check(!VisualsConfig.migrate(chosen));
-        near(0.7f, VisualsConfig.parse(chosen).heldItemsScale());
-        near(-0.12f, VisualsConfig.parse(chosen).heldItemsOffsetY());
+        equal("3", newer.getProperty(VisualsConfig.KEY_FORMAT));
 
         Path dir = Files.createTempDirectory("jonacraft-visuals-migration");
         try {
@@ -243,14 +237,15 @@ public final class VisualsSelfTest {
             Files.writeString(file, legacy + "\nheld_items.ids=minecraft:shield , bow\n", StandardCharsets.UTF_8);
             VisualsConfig.Loaded first = VisualsConfig.loadReport(file);
             check(first.migrated());
-            near(VisualsConfig.DEFAULT_SCALE, first.config().heldItemsScale());
-            near(VisualsConfig.DEFAULT_OFFSET_Y, first.config().heldItemsOffsetY());
+            near(0.7f, first.config().heldItemsScale());
+            near(-0.12f, first.config().heldItemsOffsetY());
             equal(Set.of("minecraft:shield", "minecraft:bow"), first.config().heldItemIds());
             // Rewritten once: format line present, hand-edited raw id text kept verbatim.
             Properties written = props(Files.readString(file, StandardCharsets.UTF_8));
             equal("2", written.getProperty(VisualsConfig.KEY_FORMAT));
             equal("minecraft:shield , bow", written.getProperty(VisualsConfig.KEY_HELD_IDS));
-            equal(Float.toString(VisualsConfig.DEFAULT_SCALE), written.getProperty(VisualsConfig.KEY_HELD_SCALE));
+            equal("0.7", written.getProperty(VisualsConfig.KEY_HELD_SCALE));
+            equal("-0.12", written.getProperty(VisualsConfig.KEY_HELD_OFFSET_Y));
             String afterFirst = Files.readString(file, StandardCharsets.UTF_8);
             VisualsConfig.Loaded second = VisualsConfig.loadReport(file);
             check(!second.migrated());
@@ -265,8 +260,6 @@ public final class VisualsSelfTest {
                 paths.sorted(java.util.Comparator.reverseOrder()).forEach(path -> path.toFile().delete());
             }
         }
-        check(VisualsConfig.LEGACY_DEFAULT_SCALE != VisualsConfig.DEFAULT_SCALE);
-        check(VisualsConfig.LEGACY_DEFAULT_OFFSET_Y != VisualsConfig.DEFAULT_OFFSET_Y);
     }
 
     // ----------------------------------------------------------- arithmetic
@@ -274,14 +267,14 @@ public final class VisualsSelfTest {
     private static void heldTransform() throws IOException {
         VisualsConfig d = VisualsConfig.DEFAULTS;
         HeldTransform idle = VisualsMath.held(d, true, false);
-        near(0.8f, idle.scale());
-        near(-0.10f, idle.offsetY());
+        near(0.7f, idle.scale());
+        near(-0.12f, idle.offsetY());
         check(!idle.isIdentity());
 
         // Blocking: only half of the reduction, so the raised shield stays recognisable.
         HeldTransform blocking = VisualsMath.held(d, true, true);
-        near(0.9f, blocking.scale());
-        near(-0.05f, blocking.offsetY());
+        near(0.85f, blocking.scale());
+        near(-0.06f, blocking.offsetY());
         check(blocking.scale() > idle.scale() && blocking.offsetY() > idle.offsetY());
 
         // Not listed, null config or any switch off: exact identity (vanilla).
