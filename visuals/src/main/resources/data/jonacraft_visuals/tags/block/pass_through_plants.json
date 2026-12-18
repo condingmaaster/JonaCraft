@@ -1,0 +1,27 @@
+{
+  "replace": false,
+  "values": [
+    "minecraft:short_grass",
+    "minecraft:tall_grass",
+    "minecraft:fern",
+    "minecraft:large_fern",
+    "minecraft:dead_bush",
+    "minecraft:sugar_cane",
+    "#minecraft:small_flowers",
+    "#minecraft:tall_flowers",
+    "#minecraft:saplings",
+    "#minecraft:crops",
+    { "id": "jonacraft_terra:alpine_grass", "required": false },
+    { "id": "jonacraft_terra:tall_alpine_grass", "required": false },
+    { "id": "jonacraft_terra:gentian", "required": false },
+    { "id": "jonacraft_terra:edelweiss", "required": false },
+    { "id": "jonacraft_terra:alpine_aster", "required": false },
+    { "id": "jonacraft_terra:mountain_heather", "required": false },
+    { "id": "jonacraft_terra:glowcap_mushroom", "required": false },
+    { "id": "jonacraft_terra:tall_glowcap", "required": false },
+    { "id": "jonacraft_terra:fallen_maple_leaves", "required": false },
+    { "id": "jonacraft_terra:maple_sapling", "required": false },
+    { "id": "jonacraft_terra:larch_sapling", "required": false },
+    { "id": "jonacraft_terra:redwood_sapling", "required": false }
+  ]
+}
