@@ -48,6 +48,8 @@ public final class WildlifeVoicechatPlugin implements VoicechatPlugin {
 
     private final Map<UUID, Speaker> speakers = new ConcurrentHashMap<>();
     private volatile boolean warned;
+    private volatile boolean disabledLogged;
+    private volatile boolean fallbackLogged;
     private int sinceSweep;
 
     @Override
@@ -67,7 +69,14 @@ public final class WildlifeVoicechatPlugin implements VoicechatPlugin {
     /** Runs on a voice chat thread, never on the server thread. Must not touch the world. */
     private void onMicrophone(MicrophonePacketEvent event) {
         try {
-            if (!VoiceBridge.config().enabled()) return;
+            if (!VoiceBridge.config().enabled()) {
+                if (!disabledLogged) {
+                    disabledLogged = true;
+                    LOGGER.info("Microphone packets arrive, but the voice bridge is disabled (enabled=false): no"
+                            + " voice noise is posted");
+                }
+                return;
+            }
             VoicechatConnection sender = event.getSenderConnection();
             if (sender == null || sender.getPlayer() == null) return;
             byte[] opus = event.getPacket().getOpusEncodedData();
@@ -75,7 +84,16 @@ public final class WildlifeVoicechatPlugin implements VoicechatPlugin {
             UUID id = sender.getPlayer().getUuid();
             boolean whisper = event.getPacket().isWhispering();
             long now = System.nanoTime() / 1_000_000L;
-            Speaker speaker = speakers.computeIfAbsent(id, key -> new Speaker());
+            Speaker speaker = speakers.get(id);
+            if (speaker == null) {
+                Speaker created = new Speaker();
+                speaker = speakers.putIfAbsent(id, created);
+                if (speaker == null) {
+                    speaker = created;
+                    LOGGER.info("First microphone packet of speaker {} received from Simple Voice Chat"
+                            + " (whispering={})", id, whisper);
+                }
+            }
             float level = SpeakerState.UNMEASURED;
             boolean post = false;
             boolean whispered = false;
@@ -116,6 +134,11 @@ public final class WildlifeVoicechatPlugin implements VoicechatPlugin {
         } catch (RuntimeException | LinkageError e) {
             speaker.decoderFailed = true;
             speaker.close();
+            if (!fallbackLogged) {
+                fallbackLogged = true;
+                LOGGER.warn("Voice bridge could not decode a microphone packet; this speaker's voice now counts as"
+                        + " a fixed normal speaking level {} (logged once): {}", VoiceLogic.FIXED_LEVEL, e.toString());
+            }
             return VoiceLogic.FIXED_LEVEL;
         }
     }

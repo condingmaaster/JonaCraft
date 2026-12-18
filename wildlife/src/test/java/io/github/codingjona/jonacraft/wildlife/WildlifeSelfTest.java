@@ -30,6 +30,7 @@ public final class WildlifeSelfTest {
         locomotion();
         budgetAndNoise();
         monsters();
+        hearing();
         herdAndDeer();
         System.out.println("WildlifeSelfTest passed: " + checks + " checks (pure logic, not Minecraft entities)");
     }
@@ -904,7 +905,26 @@ public final class WildlifeSelfTest {
         } catch (java.io.IOException e) {
             throw new AssertionError(e);
         }
-        check(written.size() == 3 && ConfigLogic.monster(written, ConfigLogic.ZOMBIE) && ConfigLogic.monster(written, ConfigLogic.SKELETON));
+        check(written.size() == 5 && ConfigLogic.monster(written, ConfigLogic.ROAM) && ConfigLogic.monster(written, ConfigLogic.ZOMBIE) && ConfigLogic.monster(written, ConfigLogic.SKELETON));
+        // Hearing switch: on by default (also when the key is missing in an older file), off with the master switch.
+        check(ConfigLogic.monster(written, ConfigLogic.HEARING) && ConfigLogic.monster(new java.util.Properties(), ConfigLogic.HEARING));
+        written.setProperty(ConfigLogic.HEARING, "false");
+        check(!ConfigLogic.monster(written, ConfigLogic.HEARING) && ConfigLogic.monster(written, ConfigLogic.ZOMBIE));
+        written.setProperty(ConfigLogic.HEARING, "true");
+        written.setProperty(ConfigLogic.MONSTERS, "false");
+        check(!ConfigLogic.monster(written, ConfigLogic.HEARING));
+        // Newer-than filter and snapshot of the noise buffer.
+        NoiseBuffer timed = new NoiseBuffer();
+        timed.post(new NoiseBuffer.Noise(0, 64, 0, 16f, NoiseBuffer.Source.EXTERNAL, null, 100));
+        timed.post(new NoiseBuffer.Noise(20, 64, 0, 16f, NoiseBuffer.Source.EXTERNAL, null, 130));
+        check(timed.loudestAt(1, 64, 0, 140, Long.MIN_VALUE).x() == 0.0 && timed.loudestAt(1, 64, 0, 140, 99).x() == 0.0);
+        check(timed.loudestAt(1, 64, 0, 140, 100) == null && timed.loudestAt(8, 64, 0, 140, 100).x() == 20.0);
+        check(timed.loudestAt(8, 64, 0, 140, 130) == null);
+        timed.post(new NoiseBuffer.Noise(1, 64, 0, 12f, NoiseBuffer.Source.EXTERNAL, null, 150)); // refreshes the first
+        check(timed.loudestAt(1, 64, 0, 150, 100).time() == 150 && timed.size(150) == 2);
+        java.util.List<NoiseBuffer.Noise> listed = timed.snapshot(150);
+        check(listed.size() == 2 && listed.get(0).time() == 150 && listed.get(1).time() == 130);
+        check(timed.snapshot(150 + NoiseBuffer.LIFETIME_TICKS + 1).isEmpty());
     }
 
     private static void monsters() {
@@ -992,6 +1012,201 @@ public final class WildlifeSelfTest {
         Needs fed = new Needs(0.05f, 0.05f, 0.05f, 0f);
         check(new UtilitySelector(deer, Personality.NEUTRAL).decide(0, fed, uneasy, memory, Status.RUNNING).action() == WildlifeAction.FLEE);
         check(deer.fleePreference() > WOLF.fleePreference() && deer.hungerRate() > WOLF.hungerRate());
+    }
+
+    private static void hearing() {
+        // Walls: a one-block wall on the line counts once however finely it is sampled; open air counts nothing.
+        MonsterLogic.Solid wall = (x, y, z) -> x == 10;
+        check(MonsterLogic.solidBlocksBetween(13.5, 1, 3.5, 6.5, 1.7, 3.5, wall) == 1);
+        check(MonsterLogic.solidBlocksBetween(6.5, 1.7, 3.5, 13.5, 1, 3.5, wall) == 1);
+        check(MonsterLogic.solidBlocksBetween(13.5, 1, 3.5, 11.5, 1, 9.5, wall) == 0);
+        check(MonsterLogic.solidBlocksBetween(0, 0, 0, 0, 0, 0, wall) == 0 && MonsterLogic.solidBlocksBetween(0, 0, 0, 30, 0, 0, null) == 0);
+        MonsterLogic.Solid thick = (x, y, z) -> x >= 8 && x <= 10;
+        check(MonsterLogic.solidBlocksBetween(13.5, 1, 3.5, 6.5, 1, 3.5, thick) == 3);
+        // Everything solid: capped, and never more than MAX_RAY_SAMPLES probes however long the line is.
+        int[] probes = {0};
+        MonsterLogic.Solid rock = (x, y, z) -> {
+            probes[0]++;
+            return true;
+        };
+        check(MonsterLogic.solidBlocksBetween(0, 0, 0, 40, 3, 9, rock) == MonsterLogic.MAX_WALL_BLOCKS);
+        check(probes[0] == MonsterLogic.MAX_WALL_BLOCKS);
+        Random random = new Random(21);
+        for (int i = 0; i < 500; i++) {
+            probes[0] = 0;
+            MonsterLogic.Solid none = (x, y, z) -> {
+                probes[0]++;
+                return false;
+            };
+            int n = MonsterLogic.solidBlocksBetween(random.nextDouble() * 96 - 48, random.nextDouble() * 20, random.nextDouble() * 96 - 48,
+                    random.nextDouble() * 96 - 48, random.nextDouble() * 20, random.nextDouble() * 96 - 48, none);
+            check(n == 0 && probes[0] <= MonsterLogic.MAX_RAY_SAMPLES);
+        }
+        check(MonsterLogic.solidBlocksBetween(0, 0, 0, Double.NaN, 0, 0, rock) == 0);
+        // Loudness: same as the buffer's own fall-off without walls, a little less range per wall block.
+        NoiseBuffer.Noise n12 = new NoiseBuffer.Noise(0, 0, 0, 12f, NoiseBuffer.Source.EXTERNAL, null, 0);
+        check(Math.abs(MonsterLogic.heardLoudness(12f, 6, 0) - n12.loudnessAt(6, 0, 0)) < 1e-6f);
+        check(MonsterLogic.muffledRange(12f, 1) == 12f - MonsterLogic.WALL_ATTENUATION && MonsterLogic.muffledRange(12f, -3) == 12f);
+        check(MonsterLogic.muffledRange(3f, 99) == 0f && MonsterLogic.muffledRange(Float.NaN, 0) == 0f);
+        check(MonsterLogic.muffledRange(30f, 99) == 30f - MonsterLogic.MAX_WALL_BLOCKS * MonsterLogic.WALL_ATTENUATION);
+        check(MonsterLogic.heardLoudness(12f, 7, 1) < MonsterLogic.heardLoudness(12f, 7, 0) && MonsterLogic.heardLoudness(12f, 7, 1) > 0f);
+        check(MonsterLogic.heardLoudness(12f, 12, 0) == 0f && MonsterLogic.heardLoudness(12f, Double.NaN, 0) == 0f
+                && MonsterLogic.heardLoudness(0f, 0, 0) == 0f && MonsterLogic.heardLoudness(12f, -1, 0) == 1f);
+        // The server test case: range 12 behind a one-block wall, 7 blocks away, is clearly audible.
+        check(MonsterLogic.audible(MonsterLogic.heardLoudness(12f, 7.0, 1)));
+        // Normal speech through the voice bridge (-30 dBFS: loudness 20/35). With the bridge's old max_range 16 the
+        // range was 10.86 blocks: heard up to 9.2 blocks in the open, 8.4 behind a one-block wall. With the
+        // default 24 the range is 15.43 blocks: heard up to 13.1 blocks in the open, 12.2 behind a one-block wall.
+        float oldSpeech = 4f + 12f * 20f / 35f;
+        check(MonsterLogic.audible(MonsterLogic.heardLoudness(oldSpeech, 9.2, 0)) && !MonsterLogic.audible(MonsterLogic.heardLoudness(oldSpeech, 9.3, 0)));
+        check(MonsterLogic.audible(MonsterLogic.heardLoudness(oldSpeech, 8.3, 1)) && !MonsterLogic.audible(MonsterLogic.heardLoudness(oldSpeech, 8.5, 1)));
+        float speech = 4f + 20f * 20f / 35f;
+        check(MonsterLogic.audible(MonsterLogic.heardLoudness(speech, 13.1, 0)) && !MonsterLogic.audible(MonsterLogic.heardLoudness(speech, 13.2, 0)));
+        check(MonsterLogic.audible(MonsterLogic.heardLoudness(speech, 12.2, 1)) && !MonsterLogic.audible(MonsterLogic.heardLoudness(speech, 12.4, 1)));
+        check(MonsterLogic.audible(MonsterLogic.HEARING_MIN_LOUDNESS) && !MonsterLogic.audible(MonsterLogic.HEARING_MIN_LOUDNESS - 0.01f));
+        // The quietest voice (min_range 4) still reaches a monster 3 blocks away behind a one-block wall? No: 3 blocks of
+        // range are left, so only up to 2.5 blocks. Documented, not hidden.
+        check(!MonsterLogic.audible(MonsterLogic.heardLoudness(4f, 3.0, 1)) && MonsterLogic.audible(MonsterLogic.heardLoudness(4f, 2.5, 1)));
+
+        // Approach candidates: a bounded fixed set of distinct points on two rings.
+        java.util.Set<String> points = new java.util.HashSet<>();
+        for (int i = 0; i < MonsterLogic.APPROACH_CANDIDATES; i++) {
+            double[] o = MonsterLogic.approachOffset(i);
+            double r = Math.sqrt(o[0] * o[0] + o[1] * o[1]);
+            check(Math.abs(r - (i < 8 ? 2.0 : 4.0)) < 1e-9);
+            points.add(Math.round(o[0] * 100) + ":" + Math.round(o[1] * 100));
+            double[] again = MonsterLogic.approachOffset(i + MonsterLogic.APPROACH_CANDIDATES);
+            check(again[0] == o[0] && again[1] == o[1]);
+        }
+        check(points.size() == MonsterLogic.APPROACH_CANDIDATES);
+        for (int step = 0; step < 8; step++) {
+            double[] a = MonsterLogic.searchOffset(77L, step), b = MonsterLogic.searchOffset(77L, step + 1);
+            check(Math.abs(Math.sqrt(a[0] * a[0] + a[1] * a[1]) - MonsterLogic.SEARCH_STEP) < 1e-9);
+            check(Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) > 1.0);
+        }
+        for (long t = 0; t < 200; t++) {
+            float yaw = MonsterLogic.lookAroundDegrees(-12345L, t);
+            check(yaw >= 0f && yaw < 360f);
+        }
+
+        // Roaming: headings swing but stay individual and bounded, pauses stay in their bounds, a blocked way
+        // turns a quarter, companions bend the direction, and far from home the way home wins.
+        for (int i = 0; i < 500; i++) {
+            long seed = random.nextLong();
+            int leg = random.nextInt(1000);
+            float heading = MonsterLogic.roamHeading(seed, leg, 0);
+            check(heading >= 0f && heading < 360f && heading == MonsterLogic.roamHeading(seed, leg, 0));
+            float base = Math.floorMod(seed, 360L);
+            check(Math.abs(Locomotion.angleDifference(base, heading)) <= 60.5f);
+            check(Math.abs(Math.abs(Locomotion.angleDifference(heading, MonsterLogic.roamHeading(seed, leg, 1))) - 90f) < 0.01f);
+            int pause = MonsterLogic.roamPause(seed, leg);
+            check(pause >= MonsterLogic.ROAM_PAUSE_MIN_TICKS && pause <= MonsterLogic.ROAM_PAUSE_MAX_TICKS);
+            double[] dir = MonsterLogic.roamDirection(heading, random.nextDouble() * 2 - 1, random.nextDouble() * 2 - 1,
+                    random.nextDouble() * 80 - 40, random.nextDouble() * 80 - 40);
+            check(Math.abs(Math.sqrt(dir[0] * dir[0] + dir[1] * dir[1]) - 1.0) < 1e-6);
+        }
+        java.util.Set<Integer> pauses = new java.util.HashSet<>();
+        for (int leg = 0; leg < 40; leg++) pauses.add(MonsterLogic.roamPause(99L, leg));
+        check(pauses.size() > 10);
+        double[] plain = MonsterLogic.roamDirection(0f, 0, 0, 0, 0);
+        check(Math.abs(plain[0] - 1.0) < 1e-9 && Math.abs(plain[1]) < 1e-9);
+        double[] pulled = MonsterLogic.roamDirection(0f, 0, 1, 0, 0);
+        check(pulled[1] > 0.7 && pulled[0] > 0.0);
+        double[] nan = MonsterLogic.roamDirection(0f, Double.NaN, 0, 0, 0);
+        check(nan[0] == plain[0] && nan[1] == plain[1]);
+        double[] homeward = MonsterLogic.roamDirection(0f, 0, 1, -(MonsterLogic.ROAM_HOME_RADIUS + 1), 0);
+        check(Math.abs(homeward[0] + 1.0) < 1e-9 && Math.abs(homeward[1]) < 1e-9);
+        double[] nearHome = MonsterLogic.roamDirection(0f, 0, 0, -(MonsterLogic.ROAM_HOME_RADIUS - 1), 0);
+        check(nearHome[0] > 0.99);
+
+        // State machine: idle -> turn -> investigate -> search -> idle.
+        MonsterLogic.Hearing h = new MonsterLogic.Hearing();
+        check(h.phase() == MonsterLogic.Hearing.Phase.IDLE && h.update(0, 100) == MonsterLogic.Hearing.Phase.IDLE && !h.fromNoise());
+        check(h.hear(10, 64, 0, 1000, 1000) && h.phase() == MonsterLogic.Hearing.Phase.TURN && h.fromNoise());
+        check(!h.hear(50, 64, 0, 1000, 1001) && !h.hear(50, 64, 0, 900, 1001) && h.x() == 10.0);
+        check(!h.hear(Double.NaN, 64, 0, 2000, 1001) && h.lastNoiseTime() == 1000);
+        check(h.update(1000 + MonsterLogic.TURN_TICKS - 1, 10) == MonsterLogic.Hearing.Phase.TURN);
+        check(h.update(1000 + MonsterLogic.TURN_TICKS, 10) == MonsterLogic.Hearing.Phase.INVESTIGATE);
+        double[] p = h.approach();
+        check(h.direct() && p[0] == 10 && p[1] == 64 && p[2] == 0);
+        // Still walking when the interest would run out, but a repeated noise refreshes it and moves the target.
+        int version = h.version();
+        check(h.hear(10.5, 64, 0.5, 1150, 1150) && h.version() == version && h.x() == 10.0); // small shift: keep the path
+        check(h.interestUntil() == 1150 + MonsterLogic.HEARING_INTEREST_TICKS);
+        check(h.update(1000 + MonsterLogic.HEARING_INTEREST_TICKS + 5, 6) == MonsterLogic.Hearing.Phase.INVESTIGATE);
+        check(h.hear(20, 64, 0, 1200, 1200) && h.version() == version + 1 && h.x() == 20.0 && h.direct());
+        // No path: direct fails, then the alternatives in order, all around the target.
+        h.pathFailed();
+        check(!h.direct() && h.cursor() == 0 && !h.exhausted());
+        double[] alt = h.approach();
+        check(Math.abs(alt[0] - 22.0) < 1e-9 && Math.abs(alt[2]) < 1e-9 && alt[1] == 64);
+        java.util.Set<String> tried = new java.util.HashSet<>();
+        for (int i = 0; i < MonsterLogic.APPROACH_CANDIDATES; i++) {
+            double[] a = h.approach();
+            double d = Math.sqrt((a[0] - 20) * (a[0] - 20) + a[2] * a[2]);
+            check(d > 1.9 && d < 4.1);
+            tried.add(Math.round(a[0] * 100) + ":" + Math.round(a[2] * 100));
+            check(!h.exhausted());
+            h.pathFailed();
+        }
+        check(tried.size() == MonsterLogic.APPROACH_CANDIDATES && h.exhausted() && h.cursor() == 0);
+        h.pathStarted();
+        check(!h.exhausted());
+        // Arrived at an alternative: direct is tried again first, then the next alternative.
+        h.arrivedAside();
+        check(h.direct() && h.cursor() == 1);
+        h.pathFailed();
+        check(!h.direct() && h.cursor() == 1);
+        // Interest runs out while the place stays unreachable: give up.
+        check(h.update(1200 + MonsterLogic.HEARING_INTEREST_TICKS - 1, 5) == MonsterLogic.Hearing.Phase.INVESTIGATE);
+        check(h.update(1200 + MonsterLogic.HEARING_INTEREST_TICKS, 5) == MonsterLogic.Hearing.Phase.IDLE && !h.fromNoise());
+        // The old noise does not wake it again; a newer one does, and arriving starts a bounded search.
+        check(!h.hear(20, 64, 0, 1200, 1500) && h.phase() == MonsterLogic.Hearing.Phase.IDLE);
+        check(h.hear(0, 64, 0, 2000, 2000) && h.direct());
+        h.update(2000 + MonsterLogic.TURN_TICKS, 9);
+        int before = h.version();
+        check(h.update(2100, MonsterLogic.ARRIVE_DISTANCE) == MonsterLogic.Hearing.Phase.SEARCH && h.version() == before + 1);
+        double[] s0 = h.searchPoint(5L);
+        h.nextSearchPoint();
+        double[] s1 = h.searchPoint(5L);
+        check(s0[1] == 64 && (s0[0] != s1[0] || s0[2] != s1[2]) && Math.abs(Math.sqrt(s0[0] * s0[0] + s0[2] * s0[2]) - MonsterLogic.SEARCH_STEP) < 1e-9);
+        check(h.update(2100 + MonsterLogic.SEARCH_TICKS - 1, 3) == MonsterLogic.Hearing.Phase.SEARCH);
+        // A noise at the same place keeps the search going; one far away sends it off again.
+        check(h.hear(1, 64, 1, 2200, 2200) && h.phase() == MonsterLogic.Hearing.Phase.SEARCH && h.x() == 0.0);
+        check(h.update(2100 + MonsterLogic.SEARCH_TICKS, 3) == MonsterLogic.Hearing.Phase.SEARCH);
+        check(h.hear(30, 64, 0, 2250, 2250) && h.phase() == MonsterLogic.Hearing.Phase.INVESTIGATE && h.x() == 30.0);
+        check(h.update(2260, 1.0) == MonsterLogic.Hearing.Phase.SEARCH);
+        // The noise stops: the search ends by itself after SEARCH_TICKS.
+        check(h.update(2260 + MonsterLogic.SEARCH_TICKS, 1.0) == MonsterLogic.Hearing.Phase.IDLE);
+        check(h.update(99999, 0.0) == MonsterLogic.Hearing.Phase.IDLE);
+        // Last-seen tracking uses the same walk-and-search without counting as a noise.
+        MonsterLogic.Hearing t = new MonsterLogic.Hearing();
+        t.track(5, 70, 5, 400);
+        check(t.phase() == MonsterLogic.Hearing.Phase.INVESTIGATE && !t.fromNoise() && t.lastNoiseTime() == Long.MIN_VALUE);
+        check(t.update(399, 8) == MonsterLogic.Hearing.Phase.INVESTIGATE && t.update(400, 8) == MonsterLogic.Hearing.Phase.IDLE);
+        t.track(5, 70, 5, 900);
+        t.stop();
+        check(t.phase() == MonsterLogic.Hearing.Phase.IDLE);
+        // Whatever happens, the machine always ends idle once noises stop (bounded: interest plus two search spans).
+        for (int run = 0; run < 300; run++) {
+            MonsterLogic.Hearing m = new MonsterLogic.Hearing();
+            long now = 0, lastNoise = 0;
+            for (int i = 0; i < 40; i++) {
+                now += random.nextInt(30);
+                if (random.nextInt(3) == 0) {
+                    m.hear(random.nextInt(40), 64, random.nextInt(40), now, now);
+                    lastNoise = now;
+                }
+                if (random.nextBoolean()) m.pathFailed(); else m.arrivedAside();
+                m.update(now, random.nextDouble() * 12);
+                double[] a = m.approach();
+                check(a[0] == a[0] && a[2] == a[2] && m.cursor() >= 0 && m.cursor() < MonsterLogic.APPROACH_CANDIDATES);
+            }
+            long end = Math.max(now, lastNoise) + MonsterLogic.HEARING_INTEREST_TICKS;
+            // At most three steps are left: turn -> investigate, arrive -> search, search runs out.
+            for (int k = 0; k < 3; k++) m.update(end + (long) k * MonsterLogic.SEARCH_TICKS, 1.0);
+            check(m.phase() == MonsterLogic.Hearing.Phase.IDLE);
+        }
     }
 
     private static UtilitySelector selector() {

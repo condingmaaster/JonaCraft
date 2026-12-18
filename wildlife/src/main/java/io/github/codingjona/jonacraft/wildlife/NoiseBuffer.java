@@ -64,10 +64,15 @@ public final class NoiseBuffer {
 
     /** The loudest unexpired noise audible at a point, or null. At most CAPACITY comparisons. */
     public Noise loudestAt(double x, double y, double z, long now) {
+        return loudestAt(x, y, z, now, Long.MIN_VALUE);
+    }
+
+    /** Like {@link #loudestAt(double, double, double, long)}, but only noises posted or refreshed after a time. */
+    public Noise loudestAt(double x, double y, double z, long now, long newerThan) {
         Noise best = null;
         float bestLoudness = 0f;
         for (Noise n : slots) {
-            if (n == null || expired(n, now)) continue;
+            if (n == null || expired(n, now) || n.time() <= newerThan) continue;
             float loudness = n.loudnessAt(x, y, z);
             if (loudness > bestLoudness) {
                 best = n;
@@ -75,6 +80,14 @@ public final class NoiseBuffer {
             }
         }
         return best;
+    }
+
+    /** Unexpired noises, newest first. At most CAPACITY entries; for diagnostics. */
+    public java.util.List<Noise> snapshot(long now) {
+        java.util.List<Noise> list = new java.util.ArrayList<>();
+        for (Noise n : slots) if (n != null && !expired(n, now)) list.add(n);
+        list.sort((a, b) -> Long.compare(b.time(), a.time()));
+        return list;
     }
 
     public int size(long now) {
