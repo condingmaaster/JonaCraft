@@ -23,7 +23,9 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.goal.WrappedGoal;
 import net.minecraft.world.entity.animal.Wolf;
 import net.minecraft.world.entity.monster.Monster;
+import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.monster.Skeleton;
+import net.minecraft.world.entity.monster.Spider;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -112,6 +114,11 @@ public final class JonaCraftWildlife implements ModInitializer {
                                         IntegerArgumentType.integer(2, 1200))
                                 .executes(context -> trace(context.getSource(),
                                         IntegerArgumentType.getInteger(context, "ticks")))))
+                        .then(Commands.literal("stagger").then(Commands.argument("ticks",
+                                        IntegerArgumentType.integer(1, 40))
+                                .executes(context -> stagger(context.getSource(),
+                                        IntegerArgumentType.getInteger(context, "ticks")))))
+                        .then(Commands.literal("target").executes(context -> target(context.getSource())))
                         .then(Commands.literal("noises").executes(context -> noises(context.getSource())))
                         .then(Commands.literal("noise").then(Commands.argument("range",
                                         FloatArgumentType.floatArg(1f, NoiseBuffer.MAX_RANGE))
@@ -149,6 +156,13 @@ public final class JonaCraftWildlife implements ModInitializer {
                 && WildlifeRuntime.skeletonsEnabled()) {
             goal = new SkeletonGoal(skeleton, SmoothMoveControl.install(skeleton));
             monster.goalSelector.addGoal(SkeletonGoal.PRIORITY, goal);
+        } else if (type == EntityType.SPIDER && monster instanceof Spider spider && WildlifeRuntime.spiderTactics()) {
+            // Exactly the spider type: cave spiders (a subclass with their own type) stay vanilla on purpose.
+            goal = new SpiderGoal(spider);
+            monster.goalSelector.addGoal(SpiderGoal.PRIORITY, goal);
+        } else if (type == EntityType.CREEPER && monster instanceof Creeper creeper && WildlifeRuntime.creeperTactics()) {
+            goal = new CreeperGoal(creeper);
+            monster.goalSelector.addGoal(CreeperGoal.PRIORITY, goal);
         }
         return goal;
     }
@@ -224,6 +238,53 @@ public final class JonaCraftWildlife implements ModInitializer {
         nearest.startle(origin, source.getLevel().getGameTime());
         String id = nearest.getUUID().toString().substring(0, 8);
         source.sendSuccess(() -> Component.literal("Startled deer " + id + "."), false);
+        return 1;
+    }
+
+    /**
+     * Test aid (no player on a headless server): the nearest affected monster takes the nearest non-monster
+     * living entity (e.g. a villager) within range as its attack target, as if it had spotted it.
+     */
+    private static int target(CommandSourceStack source) {
+        Vec3 origin = source.getPosition();
+        AABB box = AABB.ofSize(origin, INSPECT_RANGE * 2, INSPECT_RANGE * 2, INSPECT_RANGE * 2);
+        Monster mob = null;
+        for (Monster monster : source.getLevel().getEntitiesOfClass(Monster.class, box,
+                m -> m.isAlive() && MonsterGoal.find(m) != null)) {
+            if (mob == null || monster.distanceToSqr(origin) < mob.distanceToSqr(origin)) mob = monster;
+        }
+        net.minecraft.world.entity.LivingEntity prey = null;
+        for (net.minecraft.world.entity.LivingEntity living : source.getLevel().getEntitiesOfClass(
+                net.minecraft.world.entity.LivingEntity.class, box, l -> l.isAlive() && !(l instanceof Monster))) {
+            if (prey == null || living.distanceToSqr(origin) < prey.distanceToSqr(origin)) prey = living;
+        }
+        if (mob == null || prey == null) {
+            source.sendFailure(Component.literal("Need an affected monster and a non-monster within " + (int) INSPECT_RANGE + " blocks."));
+            return 0;
+        }
+        mob.setTarget(prey);
+        String text = mob.getType().toShortString() + " " + mob.getUUID().toString().substring(0, 8) + " now targets "
+                + prey.getType().toShortString() + ".";
+        source.sendSuccess(() -> Component.literal(text), false);
+        return 1;
+    }
+
+    /** Test aid for the player-combat hook: {@link WildlifeRuntime#postStagger} on the nearest affected monster. */
+    private static int stagger(CommandSourceStack source, int ticks) {
+        Vec3 origin = source.getPosition();
+        AABB box = AABB.ofSize(origin, INSPECT_RANGE * 2, INSPECT_RANGE * 2, INSPECT_RANGE * 2);
+        Monster nearest = null;
+        for (Monster monster : source.getLevel().getEntitiesOfClass(Monster.class, box,
+                m -> m.isAlive() && MonsterGoal.find(m) != null)) {
+            if (nearest == null || monster.distanceToSqr(origin) < nearest.distanceToSqr(origin)) nearest = monster;
+        }
+        if (nearest == null) {
+            source.sendFailure(Component.literal("No affected monster within " + (int) INSPECT_RANGE + " blocks."));
+            return 0;
+        }
+        WildlifeRuntime.postStagger(nearest, ticks);
+        String id = nearest.getType().toShortString() + " " + nearest.getUUID().toString().substring(0, 8);
+        source.sendSuccess(() -> Component.literal("Posted stagger " + ticks + "t to " + id + "."), false);
         return 1;
     }
 

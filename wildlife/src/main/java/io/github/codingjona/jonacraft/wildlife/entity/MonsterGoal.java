@@ -103,8 +103,12 @@ abstract class MonsterGoal extends Goal {
         hearWalking = false;
     }
 
+    /** Cheap per-call observation (every goal-selector evaluation, i.e. every one or two ticks). */
+    protected void observe(long now) {}
+
     private void consider() {
         long now = mob.level().getGameTime();
+        observe(now);
         int interval = control == null ? Locomotion.Tier.ACTIVE.decisionInterval() : control.tier().decisionInterval();
         // A monster that is following a sound thinks at the fastest rate whatever its tier, and gaining or
         // losing a target is noticed at once so the vanilla attack goal is never held up by our own move.
@@ -121,8 +125,18 @@ abstract class MonsterGoal extends Goal {
         if (!AdapterMath.decisionDue(now, nextThink, interval)) return;
         nextThink = now + interval;
         thoughts++;
+        String before = mode();
         think(now);
+        // Debug evidence: with "debug true" every combat mode change is logged with its tactic numbers.
+        if (JonaCraftWildlife.debugEnabled() && mob.getTarget() != null && !before.equals(mode())) {
+            JonaCraftWildlife.logger().info(String.format(Locale.ROOT, "tactic %s %s t=%d %s -> %s dist=%.1f %s",
+                    mob.getType().toShortString(), mob.getUUID().toString().substring(0, 8), now, before, mode(),
+                    mob.distanceTo(mob.getTarget()), tacticSummary()));
+        }
     }
+
+    /** Short tactic numbers for the debug log; empty when the monster has no tactics. */
+    protected String tacticSummary() { return ""; }
 
     /**
      * Budgeted walk to a point. Returns false when no path was started this tick; after too many refusals in a

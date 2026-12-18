@@ -32,6 +32,7 @@ public final class WildlifeSelfTest {
         monsters();
         hearing();
         herdAndDeer();
+        zombieTactics();
         System.out.println("WildlifeSelfTest passed: " + checks + " checks (pure logic, not Minecraft entities)");
     }
 
@@ -978,7 +979,7 @@ public final class WildlifeSelfTest {
         } catch (java.io.IOException e) {
             throw new AssertionError(e);
         }
-        check(written.size() == 5 && ConfigLogic.monster(written, ConfigLogic.ROAM) && ConfigLogic.monster(written, ConfigLogic.ZOMBIE) && ConfigLogic.monster(written, ConfigLogic.SKELETON));
+        check(written.size() == 10 && ConfigLogic.monster(written, ConfigLogic.ROAM) && ConfigLogic.monster(written, ConfigLogic.ZOMBIE) && ConfigLogic.monster(written, ConfigLogic.SKELETON));
         // Hearing switch: on by default (also when the key is missing in an older file), off with the master switch.
         check(ConfigLogic.monster(written, ConfigLogic.HEARING) && ConfigLogic.monster(new java.util.Properties(), ConfigLogic.HEARING));
         written.setProperty(ConfigLogic.HEARING, "false");
@@ -1284,6 +1285,168 @@ public final class WildlifeSelfTest {
 
     private static UtilitySelector selector() {
         return new UtilitySelector(WOLF, Personality.NEUTRAL);
+    }
+
+    private static void zombieTactics() {
+        // Geometry: yaw 0 looks south (+z); a point south of the target is straight in front (bearing 0).
+        check(Math.abs(TacticsLogic.relativeBearing(0, 0, 0, 0, 5)) < 1e-9);
+        check(Math.abs(Math.abs(TacticsLogic.relativeBearing(0, 0, 0, 0, -5)) - 180) < 1e-9);
+        check(Math.abs(TacticsLogic.relativeBearing(0, 0, 0, -5, 0) - 90) < 1e-9);
+        check(Math.abs(TacticsLogic.relativeBearing(0, 0, 90, -5, 0)) < 1e-9);
+        double[] p = TacticsLogic.pointAt(10, 10, 0, 90, 2);
+        check(Math.abs(p[0] - 8) < 1e-9 && Math.abs(p[1] - 10) < 1e-9);
+        for (int i = -720; i <= 720; i += 7) {
+            double w = TacticsLogic.wrap(i);
+            check(w > -180 && w <= 180 && Math.abs(TacticsLogic.wrap(w - i)) < 1e-9);
+        }
+        check(TacticsLogic.wrap(Double.NaN) == 0.0);
+
+        // Slots: nearest the facing gets the front and order 0; the others take distinct facing-relative slots.
+        TacticsLogic.Slots s = TacticsLogic.assignFlankSlots(new double[] {40, -10, -70});
+        check(s.angles()[1] == 0f && s.order()[1] == 0);
+        check(s.angles()[0] == 90f && s.order()[0] == 1);
+        check(s.angles()[2] == -90f && s.order()[2] == 2);
+        // Everyone in front: still one front slot, the rest fan out to the sides and the rear.
+        s = TacticsLogic.assignFlankSlots(new double[] {5, 3, -4, 1, 2, -2});
+        java.util.Set<Float> distinct = new java.util.HashSet<>();
+        java.util.Set<Integer> orders = new java.util.HashSet<>();
+        for (int i = 0; i < 6; i++) {
+            distinct.add(s.angles()[i]);
+            orders.add(s.order()[i]);
+        }
+        check(distinct.size() == 6 && orders.size() == 6 && s.angles()[3] == 0f && s.order()[3] == 0);
+        // Deterministic and independent of who computes it.
+        TacticsLogic.Slots again = TacticsLogic.assignFlankSlots(new double[] {5, 3, -4, 1, 2, -2});
+        check(java.util.Arrays.equals(s.angles(), again.angles()) && java.util.Arrays.equals(s.order(), again.order()));
+        // A lone zombie is the front zombie; seven reuse slots; empty input is fine.
+        s = TacticsLogic.assignFlankSlots(new double[] {170});
+        check(s.angles()[0] == 0f && s.order()[0] == 0);
+        check(TacticsLogic.assignFlankSlots(new double[0]).angles().length == 0);
+        check(TacticsLogic.assignFlankSlots(null).angles().length == 0);
+        s = TacticsLogic.assignFlankSlots(new double[] {0, 10, 20, 30, 40, 50, 60});
+        check(s.order()[6] == 6 && s.angles()[6] == 0f);
+
+        // Stagger: the front attacks first, then one slot after another, bounded.
+        check(TacticsLogic.staggerDelay(0) == 0 && TacticsLogic.staggerDelay(1) == TacticsLogic.STAGGER_TICKS);
+        check(TacticsLogic.staggerDelay(2) > TacticsLogic.staggerDelay(1) && TacticsLogic.staggerDelay(-3) == 0);
+        check(TacticsLogic.staggerDelay(99) == TacticsLogic.staggerDelay(5));
+
+        // Circling: one step at a time, never across the face of the target.
+        check(TacticsLogic.circleWaypoint(80, 90) == 90);
+        check(TacticsLogic.circleWaypoint(20, 120) == 80);
+        double w = TacticsLogic.circleWaypoint(30, -90);
+        check(w == 90); // the short way (-60 deg through the front) is refused: round the back instead
+        double c = 30;
+        for (int i = 0; i < 10 && c != -90; i++) {
+            c = TacticsLogic.circleWaypoint(c, -90);
+            check(Math.abs(c) >= TacticsLogic.FRONT_CONE);
+        }
+        check(c == -90);
+        check(TacticsLogic.circleWaypoint(100, 0) == 40); // the front zombie may walk straight to its slot
+
+        // Back-off: cooldown, not when reckless, never a lone zombie that is already adjacent.
+        check(TacticsLogic.backOff(100, Long.MIN_VALUE, false, 2.0, false));
+        check(!TacticsLogic.backOff(100, Long.MIN_VALUE, true, 2.0, false));
+        check(TacticsLogic.backOff(100, Long.MIN_VALUE, true, 4.0, false));
+        check(!TacticsLogic.backOff(100, 50, false, 2.0, false));
+        check(TacticsLogic.backOff(130, 50, false, 2.0, false));
+        check(!TacticsLogic.backOff(100, Long.MIN_VALUE, false, 2.0, true));
+        check(TacticsLogic.reckless(5, 20) && !TacticsLogic.reckless(10, 20) && !TacticsLogic.reckless(5, 0)
+                && !TacticsLogic.reckless(Double.NaN, 20));
+        check(TacticsLogic.backOffBearing(170, 1) == -140 && TacticsLogic.backOffBearing(0, -1) == -50);
+
+        // Shield: side-step only in front of a blocking target with a path; otherwise press or ignore.
+        check(TacticsLogic.shield(true, 10, false, true) == TacticsLogic.ShieldReaction.SIDESTEP);
+        check(TacticsLogic.shield(true, 10, false, false) == TacticsLogic.ShieldReaction.PRESS);
+        check(TacticsLogic.shield(true, 10, true, true) == TacticsLogic.ShieldReaction.PRESS);
+        check(TacticsLogic.shield(true, 120, false, true) == TacticsLogic.ShieldReaction.NONE);
+        check(TacticsLogic.shield(false, 0, false, true) == TacticsLogic.ShieldReaction.NONE);
+        check(TacticsLogic.shieldSide(20, 0) == TacticsLogic.SHIELD_SIDE && TacticsLogic.shieldSide(-20, 0) == -TacticsLogic.SHIELD_SIDE);
+        check(Math.abs(TacticsLogic.shieldSide(0, 7)) == TacticsLogic.SHIELD_SIDE);
+
+        // Skeleton: shift after a few shots or a hit; hurt and in the open after every shot.
+        check(!TacticsLogic.shouldShift(2, false, false, false) && TacticsLogic.shouldShift(3, false, false, false));
+        check(TacticsLogic.shouldShift(0, true, false, true));
+        check(TacticsLogic.shouldShift(1, false, true, false) && !TacticsLogic.shouldShift(1, false, true, true));
+        // Candidates: lateral on both sides, never towards the target, all distinct.
+        java.util.Set<String> cells = new java.util.HashSet<>();
+        boolean left = false, right = false;
+        for (int i = 0; i < TacticsLogic.FIRING_CANDIDATES; i++) {
+            double[] o = TacticsLogic.firingOffset(i);
+            check(o[0] <= 0 && Math.abs(o[1]) >= 2 && Math.abs(o[1]) <= 4);
+            left |= o[1] < 0;
+            right |= o[1] > 0;
+            cells.add(o[0] + "/" + o[1]);
+        }
+        check(left && right && cells.size() == TacticsLogic.FIRING_CANDIDATES);
+        double[] r = TacticsLogic.rotate(1, 0, 0, 1);
+        check(Math.abs(r[0]) < 1e-9 && Math.abs(r[1] - 1) < 1e-9);
+        r = TacticsLogic.rotate(0, 2, 1, 0);
+        check(Math.abs(r[0]) < 1e-9 && Math.abs(Math.abs(r[1]) - 2) < 1e-9);
+        // Scores: sight required; cover preferred; hurt archers need cover or shade.
+        check(TacticsLogic.firingScore(false, true, true, false) == -1);
+        check(TacticsLogic.firingScore(true, true, false, false) > TacticsLogic.firingScore(true, false, false, false));
+        check(TacticsLogic.firingScore(true, false, false, true) == -1 && TacticsLogic.firingScore(true, false, true, true) >= 0);
+        check(TacticsLogic.firingScore(true, true, true, true) > TacticsLogic.firingScore(true, true, false, true));
+        // Hide: close, closing in, cover at hand, cooldown.
+        check(TacticsLogic.hide(5, 7, true, 100, Long.MIN_VALUE));
+        check(!TacticsLogic.hide(5, 5.5, true, 100, Long.MIN_VALUE));
+        check(!TacticsLogic.hide(10, 13, true, 100, Long.MIN_VALUE));
+        check(!TacticsLogic.hide(5, 7, false, 100, Long.MIN_VALUE));
+        check(!TacticsLogic.hide(5, 7, true, 100, 50) && TacticsLogic.hide(5, 7, true, 200, 50));
+        check(!TacticsLogic.hide(5, Double.NaN, true, 100, Long.MIN_VALUE));
+
+        // Spider: climb above the eye line, lurk while unseen (bounded), pounce; give up out of reach or too long.
+        check(TacticsLogic.spider(-1, 3, false, 0, 10) == TacticsLogic.SpiderStep.CLIMB);
+        check(TacticsLogic.spider(1, 3, false, 0, 10) == TacticsLogic.SpiderStep.LURK);
+        check(TacticsLogic.spider(1, 3, false, TacticsLogic.LURK_TICKS, 10) == TacticsLogic.SpiderStep.POUNCE);
+        check(TacticsLogic.spider(1, 3, true, 0, 10) == TacticsLogic.SpiderStep.POUNCE);
+        check(TacticsLogic.spider(1, 5, false, 0, 10) == TacticsLogic.SpiderStep.GIVE_UP);
+        check(TacticsLogic.spider(-1, 9, false, 0, 10) == TacticsLogic.SpiderStep.GIVE_UP);
+        check(TacticsLogic.spider(-1, 3, false, 0, TacticsLogic.WALL_MAX_TICKS + 1) == TacticsLogic.SpiderStep.GIVE_UP);
+        check(TacticsLogic.looking(10) && TacticsLogic.looking(-30) && !TacticsLogic.looking(45) && !TacticsLogic.looking(180));
+        double[] leap = TacticsLogic.leap(3, 4, 0, 0);
+        check(Math.abs(leap[0] - 0.24) < 1e-9 && Math.abs(leap[1] - 0.32) < 1e-9);
+        leap = TacticsLogic.leap(0, 0, 0.1, 0.2);
+        check(leap[0] == 0.1 && leap[1] == 0.2);
+        java.util.Set<String> wallCells = new java.util.HashSet<>();
+        for (int i = 0; i < TacticsLogic.WALL_SAMPLES; i++) {
+            double[] o = TacticsLogic.wallOffset(i);
+            double rr = Math.sqrt(o[0] * o[0] + o[1] * o[1]);
+            check(rr >= TacticsLogic.WALL_RING_MIN - 1e-9 && rr <= TacticsLogic.WALL_RING_MAX + 1e-9 && rr <= TacticsLogic.POUNCE_REACH);
+            wallCells.add(Math.round(o[0] * 10) + "/" + Math.round(o[1] * 10));
+        }
+        check(wallCells.size() == TacticsLogic.WALL_SAMPLES);
+
+        // Creeper: vanilla inside hand-over (fuse and swell untouched), abort when spotted at mid range only.
+        check(TacticsLogic.creeper(4.0, 0, true, 0) == TacticsLogic.CreeperStep.VANILLA);
+        check(TacticsLogic.creeper(2.0, 180, false, 0) == TacticsLogic.CreeperStep.VANILLA);
+        check(TacticsLogic.creeper(8, 5, true, 0) == TacticsLogic.CreeperStep.ABORT);
+        check(TacticsLogic.creeper(8, 5, false, 0) == TacticsLogic.CreeperStep.SNEAK); // a wall in between: not spotted
+        check(TacticsLogic.creeper(20, 5, true, 0) == TacticsLogic.CreeperStep.SNEAK); // too far to count as spotted
+        check(TacticsLogic.creeper(8, 40, true, 0) == TacticsLogic.CreeperStep.SNEAK);
+        check(TacticsLogic.creeper(8, 90, true, 0) == TacticsLogic.CreeperStep.CIRCLE);
+        check(TacticsLogic.creeper(8, 170, true, 0) == TacticsLogic.CreeperStep.CLOSE_IN);
+        check(TacticsLogic.creeper(8, 5, true, TacticsLogic.MAX_ABORTS) == TacticsLogic.CreeperStep.VANILLA);
+        check(TacticsLogic.creeper(Double.NaN, 5, true, 0) == TacticsLogic.CreeperStep.VANILLA);
+        check(TacticsLogic.creeperSpeed(8, 20) == TacticsLogic.SNEAK_SPEED && TacticsLogic.creeperSpeed(8, 150) == 1.0
+                && TacticsLogic.creeperSpeed(14, 20) == 1.0);
+        // The creeper's own moves never reach into the swell range.
+        check(TacticsLogic.CREEPER_HANDOVER > 3.0);
+
+        // Hook pause is bounded.
+        check(TacticsLogic.clampPause(500) == TacticsLogic.MAX_HOOK_PAUSE_TICKS && TacticsLogic.clampPause(-1) == 0);
+
+        // Config: tactics on by default (also missing in an old file), off with their own or either master switch.
+        java.util.Properties props = new java.util.Properties();
+        check(ConfigLogic.tactic(props, ConfigLogic.TACTICS_ZOMBIE) && ConfigLogic.tactic(null, ConfigLogic.TACTICS_CREEPER));
+        props.setProperty(ConfigLogic.TACTICS_ZOMBIE, "off");
+        check(!ConfigLogic.tactic(props, ConfigLogic.TACTICS_ZOMBIE) && ConfigLogic.tactic(props, ConfigLogic.TACTICS_SPIDER));
+        props.setProperty(ConfigLogic.TACTICS, "false");
+        check(!ConfigLogic.tactic(props, ConfigLogic.TACTICS_SPIDER));
+        props.setProperty(ConfigLogic.TACTICS, "true");
+        props.setProperty(ConfigLogic.MONSTERS, "false");
+        check(!ConfigLogic.tactic(props, ConfigLogic.TACTICS_SKELETON));
     }
 
     private static void check(boolean value) {

@@ -3,6 +3,7 @@ package io.github.codingjona.jonacraft.wildlife.entity;
 import io.github.codingjona.jonacraft.wildlife.AdapterMath;
 import io.github.codingjona.jonacraft.wildlife.MonsterLogic;
 import io.github.codingjona.jonacraft.wildlife.MonsterLogic.BandMove;
+import io.github.codingjona.jonacraft.wildlife.TacticsLogic;
 import java.util.Locale;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.LivingEntity;
@@ -35,7 +36,24 @@ final class SkeletonGoal extends MonsterGoal {
     private static final int LOOK_BACK_PERIOD_TICKS = 30;
     private static final int LOOK_BACK_TICKS = 6;
 
-    private enum Mode { VANILLA, RETREAT, REPOSITION, INVESTIGATE, SEARCH }
+    private enum Mode { VANILLA, RETREAT, REPOSITION, SHIFT, HIDE, INVESTIGATE, SEARCH }
+
+    // Combat tactics (monsters.tactics.skeleton).
+    private static final int TACTIC_PAUSE_TICKS = 20;
+    private LivingEntity tacticTarget;
+    private boolean wasUsing;
+    private boolean shotFired;
+    private int shotsHere;
+    private boolean hitSinceMove;
+    private int lastHurtStamp;
+    private double distanceAtShot = Double.NaN;
+    private long lastHide = Long.MIN_VALUE;
+    private boolean coverHere;
+    private boolean lowHealth;
+    private String lastPick = "-";
+    private long shots;
+    private long shifts;
+    private long hides;
 
     private final Skeleton skeleton;
     private Mode mode = Mode.VANILLA;
@@ -84,17 +102,62 @@ final class SkeletonGoal extends MonsterGoal {
         if (seen || lastSeen == Long.MIN_VALUE) lastSeen = now;
         lastDistance = skeleton.distanceTo(target);
         band = MonsterLogic.band(band, lastDistance, NEAR_EDGE, FAR_EDGE);
+        boolean tactics = WildlifeRuntime.skeletonTactics();
+        if (tactics && target != tacticTarget) {
+            tacticTarget = target;
+            shotsHere = 0;
+            hitSinceMove = false;
+            distanceAtShot = Double.NaN;
+            lastHurtStamp = skeleton.getLastHurtByMobTimestamp();
+        }
+        if (tactics) {
+            int stamp = skeleton.getLastHurtByMobTimestamp();
+            if (stamp != lastHurtStamp) {
+                lastHurtStamp = stamp;
+                if (skeleton.getLastHurtByMob() == target) hitSinceMove = true;
+            }
+        }
         if (mode != Mode.VANILLA) {
-            boolean done = now >= moveUntil || starved() || (pathStarted && skeleton.getNavigation().isDone())
+            boolean done = now >= moveUntil || starved()
+                    || (mode != Mode.HIDE && pathStarted && skeleton.getNavigation().isDone())
                     || (mode == Mode.RETREAT && band != BandMove.RETREAT) || (mode == Mode.REPOSITION && seen);
             if (done) {
+                pauseUntil = now + (mode == Mode.SHIFT || mode == Mode.HIDE ? TACTIC_PAUSE_TICKS : PAUSE_TICKS);
                 mode = Mode.VANILLA;
-                pauseUntil = now + PAUSE_TICKS;
                 forgive();
             }
             return;
         }
+        if (tactics && shotFired) {
+            // Right after a shot: step behind cover while "reloading" when the target is close and closing in.
+            shotFired = false;
+            lowHealth = skeleton.getHealth() / skeleton.getMaxHealth() < TacticsLogic.LOW_HEALTH;
+            Vec3 cover = coverNext(skeleton.blockPosition(), target);
+            coverHere = cover != null;
+            boolean hideNow = TacticsLogic.hide(lastDistance, distanceAtShot, coverHere, now, lastHide);
+            distanceAtShot = lastDistance;
+            if (hideNow && band != BandMove.RETREAT) {
+                lastHide = now;
+                hides++;
+                begin(Mode.HIDE, cover, now);
+                moveUntil = now + TacticsLogic.HIDE_TICKS;
+                return;
+            }
+        }
         if (now < pauseUntil) return;
+        if (tactics && seen && band != BandMove.RETREAT
+                && TacticsLogic.shouldShift(shotsHere, hitSinceMove, lowHealth, coverHere)) {
+            shotsHere = 0;
+            hitSinceMove = false;
+            Vec3 spot = firingSpot(target, now);
+            if (spot != null) {
+                shifts++;
+                begin(Mode.SHIFT, spot, now);
+                moveUntil = now + TacticsLogic.SHIFT_TICKS;
+                return;
+            }
+            // No usable spot (cornered, open field without cover when hurt): just keep shooting.
+        }
         if (band == BandMove.RETREAT) {
             Vec3 away = DefaultRandomPos.getPosAway(skeleton, 10, 5, target.position());
             if (away != null) begin(Mode.RETREAT, away, now);
@@ -109,6 +172,89 @@ final class SkeletonGoal extends MonsterGoal {
         destination = where;
         moveUntil = now + MOVE_TICKS;
         pathStarted = false;
+    }
+
+    @Override
+    protected void observe(long now) {
+        // A shot is the bow being released while the vanilla bow goal is in charge (our own moves also end the
+        // draw, but then the mode is not VANILLA).
+        boolean using = skeleton.isUsingItem();
+        if (wasUsing && !using && mode == Mode.VANILLA && skeleton.getTarget() != null && skeleton.isHolding(Items.BOW)) {
+            shots++;
+            shotsHere++;
+            shotFired = true;
+        }
+        wasUsing = using;
+    }
+
+    // Bounded: FIRING_CANDIDATES lateral cells; each needs a clear ray to the target, cover adds up to four rays.
+    private Vec3 firingSpot(LivingEntity target, long now) {
+        double dx = target.getX() - skeleton.getX(), dz = target.getZ() - skeleton.getZ();
+        double length = Math.sqrt(dx * dx + dz * dz);
+        if (length < 1.0e-6) return null;
+        double ux = dx / length, uz = dz / length;
+        boolean day = skeleton.level().isDay();
+        int start = (int) Math.floorMod(AdapterMath.seed(skeleton.getUUID()) + shifts, (long) TacticsLogic.FIRING_CANDIDATES);
+        Vec3 best = null;
+        int bestScore = -1;
+        String pick = "none";
+        for (int k = 0; k < TacticsLogic.FIRING_CANDIDATES; k++) {
+            double[] off = TacticsLogic.firingOffset(start + k);
+            double[] w = TacticsLogic.rotate(off[0], off[1], ux, uz);
+            BlockPos cell = stand(BlockPos.containing(skeleton.getX() + w[0], skeleton.getY(), skeleton.getZ() + w[1]));
+            if (cell == null) continue;
+            double distance = Vec3.atBottomCenterOf(cell).distanceTo(target.position());
+            if (distance < NEAR_EDGE) continue;
+            boolean sight = clear(Vec3.atBottomCenterOf(cell).add(0, skeleton.getEyeHeight(), 0), target);
+            boolean cover = sight && coverNext(cell, target) != null;
+            boolean shade = day && !skeleton.level().canSeeSky(cell);
+            int score = TacticsLogic.firingScore(sight, cover, shade, lowHealth);
+            if (score > bestScore) {
+                bestScore = score;
+                best = Vec3.atBottomCenterOf(cell);
+                pick = String.format(Locale.ROOT, "%d,%d,%d cover=%s shade=%s", cell.getX(), cell.getY(), cell.getZ(),
+                        cover, shade);
+                if (score >= 2 && !(lowHealth && day && !shade)) break;
+            }
+        }
+        lastPick = pick;
+        return best;
+    }
+
+    /** A neighbouring standing cell of {@code cell} out of the target's sight (something solid to step behind). */
+    private Vec3 coverNext(BlockPos cell, LivingEntity target) {
+        for (net.minecraft.core.Direction d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+            BlockPos n = stand(cell.relative(d));
+            if (n == null || !n.equals(cell.relative(d))) continue;
+            if (!clear(Vec3.atBottomCenterOf(n).add(0, skeleton.getEyeHeight(), 0), target)) return Vec3.atBottomCenterOf(n);
+        }
+        return null;
+    }
+
+    private boolean clear(Vec3 from, LivingEntity target) {
+        return skeleton.level().clip(new ClipContext(from, target.getEyePosition(), ClipContext.Block.COLLIDER,
+                ClipContext.Fluid.NONE, skeleton)).getType() == HitResult.Type.MISS;
+    }
+
+    /** The cell itself or one above/below it if a skeleton can stand there; null otherwise. */
+    private BlockPos stand(BlockPos cell) {
+        for (int dy : new int[] {0, 1, -1}) {
+            BlockPos pos = cell.above(dy);
+            if (!skeleton.level().isLoaded(pos)) return null;
+            if (!skeleton.level().getBlockState(pos).blocksMotion()
+                    && !skeleton.level().getBlockState(pos.above()).blocksMotion()
+                    && skeleton.level().getBlockState(pos.below()).blocksMotion()) {
+                return pos;
+            }
+        }
+        return null;
+    }
+
+    @Override
+    protected String tacticSummary() {
+        return !WildlifeRuntime.skeletonTactics() ? "tactics=off" : String.format(Locale.ROOT,
+                "shots=%d shotsHere=%d shifts=%d hides=%d hit=%s lowHealth=%s coverHere=%s pick=%s", shots, shotsHere,
+                shifts, hides, hitSinceMove, lowHealth, coverHere, lastPick);
     }
 
     // A fixed number of sampled standing spots at band distance; the first with a clear ray to the target wins.
@@ -142,18 +288,19 @@ final class SkeletonGoal extends MonsterGoal {
         LivingEntity target = skeleton.getTarget();
         // Retreating is a normal-speed turn-and-walk (vanilla skeletons walk at 1.0; faster looks like sliding)
         // with a short glance back now and then; only the reposition move keeps its eyes on the target.
-        boolean glance = mode != Mode.RETREAT
+        boolean turnAway = mode == Mode.RETREAT || mode == Mode.HIDE;
+        boolean glance = !turnAway
                 || Math.floorMod(now + skeleton.getId(), (long) LOOK_BACK_PERIOD_TICKS) < LOOK_BACK_TICKS;
         if (target != null && glance) skeleton.getLookControl().setLookAt(target, 30f, 30f);
         if (!pathStarted && destination != null) {
-            pathStarted = walkTo(destination, RETREAT_SPEED, mode == Mode.RETREAT, now);
+            pathStarted = walkTo(destination, RETREAT_SPEED, turnAway, now);
             if (pathStarted) skeleton.setXxa(0f);
         }
     }
 
     @Override
     protected String detail(long now) {
-        return String.format(Locale.ROOT, "band=%s distance=%s lastSeenAgo=%s pauseLeft=%d holdingBow=%s", band,
+        return tacticSummary() + " " + String.format(Locale.ROOT, "band=%s distance=%s lastSeenAgo=%s pauseLeft=%d holdingBow=%s", band,
                 lastDistance != lastDistance ? "-" : String.format(Locale.ROOT, "%.1f", lastDistance),
                 lastSeen == Long.MIN_VALUE ? "-" : Long.toString(now - lastSeen), Math.max(0, pauseUntil - now),
                 skeleton.isHolding(Items.BOW));
