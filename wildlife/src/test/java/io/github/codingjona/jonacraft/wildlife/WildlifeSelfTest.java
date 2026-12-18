@@ -545,6 +545,153 @@ public final class WildlifeSelfTest {
         BirdLogic.Profile odd = new BirdLogic.Profile("x", false, false, Double.NaN, 1, 0, 999, 1, 0, 999, 999, 7f, -3);
         check(odd.fleeDistance() == 0.0 && odd.callMinTicks() == 20 && odd.callMaxTicks() == 20 && odd.callPoseTicks() == 20);
         check(odd.homeRadius() == 24 && odd.localCap() == 32 && odd.groundChance() == 1f && odd.preferredHeight() == 0);
+        moreBirds(song, pecker, owl, raven);
+    }
+
+    private static void moreBirds(BirdLogic.Profile song, BirdLogic.Profile pecker, BirdLogic.Profile owl,
+                                  BirdLogic.Profile raven) {
+        // Trunk-side perches: only trunk sides, only several blocks up, best near the preferred height and home.
+        BirdLogic.PerchKind side = BirdLogic.PerchKind.LOG_SIDE;
+        for (int h = 0; h < BirdLogic.MIN_CLING_HEIGHT; h++) check(BirdLogic.perchScore(pecker, side, h, 2, false, false) < 0f);
+        for (int h = BirdLogic.MIN_CLING_HEIGHT; h <= 20; h++) check(BirdLogic.perchScore(pecker, side, h, 2, false, false) > 0f);
+        check(BirdLogic.perchScore(pecker, BirdLogic.PerchKind.LOG_TOP, 6, 2, false, false) < 0f);
+        check(BirdLogic.perchScore(pecker, BirdLogic.PerchKind.GROUND, 0, 2, false, false) < 0f);
+        check(BirdLogic.perchScore(song, side, 5, 2, false, false) < 0f);
+        float atPreferred = BirdLogic.perchScore(pecker, side, pecker.preferredHeight(), 2, false, false);
+        check(atPreferred > BirdLogic.perchScore(pecker, side, pecker.preferredHeight() + 6, 2, false, false));
+        check(atPreferred > BirdLogic.perchScore(pecker, side, pecker.preferredHeight(), 9, false, false));
+        check(atPreferred > BirdLogic.perchScore(pecker, side, pecker.preferredHeight(), 2, true, false));
+        check(BirdLogic.perchScore(pecker, side, 5, pecker.homeRadius() + 1, false, false) < 0f);
+        // A remembered trunk loses to a fresh one right after use, so the bird really changes trees.
+        float[] two = {BirdLogic.perchScore(pecker, side, 5, 1, true, false), BirdLogic.perchScore(pecker, side, 4, 8, false, false)};
+        check(BirdLogic.selectPerch(two, 2) == 1);
+        // Cling height: never on short trunks, otherwise several blocks up and below the top of the trunk.
+        for (int trunk = -2; trunk < BirdLogic.MIN_TRUNK; trunk++) check(BirdLogic.clingHeight(trunk, 7L) == -1);
+        boolean[] heights = new boolean[BirdLogic.MAX_CLING_HEIGHT + 1];
+        for (int trunk = BirdLogic.MIN_TRUNK; trunk <= 40; trunk++) {
+            for (long salt = -50; salt < 50; salt++) {
+                int up = BirdLogic.clingHeight(trunk, salt);
+                check(up >= BirdLogic.MIN_CLING_HEIGHT && up <= BirdLogic.MAX_CLING_HEIGHT && up <= Math.max(BirdLogic.MIN_CLING_HEIGHT, trunk - 1));
+                check(up == BirdLogic.clingHeight(trunk, salt));
+                if (trunk == 40) heights[up] = true;
+            }
+        }
+        for (int h = BirdLogic.MIN_CLING_HEIGHT; h <= BirdLogic.MAX_CLING_HEIGHT; h++) check(heights[h]);
+        check(BirdLogic.clingHeight(BirdLogic.MIN_TRUNK, 3L) == BirdLogic.MIN_CLING_HEIGHT);
+        // The trunk sweep examines every column of the home square exactly once per cycle, for any seed.
+        for (int radius : new int[] {2, 10, 12, 24}) {
+            int area = (2 * radius + 1) * (2 * radius + 1), samples = 48, rounds = (area + samples - 1) / samples;
+            for (long seed : new long[] {0L, 1L, -99L, 0x1234567890ABCDEFL}) {
+                boolean[] seen = new boolean[area];
+                int distinct = 0;
+                for (long round = 5; round < 5 + rounds; round++) {
+                    for (int i = 0; i < samples; i++) {
+                        int index = BirdLogic.sweepIndex(seed, round, i, samples, radius);
+                        check(index >= 0 && index < area);
+                        if (!seen[index]) { seen[index] = true; distinct++; }
+                    }
+                }
+                check(distinct == area);
+            }
+        }
+        check(BirdLogic.sweepIndex(3L, 7L, 5, 48, 12) == BirdLogic.sweepIndex(3L, 7L, 5, 48, 12));
+        check(BirdLogic.sweepIndex(3L, 7L, 5, 48, 12) != BirdLogic.sweepIndex(3L, 7L, 6, 48, 12));
+        check(BirdLogic.perchScore(pecker, side, BirdLogic.clingHeight(BirdLogic.MIN_TRUNK, 3L), 0, false, false) > 0f);
+
+        // Drum scheduling: bursts of DRUM_BURST rolls a few seconds apart, the long pause between bursts.
+        for (long seed = 1; seed <= 40; seed++) {
+            for (long n = 0; n < 60; n++) {
+                int delay = BirdLogic.drumDelay(pecker, seed, n);
+                check(delay == BirdLogic.drumDelay(pecker, seed, n) && delay == BirdLogic.nextCallDelay(pecker, seed, n));
+                if (n % BirdLogic.DRUM_BURST == 0) {
+                    check(delay >= pecker.callMinTicks() && delay <= pecker.callMaxTicks());
+                } else {
+                    check(delay >= BirdLogic.DRUM_GAP_MIN && delay <= BirdLogic.DRUM_GAP_MAX);
+                    // The pose of one roll always ends before the next roll starts.
+                    check(delay >= pecker.callPoseTicks());
+                }
+            }
+        }
+        check(BirdLogic.DRUM_GAP_MAX < pecker.callMinTicks());
+        check(BirdLogic.nextCallDelay(song, 5L, 4L) == BirdLogic.callDelay(song, 5L, 4L));
+        check(BirdLogic.nextCallDelay(owl, 5L, 4L) == BirdLogic.callDelay(owl, 5L, 4L));
+        int bursts = 0, rolls = 0;
+        for (long t = 0, n = 1, next = BirdLogic.drumDelay(pecker, 9L, 1); t < 24000; t++) {
+            if (t < next) continue;
+            rolls++;
+            if (n % BirdLogic.DRUM_BURST == 0) bursts++;
+            next = t + BirdLogic.drumDelay(pecker, 9L, ++n);
+        }
+        // Over one game day of uninterrupted drumming: a plausible number of bursts, three rolls each.
+        check(bursts >= 24000 / (pecker.callMaxTicks() + 2 * BirdLogic.DRUM_GAP_MAX) - 1);
+        check(bursts <= 24000 / (pecker.callMinTicks() + 2 * BirdLogic.DRUM_GAP_MIN) + 1);
+        check(rolls >= bursts * BirdLogic.DRUM_BURST - 2 && rolls <= bursts * BirdLogic.DRUM_BURST + 2);
+        // A drumming woodpecker goes back to plain clinging when the pose timer ends, and roosts at dusk.
+        BirdLogic.State DR = BirdLogic.State.DRUMMING, PE = BirdLogic.State.PERCHED, RO = BirdLogic.State.ROOSTING;
+        check(BirdLogic.next(pecker, DR, facts(true, false, false, false, true, false, false)) == DR);
+        check(BirdLogic.next(pecker, DR, facts(true, false, false, true, true, false, false)) == PE);
+        check(BirdLogic.next(pecker, DR, facts(false, false, false, false, true, false, false)) == RO);
+        check(BirdLogic.next(pecker, RO, facts(false, false, false, false, true, true, false)) == RO);
+        check(BirdLogic.next(pecker, DR, facts(true, true, false, false, true, false, false)) == BirdLogic.State.FLEEING);
+        check(BirdLogic.fallbackPerchDuration(pecker) == BirdLogic.FALLBACK_PERCH_TICKS);
+        check(BirdLogic.fallbackPerchDuration(pecker) < pecker.perchMinTicks());
+
+        // Nocturnal schedule: the owl is up exactly between nightfall and first light, never in rain, and the
+        // transition table turns that into roost by day, perch and hoot by night.
+        for (long day = 0; day < 3; day++) {
+            for (int t = 0; t < BirdLogic.DAY_LENGTH; t += 50) {
+                boolean night = t >= BirdLogic.NIGHTFALL && t < BirdLogic.FIRST_LIGHT;
+                check(BirdLogic.awake(owl, day * BirdLogic.DAY_LENGTH + t, false) == night);
+                check(!BirdLogic.awake(owl, day * BirdLogic.DAY_LENGTH + t, true));
+            }
+        }
+        check(BirdLogic.awake(owl, -6000, false) && !BirdLogic.awake(owl, -18000, false));
+        check(BirdLogic.next(owl, BirdLogic.State.FLYING, facts(false, false, true, false, true, false, false)) == RO);
+        check(BirdLogic.next(owl, RO, facts(false, false, false, true, true, true, false)) == RO);
+        check(BirdLogic.next(owl, RO, facts(true, false, false, false, true, false, false)) == PE);
+        check(BirdLogic.next(owl, PE, facts(true, false, false, false, true, true, false)) == BirdLogic.State.SINGING);
+        check(BirdLogic.next(owl, BirdLogic.State.SINGING, facts(false, false, false, false, true, false, false)) == RO);
+        check(BirdLogic.next(owl, PE, facts(false, false, false, false, true, true, false)) == RO);
+        // The owl flees only at close range, and a roosting owl lets a player come closer still.
+        check(!BirdLogic.fleeTriggered(owl, 3.5, false, PE) && BirdLogic.fleeTriggered(owl, 2.5, false, PE));
+        check(!BirdLogic.fleeTriggered(owl, 2.0, false, RO) && BirdLogic.fleeTriggered(owl, 1.0, false, RO));
+        check(owl.fleeDistance() < song.fleeDistance() && song.fleeDistance() < raven.fleeDistance());
+        // Watching players: only the awake owl on its perch, only within the watch distance.
+        check(BirdLogic.watches(owl, PE, 8.0, true) && BirdLogic.watches(owl, BirdLogic.State.SINGING, 11.9, true));
+        check(BirdLogic.watches(owl, PE, BirdLogic.WATCH_DISTANCE, true) && !BirdLogic.watches(owl, PE, BirdLogic.WATCH_DISTANCE + 0.1, true));
+        check(!BirdLogic.watches(owl, PE, 8.0, false) && !BirdLogic.watches(owl, RO, 8.0, true));
+        check(!BirdLogic.watches(owl, BirdLogic.State.FLYING, 8.0, true) && !BirdLogic.watches(owl, BirdLogic.State.FLEEING, 2.0, true));
+        check(!BirdLogic.watches(owl, PE, Double.NaN, true) && !BirdLogic.watches(owl, PE, -1.0, true));
+        check(!BirdLogic.watches(song, PE, 3.0, true) && !BirdLogic.watches(raven, PE, 3.0, true));
+
+        // Ground-walk schedule: only species with a ground share, only awake, about that share of the visits.
+        int groundVisits = 0, visits = 4000;
+        for (long n = 0; n < visits; n++) {
+            check(!BirdLogic.wantsGround(song, 77L, n, true) && !BirdLogic.wantsGround(owl, 77L, n, true));
+            check(!BirdLogic.wantsGround(raven, 77L, n, false));
+            if (BirdLogic.wantsGround(raven, 77L, n, true)) groundVisits++;
+        }
+        check(Math.abs(groundVisits / (float) visits - raven.groundChance()) < 0.04f);
+        for (long seed = 1; seed <= 30; seed++) {
+            for (long n = 0; n < 40; n++) {
+                int ground = BirdLogic.groundDuration(seed, n), stroll = BirdLogic.strollDelay(seed, n);
+                check(ground >= BirdLogic.GROUND_MIN_TICKS && ground <= BirdLogic.GROUND_MAX_TICKS);
+                check(stroll >= BirdLogic.STROLL_MIN_TICKS && stroll <= BirdLogic.STROLL_MAX_TICKS);
+                check(ground == BirdLogic.groundDuration(seed, n) && stroll == BirdLogic.strollDelay(seed, n));
+            }
+        }
+        // Every ground visit has room for several short walks.
+        check(BirdLogic.GROUND_MIN_TICKS >= 2 * BirdLogic.STROLL_MAX_TICKS);
+        BirdLogic.State GR = BirdLogic.State.GROUND, FL = BirdLogic.State.FLYING;
+        check(BirdLogic.next(raven, FL, facts(true, false, true, false, true, false, false)) == PE);
+        check(BirdLogic.next(raven, GR, facts(true, false, false, false, true, true, true)) == GR);
+        check(BirdLogic.next(raven, GR, facts(false, false, false, false, true, false, true)) == FL);
+        check(BirdLogic.next(raven, GR, facts(true, true, false, false, true, false, true)) == BirdLogic.State.FLEEING);
+        check(BirdLogic.fleeTriggered(raven, 9.5, false, GR) && !BirdLogic.fleeTriggered(raven, 9.5, true, GR));
+        check(BirdLogic.perchScore(raven, BirdLogic.PerchKind.GROUND, 0, 2, false, false) < 0f);
+        check(BirdLogic.perchScore(raven, BirdLogic.PerchKind.LEAVES, 8, 2, false, false) > 0f);
+        // Rarer species are capped lower than the songbird.
+        check(pecker.localCap() <= 2 && owl.localCap() <= 2 && raven.localCap() <= 3 && song.localCap() > raven.localCap());
     }
 
     private static BirdLogic.Facts facts(boolean awake, boolean threatened, boolean arrived, boolean timer,

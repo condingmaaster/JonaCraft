@@ -2,5 +2,11 @@
   "entity.jonacraft_wildlife.songbird": "Singvogel",
   "item.jonacraft_wildlife.songbird_spawn_egg": "Singvogel-Spawn-Ei",
   "entity.jonacraft_wildlife.deer": "Hirsch",
-  "item.jonacraft_wildlife.deer_spawn_egg": "Hirsch-Spawn-Ei"
+  "item.jonacraft_wildlife.deer_spawn_egg": "Hirsch-Spawn-Ei",
+  "entity.jonacraft_wildlife.woodpecker": "Specht",
+  "item.jonacraft_wildlife.woodpecker_spawn_egg": "Specht-Spawn-Ei",
+  "entity.jonacraft_wildlife.owl": "Eule",
+  "item.jonacraft_wildlife.owl_spawn_egg": "Eule-Spawn-Ei",
+  "entity.jonacraft_wildlife.raven": "Rabe",
+  "item.jonacraft_wildlife.raven_spawn_egg": "Rabe-Spawn-Ei"
 }

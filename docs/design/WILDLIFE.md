@@ -175,3 +175,54 @@ Deer proportions (the neck is long), pivots of neck/head when grazing, the lying
 
 ### Still open
 Deer breeding/fawns and sounds; lying-down pose for wolves (only vanilla sitting exists); woodpecker, owl, raven; the remaining items of the "Next run" list above.
+
+## Development prototype: woodpecker, owl, raven
+State after the third run of 2026-12-18 (branch `agent/wildlife-more-birds`). Supersedes the deer model notes and the "woodpecker, owl, raven" entry under "Still open" above.
+
+### Deer model rework
+The deer no longer reads as a small giraffe: 9-pixel barrel behind a deeper 6-pixel chest with withers, a neck of about 5 visible pixels carried forward at 40 degrees, 8-pixel legs jointed at the knee (the lower leg is slightly thinner), a skull that tapers through a muzzle into a narrow nose, a compact 4-pixel antler with two tines. Grazing lowers the neck pivot by 1.5 pixels, tips the body 4 degrees about the hips and straddles the forelegs so the muzzle reaches the ground; lying folds the upper legs forward along the belly with the lower legs doubled back inside them. The texture is now 64x32; the hitbox is 0.8 x 1.3. `DeerModel.pose(...)` and `BirdModel.pose(...)` take plain numbers so the real baked models can be rendered off-screen for review.
+
+### Shared bird base
+- `BirdModel` takes a per-species `Shape` and the `BirdKind`; a body taller than deep is an upright sitter (owl) that levels out to fly. `BirdRenderer` can show a second "asleep" texture while roosting.
+- A bird in state GROUND now walks under gravity with a ground move mode (hop up one block, take off if it ends in water) instead of skimming with the flying control.
+- A search round that finds nothing falls back in this order: canopy top (clinging species), the ground (species with a ground share, e.g. a raven on a treeless meadow), the perch just left, the block the bird is standing on. A bird therefore no longer stands in state FLYING beating its wings.
+- Landing puts the bird on the centre of the top of its perch block.
+
+### Woodpecker (`jonacraft_wildlife:woodpecker`)
+- Clings to the side of a log 3-8 blocks above the ground (`BirdLogic.clingHeight`), trunk at least 4 blocks clear. Trunks are single columns, so the search sweeps the 25x25 home square systematically, 48 columns per round along a fixed scattered permutation (`BirdLogic.sweepIndex`, every column exactly once in 14 rounds), and up to 3 trunks used before are offered again each round. Per column: one heightmap read and one block read; a trunk hit costs 4 more heightmap reads and at most 6 block reads.
+- A cling spot under the canopy needs an open column within 6 blocks with free air to the spot (at most 54 heightmap reads plus a short line of block reads); the bird drops through that column, flies in below the leaves, and leaves the same way. Trunks without such a column are not used.
+- Drums only while clinging: bursts of 3 rolls 2.5-4.5 s apart, 12-30 s between bursts (`BirdLogic.drumDelay`), each roll plays `jonacraft_atmosphere:emitter.woodpecker` from the bird and sends 4 block particles of the bark. Stays 25-60 s, then moves; flees at 6 blocks; roosts clinging at night. Without a trunk it rests 5 s on a canopy top and looks again.
+- Model: 3x3x5 body, 3-pixel chisel beak, 4-pixel stiff tail, short legs, scale 0.85; clinging pose upright with the tail propped against the bark, hammering head. Texture: black with white ladder bars, white cheeks, black moustache, red crown and red vent. Spawns in `maple_wood` and `old_growth_redwood`, weight 4, singly, local cap 2.
+
+### Owl (`jonacraft_wildlife:owl`)
+- Nocturnal (awake 13000-22800, never in rain): roosts by day on a canopy top with the closed-eye texture, at night perches, hoots (`emitter.owl`, every 15-45 s) and changes perch every 30-90 s with a slow wing beat. Flees only inside 3 blocks (1.5 while roosting).
+- While awake on a perch it watches the nearest player within 12 blocks: the body stays still (own body rotation control) and the head turns up to 135 degrees (`getMaxHeadYRot`).
+- Model: upright 5x6x4 body, 6x5x5 head wider than the body, tiny hooked beak, broad wings, scale 1.0. Texture: mottled browns, pale facial disc, large dark eyes, streaked belly. Spawns only in `old_growth_redwood`, weight 2, singly, local cap 2.
+
+### Raven (`jonacraft_wildlife:raven`)
+- Perches on tree tops, caws (`emitter.raven`, every 20-60 s), spends about 35 % of its visits on the ground: 12-26 s of short walks with pauses (`BirdLogic.groundDuration`, `strollDelay`). Flees players at 10 blocks. On treeless ground it lives on the ground.
+- Model: 4x4x7 body, heavy 2-pixel-wide beak, long wings, 5-pixel tail whose outer tip corners are cut out (wedge), tall legs, scale 1.0. Texture: near-black with blue-black sheen on mantle, shoulders and crown, brown eye. Spawns in all three JonaCraft biomes, weight 3, groups of 1-2, local cap 3.
+
+All three have spawn eggs (spawn-egg tab), feather loot, en_us/de_de names and appear in `/jonacraft_wildlife inspect` (new fields: kind, noGravity, position, known trunks, ground visits, strolls, watching, head turn, time left on the perch).
+
+### Handover to the atmosphere mod
+The block-anchored emitters of the atmosphere mod for these voices can now be handed over to the entities, which play the same sound events from their own position: `jonacraft_wildlife:woodpecker` (`emitter.woodpecker`), `jonacraft_wildlife:owl` (`emitter.owl`), `jonacraft_wildlife:raven` (`emitter.raven`), as already done for `jonacraft_wildlife:songbird` (`emitter.songbird`). Note that natural owl and woodpecker density is low (see below); the emitters should stay until that is tuned.
+
+### Verified
+`:wildlife:check :wildlife:build` pass; WildlifeSelfTest 293127 checks (new: trunk-side scoring, cling height, sweep coverage, drum bursts over a game day, nocturnal schedule and transitions, watching, ground share and durations).
+
+Headless dev server, seed 4242, forceloaded chunks, no player, summoned birds near natural trees at the origin (maple_wood):
+- Woodpecker: canopy fallback for 20 s, then `state=DRUMMING ... clinging=true noGravity=true` with `perch=LOG_SIDE@-4, 68, -6 side=east height=5 ... pos=-2.81,68.25,-5.50`; the position was identical 25 s later (no drift); it re-clung at heights 5, 6 and 7 on that trunk about every 45 s, drummed in most 5 s samples, and at 18000 showed `state=ROOSTING awake=false clinging=true`.
+- Owl: by day `state=ROOSTING awake=false ... perch=LEAVES@-15, 76, 14`; after `time set 18000`: `state=PERCHED awake=true` after 6 s and `state=SINGING` at 36 s. In an earlier run it changed perch at night (`perches=2`, `calls=2`).
+- Raven: `state=PERCHED` on leaves with `calls` rising 0 -> 3, three different perches in 100 s, then `state=GROUND` with the position moving from `1.89,64.00,7.47` to `-9.32,63.00,2.57` within 10 s, back to a perch, `state=ROOSTING` at night. A second raven over open ground reached `groundVisits=5 strolls=21`.
+- Restart: all four tagged birds were present after a restart. The woodpecker saved while clinging did not hover: it was flying to a canopy perch at the first look, roosted there (`clinging=false noGravity=false onGround=true`), and after `time set 1000` was back at `perch=LOG_SIDE@-4, 68, -6` drumming within 20 s. The owl resumed `state=ROOSTING` on the block it stood on within 6 s of the next restart.
+- Natural spawns with chunk generation, 588 chunks around the origin: 1 woodpecker, 0 owls, 7 ravens (6 in alpine_meadow, 1 in old_growth_redwood), 22 songbirds, 22 deer; no bird had more same-species neighbours within 24 blocks than its cap (highest: ravens 2 of 3). An earlier 436-chunk run with weights 2/1/2 gave 0 wild woodpeckers, 0 owls and 3 ravens, which is why the weights were raised to 4/2/3.
+- No errors or exceptions in any server log.
+
+**Not verified:** a naturally spawned owl (none generated; the redwood share of the tested area is small) and a naturally spawned woodpecker on a trunk (the single wild one found no usable trunk within its home square in 26 rounds and lived on canopy tops); moving between two different trunks (only one usable trunk stood near the test bird); flee from a player and the owl's head turn towards a player (no player on a headless server); bark particles and sounds (client side); everything visual in the game itself.
+
+### Only a client can show
+The new deer silhouette in motion (knee bend, grazing straddle, lying fold), the woodpecker's distance to the bark and its hammering, the owl's 135 degree head turn and closed-eye roost, the raven's walk and its wedge tail, wing beats of the two big birds, sizes next to vanilla mobs. Off-screen renders of the real models and all textures are on the preview sheet (not a substitute for the game).
+
+### Still open
+Owl and woodpecker density in generated forests; a woodpecker that finds no usable trunk should move its home towards one; owls could prefer a perch below the canopy top; bird breeding; the remaining items of the earlier lists.

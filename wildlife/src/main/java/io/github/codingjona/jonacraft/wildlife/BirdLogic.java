@@ -40,15 +40,15 @@ public final class BirdLogic {
         }
 
         public static Profile woodpecker() {
-            return new Profile("jonacraft:woodpecker", false, true, 6.0, 100, 300, 30, 300, 900, 10, 3, 0f, 4);
+            return new Profile("jonacraft:woodpecker", false, true, 6.0, 240, 600, 40, 500, 1200, 12, 2, 0f, 5);
         }
 
         public static Profile owl() {
-            return new Profile("jonacraft:owl", true, false, 4.0, 300, 900, 50, 600, 1800, 12, 2, 0f, 8);
+            return new Profile("jonacraft:owl", true, false, 3.0, 300, 900, 60, 600, 1800, 12, 2, 0f, 8);
         }
 
         public static Profile raven() {
-            return new Profile("jonacraft:raven", false, false, 10.0, 400, 1200, 30, 300, 900, 14, 3, 0.3f, 8);
+            return new Profile("jonacraft:raven", false, false, 10.0, 400, 1200, 30, 300, 900, 14, 3, 0.35f, 8);
         }
     }
 
@@ -62,6 +62,24 @@ public final class BirdLogic {
     public static final int MAX_FLIGHT_TICKS = 240;
     public static final int FLEE_TICKS = 80;
     public static final int POPULATION_RADIUS = 24;
+    /** Drum rolls come in bursts of this many, a few seconds apart, with the profile's long pause between. */
+    public static final int DRUM_BURST = 3;
+    public static final int DRUM_GAP_MIN = 50;
+    public static final int DRUM_GAP_MAX = 90;
+    /** A trunk must stand this far clear of the ground before a clinging bird uses it. */
+    public static final int MIN_TRUNK = 4;
+    public static final int MIN_CLING_HEIGHT = 3;
+    public static final int MAX_CLING_HEIGHT = 8;
+    /** A clinging bird that found no trunk rests only briefly in the canopy before it looks again. */
+    public static final int FALLBACK_PERCH_TICKS = 100;
+    /** Prime larger than any home square's side, hence coprime with its area: the sweep visits every column. */
+    static final long SWEEP_STEP = 271;
+    public static final int GROUND_MIN_TICKS = 240;
+    public static final int GROUND_MAX_TICKS = 520;
+    public static final int STROLL_MIN_TICKS = 30;
+    public static final int STROLL_MAX_TICKS = 90;
+    /** Nocturnal birds keep an eye on players inside this distance while awake on a perch. */
+    public static final double WATCH_DISTANCE = 12.0;
 
     private BirdLogic() {}
 
@@ -126,7 +144,7 @@ public final class BirdLogic {
             if (kind != PerchKind.GROUND) return -1f;
             base = 0.6f;
         } else if (profile.clings()) {
-            if (kind != PerchKind.LOG_SIDE || heightAboveGround < 2) return -1f;
+            if (kind != PerchKind.LOG_SIDE || heightAboveGround < MIN_CLING_HEIGHT) return -1f;
             base = 1f;
         } else {
             switch (kind) {
@@ -154,6 +172,72 @@ public final class BirdLogic {
     /** Deterministic pause before call number {@code n}, within the profile's interval. */
     public static int callDelay(Profile profile, long seed, long n) {
         return range(seed, n * 2 + 1, profile.callMinTicks(), profile.callMaxTicks());
+    }
+
+    /**
+     * How many blocks above the ground a clinging bird holds on to a trunk whose exposed length is
+     * {@code trunkLength}: several blocks up, below the crown, varied by {@code salt}; -1 for a trunk too short.
+     */
+    public static int clingHeight(int trunkLength, long salt) {
+        if (trunkLength < MIN_TRUNK) return -1;
+        int highest = Math.min(MAX_CLING_HEIGHT, trunkLength - 1);
+        if (highest <= MIN_CLING_HEIGHT) return MIN_CLING_HEIGHT;
+        return MIN_CLING_HEIGHT + (int) Math.floorMod(mix(salt), (long) (highest - MIN_CLING_HEIGHT + 1));
+    }
+
+    /**
+     * Column of the home square examined as sample {@code i} of search round {@code round}, as an index into
+     * the {@code (2 * radius + 1)^2} columns (x = index % side, z = index / side). Successive samples walk one
+     * fixed scattered permutation of the square, so a clinging bird that keeps looking has examined every
+     * column exactly once after {@code area / samples} rounds instead of hoping for a random hit.
+     */
+    public static int sweepIndex(long seed, long round, int i, int samples, int radius) {
+        long side = 2L * Math.max(1, radius) + 1, area = side * side;
+        long position = Math.floorMod(round, area) * Math.max(1, samples) + i;
+        return (int) Math.floorMod(position * SWEEP_STEP + Math.floorMod(seed, area), area);
+    }
+
+    /**
+     * Pause before drum roll number {@code n} (the first roll is 0): rolls come in bursts of
+     * {@link #DRUM_BURST} separated by a few seconds; between bursts the profile's call interval applies.
+     */
+    public static int drumDelay(Profile profile, long seed, long n) {
+        if (Math.floorMod(n, (long) DRUM_BURST) != 0) return range(seed, n * 2 + 1, DRUM_GAP_MIN, DRUM_GAP_MAX);
+        return callDelay(profile, seed, n);
+    }
+
+    /** Pause before the next call of either kind: drum bursts for clinging species, single calls otherwise. */
+    public static int nextCallDelay(Profile profile, long seed, long n) {
+        return profile.clings() ? drumDelay(profile, seed, n) : callDelay(profile, seed, n);
+    }
+
+    /** Whether visit number {@code n} is spent on the ground instead of a perch; never when not awake. */
+    public static boolean wantsGround(Profile profile, long seed, long n, boolean awake) {
+        return awake && profile.groundChance() > 0f && roll(seed, n) < profile.groundChance();
+    }
+
+    /** Deterministic length of ground visit number {@code n}. */
+    public static int groundDuration(long seed, long n) {
+        return range(seed, n * 2 + 7, GROUND_MIN_TICKS, GROUND_MAX_TICKS);
+    }
+
+    /** Ticks from one short ground walk to the next: a walk of a second or two and a pause to look around. */
+    public static int strollDelay(long seed, long n) {
+        return range(seed, n * 2 + 11, STROLL_MIN_TICKS, STROLL_MAX_TICKS);
+    }
+
+    /**
+     * Whether a nocturnal bird turns its head to watch a player: only awake on a perch (also while calling)
+     * and only inside {@link #WATCH_DISTANCE}. Sleeping, flying and diurnal birds never do.
+     */
+    public static boolean watches(Profile profile, State state, double distance, boolean awake) {
+        if (!profile.nocturnal() || !awake || distance != distance || distance < 0) return false;
+        return (state == State.PERCHED || state == State.SINGING) && distance <= WATCH_DISTANCE;
+    }
+
+    /** Stay on a fallback canopy perch: short, so a clinging bird soon samples for a trunk again. */
+    public static int fallbackPerchDuration(Profile profile) {
+        return Math.min(profile.perchMinTicks(), FALLBACK_PERCH_TICKS);
     }
 
     /** Deterministic stay on perch number {@code n}. */
