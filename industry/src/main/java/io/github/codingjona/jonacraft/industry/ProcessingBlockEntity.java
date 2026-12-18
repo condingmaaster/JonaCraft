@@ -39,7 +39,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Server-authoritative holder of one {@link MillState}. All mutation happens on the server thread.
+ * Block entity of every processing machine (see {@link Machine}): server-authoritative holder of one
+ * {@link MillState}. All mutation happens on the server thread.
  *
  * <p>Items: the state stores ids and counts only. The block entity is a {@link WorldlyContainer} whose
  * slots are a <em>view</em> of the state that stores nothing itself, so the menu, vanilla hoppers and
@@ -55,7 +56,7 @@ import java.util.Map;
  * starting or stopping, or an external data change. In between, the client predicts the rotor with
  * {@link MillMotion}; nothing is sent per tick.
  */
-public final class HandMillBlockEntity extends BlockEntity implements MenuProvider, RotationReceiver, WorldlyContainer {
+public final class ProcessingBlockEntity extends BlockEntity implements MenuProvider, RotationReceiver, WorldlyContainer {
     private static final String[] STRING_KEYS = {"inputId", "outputId", "extraId"};
     private static final String[] NUMBER_KEYS = {"schema", "inputCount", "outputCount", "extraCount", "seed", "rolls",
             "rotation", "progress"};
@@ -68,6 +69,7 @@ public final class HandMillBlockEntity extends BlockEntity implements MenuProvid
     private static final int[] INPUT_SLOTS = {MillSlots.INPUT};
     private static final int[] OUTPUT_SLOTS = {MillSlots.OUTPUT, MillSlots.EXTRA};
 
+    private final Machine machine;
     private MillState state = new MillState();
     /** Client-side prediction of the rotor; advanced by the renderer only, never on the server. */
     private final MillMotion motion = new MillMotion();
@@ -90,8 +92,9 @@ public final class HandMillBlockEntity extends BlockEntity implements MenuProvid
         @Override public int getCount() { return MillSlots.DATA_COUNT; }
     };
 
-    public HandMillBlockEntity(BlockPos pos, BlockState blockState) {
-        super(JonaCraftIndustry.HAND_MILL_ENTITY, pos, blockState);
+    public ProcessingBlockEntity(Machine machine, BlockPos pos, BlockState blockState) {
+        super(machine.entityType(), pos, blockState);
+        this.machine = machine;
         state.setSeed(seedFor(pos));
     }
 
@@ -101,12 +104,12 @@ public final class HandMillBlockEntity extends BlockEntity implements MenuProvid
         return seed == 0 ? 1 : seed;
     }
 
-    /** The world's milling recipes; the built-in table before the block entity is in a world. */
-    private MillRecipes recipes() {
-        return level == null ? JonaCraftIndustry.MILL_RECIPES : JonaCraftIndustry.MILLING.table(level);
-    }
+    public Machine machine() { return machine; }
 
-    public static void serverTick(Level level, BlockPos pos, BlockState blockState, HandMillBlockEntity mill) {
+    /** The world's recipes of this machine; the built-in table before the block entity is in a world. */
+    private MillRecipes recipes() { return machine.table(level); }
+
+    public static void serverTick(Level level, BlockPos pos, BlockState blockState, ProcessingBlockEntity mill) {
         // O(1) per tick; returns immediately while nothing is stored and nothing arrives.
         boolean worked = mill.working;
         long gameTime = level.getGameTime();
@@ -123,7 +126,8 @@ public final class HandMillBlockEntity extends BlockEntity implements MenuProvid
             // A quiet grind while work progresses, rate-limited and never right after a crank sound.
             if (worked && gameTime - mill.lastGrindSound >= GRIND_SOUND_INTERVAL) {
                 mill.lastGrindSound = gameTime;
-                level.playSound(null, pos, SoundEvents.GRINDSTONE_USE, SoundSource.BLOCKS, 0.2f, 0.55f);
+                level.playSound(null, pos, mill.machine.workSound(), SoundSource.BLOCKS, mill.machine.workVolume(),
+                        mill.machine.workPitch());
             }
         }
         if (changed) mill.markDirty();
@@ -157,12 +161,6 @@ public final class HandMillBlockEntity extends BlockEntity implements MenuProvid
         return saveCustomOnly(registries);
     }
 
-    /** Only plain stacks (no custom components) of items with a recipe: the mill stores ids and counts only. */
-    public static boolean isMillable(Level level, ItemStack stack) {
-        return !stack.isEmpty() && stack.getComponentsPatch().isEmpty()
-                && JonaCraftIndustry.MILLING.table(level).find(idOf(stack.getItem())).isPresent();
-    }
-
     private boolean accepts(ItemStack stack) {
         return !stack.isEmpty() && stack.getComponentsPatch().isEmpty()
                 && recipes().find(idOf(stack.getItem())).isPresent();
@@ -177,7 +175,7 @@ public final class HandMillBlockEntity extends BlockEntity implements MenuProvid
             markDirty();
             player.displayClientMessage(status(), true);
         } else {
-            player.displayClientMessage(Component.translatable("message.jonacraft_industry.hand_mill.input_blocked"), true);
+            player.displayClientMessage(Component.translatable(machine.key("message", "input_blocked")), true);
         }
     }
 
@@ -185,7 +183,7 @@ public final class HandMillBlockEntity extends BlockEntity implements MenuProvid
     void crank(Player player) {
         crank();
         player.displayClientMessage(status().append(" - ")
-                .append(Component.translatable("message.jonacraft_industry.hand_mill.open_hint")), true);
+                .append(Component.translatable(machine.key("message", "open_hint"))), true);
     }
 
     /** One crank interaction, from the block or from the screen's crank button. */
@@ -201,11 +199,11 @@ public final class HandMillBlockEntity extends BlockEntity implements MenuProvid
     }
 
     @Override public Component getDisplayName() {
-        return Component.translatable("container.jonacraft_industry.hand_mill");
+        return Component.translatable(machine.key("container", ""));
     }
 
     @Override public AbstractContainerMenu createMenu(int containerId, Inventory inventory, Player player) {
-        return new HandMillMenu(containerId, inventory, this, menuData, this::crank);
+        return new ProcessingMenu(machine, containerId, inventory, this, menuData, this::crank);
     }
 
     /** Drops all slots exactly once; the state is emptied before the block entity is removed. */
@@ -232,7 +230,7 @@ public final class HandMillBlockEntity extends BlockEntity implements MenuProvid
     }
 
     private MutableComponent status() {
-        return Component.translatable("message.jonacraft_industry.hand_mill.status",
+        return Component.translatable(machine.key("message", "status"),
                 state.inputCount(), state.outputCount(), state.progressPercent(recipes()),
                 state.rotation(), MillState.MAX_ROTATION);
     }
@@ -393,8 +391,8 @@ public final class HandMillBlockEntity extends BlockEntity implements MenuProvid
                         worldPosition.getZ() + 0.5, wanted.copyWithCount(rejected));
             }
             if (missing > 0) {
-                JonaCraftCore.LOGGER.warn("Hand mill at {} could not cover {} removed item(s) in slot {}",
-                        worldPosition, missing, slot);
+                JonaCraftCore.LOGGER.warn("{} at {} could not cover {} removed item(s) in slot {}",
+                        machine.name(), worldPosition, missing, slot);
             }
             markDirty();
         }

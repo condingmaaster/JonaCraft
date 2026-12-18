@@ -13,10 +13,10 @@ import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 
 /**
- * Menu of the hand mill: input slot, take-only output and by-product slots, player inventory and six synced
+ * Menu of every processing machine (hand mill, saw bench): input slot, take-only output and by-product slots, player inventory and six synced
  * numbers. Common code; the screen lives in the client package. Slot positions are shared with the texture.
  */
-public final class HandMillMenu extends AbstractContainerMenu {
+public final class ProcessingMenu extends AbstractContainerMenu {
     public static final int INPUT_X = 44;
     public static final int OUTPUT_X = 116;
     public static final int EXTRA_X = 152;
@@ -28,6 +28,7 @@ public final class HandMillMenu extends AbstractContainerMenu {
     private static final int HOTBAR_START = INVENTORY_START + 27;
     private static final int SLOT_END = HOTBAR_START + 9;
 
+    private final Machine machine;
     private final Container mill;
     private final ContainerData data;
     private final Runnable crank;
@@ -36,17 +37,19 @@ public final class HandMillMenu extends AbstractContainerMenu {
      * Client side: placeholder storage that the server fills through the normal menu sync. It answers
      * "may this go into the input" from the recipes the server synchronised, so clicks are not mispredicted.
      */
-    public HandMillMenu(int containerId, Inventory inventory) {
-        this(containerId, inventory, new SimpleContainer(MillSlots.SIZE) {
+    public ProcessingMenu(Machine machine, int containerId, Inventory inventory) {
+        this(machine, containerId, inventory, new SimpleContainer(MillSlots.SIZE) {
             @Override public boolean canPlaceItem(int slot, ItemStack stack) {
-                return slot == MillSlots.INPUT && HandMillBlockEntity.isMillable(inventory.player.level(), stack);
+                return slot == MillSlots.INPUT && machine.accepts(inventory.player.level(), stack);
             }
         }, new SimpleContainerData(MillSlots.DATA_COUNT), () -> { });
     }
 
     /** Server side: {@code mill} is the block entity's view of its state, {@code crank} one crank interaction. */
-    public HandMillMenu(int containerId, Inventory inventory, Container mill, ContainerData data, Runnable crank) {
-        super(JonaCraftIndustry.HAND_MILL_MENU, containerId);
+    public ProcessingMenu(Machine machine, int containerId, Inventory inventory, Container mill, ContainerData data,
+                          Runnable crank) {
+        super(machine.menuType(), containerId);
+        this.machine = machine;
         checkContainerSize(mill, MillSlots.SIZE);
         checkContainerDataCount(data, MillSlots.DATA_COUNT);
         this.mill = mill;
@@ -75,6 +78,8 @@ public final class HandMillMenu extends AbstractContainerMenu {
         @Override public boolean mayPlace(ItemStack stack) { return false; }
         @Override public int getMaxStackSize() { return MillState.MAX_STACK; }
     }
+
+    public Machine machine() { return machine; }
 
     public int progress() { return data.get(MillSlots.DATA_PROGRESS); }
     public int workRequired() { return data.get(MillSlots.DATA_WORK); }

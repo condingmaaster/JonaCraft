@@ -22,5 +22,21 @@
   "gui.jonacraft_industry.hand_mill.power": "Shaft power: %s, grinding at %sx speed",
   "block.jonacraft_industry.water_wheel": "Water Wheel",
   "tooltip.jonacraft_industry.water_wheel": "Flowing water at its rim turns it; shafts on the axle carry the rotation away",
-  "tooltip.jonacraft_industry.water_wheel.space": "Needs the eight blocks around it free of solid blocks"
+  "tooltip.jonacraft_industry.water_wheel.space": "Needs the eight blocks around it free of solid blocks",
+  "block.jonacraft_industry.saw_bench": "Saw Bench",
+  "item.jonacraft_industry.sawdust": "Sawdust",
+  "container.jonacraft_industry.saw_bench": "Saw Bench",
+  "message.jonacraft_industry.saw_bench.status": "Saw: %s in, %s out, %s%% cut, rotation %s/%s",
+  "message.jonacraft_industry.saw_bench.input_blocked": "The saw bench holds a different material or is full",
+  "message.jonacraft_industry.saw_bench.open_hint": "Sneak + right-click to open",
+  "tooltip.jonacraft_industry.saw_bench.crank": "Right-click with an empty hand: turn the blade",
+  "tooltip.jonacraft_industry.saw_bench.open": "Sneak + right-click: open",
+  "tooltip.jonacraft_industry.saw_bench.shaft": "A shaft on the left or right side drives the saw; it cuts logs into 6 planks",
+  "tooltip.jonacraft_industry.saw_bench.sides": "Hoppers: top and sides fill it, the bottom empties it",
+  "gui.jonacraft_industry.saw_bench.progress": "Cut: %s%%",
+  "gui.jonacraft_industry.saw_bench.rotation": "Rotation: %s / %s",
+  "gui.jonacraft_industry.saw_bench.rotation_hint": "The saw only cuts while it turns",
+  "gui.jonacraft_industry.saw_bench.crank": "Turn",
+  "gui.jonacraft_industry.saw_bench.crank_hint": "Click to turn the blade",
+  "gui.jonacraft_industry.saw_bench.power": "Shaft power: %s, cutting at %sx speed"
 }

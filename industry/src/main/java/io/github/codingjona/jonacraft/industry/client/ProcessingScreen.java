@@ -1,7 +1,8 @@
 package io.github.codingjona.jonacraft.industry.client;
 
-import io.github.codingjona.jonacraft.industry.HandMillMenu;
+import io.github.codingjona.jonacraft.industry.ProcessingMenu;
 import io.github.codingjona.jonacraft.industry.JonaCraftIndustry;
+import io.github.codingjona.jonacraft.industry.Machine;
 import io.github.codingjona.jonacraft.industry.logic.MillSlots;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
@@ -16,11 +17,13 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Screen of the hand mill. The 256x256 texture holds the 176x166 panel at (0,0) and three overlays to its
+ * Screen of every processing machine (hand mill, saw bench); texture and texts follow the machine's name.
+ * The 256x256 texture holds the 176x166 panel at (0,0) and three overlays to its
  * right: the filled progress arrow, the filled rotation gauge and the hovered crank button.
  */
-public final class HandMillScreen extends AbstractContainerScreen<HandMillMenu> {
-    private static final ResourceLocation TEXTURE = JonaCraftIndustry.id("textures/gui/container/hand_mill.png");
+public final class ProcessingScreen extends AbstractContainerScreen<ProcessingMenu> {
+    private final Machine machine;
+    private final ResourceLocation texture;
 
     private static final int ARROW_X = 76, ARROW_Y = 26, ARROW_W = 24, ARROW_H = 16;
     private static final int ARROW_U = 176, ARROW_V = 0;
@@ -29,8 +32,10 @@ public final class HandMillScreen extends AbstractContainerScreen<HandMillMenu> 
     private static final int CRANK_X = 43, CRANK_Y = 47, CRANK_SIZE = 18;
     private static final int CRANK_U = 176, CRANK_V = 24;
 
-    public HandMillScreen(HandMillMenu menu, Inventory inventory, Component title) {
+    public ProcessingScreen(ProcessingMenu menu, Inventory inventory, Component title) {
         super(menu, inventory, title);
+        machine = menu.machine();
+        texture = JonaCraftIndustry.id("textures/gui/container/" + machine.name() + ".png");
         imageWidth = 176;
         imageHeight = 166;
         inventoryLabelY = imageHeight - 94;
@@ -41,16 +46,16 @@ public final class HandMillScreen extends AbstractContainerScreen<HandMillMenu> 
         renderTooltip(graphics, mouseX, mouseY);
         if (!menu.getCarried().isEmpty()) return;
         if (isHovering(CRANK_X, CRANK_Y, CRANK_SIZE, CRANK_SIZE, mouseX, mouseY)) {
-            tooltip(graphics, mouseX, mouseY, Component.translatable("gui.jonacraft_industry.hand_mill.crank"),
-                    Component.translatable("gui.jonacraft_industry.hand_mill.crank_hint"));
+            tooltip(graphics, mouseX, mouseY, Component.translatable(machine.key("gui", "crank")),
+                    Component.translatable(machine.key("gui", "crank_hint")));
         } else if (isHovering(GAUGE_X - 2, GAUGE_Y - 2, GAUGE_W + 4, GAUGE_H + 4, mouseX, mouseY)) {
             tooltip(graphics, mouseX, mouseY,
-                    Component.translatable("gui.jonacraft_industry.hand_mill.rotation", menu.rotation(), menu.maxRotation()),
+                    Component.translatable(machine.key("gui", "rotation"), menu.rotation(), menu.maxRotation()),
                     menu.power() > 0
-                            ? Component.translatable("gui.jonacraft_industry.hand_mill.power", menu.power(), menu.speed())
-                            : Component.translatable("gui.jonacraft_industry.hand_mill.rotation_hint"));
+                            ? Component.translatable(machine.key("gui", "power"), menu.power(), menu.speed())
+                            : Component.translatable(machine.key("gui", "rotation_hint")));
         } else if (isHovering(ARROW_X, ARROW_Y, ARROW_W, ARROW_H, mouseX, mouseY)) {
-            graphics.renderTooltip(font, Component.translatable("gui.jonacraft_industry.hand_mill.progress",
+            graphics.renderTooltip(font, Component.translatable(machine.key("gui", "progress"),
                     MillSlots.scaled(menu.progress(), menu.workRequired(), 100)), mouseX, mouseY);
         }
     }
@@ -61,17 +66,17 @@ public final class HandMillScreen extends AbstractContainerScreen<HandMillMenu> 
     }
 
     @Override protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
-        graphics.blit(TEXTURE, leftPos, topPos, 0, 0, imageWidth, imageHeight);
+        graphics.blit(texture, leftPos, topPos, 0, 0, imageWidth, imageHeight);
         int ground = MillSlots.scaled(menu.progress(), menu.workRequired(), ARROW_W);
         if (ground > 0) {
-            graphics.blit(TEXTURE, leftPos + ARROW_X, topPos + ARROW_Y, ARROW_U, ARROW_V, ground, ARROW_H);
+            graphics.blit(texture, leftPos + ARROW_X, topPos + ARROW_Y, ARROW_U, ARROW_V, ground, ARROW_H);
         }
         int turning = MillSlots.scaled(menu.rotation(), menu.maxRotation(), GAUGE_W);
         if (turning > 0) {
-            graphics.blit(TEXTURE, leftPos + GAUGE_X, topPos + GAUGE_Y, GAUGE_U, GAUGE_V, turning, GAUGE_H);
+            graphics.blit(texture, leftPos + GAUGE_X, topPos + GAUGE_Y, GAUGE_U, GAUGE_V, turning, GAUGE_H);
         }
         if (isHovering(CRANK_X, CRANK_Y, CRANK_SIZE, CRANK_SIZE, mouseX, mouseY)) {
-            graphics.blit(TEXTURE, leftPos + CRANK_X, topPos + CRANK_Y, CRANK_U, CRANK_V, CRANK_SIZE, CRANK_SIZE);
+            graphics.blit(texture, leftPos + CRANK_X, topPos + CRANK_Y, CRANK_U, CRANK_V, CRANK_SIZE, CRANK_SIZE);
         }
     }
 
@@ -80,7 +85,7 @@ public final class HandMillScreen extends AbstractContainerScreen<HandMillMenu> 
                 && isHovering(CRANK_X, CRANK_Y, CRANK_SIZE, CRANK_SIZE, mouseX, mouseY)
                 && minecraft != null && minecraft.gameMode != null) {
             // The server validates the open menu and performs the crank; nothing is predicted here.
-            minecraft.gameMode.handleInventoryButtonClick(menu.containerId, HandMillMenu.BUTTON_CRANK);
+            minecraft.gameMode.handleInventoryButtonClick(menu.containerId, ProcessingMenu.BUTTON_CRANK);
             minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0f));
             return true;
         }
