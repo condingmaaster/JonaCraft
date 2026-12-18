@@ -2,6 +2,7 @@ package io.github.codingjona.jonacraft.industry;
 
 import io.github.codingjona.jonacraft.industry.logic.SpinMotion;
 import io.github.codingjona.jonacraft.industry.logic.WaterWheelRule;
+import io.github.codingjona.jonacraft.industry.logic.WheelGeometry;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
@@ -18,9 +19,9 @@ import net.minecraft.world.level.material.FluidState;
 
 /**
  * Rotation source. About once a second (staggered by position, so wheels do not all work in the same tick)
- * it looks at the eight positions around it, works out its power with {@link WaterWheelRule} and renews its
- * leases along the axle through {@link RotationGrid}. Positions in chunks that are not loaded stop the
- * wheel rather than being loaded. Nothing needs saving: the power is recomputed, and is written to the tag
+ * it looks at the water around its body, works out its power with {@link WaterWheelRule} and renews its
+ * leases along the axle through {@link RotationGrid}. Positions in chunks that are not loaded are never
+ * loaded. Nothing needs saving: the power is recomputed, and is written to the tag
  * only for the client.
  */
 public final class WaterWheelBlockEntity extends BlockEntity {
@@ -45,24 +46,44 @@ public final class WaterWheelBlockEntity extends BlockEntity {
         level.sendBlockUpdated(pos, state, state, Block.UPDATE_CLIENTS);
     }
 
-    /** Looks at the eight positions around the wheel in its plane; never loads a chunk. */
+    /**
+     * Works out the power; never loads a chunk and looks at no more than twenty-eight positions.
+     *
+     * <p>With its body in place the wheel is driven by flowing water in the twelve positions straight out
+     * from the body (below, above and beside it). A hub without a body first tries to form it; where that
+     * is not possible it keeps the rule it had before bodies existed: flowing water in the eight positions
+     * around the hub drives it and anything solid there jams it.
+     */
     private int measure(Level level, BlockPos pos, BlockState state) {
         if (!state.hasProperty(WaterWheelBlock.AXIS)) return 0;
-        boolean alongX = state.getValue(WaterWheelBlock.AXIS) == Direction.Axis.X;
+        Direction.Axis axis = state.getValue(WaterWheelBlock.AXIS);
         BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
-        int flowing = 0;
-        for (int side = -1; side <= 1; side++) {
-            for (int up = -1; up <= 1; up++) {
-                if (side == 0 && up == 0) continue;
-                cursor.set(pos.getX() + (alongX ? 0 : side), pos.getY() + up, pos.getZ() + (alongX ? side : 0));
+        if (!WaterWheelBlock.bodyComplete(level, pos, axis) && !WaterWheelBlock.formBody(level, pos, axis, false)) {
+            int flowing = 0;
+            for (int[] at : WheelGeometry.spots()) {
+                WaterWheelBlock.spot(cursor, pos, axis, at[0], at[1]);
                 if (!level.isLoaded(cursor)) return 0;
-                if (level.getBlockState(cursor).blocksMotion()) return WaterWheelRule.power(flowing, true);
-                FluidState fluid = level.getFluidState(cursor);
-                if (fluid.is(FluidTags.WATER) && !fluid.isSource()) flowing++;
+                BlockState there = level.getBlockState(cursor);
+                if (WaterWheelBlock.isPart(there, axis, at[0], at[1])) continue;
+                if (there.blocksMotion()) return WaterWheelRule.power(flowing, true);
+                if (flows(there.getFluidState())) flowing++;
             }
+            return WaterWheelRule.power(flowing, false);
+        }
+        int flowing = 0;
+        for (int[] at : WheelGeometry.ring()) {
+            WaterWheelBlock.spot(cursor, pos, axis, at[0], at[1]);
+            if (level.isLoaded(cursor) && flows(level.getFluidState(cursor))) flowing++;
         }
         return WaterWheelRule.power(flowing, false);
     }
+
+    private static boolean flows(FluidState fluid) {
+        return fluid.is(FluidTags.WATER) && !fluid.isSource();
+    }
+
+    /** Degrees per tick the wheel turns at for its current power; the same value on server and client. */
+    public float degreesPerTick() { return SpinMotion.speedFor(power) * GEAR; }
 
     public int power() { return power; }
 

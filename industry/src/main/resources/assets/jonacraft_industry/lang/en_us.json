@@ -21,8 +21,8 @@
   "tooltip.jonacraft_industry.hand_mill.sides": "Hoppers: top and sides fill it, the bottom empties it",
   "gui.jonacraft_industry.hand_mill.power": "Shaft power: %s, grinding at %sx speed",
   "block.jonacraft_industry.water_wheel": "Water Wheel",
-  "tooltip.jonacraft_industry.water_wheel": "Flowing water at its rim turns it; shafts on the axle carry the rotation away",
-  "tooltip.jonacraft_industry.water_wheel.space": "Needs the eight blocks around it free of solid blocks",
+  "tooltip.jonacraft_industry.water_wheel": "Flowing water under, over or beside it turns it; shafts on the axle carry the rotation away",
+  "tooltip.jonacraft_industry.water_wheel.space": "Three blocks wide and high: needs the eight blocks around it free",
   "block.jonacraft_industry.saw_bench": "Saw Bench",
   "item.jonacraft_industry.sawdust": "Sawdust",
   "container.jonacraft_industry.saw_bench": "Saw Bench",
@@ -38,5 +38,7 @@
   "gui.jonacraft_industry.saw_bench.rotation_hint": "The saw only cuts while it turns",
   "gui.jonacraft_industry.saw_bench.crank": "Turn",
   "gui.jonacraft_industry.saw_bench.crank_hint": "Click to turn the blade",
-  "gui.jonacraft_industry.saw_bench.power": "Shaft power: %s, cutting at %sx speed"
+  "gui.jonacraft_industry.saw_bench.power": "Shaft power: %s, cutting at %sx speed",
+  "block.jonacraft_industry.water_wheel_part": "Water Wheel",
+  "message.jonacraft_industry.water_wheel.blocked": "The wheel needs the eight blocks around it free"
 }

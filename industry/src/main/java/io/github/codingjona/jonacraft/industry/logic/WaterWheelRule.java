@@ -3,13 +3,14 @@ package io.github.codingjona.jonacraft.industry.logic;
 /**
  * How much rotation a water wheel makes. Pure arithmetic, no Minecraft types.
  *
- * <p>The wheel looks at the eight positions around it in its own plane (above, below, both sides and the
- * four diagonals), where its rim and paddles are. Flowing water there pushes the paddles; still water
- * (source blocks) does not. Anything solid in one of the eight positions jams the wheel.
+ * <p>The wheel counts positions with flowing water: the twelve positions straight out from its body
+ * (see {@link WheelGeometry#ring()}), or, for a hub without a body, the eight positions around the hub.
+ * Flowing water there pushes the paddles; still water (source blocks) does not. A hub without a body is
+ * jammed by anything solid in one of its eight positions.
  */
 public final class WaterWheelRule {
-    /** Positions around the wheel that are checked. */
-    public static final int POSITIONS = 8;
+    /** Most positions that are ever counted: the ring around a wheel with a body. */
+    public static final int POSITIONS = 12;
     /** Power from the first position with flowing water: enough for one machine at normal speed. */
     public static final int BASE_POWER = RotationIntake.POWER_PER_ROTATION;
     /** Power added by each further position with flowing water. */

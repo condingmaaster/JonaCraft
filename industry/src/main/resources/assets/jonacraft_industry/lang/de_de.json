@@ -21,8 +21,8 @@
   "tooltip.jonacraft_industry.hand_mill.sides": "Trichter: oben und seitlich befüllen, unten entleeren",
   "gui.jonacraft_industry.hand_mill.power": "Wellenleistung: %s, mahlt mit %s-facher Geschwindigkeit",
   "block.jonacraft_industry.water_wheel": "Wasserrad",
-  "tooltip.jonacraft_industry.water_wheel": "Fließendes Wasser am Rand dreht es; Wellen an der Achse leiten die Drehung weiter",
-  "tooltip.jonacraft_industry.water_wheel.space": "Braucht die acht Blöcke um sich herum frei von festen Blöcken",
+  "tooltip.jonacraft_industry.water_wheel": "Fließendes Wasser unter, über oder neben ihm dreht es; Wellen an der Achse leiten die Drehung weiter",
+  "tooltip.jonacraft_industry.water_wheel.space": "Drei Blöcke breit und hoch: braucht die acht Blöcke um sich herum frei",
   "block.jonacraft_industry.saw_bench": "Sägebank",
   "item.jonacraft_industry.sawdust": "Sägemehl",
   "container.jonacraft_industry.saw_bench": "Sägebank",
@@ -38,5 +38,7 @@
   "gui.jonacraft_industry.saw_bench.rotation_hint": "Die Säge schneidet nur, solange sie sich dreht",
   "gui.jonacraft_industry.saw_bench.crank": "Drehen",
   "gui.jonacraft_industry.saw_bench.crank_hint": "Klicken, um das Sägeblatt zu drehen",
-  "gui.jonacraft_industry.saw_bench.power": "Wellenleistung: %s, sägt mit %s-facher Geschwindigkeit"
+  "gui.jonacraft_industry.saw_bench.power": "Wellenleistung: %s, sägt mit %s-facher Geschwindigkeit",
+  "block.jonacraft_industry.water_wheel_part": "Wasserrad",
+  "message.jonacraft_industry.water_wheel.blocked": "Das Rad braucht die acht Blöcke um sich herum frei"
 }

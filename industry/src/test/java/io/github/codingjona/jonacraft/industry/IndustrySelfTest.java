@@ -9,6 +9,7 @@ import io.github.codingjona.jonacraft.industry.logic.RotationIntake;
 import io.github.codingjona.jonacraft.industry.logic.RotationNetwork;
 import io.github.codingjona.jonacraft.industry.logic.SpinMotion;
 import io.github.codingjona.jonacraft.industry.logic.WaterWheelRule;
+import io.github.codingjona.jonacraft.industry.logic.WheelGeometry;
 
 import java.io.DataInputStream;
 import java.io.IOException;
@@ -64,6 +65,8 @@ public final class IndustrySelfTest {
         splitModels();
         rotorModels();
         waterWheelRule();
+        wheelGeometry();
+        wheelPartResources();
         machines();
         sawing();
         stackLimits();
@@ -763,6 +766,192 @@ public final class IndustrySelfTest {
         check(MillState.overflow(old, id -> false, limits).isEmpty());
         old.put("outputId", "Not An Id");
         equal(List.of(stack(sword, 2)), MillState.overflow(old, ANY, limits));
+    }
+
+    /** Body footprint, the ring that is watched for water, the slices of the disc and the drag on entities. */
+    private static void wheelGeometry() {
+        // Eight body positions around the hub, twelve ring positions straight out from them, no overlap.
+        int[][] spots = WheelGeometry.spots();
+        int[][] ring = WheelGeometry.ring();
+        equal(8, spots.length);
+        equal(12, ring.length);
+        equal(WaterWheelRule.POSITIONS, ring.length);
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (int[] at : spots) {
+            check(WheelGeometry.isSpot(at[0], at[1]));
+            check(seen.add(at[0] + "," + at[1]));
+        }
+        check(!WheelGeometry.isSpot(0, 0) && !WheelGeometry.isSpot(2, 0) && !WheelGeometry.isSpot(0, -2));
+        for (int[] at : ring) {
+            check(!WheelGeometry.isSpot(at[0], at[1]));
+            check(seen.add(at[0] + "," + at[1]));
+            // Exactly two out along one direction and within the wheel's width along the other: no corners.
+            check(Math.max(Math.abs(at[0]), Math.abs(at[1])) == 2 && Math.min(Math.abs(at[0]), Math.abs(at[1])) <= 1);
+        }
+        check(WheelGeometry.ring() != WheelGeometry.ring());
+        // A channel one below the body gives three flowing positions; so do a fall beside it and a flume above.
+        for (int[] line : new int[][]{{0, -2}, {0, 2}, {-2, 0}, {2, 0}}) {
+            int found = 0;
+            for (int[] at : ring) {
+                if ((line[0] != 0 && at[0] == line[0]) || (line[1] != 0 && at[1] == line[1])) found++;
+            }
+            equal(3, found);
+        }
+        equal(WaterWheelRule.BASE_POWER + 2 * WaterWheelRule.POWER_PER_SIDE, WaterWheelRule.power(3, false));
+
+        // Slices: inside their block, inside the drawn wheel (a little slack for the box corners), touching the
+        // hub's side of the block, mirror images of each other, and nothing for the hub or beyond.
+        equal(0, WheelGeometry.slice(0, 0).length);
+        equal(0, WheelGeometry.slice(2, 1).length);
+        for (int[] at : spots) {
+            int[][] boxes = WheelGeometry.slice(at[0], at[1]);
+            check(boxes.length >= 2 && boxes.length <= 6);
+            boolean reachesHub = false;
+            int farthest = 0;
+            for (int[] box : boxes) {
+                check(box[0] >= 0 && box[1] >= 0 && box[2] <= 16 && box[3] <= 16 && box[0] < box[2] && box[1] < box[3]);
+                for (int corner = 0; corner < 4; corner++) {
+                    double side = at[0] * 16 + box[corner % 2 == 0 ? 0 : 2] - 8;
+                    double up = at[1] * 16 + box[corner < 2 ? 1 : 3] - 8;
+                    check(Math.hypot(side, up) <= 23.5);
+                    farthest = Math.max(farthest, (int) Math.hypot(side, up));
+                }
+                int nearSide = at[0] < 0 ? box[2] : box[0];
+                int nearUp = at[1] < 0 ? box[3] : box[1];
+                if ((at[0] == 0 || nearSide == (at[0] < 0 ? 16 : 0)) && (at[1] == 0 || nearUp == (at[1] < 0 ? 16 : 0))) reachesHub = true;
+            }
+            check(reachesHub);
+            check(farthest >= 21);
+            int[][] mirroredSide = WheelGeometry.slice(-at[0], at[1]);
+            int[][] mirroredUp = WheelGeometry.slice(at[0], -at[1]);
+            equal(boxes.length, mirroredSide.length);
+            for (int i = 0; i < boxes.length; i++) {
+                if (at[0] != 0) {
+                    equal(16 - boxes[i][2], mirroredSide[i][0]);
+                    equal(16 - boxes[i][0], mirroredSide[i][2]);
+                }
+                if (at[1] != 0) {
+                    equal(16 - boxes[i][3], mirroredUp[i][1]);
+                    equal(16 - boxes[i][1], mirroredUp[i][3]);
+                }
+            }
+        }
+        // Above the hub the wheel stands 14 pixels high and is flat enough to stand on.
+        int top = 0;
+        for (int[] box : WheelGeometry.slice(0, 1)) top = Math.max(top, box[3]);
+        equal(14, top);
+
+        // Drag: tangential on all four sides, for both axle directions and both turning directions.
+        double[] v = new double[3];
+        double r = WheelGeometry.RADIUS;
+        for (boolean alongX : new boolean[]{false, true}) {
+            int sideAxis = alongX ? 2 : 0;
+            int axleAxis = alongX ? 0 : 2;
+            for (double degrees : new double[]{4.0, -4.0}) {
+                double sign = Math.signum(degrees);
+                double speed = Math.toRadians(4.0) * r * WheelGeometry.CARRY;
+                check(speed > 0.03 && speed <= WheelGeometry.MAX_CARRY_SPEED);
+                // Top: towards negative side for a positive turn. Bottom: the other way.
+                WheelGeometry.velocity(alongX, 0, r, 0, degrees, v);
+                equal((float) (-sign * speed), (float) v[sideAxis], 1.0e-6f);
+                equal(0.0f, (float) v[1], 1.0e-6f);
+                equal(0.0f, (float) v[axleAxis], 0.0f);
+                WheelGeometry.velocity(alongX, 0, -r, 0, degrees, v);
+                equal((float) (sign * speed), (float) v[sideAxis], 1.0e-6f);
+                equal(0.0f, (float) v[1], 1.0e-6f);
+                // Positive side: upwards for a positive turn. Negative side: downwards.
+                WheelGeometry.velocity(alongX, alongX ? 0 : r, 0, alongX ? r : 0, degrees, v);
+                equal((float) (sign * speed), (float) v[1], 1.0e-6f);
+                equal(0.0f, (float) v[sideAxis], 1.0e-6f);
+                WheelGeometry.velocity(alongX, alongX ? 0 : -r, 0, alongX ? -r : 0, degrees, v);
+                equal((float) (-sign * speed), (float) v[1], 1.0e-6f);
+                // The place along the axle does not matter; further out than the rim counts as the rim.
+                WheelGeometry.velocity(alongX, alongX ? 5 : 0, 3 * r, alongX ? 0 : -5, degrees, v);
+                equal((float) (-sign * speed), (float) v[sideAxis], 1.0e-6f);
+                // Nearer the axle it is slower, and always at right angles to the radius.
+                WheelGeometry.velocity(alongX, alongX ? 0 : 0.3, 0.4, alongX ? 0.3 : 0, degrees, v);
+                equal((float) (Math.toRadians(4.0) * 0.5 * WheelGeometry.CARRY), (float) Math.hypot(v[sideAxis], v[1]), 1.0e-6f);
+                equal(0.0f, (float) (v[sideAxis] * 0.3 + v[1] * 0.4), 1.0e-6f);
+            }
+            // Nothing at rest, on the axle, or for values that are not finite.
+            WheelGeometry.velocity(alongX, 0.5, 1.0, 0.5, 0.0, v);
+            check(v[0] == 0.0 && v[1] == 0.0 && v[2] == 0.0);
+            WheelGeometry.velocity(alongX, alongX ? 3 : 0, 0, alongX ? 0 : 3, 4.0, v);
+            check(v[0] == 0.0 && v[1] == 0.0 && v[2] == 0.0);
+            for (double bad : new double[]{Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY}) {
+                WheelGeometry.velocity(alongX, bad, bad, bad, 4.0, v);
+                check(v[0] == 0.0 && v[1] == 0.0 && v[2] == 0.0);
+                WheelGeometry.velocity(alongX, 0, 1, 0, bad, v);
+                check(v[0] == 0.0 && v[1] == 0.0 && v[2] == 0.0);
+                check(!WheelGeometry.carry(alongX, 0, 1, 0, 4.0, bad, 0, 0, v));
+                check(v[0] == 0.0 && v[1] == 0.0 && v[2] == 0.0);
+            }
+            // Capped, however fast the wheel is said to turn.
+            for (double degrees : new double[]{18.0, 90.0, 360.0, -360.0}) {
+                WheelGeometry.velocity(alongX, 0, r, 0, degrees, v);
+                check(Math.abs(Math.hypot(v[sideAxis], v[1]) - WheelGeometry.MAX_CARRY_SPEED) < 1.0e-9
+                        || Math.hypot(v[sideAxis], v[1]) < WheelGeometry.MAX_CARRY_SPEED);
+            }
+            // The fastest real wheel stays below the cap and well below walking speed (0.216 blocks per tick).
+            double fastest = Math.toRadians(SpinMotion.speedFor(WaterWheelRule.MAX_POWER) * 0.4) * r * WheelGeometry.CARRY;
+            check(fastest < WheelGeometry.MAX_CARRY_SPEED && fastest < 0.216 / 2);
+
+            // Carrying: pushes from rest, never by more than MAX_PUSH, stops once the thing moves along.
+            check(!WheelGeometry.carry(alongX, 0, r, 0, 0.0, 0, 0, 0, v));
+            check(v[0] == 0.0 && v[1] == 0.0 && v[2] == 0.0);
+            check(WheelGeometry.carry(alongX, 0, r, 0, 4.0, 0, 0, 0, v));
+            check(v[sideAxis] < 0 && Math.abs(v[sideAxis]) <= WheelGeometry.MAX_PUSH + 1.0e-12);
+            double target = Math.toRadians(4.0) * r * WheelGeometry.CARRY;
+            double[] moving = new double[3];
+            moving[sideAxis] = -target;
+            check(!WheelGeometry.carry(alongX, 0, r, 0, 4.0, moving[0], moving[1], moving[2], v));
+            moving[sideAxis] = -2 * target;
+            check(!WheelGeometry.carry(alongX, 0, r, 0, 4.0, moving[0], moving[1], moving[2], v));
+            // Something moving against the turn is slowed, by the bounded push only.
+            moving[sideAxis] = 1.0;
+            check(WheelGeometry.carry(alongX, 0, r, 0, 4.0, moving[0], moving[1], moving[2], v));
+            equal((float) -WheelGeometry.MAX_PUSH, (float) v[sideAxis], 1.0e-6f);
+            // On the rising side the push is upwards and weaker than gravity (0.08 per tick).
+            check(WheelGeometry.carry(alongX, alongX ? 0 : r, 0, alongX ? r : 0, 4.0, 0, -0.5, 0, v));
+            check(v[1] > 0 && v[1] <= WheelGeometry.MAX_PUSH + 1.0e-12 && WheelGeometry.MAX_PUSH < 0.08);
+            // Repeated pushes with ground friction settle at the drag speed instead of growing: no catapult.
+            double along = 0.0;
+            double moved = 0.0;
+            for (int tick = 0; tick < 200; tick++) {
+                moving[0] = moving[1] = moving[2] = 0.0;
+                moving[sideAxis] = along;
+                if (WheelGeometry.carry(alongX, 0, r, 0, 4.0, moving[0], moving[1], moving[2], v)) along += v[sideAxis];
+                check(Math.abs(along) <= target + 1.0e-9);
+                moved = along;
+                along *= 0.546;
+            }
+            equal((float) -target, (float) moved, 1.0e-4f);
+        }
+    }
+
+    /** The invisible body part: a blockstate for every state, wood particles, axe-mineable, and nothing else. */
+    private static void wheelPartResources() throws IOException {
+        String part = IndustryIds.WATER_WHEEL_PART;
+        check(!IndustryIds.BLOCKS.contains(part) && !IndustryIds.ITEMS.contains(part) && !IndustryIds.ROTOR_BLOCKS.contains(part));
+        Map<String, Object> variants = object(object(json(ASSETS + "blockstates/" + part + ".json")).get("variants"));
+        // One variant with an empty key covers every axis, side and up value.
+        equal(java.util.Set.of(""), variants.keySet());
+        String modelId = (String) object(variants.get("")).get("model");
+        equal(IndustryIds.id("block/" + IndustryIds.WATER_WHEEL), modelId);
+        Map<String, Object> model = object(json(modelPath(modelId)));
+        // The model draws nothing (the hub's renderer draws the wheel) but names the particle texture.
+        check(!model.containsKey("elements"));
+        check(object(model.get("textures")).containsKey("particle"));
+        check(!exists(ASSETS + "models/item/" + part + ".json"));
+        check(!exists(DATA + "loot_table/blocks/" + part + ".json"));
+        check(!exists(DATA + "recipe/" + part + ".json"));
+        check(list(object(json("data/minecraft/tags/block/mineable/axe.json")).get("values")).contains(IndustryIds.id(part)));
+        check(!list(object(json("data/minecraft/tags/block/mineable/pickaxe.json")).get("values")).contains(IndustryIds.id(part)));
+        for (String lang : new String[]{"en_us", "de_de"}) {
+            Map<String, Object> names = object(json(ASSETS + "lang/" + lang + ".json"));
+            equal(names.get("block." + IndustryIds.MOD_ID + "." + IndustryIds.WATER_WHEEL), names.get("block." + IndustryIds.MOD_ID + "." + part));
+            check(names.containsKey("message." + IndustryIds.MOD_ID + ".water_wheel.blocked"));
+        }
     }
 
     private static void waterWheelRule() {

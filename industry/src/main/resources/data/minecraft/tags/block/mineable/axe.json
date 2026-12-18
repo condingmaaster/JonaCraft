@@ -3,6 +3,7 @@
   "values": [
     "jonacraft_industry:shaft",
     "jonacraft_industry:water_wheel",
-    "jonacraft_industry:saw_bench"
+    "jonacraft_industry:saw_bench",
+    "jonacraft_industry:water_wheel_part"
   ]
 }

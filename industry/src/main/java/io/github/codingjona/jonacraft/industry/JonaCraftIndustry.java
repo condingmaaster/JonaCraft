@@ -20,6 +20,7 @@ import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.material.MapColor;
+import net.minecraft.world.level.material.PushReaction;
 
 import java.util.List;
 
@@ -83,6 +84,23 @@ public final class JonaCraftIndustry implements ModInitializer {
             .sound(SoundType.WOOD)
             .ignitedByLava()
             .noOcclusion());
+    /**
+     * Forced solid so that water treats the small shapes as an obstacle and never washes a part away;
+     * immovable for pistons; lets light through and is no place to spawn, suffocate or conduct redstone.
+     */
+    public static final Block WATER_WHEEL_PART = new WaterWheelPartBlock(BlockBehaviour.Properties.of()
+            .mapColor(MapColor.WOOD)
+            .strength(2.0f, 3.0f)
+            .sound(SoundType.WOOD)
+            .ignitedByLava()
+            .noOcclusion()
+            .noLootTable()
+            .forceSolidOn()
+            .pushReaction(PushReaction.BLOCK)
+            .isValidSpawn((state, level, pos, type) -> false)
+            .isRedstoneConductor((state, level, pos) -> false)
+            .isSuffocating((state, level, pos) -> false)
+            .isViewBlocking((state, level, pos) -> false));
     public static final Item WATER_WHEEL_ITEM = new BlockItem(WATER_WHEEL, new Item.Properties());
     public static final BlockEntityType<WaterWheelBlockEntity> WATER_WHEEL_ENTITY =
             BlockEntityType.Builder.of(WaterWheelBlockEntity::new, WATER_WHEEL).build(null);
@@ -118,6 +136,7 @@ public final class JonaCraftIndustry implements ModInitializer {
         Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.SHAFT), SHAFT_ITEM);
         Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id(IndustryIds.SHAFT), SHAFT_ENTITY);
         Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.WATER_WHEEL), WATER_WHEEL);
+        Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.WATER_WHEEL_PART), WATER_WHEEL_PART);
         Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.WATER_WHEEL), WATER_WHEEL_ITEM);
         Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id(IndustryIds.WATER_WHEEL), WATER_WHEEL_ENTITY);
 

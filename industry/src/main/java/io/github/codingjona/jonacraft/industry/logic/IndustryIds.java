@@ -9,6 +9,8 @@ public final class IndustryIds {
     public static final String IRON_CONCENTRATE = "iron_concentrate";
     public static final String SHAFT = "shaft";
     public static final String WATER_WHEEL = "water_wheel";
+    /** Invisible body part of the water wheel: a block without item, drops, recipe or block entity. */
+    public static final String WATER_WHEEL_PART = "water_wheel_part";
     public static final String SAW_BENCH = "saw_bench";
     public static final String SAWDUST = "sawdust";
     /** Recipe type and serializer id of sawing recipes. */
