@@ -72,6 +72,8 @@ public final class BirdLogic {
     public static final int MAX_CLING_HEIGHT = 8;
     /** A clinging bird that found no trunk rests only briefly in the canopy before it looks again. */
     public static final int FALLBACK_PERCH_TICKS = 100;
+    /** Prime larger than any home square's side, hence coprime with its area: the sweep visits every column. */
+    static final long SWEEP_STEP = 271;
     public static final int GROUND_MIN_TICKS = 240;
     public static final int GROUND_MAX_TICKS = 520;
     public static final int STROLL_MIN_TICKS = 30;
@@ -181,6 +183,18 @@ public final class BirdLogic {
         int highest = Math.min(MAX_CLING_HEIGHT, trunkLength - 1);
         if (highest <= MIN_CLING_HEIGHT) return MIN_CLING_HEIGHT;
         return MIN_CLING_HEIGHT + (int) Math.floorMod(mix(salt), (long) (highest - MIN_CLING_HEIGHT + 1));
+    }
+
+    /**
+     * Column of the home square examined as sample {@code i} of search round {@code round}, as an index into
+     * the {@code (2 * radius + 1)^2} columns (x = index % side, z = index / side). Successive samples walk one
+     * fixed scattered permutation of the square, so a clinging bird that keeps looking has examined every
+     * column exactly once after {@code area / samples} rounds instead of hoping for a random hit.
+     */
+    public static int sweepIndex(long seed, long round, int i, int samples, int radius) {
+        long side = 2L * Math.max(1, radius) + 1, area = side * side;
+        long position = Math.floorMod(round, area) * Math.max(1, samples) + i;
+        return (int) Math.floorMod(position * SWEEP_STEP + Math.floorMod(seed, area), area);
     }
 
     /**
