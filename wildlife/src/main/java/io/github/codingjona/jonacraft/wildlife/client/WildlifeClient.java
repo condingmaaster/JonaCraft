@@ -11,12 +11,15 @@ import net.minecraft.resources.ResourceLocation;
 /** Client entrypoint: model layers and renderers. Nothing outside this package touches client classes. */
 public final class WildlifeClient implements ClientModInitializer {
     public static final ModelLayerLocation SONGBIRD = layer("songbird");
+    public static final ModelLayerLocation DEER = layer("deer");
 
     @Override
     public void onInitializeClient() {
         EntityModelLayerRegistry.registerModelLayer(SONGBIRD, () -> BirdModel.createLayer(BirdModel.SONGBIRD));
         EntityRendererRegistry.register(WildlifeEntities.SONGBIRD, context -> new BirdRenderer(context, SONGBIRD,
                 0.75f, "songbird_robin", "songbird_tit", "songbird_sparrow"));
+        EntityModelLayerRegistry.registerModelLayer(DEER, DeerModel::createLayer);
+        EntityRendererRegistry.register(WildlifeEntities.DEER, DeerRenderer::new);
     }
 
     private static ModelLayerLocation layer(String name) {

@@ -34,6 +34,8 @@ public final class JonaCraftWildlife implements ModInitializer {
     private static final double INSPECT_RANGE = 32.0;
     private static final int NAME_SYNC_INTERVAL_TICKS = 20;
     private static final float BLOCK_BREAK_RANGE = 16f;
+    private static final float SPRINT_RANGE = 10f;
+    private static final int SPRINT_SAMPLE_TICKS = 10;
 
     // Server thread only. Goals of currently loaded creatures, used solely for the debug name tags.
     private static final Set<WildWolfGoal> LOADED = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -63,6 +65,15 @@ public final class JonaCraftWildlife implements ModInitializer {
         });
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             if (server.getTickCount() % NAME_SYNC_INTERVAL_TICKS == 0) syncNames();
+            // Second noise source: sprinting players, sampled twice a second (merged per place by the buffer).
+            if (server.getTickCount() % SPRINT_SAMPLE_TICKS == 0) {
+                for (net.minecraft.server.level.ServerPlayer player : server.getPlayerList().getPlayers()) {
+                    if (player.isSprinting() && !player.isSpectator() && player.isAlive()) {
+                        WildlifeRuntime.postNoise(player.serverLevel(), player.getX(), player.getY(), player.getZ(),
+                                SPRINT_RANGE, NoiseBuffer.Source.PLAYER_SPRINT, player.getUUID());
+                    }
+                }
+            }
         });
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
             LOADED.clear();
@@ -80,6 +91,7 @@ public final class JonaCraftWildlife implements ModInitializer {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> dispatcher.register(
                 Commands.literal(MOD_ID).requires(source -> source.hasPermission(2))
                         .then(Commands.literal("inspect").executes(context -> inspect(context.getSource())))
+                        .then(Commands.literal("scare").executes(context -> scare(context.getSource())))
                         .then(Commands.literal("debug").then(Commands.argument("enabled", BoolArgumentType.bool())
                                 .executes(context -> debug(context.getSource(),
                                         BoolArgumentType.getBool(context, "enabled")))))));
@@ -140,7 +152,7 @@ public final class JonaCraftWildlife implements ModInitializer {
             }
         }
         if (nearest == null) {
-            source.sendFailure(Component.literal("No wild wolf, bird or affected monster within "
+            source.sendFailure(Component.literal("No wild wolf, bird, deer or affected monster within "
                     + (int) INSPECT_RANGE + " blocks."));
             return 0;
         }
@@ -160,14 +172,33 @@ public final class JonaCraftWildlife implements ModInitializer {
             return goal != null && goal.wild();
         }
         if (entity instanceof Monster monster) return MonsterGoal.find(monster) != null;
-        return entity instanceof BirdEntity;
+        return entity instanceof BirdEntity || entity instanceof DeerEntity;
     }
 
     private static String[] lines(Entity entity) {
         if (entity instanceof Wolf wolf) return find(wolf).describe();
         if (entity instanceof Monster monster) return MonsterGoal.find(monster).describe();
         if (entity instanceof BirdEntity bird) return bird.describe();
+        if (entity instanceof DeerEntity deer && deer.goal() != null) return deer.goal().describe();
         return new String[0];
+    }
+
+    /** Test aid: the nearest deer within range perceives a full threat at the command position. */
+    private static int scare(CommandSourceStack source) {
+        Vec3 origin = source.getPosition();
+        AABB box = AABB.ofSize(origin, INSPECT_RANGE * 2, INSPECT_RANGE * 2, INSPECT_RANGE * 2);
+        DeerEntity nearest = null;
+        for (DeerEntity deer : source.getLevel().getEntitiesOfClass(DeerEntity.class, box, DeerEntity::isAlive)) {
+            if (nearest == null || deer.distanceToSqr(origin) < nearest.distanceToSqr(origin)) nearest = deer;
+        }
+        if (nearest == null) {
+            source.sendFailure(Component.literal("No deer within " + (int) INSPECT_RANGE + " blocks."));
+            return 0;
+        }
+        nearest.startle(origin, source.getLevel().getGameTime());
+        String id = nearest.getUUID().toString().substring(0, 8);
+        source.sendSuccess(() -> Component.literal("Startled deer " + id + "."), false);
+        return 1;
     }
 
     private static int debug(CommandSourceStack source, boolean enabled) {

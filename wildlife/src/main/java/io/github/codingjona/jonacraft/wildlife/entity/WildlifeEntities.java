@@ -18,6 +18,9 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.MobSpawnType;
 import net.minecraft.world.entity.SpawnPlacementType;
+import net.minecraft.world.entity.SpawnPlacementTypes;
+import net.minecraft.world.entity.animal.Animal;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.SpawnEggItem;
@@ -46,17 +49,40 @@ public final class WildlifeEntities {
      */
     public static final EntityType<BirdEntity> SONGBIRD = bird(BirdKind.SONGBIRD);
 
+    /** Most deer allowed around a new spawn position (live spawns only; herds arrive as groups of 2-4). */
+    public static final int DEER_LOCAL_CAP = 8;
+    public static final EntityType<DeerEntity> DEER = Registry.register(BuiltInRegistries.ENTITY_TYPE, id("deer"),
+            FabricEntityType.Builder.<DeerEntity>createMob(DeerEntity::new, MobCategory.CREATURE, mob -> mob
+                            .spawnRestriction(SpawnPlacementTypes.ON_GROUND, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                                    WildlifeEntities::deerSpawnAllowed)
+                            .defaultAttributes(DeerEntity::createAttributes))
+                    .sized(0.8f, 1.45f).eyeHeight(1.3f).clientTrackingRange(10).build());
+
     public static final Item SONGBIRD_EGG = egg("songbird", SONGBIRD, 0x7B5A3C, 0xD8622A);
+
+    public static final Item DEER_EGG = egg("deer", DEER, 0x9A6A3F, 0xE9DCC3);
 
     private WildlifeEntities() {}
 
     public static void register() {
         ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.SPAWN_EGGS).register(entries -> {
             entries.accept(SONGBIRD_EGG);
+            entries.accept(DEER_EGG);
         });
         // Keyed by biome id: without the terra mod the selectors match nothing and nothing else changes.
         BiomeModifications.addSpawn(BiomeSelectors.includeByKey(biome("maple_wood"), biome("old_growth_redwood"),
                 biome("alpine_meadow")), MobCategory.CREATURE, SONGBIRD, 6, 2, 3);
+        BiomeModifications.addSpawn(BiomeSelectors.includeByKey(biome("maple_wood"), biome("alpine_meadow")),
+                MobCategory.CREATURE, DEER, 6, 2, 4);
+    }
+
+    // Vanilla animal rule (grass below, enough light) plus a local cap for live spawns.
+    private static boolean deerSpawnAllowed(EntityType<DeerEntity> type, ServerLevelAccessor level,
+                                            MobSpawnType spawnType, BlockPos pos, net.minecraft.util.RandomSource random) {
+        if (!Animal.checkAnimalSpawnRules(type, level, spawnType, pos, random)) return false;
+        if (spawnType == MobSpawnType.CHUNK_GENERATION || !(level instanceof ServerLevel server)) return true;
+        return server.getEntitiesOfClass(DeerEntity.class, AABB.ofSize(Vec3.atCenterOf(pos), 64, 24, 64),
+                DeerEntity::isAlive).size() < DEER_LOCAL_CAP;
     }
 
     private static EntityType<BirdEntity> bird(BirdKind kind) {
