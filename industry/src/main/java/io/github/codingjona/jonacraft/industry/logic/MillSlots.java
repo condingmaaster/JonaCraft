@@ -48,7 +48,7 @@ public final class MillSlots {
     public static int capacity(MillState state, int slot, String id, boolean plain, MillRecipes recipes) {
         if (slot != INPUT || !plain || recipes.find(id).isEmpty()) return 0;
         if (state.inputCount() > 0 && !state.inputId().equals(id)) return 0;
-        return MillState.MAX_STACK - state.inputCount();
+        return recipes.maxStack(id) - state.inputCount();
     }
 
     /** Removes up to {@code amount} items from a slot and returns exactly what was removed. */
@@ -96,8 +96,13 @@ public final class MillSlots {
      * The input slot and unknown slots accept nothing this way. Returns the count accepted.
      */
     public static int giveBack(MillState state, int slot, String id, int count) {
+        return giveBack(state, slot, id, count, MillState.MAX_STACK);
+    }
+
+    /** As {@link #giveBack(MillState, int, String, int)}, up to the item's own stack size {@code limit}. */
+    public static int giveBack(MillState state, int slot, String id, int count, int limit) {
         if (slot != OUTPUT && slot != EXTRA) return 0;
-        return state.giveBack(slot == EXTRA, id, count);
+        return state.giveBack(slot == EXTRA, id, count, limit);
     }
 
     /** Slots a hopper or pipe may use on a face: everything but the bottom inserts, the bottom extracts. */

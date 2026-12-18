@@ -11,6 +11,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
@@ -35,7 +36,9 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -66,10 +69,14 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
     private static final String DRIVEN_KEY = "Driven";
     /** Shortest pause between two grinding sounds of one mill, in ticks. */
     private static final int GRIND_SOUND_INTERVAL = 30;
+    /** Items older data held beyond a legal stack, waiting to be dropped at the block. */
+    private static final String SPILL_KEY = "Spill";
+    private static final int MAX_SPILL = 6;
     private static final int[] INPUT_SLOTS = {MillSlots.INPUT};
     private static final int[] OUTPUT_SLOTS = {MillSlots.OUTPUT, MillSlots.EXTRA};
 
     private final Machine machine;
+    private final List<MillState.Stack> spill = new ArrayList<>();
     private MillState state = new MillState();
     /** Client-side prediction of the rotor; advanced by the renderer only, never on the server. */
     private final MillMotion motion = new MillMotion();
@@ -111,6 +118,11 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
 
     public static void serverTick(Level level, BlockPos pos, BlockState blockState, ProcessingBlockEntity mill) {
         // O(1) per tick; returns immediately while nothing is stored and nothing arrives.
+        if (!mill.spill.isEmpty()) {
+            for (MillState.Stack stack : mill.spill) mill.drop(stack);
+            mill.spill.clear();
+            mill.markDirty();
+        }
         boolean worked = mill.working;
         long gameTime = level.getGameTime();
         int delivered = mill.intake.draw(gameTime);
@@ -214,6 +226,8 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
         drop(state.takeOutput());
         drop(state.takeExtra(MillState.MAX_STACK));
         drop(state.takeInput());
+        for (MillState.Stack stack : spill) drop(stack);
+        spill.clear();
         markDirty();
     }
 
@@ -280,6 +294,17 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
         tag.put("Mill", mill);
         tag.putBoolean(WORKING_KEY, working);
         tag.putBoolean(DRIVEN_KEY, driven);
+        if (!spill.isEmpty()) {
+            // Saved before it could be dropped: keep it for the next load.
+            ListTag list = new ListTag();
+            for (MillState.Stack stack : spill) {
+                CompoundTag entry = new CompoundTag();
+                entry.putString("id", stack.id());
+                entry.putInt("count", stack.count());
+                list.add(entry);
+            }
+            tag.put(SPILL_KEY, list);
+        }
     }
 
     @Override protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
@@ -297,7 +322,19 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
         // Sanitizes ranges and drops ids that are malformed or no longer registered. Data of schema 1
         // (no by-product slot, no seed) loads unchanged; the missing seed is derived from the position.
         // Without a world the recipes are unknown: progress is then only bounded here and settled in setLevel.
-        state = MillState.load(data, level == null ? null : recipes(), id -> itemOf(id) != null);
+        // Counts are clamped to each item's own stack size; what older data held beyond that is set aside
+        // and dropped at the block on the next tick, never deleted.
+        state = MillState.load(data, level == null ? null : recipes(), id -> itemOf(id) != null, Machine::maxStack);
+        spill.clear();
+        spill.addAll(MillState.overflow(data, id -> itemOf(id) != null, Machine::maxStack));
+        if (tag.contains(SPILL_KEY, Tag.TAG_LIST)) {
+            ListTag saved = tag.getList(SPILL_KEY, Tag.TAG_COMPOUND);
+            for (int i = 0; i < saved.size() && spill.size() < MAX_SPILL; i++) {
+                String id = saved.getCompound(i).getString("id");
+                int count = Math.max(0, Math.min(MillState.MAX_STACK, saved.getCompound(i).getInt("count")));
+                if (count > 0 && MillState.isValidId(id) && itemOf(id) != null) spill.add(new MillState.Stack(id, count));
+            }
+        }
         if (state.seed() == 0) state.setSeed(seedFor(worldPosition));
         container.forget();
         boolean wasDriven = tag.getBoolean(DRIVEN_KEY);
@@ -327,6 +364,7 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
     @Override public ItemStack removeItem(int slot, int amount) { return container.removeItem(slot, amount); }
     @Override public ItemStack removeItemNoUpdate(int slot) { return container.removeItemNoUpdate(slot); }
     @Override public void setItem(int slot, ItemStack stack) { container.setItem(slot, stack); }
+    /** The container-wide bound; each item is further limited to its own stack size by the state. */
     @Override public int getMaxStackSize() { return MillState.MAX_STACK; }
     @Override public boolean stillValid(Player player) { return Container.stillValidBlockEntity(this, player); }
     @Override public boolean canPlaceItem(int slot, ItemStack stack) { return slot == MillSlots.INPUT && accepts(stack); }
@@ -379,7 +417,7 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
             if (slot != MillSlots.INPUT && plain && grows) {
                 // Something taken from a take-only slot comes back.
                 int returned = after.count() - before.count();
-                rejected = returned - MillSlots.giveBack(state, slot, after.id(), returned);
+                rejected = returned - MillSlots.giveBack(state, slot, after.id(), returned, Machine.maxStack(after.id()));
             } else {
                 MillSlots.Result result = MillSlots.replace(state, slot, before, after, plain, recipes());
                 rejected = result.rejected().count();
