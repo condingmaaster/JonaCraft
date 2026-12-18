@@ -31,7 +31,21 @@ public final class IndustryIds {
     public static final String FLOUR = "flour";
     /** Recipe type and serializer id of milling recipes. */
     public static final String MILLING = "milling";
-    public static final List<String> ITEMS = List.of(IRON_CONCENTRATE, COPPER_CONCENTRATE, GOLD_CONCENTRATE, FLOUR, SAWDUST);
+    /** Flour and water, baked into bread with a better wheat-to-bread ratio than vanilla. */
+    public static final String DOUGH = "dough";
+    public static final List<String> ITEMS = List.of(IRON_CONCENTRATE, COPPER_CONCENTRATE, GOLD_CONCENTRATE, FLOUR, SAWDUST, DOUGH);
+    /** Food recipes that use flour (file names under data/jonacraft_industry/recipe/). */
+    public static final List<String> FLOUR_RECIPES = List.of("bread_from_flour", "dough", "bread_from_smelting_dough",
+            "bread_from_smoking_dough", "bread_from_campfire_cooking_dough", "cake_from_flour", "cookie_from_flour",
+            "pumpkin_pie_from_flour");
+
+    /** Layered sawdust that piles up around a working saw bench: a block without item, recipe or block entity. */
+    public static final String SAWDUST_PILE = "sawdust_pile";
+
+    /** Sound event paths (as registered and as keys of assets/jonacraft_industry/sounds.json). */
+    public static final String SOUND_SAW = "block.saw_bench.saw";
+    public static final String SOUND_GRIND = "block.hand_mill.grind";
+    public static final List<String> SOUND_EVENTS = List.of(SOUND_SAW, SOUND_GRIND);
 
     public static String id(String path) { return MOD_ID + ":" + path; }
 

@@ -1,6 +1,7 @@
 package io.github.codingjona.jonacraft.industry;
 
 import io.github.codingjona.jonacraft.core.JonaCraftCore;
+import io.github.codingjona.jonacraft.industry.logic.DebrisRule;
 import io.github.codingjona.jonacraft.industry.logic.MillMotion;
 import io.github.codingjona.jonacraft.industry.logic.MillRecipes;
 import io.github.codingjona.jonacraft.industry.logic.MillSlots;
@@ -10,6 +11,9 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.particles.ItemParticleOption;
+import net.minecraft.core.particles.ParticleOptions;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -19,8 +23,8 @@ import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.Container;
 import net.minecraft.world.Containers;
 import net.minecraft.world.MenuProvider;
@@ -33,6 +37,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.SnowLayerBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 
@@ -88,6 +93,15 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
     /** Leases granted by rotation sources; not saved, sources renew them every second. */
     private final RotationIntake intake = new RotationIntake();
     private long lastGrindSound = Long.MIN_VALUE / 2;
+    /** Sawn logs since the last pile layer, and where the round-robin over the neighbours continues. Saved. */
+    private int dustCount;
+    private int dustCursor;
+    private static final String DUST_KEY = "Dust";
+    /** Client-side particle caches; built lazily, never on the server. */
+    private static ParticleOptions sawdustParticle;
+    private static ParticleOptions flourParticle;
+    private String particleInputId = "";
+    private ParticleOptions particleInput;
     private final MillContainer container = new MillContainer();
     private final ContainerData menuData = new ContainerData() {
         @Override public int get(int index) {
@@ -133,18 +147,96 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
         }
         MillRecipes recipes = mill.recipes();
         boolean changed = delivered > 0 && mill.state.addRotation(delivered) > 0;
+        int inputBefore = mill.state.inputCount();
         if (mill.state.advance(recipes, drivenNow ? MillState.speedFor(power) : 1)) {
+            // Nothing is inserted during advance: the drop in input counts the completed operations.
+            int completed = Math.max(0, inputBefore - mill.state.inputCount());
+            if (completed > 0 && mill.machine == JonaCraftIndustry.SAW_BENCH_MACHINE) mill.shedDust(completed);
             changed = true;
             // A quiet grind while work progresses, rate-limited and never right after a crank sound.
             if (worked && gameTime - mill.lastGrindSound >= GRIND_SOUND_INTERVAL) {
                 mill.lastGrindSound = gameTime;
+                // A slight random pitch so repeated strokes do not sound mechanical, as vanilla does for blocks.
                 level.playSound(null, pos, mill.machine.workSound(), SoundSource.BLOCKS, mill.machine.workVolume(),
-                        mill.machine.workPitch());
+                        mill.machine.workPitch() * (0.92f + 0.16f * level.random.nextFloat()));
             }
         }
         if (changed) mill.markDirty();
         mill.driven = drivenNow;
         mill.syncMotion(false);
+    }
+
+    /**
+     * Sawdust piles: every few sawn logs one layer on one of the eight horizontal neighbours (see
+     * {@link DebrisRule}). At most eight block reads and one block write; neighbours in unloaded chunks
+     * count as blocked, so no chunk is ever loaded for this.
+     */
+    private void shedDust(int completed) {
+        DebrisRule.Settings settings = IndustryConfig.debris();
+        if (!settings.accumulation() || level == null || level.isClientSide) return;
+        dustCount = Math.min(DebrisRule.MAX_LOGS_PER_LAYER, dustCount + completed);
+        if (dustCount < settings.logsPerLayer()) return;
+        dustCount = 0;
+        int[] neighbours = new int[DebrisRule.NEIGHBOURS];
+        BlockState pile = JonaCraftIndustry.SAWDUST_PILE.defaultBlockState();
+        for (int i = 0; i < DebrisRule.NEIGHBOURS; i++) {
+            BlockPos at = worldPosition.offset(DebrisRule.OFFSETS[i][0], 0, DebrisRule.OFFSETS[i][1]);
+            neighbours[i] = DebrisRule.BLOCKED;
+            if (!level.hasChunkAt(at)) continue;
+            BlockState there = level.getBlockState(at);
+            if (there.is(JonaCraftIndustry.SAWDUST_PILE)) neighbours[i] = there.getValue(SnowLayerBlock.LAYERS);
+            else if (there.isAir() && pile.canSurvive(level, at)) neighbours[i] = DebrisRule.FREE;
+        }
+        int chosen = DebrisRule.choose(neighbours, dustCursor, settings.maxLayers());
+        if (chosen < 0) return;
+        dustCursor = (chosen + 1) % DebrisRule.NEIGHBOURS;
+        BlockPos at = worldPosition.offset(DebrisRule.OFFSETS[chosen][0], 0, DebrisRule.OFFSETS[chosen][1]);
+        level.setBlock(at, pile.setValue(SnowLayerBlock.LAYERS, DebrisRule.grown(neighbours[chosen])), Block.UPDATE_ALL);
+    }
+
+    /**
+     * Client only: a few debris particles while the synced Working flag is set. Vanilla's particle setting
+     * applies inside {@code addParticle}; the particle option is cached and rebuilt only when the input changes.
+     */
+    public static void clientTick(Level level, BlockPos pos, BlockState blockState, ProcessingBlockEntity machine) {
+        if (!machine.working) return;
+        RandomSource random = level.random;
+        boolean saw = machine.machine == JonaCraftIndustry.SAW_BENCH_MACHINE;
+        if (random.nextInt(saw ? 3 : 4) != 0) return;
+        double x = pos.getX() + 0.5;
+        double z = pos.getZ() + 0.5;
+        if (saw) {
+            // Chips and dust thrown off the blade just above the table, falling over the edge of the bench.
+            if (sawdustParticle == null) sawdustParticle = new ItemParticleOption(ParticleTypes.ITEM, new ItemStack(JonaCraftIndustry.SAWDUST));
+            ParticleOptions particle = random.nextInt(3) == 0 ? machine.inputParticle() : sawdustParticle;
+            level.addParticle(particle == null ? sawdustParticle : particle,
+                    x + (random.nextDouble() - 0.5) * 0.3, pos.getY() + 0.68, z + (random.nextDouble() - 0.5) * 0.3,
+                    (random.nextDouble() - 0.5) * 0.12, 0.06 + random.nextDouble() * 0.05, (random.nextDouble() - 0.5) * 0.12);
+        } else {
+            // A small puff of whatever is being ground, out of the gap between the millstones.
+            ParticleOptions particle = machine.inputParticle();
+            if (particle == null) {
+                if (flourParticle == null) flourParticle = new ItemParticleOption(ParticleTypes.ITEM, new ItemStack(JonaCraftIndustry.FLOUR));
+                particle = flourParticle;
+            }
+            double angle = random.nextDouble() * Math.PI * 2.0;
+            double cos = Math.cos(angle);
+            double sin = Math.sin(angle);
+            level.addParticle(particle, x + cos * 0.4, pos.getY() + 0.5, z + sin * 0.4,
+                    cos * 0.04, 0.03 + random.nextDouble() * 0.03, sin * 0.04);
+        }
+    }
+
+    /** Particle of the current input item, cached per input id; null without input. */
+    private ParticleOptions inputParticle() {
+        String id = state.inputId();
+        if (id.isEmpty()) return null;
+        if (!id.equals(particleInputId)) {
+            Item item = itemOf(id);
+            particleInputId = id;
+            particleInput = item == null ? null : new ItemParticleOption(ParticleTypes.ITEM, new ItemStack(item));
+        }
+        return particleInput;
     }
 
     /** Sends the block entity to clients when the motion flags changed, or always when {@code force} is set. */
@@ -203,7 +295,7 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
         if (state.crank()) {
             markDirty();
             if (level != null) {
-                level.playSound(null, worldPosition, SoundEvents.GRINDSTONE_USE, SoundSource.BLOCKS, 0.4f, 0.8f);
+                level.playSound(null, worldPosition, machine.crankSound(), SoundSource.BLOCKS, 0.4f, machine.crankPitch());
                 lastGrindSound = level.getGameTime();
             }
             syncMotion(true);
@@ -293,6 +385,12 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
         }
         tag.put("Mill", mill);
         tag.putBoolean(WORKING_KEY, working);
+        if (dustCount > 0 || dustCursor > 0) {
+            CompoundTag dust = new CompoundTag();
+            dust.putInt("count", dustCount);
+            dust.putInt("cursor", dustCursor);
+            tag.put(DUST_KEY, dust);
+        }
         tag.putBoolean(DRIVEN_KEY, driven);
         // Diagnostic only (shown by /data get, like a shaft's Power): the shaft power arriving; never loaded.
         tag.putInt("Power", intake.lastRate());
@@ -338,6 +436,9 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
             }
         }
         if (state.seed() == 0) state.setSeed(seedFor(worldPosition));
+        CompoundTag dust = tag.getCompound(DUST_KEY); // empty for older data: both values start at zero
+        dustCount = DebrisRule.clamp(dust.getInt("count"), 0, DebrisRule.MAX_LOGS_PER_LAYER);
+        dustCursor = Math.floorMod(dust.getInt("cursor"), DebrisRule.NEIGHBOURS);
         container.forget();
         boolean wasDriven = tag.getBoolean(DRIVEN_KEY);
         // The flags are trusted only as far as they are possible; the server corrects them on its next tick.

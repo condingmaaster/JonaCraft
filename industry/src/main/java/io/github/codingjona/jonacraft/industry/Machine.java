@@ -5,6 +5,7 @@ import io.github.codingjona.jonacraft.industry.logic.MillRecipes;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
@@ -50,6 +51,12 @@ public final class Machine {
     public SoundEvent workSound() { return workSound; }
     public float workVolume() { return workVolume; }
     public float workPitch() { return workPitch; }
+    /**
+     * Played once per crank. The mill keeps the vanilla grindstone turn, which is a stone wheel being
+     * turned by hand and fits; the saw bench uses one of its own saw strokes instead of a stone sound.
+     */
+    public SoundEvent crankSound() { return workSound == JonaCraftIndustry.GRIND_SOUND ? SoundEvents.GRINDSTONE_USE : workSound; }
+    public float crankPitch() { return workSound == JonaCraftIndustry.GRIND_SOUND ? 0.8f : 1.1f; }
 
     /** Largest stack of an item by id; 64 for ids that are not registered (they never reach a slot). */
     public static int maxStack(String id) {

@@ -80,8 +80,8 @@ public abstract class ProcessingBlock extends BaseEntityBlock implements Rotatio
     }
 
     @Override public <T extends BlockEntity> BlockEntityTicker<T> getTicker(Level level, BlockState state, BlockEntityType<T> type) {
-        return level.isClientSide ? null
-                : createTickerHelper(type, machine().entityType(), ProcessingBlockEntity::serverTick);
+        return createTickerHelper(type, machine().entityType(),
+                level.isClientSide ? ProcessingBlockEntity::clientTick : ProcessingBlockEntity::serverTick);
     }
 
     @Override protected ItemInteractionResult useItemOn(ItemStack stack, BlockState state, Level level, BlockPos pos,

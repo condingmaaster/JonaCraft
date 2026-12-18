@@ -43,5 +43,9 @@
   "message.jonacraft_industry.water_wheel.blocked": "The wheel needs the eight blocks around it free",
   "block.jonacraft_industry.gearbox": "Gearbox",
   "tooltip.jonacraft_industry.gearbox": "Passes rotation around corners: shafts and machines connect on all six sides",
-  "tooltip.jonacraft_industry.gearbox.split": "The power is shared evenly among all machines it reaches"
+  "tooltip.jonacraft_industry.gearbox.split": "The power is shared evenly among all machines it reaches",
+  "subtitles.jonacraft_industry.block.saw_bench.saw": "Saw bench saws",
+  "subtitles.jonacraft_industry.block.hand_mill.grind": "Millstone grinds",
+  "item.jonacraft_industry.dough": "Dough",
+  "block.jonacraft_industry.sawdust_pile": "Sawdust Pile"
 }
