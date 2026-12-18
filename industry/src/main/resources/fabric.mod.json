@@ -12,6 +12,9 @@
   "entrypoints": {
     "main": [
       "io.github.codingjona.jonacraft.industry.JonaCraftIndustry"
+    ],
+    "client": [
+      "io.github.codingjona.jonacraft.industry.client.JonaCraftIndustryClient"
     ]
   },
   "depends": {

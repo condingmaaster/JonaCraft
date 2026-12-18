@@ -3,5 +3,13 @@
   "item.jonacraft_industry.iron_concentrate": "Iron Concentrate",
   "message.jonacraft_industry.hand_mill.status": "Mill: %s in, %s out, %s%% ground, rotation %s/%s",
   "message.jonacraft_industry.hand_mill.input_blocked": "The mill holds a different material or is full",
-  "message.jonacraft_industry.hand_mill.empty": "The mill is empty"
+  "container.jonacraft_industry.hand_mill": "Hand Mill",
+  "message.jonacraft_industry.hand_mill.open_hint": "sneak + right-click to open",
+  "tooltip.jonacraft_industry.hand_mill.crank": "Right-click with an empty hand to crank",
+  "tooltip.jonacraft_industry.hand_mill.open": "Sneak + right-click to open",
+  "gui.jonacraft_industry.hand_mill.progress": "Ground: %s%%",
+  "gui.jonacraft_industry.hand_mill.rotation": "Rotation: %s / %s",
+  "gui.jonacraft_industry.hand_mill.rotation_hint": "The mill only grinds while it turns",
+  "gui.jonacraft_industry.hand_mill.crank": "Crank",
+  "gui.jonacraft_industry.hand_mill.crank_hint": "Click to turn the mill"
 }
