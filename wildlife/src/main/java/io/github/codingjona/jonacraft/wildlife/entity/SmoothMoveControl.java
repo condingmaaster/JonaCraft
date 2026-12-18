@@ -22,6 +22,8 @@ public final class SmoothMoveControl extends MoveControl {
     private static final int TIER_INTERVAL = 20;
 
     private boolean smooth;
+    private boolean ownMove;
+    private Locomotion.Smoothing mode = Locomotion.Smoothing.OFF;
     private double sway;
     private double speedScale = 1.0;
     private double ramp;
@@ -45,6 +47,8 @@ public final class SmoothMoveControl extends MoveControl {
 
     public void setSmooth(boolean smooth) { this.smooth = smooth; }
     public boolean smooth() { return smooth; }
+    /** Set while one of our own goals (not a vanilla goal) is steering the mob. */
+    public void setOwnMove(boolean ownMove) { this.ownMove = ownMove; }
     /** Lateral sway amplitude in blocks applied to the steering target (0 = none). */
     public void setSway(double amplitude) { this.sway = Math.max(0.0, Math.min(0.6, amplitude)); }
     /** Extra factor on whatever speed the running goal asked for, e.g. a slower aimless wander. */
@@ -60,7 +64,9 @@ public final class SmoothMoveControl extends MoveControl {
             Player player = mob.level().getNearestPlayer(mob, Locomotion.NEAR_RANGE + 2 * Locomotion.TIER_HYSTERESIS);
             tier = Locomotion.tier(tier, player == null ? Double.NaN : mob.distanceTo(player));
         }
-        if (!smooth) {
+        boolean exempt = mob.isPassenger() || mob.isVehicle() || mob.isLeashed() || mob.isBaby() || mob.isNoAi();
+        mode = Locomotion.smoothing(smooth, mob.getTarget() != null, ownMove, exempt);
+        if (mode == Locomotion.Smoothing.OFF) {
             ramp = 0.0;
             steerValid = false;
             super.tick();
@@ -82,6 +88,12 @@ public final class SmoothMoveControl extends MoveControl {
         }
         double dx = wx - mob.getX(), dz = wz - mob.getZ();
         // Right on top of a node a limited turn would orbit it; there the vanilla snap is the smooth choice.
+        if (mode == Locomotion.Smoothing.COMBAT) {
+            // Our own move while fighting: never slower than asked, turns only lightly rounded.
+            mob.setYRot(Locomotion.turnToward(before, steerYaw, Locomotion.COMBAT_TURN_DEGREES));
+            ramp = modifier;
+            return;
+        }
         float maxTurn = dx * dx + dz * dz < 0.36 ? 90f : Locomotion.MAX_TURN_DEGREES;
         float yaw = Locomotion.turnToward(before, steerYaw, maxTurn);
         mob.setYRot(yaw);
@@ -136,8 +148,8 @@ public final class SmoothMoveControl extends MoveControl {
 
     /** One debug line for the inspect command. */
     public String describe() {
-        return String.format(Locale.ROOT, "movement: smooth=%s tier=%s speed=%.3f (asked %.2f x scale %.2f x arrival %.2f)"
-                        + " sway=%.2f moving=%s", smooth, tier, ramp, speedModifier, speedScale, arrival, sway,
+        return String.format(Locale.ROOT, "movement: smooth=%s mode=%s tier=%s speed=%.3f (asked %.2f x scale %.2f x arrival %.2f)"
+                        + " sway=%.2f moving=%s", smooth, mode, tier, ramp, speedModifier, speedScale, arrival, sway,
                 !mob.getNavigation().isDone());
     }
 }
