@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:random_selector",
+  "config": {
+    "default": "jonacraft_terra:redwood_checked",
+    "features": [
+      {
+        "chance": 0.3,
+        "feature": "jonacraft_terra:mega_redwood_checked"
+      }
+    ]
+  }
+}

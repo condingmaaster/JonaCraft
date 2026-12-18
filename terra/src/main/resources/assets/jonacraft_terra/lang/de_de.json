@@ -1,5 +1,6 @@
 {
   "biome.jonacraft_terra.maple_wood": "Ahornwald",
+  "biome.jonacraft_terra.old_growth_redwood": "Urwüchsiger Rotholzwald",
   "block.jonacraft_terra.maple_log": "Ahornstamm",
   "block.jonacraft_terra.maple_wood": "Ahornholz",
   "block.jonacraft_terra.stripped_maple_log": "Entrindeter Ahornstamm",
@@ -34,6 +35,8 @@
   "block.jonacraft_terra.redwood_leaves": "Rotholznadeln",
   "block.jonacraft_terra.redwood_sapling": "Rotholzsetzling",
   "generator.jonacraft_terra.maple_wood_preview": "JonaCraft: Ahornwald (Vorschau)",
+  "generator.jonacraft_terra.old_growth_redwood_preview": "JonaCraft: Urwüchsiger Rotholzwald (Vorschau)",
+  "generator.jonacraft_terra.terra_preview": "JonaCraft: Ahorn und Rotholz (Vorschau)",
   "tag.item.jonacraft_terra.maple_logs": "Ahornstämme",
   "tag.item.jonacraft_terra.redwood_logs": "Rotholzstämme"
 }

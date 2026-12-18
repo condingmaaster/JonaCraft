@@ -21,8 +21,11 @@ public final class WorldgenDataSelfTest {
     private static final String ASSETS = "assets/jonacraft_terra/";
     private static final String TREES = "jonacraft_terra:trees_maple_wood";
     private static final String LITTER = "jonacraft_terra:fallen_maple_leaves_patch";
-    private static final List<String> BIOMES = List.of("maple_wood");
-    private static final List<String> PRESETS = List.of("maple_wood_preview");
+    private static final String REDWOOD_BIOME_ID = "jonacraft_terra:old_growth_redwood";
+    private static final String REDWOOD_TREES = "jonacraft_terra:trees_old_growth_redwood";
+    private static final List<String> BIOMES = List.of("maple_wood", "old_growth_redwood");
+    private static final List<String> PRESETS = List.of("maple_wood_preview", "old_growth_redwood_preview",
+            "terra_preview");
     private static final List<String> MAPLE_FEATURES = List.of(TREES, LITTER);
     private static final List<String> MAPLE_TREES = List.of("maple_small_red", "maple_small_orange",
             "maple_small_golden", "maple_medium_red", "maple_medium_orange", "maple_medium_golden", "maple_large");
@@ -39,6 +42,10 @@ public final class WorldgenDataSelfTest {
         blockAssets();
         lootRecipesAndTags();
         mapleWorldgen();
+        redwoodBiome();
+        redwoodWorldgen();
+        worldgenReferences();
+        featureOrder();
         System.out.println("WorldgenDataSelfTest passed: " + checks
                 + " checks (JSON structure only, Minecraft not launched)");
     }
@@ -109,15 +116,25 @@ public final class WorldgenDataSelfTest {
     }
 
     private static void preset() throws IOException {
-        Map<String, Object> dimensions = object(object(load(DATA + "world_preset/maple_wood_preview.json"))
+        check(files(DATA + "world_preset/").equals(suffixed(PRESETS, ".json")), "preset files");
+        Map<String, Object> maple = overworldSource("maple_wood_preview");
+        check(maple.equals(Map.of("type", "minecraft:fixed", "biome", BIOME_ID)), "fixed maple biome source");
+        Map<String, Object> redwood = overworldSource("old_growth_redwood_preview");
+        check(redwood.equals(Map.of("type", "minecraft:fixed", "biome", REDWOOD_BIOME_ID)),
+                "fixed redwood biome source");
+        // Squares of 4 << (scale + 2) blocks; both biomes share one feature order, see featureOrder().
+        Map<String, Object> both = overworldSource("terra_preview");
+        check("minecraft:checkerboard".equals(both.get("type")) && both.size() == 3, "checkerboard biome source");
+        check(list(both.get("biomes")).equals(List.of(BIOME_ID, REDWOOD_BIOME_ID)), "checkerboard biomes");
+        check(number(both, "scale") >= 3 && number(both, "scale") <= 6, "checkerboard squares of 128-1024 blocks");
+    }
+
+    /** Checks the three dimensions of one of our presets and returns the overworld biome source. */
+    private static Map<String, Object> overworldSource(String preset) throws IOException {
+        Map<String, Object> dimensions = object(object(load(DATA + "world_preset/" + preset + ".json"))
                 .get("dimensions"));
         check(dimensions.size() == 3, "three dimensions");
         Map<String, Object> overworld = generator(dimensions, "minecraft:overworld", "minecraft:overworld");
-        Map<String, Object> source = object(overworld.get("biome_source"));
-        check("minecraft:fixed".equals(source.get("type")), "fixed biome source");
-        check(BIOME_ID.equals(source.get("biome")), "preset references the biome id");
-        check(source.size() == 2, "no stray biome source key");
-
         Map<String, Object> nether = object(generator(dimensions, "minecraft:the_nether", "minecraft:nether")
                 .get("biome_source"));
         check("minecraft:multi_noise".equals(nether.get("type"))
@@ -125,6 +142,7 @@ public final class WorldgenDataSelfTest {
         Map<String, Object> end = object(generator(dimensions, "minecraft:the_end", "minecraft:end")
                 .get("biome_source"));
         check("minecraft:the_end".equals(end.get("type")) && end.size() == 1, "vanilla end biome source");
+        return object(overworld.get("biome_source"));
     }
 
     private static Map<String, Object> generator(Map<String, Object> dimensions, String id, String settings) {
@@ -618,6 +636,218 @@ public final class WorldgenDataSelfTest {
                         || exists(DATA + "placed_feature/" + path + ".json"), "dangling id " + value + " in " + file);
             }
         }
+    }
+
+    // ---- redwood biome, trees and cross-file references
+
+    private static void redwoodBiome() throws IOException {
+        check(BiomeSelector.OLD_GROWTH_REDWOOD.equals(REDWOOD_BIOME_ID), "redwood selector constant");
+        check(BiomeSelector.verticalSlice().ids().contains(REDWOOD_BIOME_ID), "redwood id in selector rule table");
+        Map<String, Object> biome = object(load(DATA + "biome/old_growth_redwood.json"));
+        check(biome.keySet().equals(object(load(DATA + "biome/maple_wood.json")).keySet()) && biome.size() == 8,
+                "same top-level keys as the maple biome");
+        double temperature = number(biome, "temperature");
+        // Cool but above the 0.15 snow threshold at sea level, and wet.
+        check(temperature >= 0.25 && temperature <= 0.5, "cool temperature");
+        check(number(biome, "downfall") >= 0.8 && number(biome, "downfall") <= 1.0, "humid downfall");
+        check(Boolean.TRUE.equals(biome.get("has_precipitation")), "has_precipitation");
+        Map<String, Object> effects = object(biome.get("effects"));
+        for (String key : List.of("sky_color", "fog_color", "water_color", "water_fog_color",
+                "foliage_color", "grass_color")) {
+            double colour = number(effects, key);
+            check(colour == Math.rint(colour) && colour >= 0 && colour <= 0xFFFFFF, "colour " + key);
+        }
+        for (String key : List.of("foliage_color", "grass_color")) {
+            int colour = (int) number(effects, key);
+            check((colour >> 8 & 255) > (colour >> 16 & 255) + 30 && (colour >> 8 & 255) > (colour & 255) + 30,
+                    "green " + key);
+        }
+        check(effects.keySet().equals(Set.of("sky_color", "fog_color", "water_color", "water_fog_color",
+                "foliage_color", "grass_color", "mood_sound", "music")), "effect keys");
+        Map<String, Object> spawners = object(biome.get("spawners"));
+        check(spawners.size() == 8, "no unknown spawn category");
+        for (Object category : spawners.values()) {
+            for (Object entry : list(category)) {
+                Map<String, Object> spawner = object(entry);
+                vanillaId(spawner.get("type"));
+                check(number(spawner, "weight") >= 1 && number(spawner, "minCount") >= 1
+                        && number(spawner, "minCount") <= number(spawner, "maxCount"), "spawner numbers");
+            }
+        }
+        check(!list(spawners.get("creature")).isEmpty() && !list(spawners.get("monster")).isEmpty(),
+                "animals and monsters spawn");
+        Map<String, Object> carvers = object(biome.get("carvers"));
+        check(carvers.size() == 1, "only the air carver step exists in 1.21.1");
+        for (Object carver : list(carvers.get("air"))) vanillaId(carver);
+
+        List<Object> steps = list(biome.get("features"));
+        check(steps.size() == 11, "11 feature steps");
+        int features = 0;
+        for (int step = 0; step < steps.size(); step++) {
+            for (Object feature : list(steps.get(step))) {
+                if (REDWOOD_TREES.equals(feature)) check(step == 9, "trees in the vegetal decoration step");
+                else vanillaId(feature);
+                features++;
+            }
+        }
+        check(features >= 40, "default ores, springs and vegetation present");
+        // The vanilla old growth spruce taiga order with only the tree feature replaced.
+        check(list(steps.get(9)).equals(List.of("minecraft:glow_lichen", "minecraft:patch_large_fern", REDWOOD_TREES,
+                "minecraft:flower_default", "minecraft:patch_grass_taiga", "minecraft:patch_dead_bush",
+                "minecraft:brown_mushroom_old_growth", "minecraft:red_mushroom_old_growth",
+                "minecraft:brown_mushroom_normal", "minecraft:red_mushroom_normal", "minecraft:patch_sugar_cane",
+                "minecraft:patch_pumpkin", "minecraft:patch_berry_common")), "old growth taiga vegetation order");
+        check(list(steps.get(2)).equals(List.of("minecraft:amethyst_geode", "minecraft:forest_rock")),
+                "mossy boulders step");
+        check(list(steps.get(10)).equals(List.of("minecraft:freeze_top_layer")), "top layer step");
+    }
+
+    private static void redwoodWorldgen() throws IOException {
+        Map<String, Object> log = Map.of("Name", TerraIds.id(TerraIds.REDWOOD.log()), "Properties", Map.of("axis", "y"));
+        Map<String, Object> leaves = Map.of("Name", TerraIds.id(TerraIds.REDWOOD_LEAVES), "Properties",
+                Map.of("distance", "7", "persistent", "false", "waterlogged", "false"));
+        Map<String, Object> sapling = Map.of("Name", TerraIds.id(TerraIds.REDWOOD_SAPLING), "Properties",
+                Map.of("stage", "0"));
+        check(TerraIds.REDWOOD.sapling().equals(TerraIds.REDWOOD_SAPLING)
+                && TerraIds.REDWOOD.leaves().equals(List.of(TerraIds.REDWOOD_LEAVES)), "redwood family members");
+        // The sapling's grower keys (TerraIds) must be the configured feature file names.
+        for (String name : List.of(TerraIds.REDWOOD_TREE, TerraIds.REDWOOD_MEGA_TREE)) {
+            boolean mega = name.equals(TerraIds.REDWOOD_MEGA_TREE);
+            Map<String, Object> feature = object(load(DATA + "configured_feature/" + name + ".json"));
+            check("minecraft:tree".equals(feature.get("type")) && feature.size() == 2, "tree feature " + name);
+            Map<String, Object> config = object(feature.get("config"));
+            check(config.keySet().equals(Set.of("decorators", "dirt_provider", "foliage_placer", "foliage_provider",
+                    "force_dirt", "ignore_vines", "minimum_size", "trunk_placer", "trunk_provider")),
+                    "tree config keys of " + name);
+            check(object(config.get("trunk_provider")).equals(Map.of("type", "minecraft:simple_state_provider",
+                    "state", log)), "redwood trunk of " + name);
+            check(object(config.get("foliage_provider")).equals(Map.of("type", "minecraft:simple_state_provider",
+                    "state", leaves)), "decaying redwood foliage of " + name);
+            Map<String, Object> trunk = object(config.get("trunk_placer"));
+            Map<String, Object> placer = object(config.get("foliage_placer"));
+            // A 2x2 sapling square only grows a tree whose trunk placer builds a 2x2 trunk.
+            check((mega ? "minecraft:giant_trunk_placer" : "minecraft:straight_trunk_placer").equals(trunk.get("type"))
+                    && trunk.size() == 4, "trunk placer of " + name);
+            double base = number(trunk, "base_height");
+            double tallest = base + number(trunk, "height_rand_a") + number(trunk, "height_rand_b");
+            // Codec limits: base 0-32, both random parts 0-24. Far below the build limit even on a peak at y 256.
+            check(base <= 32 && number(trunk, "height_rand_a") <= 24 && number(trunk, "height_rand_b") <= 24
+                    && base >= (mega ? 20 : 12) && tallest <= (mega ? 40 : 24), "trunk height of " + name);
+            Map<String, Object> minimum = object(config.get("minimum_size"));
+            check("minecraft:two_layers_feature_size".equals(minimum.get("type")), "feature size of " + name);
+            if (mega) {
+                check("minecraft:mega_pine_foliage_placer".equals(placer.get("type")), "mega crown of " + name);
+                Map<String, Object> crown = object(placer.get("crown_height"));
+                check(number(crown, "min_inclusive") >= 8 && number(crown, "max_inclusive") <= 24
+                        && number(crown, "max_inclusive") < base, "crown shorter than the trunk of " + name);
+                Map<String, Object> ground = object(list(config.get("decorators")).get(0));
+                check("minecraft:alter_ground".equals(ground.get("type")) && "minecraft:podzol".equals(
+                        object(object(ground.get("provider")).get("state")).get("Name")), "podzol under " + name);
+            } else {
+                check("minecraft:spruce_foliage_placer".equals(placer.get("type")), "conical crown of " + name);
+                // Radius 3 around one trunk stays within the leaf decay distance of 6.
+                check(number(object(placer.get("radius")), "max_inclusive") <= 3, "narrow crown of " + name);
+                Map<String, Object> bare = object(placer.get("trunk_height"));
+                check(number(bare, "min_inclusive") >= 4 && number(bare, "max_inclusive") <= 24
+                        && number(bare, "max_inclusive") < base - 3, "bare lower trunk of " + name);
+                check(list(config.get("decorators")).isEmpty(), "no decorators on " + name);
+            }
+            Map<String, Object> placed = placedFeature(TerraIds.id(name + "_checked"));
+            check(TerraIds.id(name).equals(placed.get("feature")), "checked feature of " + name);
+            check(list(placed.get("placement")).equals(List.of(Map.of("type", "minecraft:block_predicate_filter",
+                    "predicate", Map.of("type", "minecraft:would_survive", "state", sapling)))),
+                    "would_survive on the redwood sapling: " + name);
+        }
+        check(selector("trees_old_growth_redwood").equals(Set.of(TerraIds.REDWOOD_TREE, TerraIds.REDWOOD_MEGA_TREE)),
+                "forest selector offers both redwoods");
+        check(placementTypes(placedFeature(REDWOOD_TREES)).equals(List.of("minecraft:count", "minecraft:in_square",
+                "minecraft:surface_water_depth_filter", "minecraft:heightmap", "minecraft:biome")),
+                "vanilla forest tree placement for redwoods");
+    }
+
+    /** Every own id in any worldgen file resolves to a block, a biome or a feature file; no unused feature files. */
+    private static void worldgenReferences() throws IOException {
+        check(files(DATA + "biome/").equals(suffixed(BIOMES, ".json")), "biome files");
+        Set<String> referenced = new TreeSet<>();
+        for (String folder : List.of("biome", "configured_feature", "placed_feature", "world_preset")) {
+            for (String file : files(DATA + folder + "/")) {
+                List<String> all = new ArrayList<>();
+                strings(load(DATA + folder + "/" + file), null, all);
+                for (String value : all) {
+                    if (!value.startsWith("jonacraft_terra:")) continue;
+                    String path = value.substring(value.indexOf(':') + 1);
+                    boolean block = TerraIds.BLOCKS.contains(path);
+                    boolean configured = exists(DATA + "configured_feature/" + path + ".json");
+                    boolean placed = exists(DATA + "placed_feature/" + path + ".json");
+                    check(block || configured || placed || BIOMES.contains(path),
+                            "dangling id " + value + " in " + folder + "/" + file);
+                    if (folder.equals("placed_feature") && configured) referenced.add("configured_feature/" + path);
+                    if (!folder.equals("placed_feature") && !folder.equals("world_preset") && placed) {
+                        referenced.add("placed_feature/" + path);
+                    }
+                }
+            }
+        }
+        // Sapling features are referenced from code only.
+        for (String name : List.of(TerraIds.SAPLING_TREE, TerraIds.SAPLING_SECONDARY_TREE, TerraIds.REDWOOD_TREE,
+                TerraIds.REDWOOD_MEGA_TREE)) {
+            check(exists(DATA + "configured_feature/" + name + ".json"), "sapling feature file " + name);
+            referenced.add("configured_feature/" + name);
+        }
+        for (String folder : List.of("configured_feature", "placed_feature")) {
+            for (String file : files(DATA + folder + "/")) {
+                String name = folder + "/" + file.substring(0, file.length() - ".json".length());
+                check(referenced.contains(name), "unused worldgen file " + name);
+            }
+        }
+    }
+
+    /**
+     * Biomes of one biome source must agree on a feature order: Minecraft (FeatureSorter) links every feature
+     * to the next one in each biome's flattened step lists and refuses to create the world if the union of
+     * those links has a cycle. Nodes are (step, feature), exactly as in the game.
+     */
+    private static void featureOrder() throws IOException {
+        List<List<String>> biomes = new ArrayList<>();
+        for (String biome : BIOMES) {
+            List<String> flat = new ArrayList<>();
+            List<Object> steps = list(object(load(DATA + "biome/" + biome + ".json")).get("features"));
+            for (int step = 0; step < steps.size(); step++) {
+                for (Object feature : list(steps.get(step))) flat.add(step + ":" + feature);
+            }
+            check(Set.copyOf(flat).size() == flat.size(), "no feature twice in one step of " + biome);
+            biomes.add(flat);
+        }
+        check(biomes.size() == 2, "both checkerboard biomes are ordered together");
+        check(hasCommonOrder(biomes), "maple_wood and old_growth_redwood admit one feature order");
+        check(!hasCommonOrder(List.of(List.of("9:a", "9:b", "9:c"), List.of("9:c", "9:a"))),
+                "order check detects a cycle");
+        check(hasCommonOrder(List.of(List.of("9:a", "9:b", "9:c"), List.of("9:a", "9:x", "9:c"))),
+                "order check accepts compatible lists");
+    }
+
+    /** Kahn's algorithm on the union of consecutive-feature links: true when no cycle exists. */
+    private static boolean hasCommonOrder(List<List<String>> lists) {
+        Map<String, Set<String>> next = new LinkedHashMap<>();
+        Map<String, Integer> incoming = new LinkedHashMap<>();
+        for (List<String> flat : lists) {
+            for (int i = 0; i < flat.size(); i++) {
+                next.computeIfAbsent(flat.get(i), key -> new TreeSet<>());
+                incoming.putIfAbsent(flat.get(i), 0);
+                if (i > 0 && next.get(flat.get(i - 1)).add(flat.get(i))) incoming.merge(flat.get(i), 1, Integer::sum);
+            }
+        }
+        List<String> ready = new ArrayList<>();
+        incoming.forEach((node, count) -> { if (count == 0) ready.add(node); });
+        int sorted = 0;
+        while (!ready.isEmpty()) {
+            String node = ready.remove(ready.size() - 1);
+            sorted++;
+            for (String follower : next.get(node)) {
+                if (incoming.merge(follower, -1, Integer::sum) == 0) ready.add(follower);
+            }
+        }
+        return sorted == next.size();
     }
 
     /** Checks a random selector of checked tree features and returns the tree names it can pick. */
