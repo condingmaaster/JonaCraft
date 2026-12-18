@@ -20,6 +20,16 @@
     "jonacraft_terra:redwood_door",
     "jonacraft_terra:redwood_trapdoor",
     "jonacraft_terra:redwood_pressure_plate",
-    "jonacraft_terra:redwood_button"
+    "jonacraft_terra:redwood_button",
+    "#jonacraft_terra:larch_logs",
+    "jonacraft_terra:larch_planks",
+    "jonacraft_terra:larch_stairs",
+    "jonacraft_terra:larch_slab",
+    "jonacraft_terra:larch_fence",
+    "jonacraft_terra:larch_fence_gate",
+    "jonacraft_terra:larch_door",
+    "jonacraft_terra:larch_trapdoor",
+    "jonacraft_terra:larch_pressure_plate",
+    "jonacraft_terra:larch_button"
   ]
 }

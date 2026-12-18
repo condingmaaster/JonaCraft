@@ -1,0 +1,13 @@
+{
+  "variants": {
+    "type=bottom": {
+      "model": "jonacraft_terra:block/larch_slab"
+    },
+    "type=double": {
+      "model": "jonacraft_terra:block/larch_planks"
+    },
+    "type=top": {
+      "model": "jonacraft_terra:block/larch_slab_top"
+    }
+  }
+}

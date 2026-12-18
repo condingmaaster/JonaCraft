@@ -24,13 +24,28 @@
             "slow_scale": 1.0,
             "states": [
               {
-                "Name": "jonacraft_terra:alpine_grass"
+                "Name": "jonacraft_terra:gentian"
+              },
+              {
+                "Name": "jonacraft_terra:alpine_aster"
+              },
+              {
+                "Name": "jonacraft_terra:edelweiss"
               },
               {
                 "Name": "jonacraft_terra:gentian"
               },
               {
+                "Name": "jonacraft_terra:alpine_aster"
+              },
+              {
                 "Name": "jonacraft_terra:mountain_heather"
+              },
+              {
+                "Name": "jonacraft_terra:alpine_grass"
+              },
+              {
+                "Name": "jonacraft_terra:gentian"
               },
               {
                 "Name": "jonacraft_terra:alpine_aster"
@@ -40,18 +55,6 @@
                 "Properties": {
                   "half": "lower"
                 }
-              },
-              {
-                "Name": "jonacraft_terra:edelweiss"
-              },
-              {
-                "Name": "jonacraft_terra:alpine_grass"
-              },
-              {
-                "Name": "jonacraft_terra:alpine_aster"
-              },
-              {
-                "Name": "jonacraft_terra:gentian"
               }
             ],
             "variety": [

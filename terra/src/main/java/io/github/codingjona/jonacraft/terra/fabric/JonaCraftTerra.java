@@ -63,11 +63,19 @@ public final class JonaCraftTerra implements ModInitializer {
             Optional.of(feature(TerraIds.REDWOOD_TREE)), Optional.empty(),
             Optional.empty(), Optional.empty());
 
+    /** Larch sapling growth: usually the slender larch, sometimes (25%) the tall one. */
+    public static final TreeGrower LARCH_GROWER = new TreeGrower(MOD_ID + "_larch", 0.25f,
+            Optional.empty(), Optional.empty(),
+            Optional.of(feature(TerraIds.LARCH_TREE)), Optional.of(feature(TerraIds.LARCH_TALL_TREE)),
+            Optional.empty(), Optional.empty());
+
     public static final WoodFamily MAPLE = new WoodFamily(TerraIds.MAPLE, MapColor.SAND, MapColor.COLOR_BROWN);
     public static final WoodFamily REDWOOD = new WoodFamily(TerraIds.REDWOOD, MapColor.TERRACOTTA_RED,
             MapColor.TERRACOTTA_BROWN);
     /** Every wood family; the order must be {@link TerraIds#WOODS}. */
-    public static final List<WoodFamily> WOODS = List.of(MAPLE, REDWOOD);
+    public static final WoodFamily LARCH = new WoodFamily(TerraIds.LARCH, MapColor.TERRACOTTA_ORANGE,
+            MapColor.TERRACOTTA_GRAY);
+    public static final List<WoodFamily> WOODS = List.of(MAPLE, REDWOOD, LARCH);
 
     public static final Block RED_MAPLE_LEAVES = leaves(MapColor.COLOR_RED);
     public static final Block ORANGE_MAPLE_LEAVES = leaves(MapColor.COLOR_ORANGE);
@@ -75,6 +83,8 @@ public final class JonaCraftTerra implements ModInitializer {
     public static final Block MAPLE_SAPLING = sapling(MAPLE_GROWER, MapColor.COLOR_ORANGE);
     public static final Block REDWOOD_LEAVES = leaves(MapColor.PLANT);
     public static final Block REDWOOD_SAPLING = sapling(REDWOOD_GROWER, MapColor.PLANT);
+    public static final Block LARCH_LEAVES = leaves(MapColor.COLOR_YELLOW);
+    public static final Block LARCH_SAPLING = sapling(LARCH_GROWER, MapColor.COLOR_YELLOW);
     public static final Block FALLEN_MAPLE_LEAVES = new FallenLeavesBlock(BlockBehaviour.Properties.of()
             .mapColor(MapColor.TERRACOTTA_ORANGE)
             .noCollission()
@@ -191,6 +201,9 @@ public final class JonaCraftTerra implements ModInitializer {
         blocks.putAll(REDWOOD.blocks());
         blocks.put(TerraIds.REDWOOD_LEAVES, REDWOOD_LEAVES);
         blocks.put(TerraIds.REDWOOD_SAPLING, REDWOOD_SAPLING);
+        blocks.putAll(LARCH.blocks());
+        blocks.put(TerraIds.LARCH_LEAVES, LARCH_LEAVES);
+        blocks.put(TerraIds.LARCH_SAPLING, LARCH_SAPLING);
         blocks.put(TerraIds.GENTIAN, GENTIAN);
         blocks.put(TerraIds.EDELWEISS, EDELWEISS);
         blocks.put(TerraIds.ALPINE_ASTER, ALPINE_ASTER);

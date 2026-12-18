@@ -46,6 +46,7 @@ public final class WorldgenDataSelfTest {
         mapleWorldgen();
         redwoodBiome();
         redwoodWorldgen();
+        larchWorldgen();
         plantAssetsAndData();
         alpineBiome();
         worldgenReferences();
@@ -269,7 +270,9 @@ public final class WorldgenDataSelfTest {
                 + TerraIds.PLANTS.size() + TerraIds.STONES.size()
                 && Set.copyOf(TerraIds.BLOCKS).size() == TerraIds.BLOCKS.size(), "distinct block ids");
         check(TerraIds.MAPLE.blocks().size() == 18, "eighteen maple blocks");
-        check(TerraIds.REDWOOD.blocks().size() == 15 && TerraIds.WOODS.size() == 2, "fifteen redwood blocks");
+        check(TerraIds.REDWOOD.blocks().size() == 15 && TerraIds.LARCH.blocks().size() == 15
+                && TerraIds.WOODS.equals(List.of(TerraIds.MAPLE, TerraIds.REDWOOD, TerraIds.LARCH)),
+                "fifteen redwood and fifteen larch blocks");
         check(TerraIds.BLOCKS.containsAll(List.of("maple_log", "stripped_maple_log", "maple_wood", "maple_planks",
                 "red_maple_leaves", "orange_maple_leaves", "golden_maple_leaves", "maple_sapling",
                 "fallen_maple_leaves")), "the nine original block ids are unchanged");
@@ -354,9 +357,10 @@ public final class WorldgenDataSelfTest {
         check(textures.equals(textureFiles), "every texture file is used and every reference exists: "
                 + textureFiles + " vs " + textures);
         // One texture per plant and stone, a second one for the upper half of a double plant.
-        check(textures.size() == 14 + 11 + 2 * TerraIds.WOODS.size() + TerraIds.PLANTS.size()
+        check(textures.size() == 14 + 11 + 11 + 2 * TerraIds.WOODS.size() + TerraIds.PLANTS.size()
                 + TerraIds.DOUBLE_PLANTS.size() + TerraIds.STONES.size(),
-                "14 maple and 11 redwood textures, two sign icons per family, plants and stones: " + textures.size());
+                "14 maple, 11 redwood and 11 larch textures, two sign icons per family, plants and stones: "
+                        + textures.size());
         for (String texture : textures) png(texture, 16, 16);
     }
 
@@ -846,8 +850,11 @@ public final class WorldgenDataSelfTest {
         List<Object> vegetation = list(steps.get(9));
         check(vegetation.containsAll(List.of("minecraft:glow_lichen", "jonacraft_terra:patch_tall_alpine_grass",
                 "jonacraft_terra:patch_alpine_grass", "jonacraft_terra:alpine_flowers",
-                "jonacraft_terra:patch_mountain_heather")) && vegetation.indexOf("minecraft:glow_lichen") == 0,
+                "jonacraft_terra:patch_mountain_heather", "jonacraft_terra:patch_edelweiss"))
+                && vegetation.indexOf("minecraft:glow_lichen") == 0,
                 "alpine vegetation");
+        // Larches take the slot of the vanilla meadow trees: last in the step, after the flowers.
+        check("jonacraft_terra:trees_alpine_larch".equals(vegetation.get(vegetation.size() - 1)), "larches last");
         check(vegetation.stream().noneMatch(id -> ((String) id).startsWith("minecraft:trees_")
                 || ((String) id).startsWith("minecraft:flower_")), "no vanilla trees or flowers");
         check(list(steps.get(10)).equals(List.of("minecraft:freeze_top_layer")), "top layer step");
@@ -859,7 +866,7 @@ public final class WorldgenDataSelfTest {
         check(Set.copyOf(states).equals(Set.copyOf(TerraIds.PLANTS.stream().map(TerraIds::id).toList())),
                 "flower feature offers every plant: " + states);
         for (String name : List.of("alpine_flowers", "patch_alpine_grass", "patch_tall_alpine_grass",
-                "patch_mountain_heather")) {
+                "patch_mountain_heather", "patch_edelweiss")) {
             Map<String, Object> patch = object(load(DATA + "configured_feature/" + name + ".json"));
             Map<String, Object> config = object(patch.get("config"));
             check(List.of("minecraft:flower", "minecraft:random_patch").contains(patch.get("type"))
@@ -1159,6 +1166,57 @@ public final class WorldgenDataSelfTest {
                 "vanilla forest tree placement for redwoods");
     }
 
+    /** Larch trees: slender spruce-shaped conifers in two sizes, scattered over the alpine meadow. */
+    private static void larchWorldgen() throws IOException {
+        Map<String, Object> log = Map.of("Name", TerraIds.id(TerraIds.LARCH.log()), "Properties", Map.of("axis", "y"));
+        Map<String, Object> leaves = Map.of("Name", TerraIds.id(TerraIds.LARCH_LEAVES), "Properties",
+                Map.of("distance", "7", "persistent", "false", "waterlogged", "false"));
+        Map<String, Object> sapling = Map.of("Name", TerraIds.id(TerraIds.LARCH_SAPLING), "Properties",
+                Map.of("stage", "0"));
+        check(TerraIds.LARCH.sapling().equals(TerraIds.LARCH_SAPLING)
+                && TerraIds.LARCH.leaves().equals(List.of(TerraIds.LARCH_LEAVES)), "larch family members");
+        double smallest = 0;
+        for (String name : List.of(TerraIds.LARCH_TREE, TerraIds.LARCH_TALL_TREE)) {
+            Map<String, Object> feature = object(load(DATA + "configured_feature/" + name + ".json"));
+            check("minecraft:tree".equals(feature.get("type")) && feature.size() == 2, "tree feature " + name);
+            Map<String, Object> config = object(feature.get("config"));
+            check(config.keySet().equals(Set.of("decorators", "dirt_provider", "foliage_placer", "foliage_provider",
+                    "force_dirt", "ignore_vines", "minimum_size", "trunk_placer", "trunk_provider")),
+                    "tree config keys of " + name);
+            check(object(config.get("trunk_provider")).equals(Map.of("type", "minecraft:simple_state_provider",
+                    "state", log)), "larch trunk of " + name);
+            check(object(config.get("foliage_provider")).equals(Map.of("type", "minecraft:simple_state_provider",
+                    "state", leaves)), "decaying larch foliage of " + name);
+            Map<String, Object> trunk = object(config.get("trunk_placer"));
+            check("minecraft:straight_trunk_placer".equals(trunk.get("type")) && trunk.size() == 4,
+                    "single straight trunk of " + name);
+            double base = number(trunk, "base_height");
+            double tallest = base + number(trunk, "height_rand_a") + number(trunk, "height_rand_b");
+            check(base > smallest && base >= 8 && tallest <= 20, "trunk height of " + name);
+            smallest = tallest;                                   // the tall larch starts above the small one
+            Map<String, Object> placer = object(config.get("foliage_placer"));
+            check("minecraft:spruce_foliage_placer".equals(placer.get("type")), "conical crown of " + name);
+            // Slender: whorls of at most two blocks, well inside the leaf decay distance of 6.
+            check(number(object(placer.get("radius")), "max_inclusive") <= 2, "narrow crown of " + name);
+            Map<String, Object> bare = object(placer.get("trunk_height"));
+            check(number(bare, "min_inclusive") >= 2 && number(bare, "max_inclusive") < base - 3,
+                    "bare lower trunk of " + name);
+            check(list(config.get("decorators")).isEmpty(), "no decorators on " + name);
+            Map<String, Object> placed = placedFeature(TerraIds.id(name + "_checked"));
+            check(TerraIds.id(name).equals(placed.get("feature")), "checked feature of " + name);
+            check(list(placed.get("placement")).equals(List.of(Map.of("type", "minecraft:block_predicate_filter",
+                    "predicate", Map.of("type", "minecraft:would_survive", "state", sapling)))),
+                    "would_survive on the larch sapling: " + name);
+        }
+        check(selector("trees_alpine_larch").equals(Set.of(TerraIds.LARCH_TREE, TerraIds.LARCH_TALL_TREE)),
+                "selector offers both larches");
+        Map<String, Object> trees = placedFeature("jonacraft_terra:trees_alpine_larch");
+        check(placementTypes(trees).equals(List.of("minecraft:rarity_filter", "minecraft:in_square",
+                "minecraft:surface_water_depth_filter", "minecraft:heightmap", "minecraft:biome")),
+                "scattered tree placement for larches");
+        check(number(object(list(trees.get("placement")).get(0)), "chance") >= 2, "the meadow stays open");
+    }
+
     /** Every own id in any worldgen file resolves to a block, a biome or a feature file; no unused feature files. */
     private static void worldgenReferences() throws IOException {
         check(files(DATA + "biome/").equals(suffixed(BIOMES, ".json")), "biome files");
@@ -1184,7 +1242,7 @@ public final class WorldgenDataSelfTest {
         }
         // Sapling features are referenced from code only.
         for (String name : List.of(TerraIds.SAPLING_TREE, TerraIds.SAPLING_SECONDARY_TREE, TerraIds.REDWOOD_TREE,
-                TerraIds.REDWOOD_MEGA_TREE)) {
+                TerraIds.REDWOOD_MEGA_TREE, TerraIds.LARCH_TREE, TerraIds.LARCH_TALL_TREE)) {
             check(exists(DATA + "configured_feature/" + name + ".json"), "sapling feature file " + name);
             referenced.add("configured_feature/" + name);
         }

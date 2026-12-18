@@ -87,7 +87,9 @@
       "jonacraft_terra:patch_tall_alpine_grass",
       "jonacraft_terra:patch_alpine_grass",
       "jonacraft_terra:alpine_flowers",
-      "jonacraft_terra:patch_mountain_heather"
+      "jonacraft_terra:patch_mountain_heather",
+      "jonacraft_terra:patch_edelweiss",
+      "jonacraft_terra:trees_alpine_larch"
     ],
     [
       "minecraft:freeze_top_layer"

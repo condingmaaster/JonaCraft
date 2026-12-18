@@ -93,7 +93,12 @@ public final class TerraIds {
     public static final Wood REDWOOD = new Wood("redwood", List.of(REDWOOD_LEAVES), REDWOOD_SAPLING, List.of());
 
     /** Every wood family, in registration order. */
-    public static final List<Wood> WOODS = List.of(MAPLE, REDWOOD);
+    public static final String LARCH_LEAVES = "larch_leaves";
+    public static final String LARCH_SAPLING = "larch_sapling";
+
+    public static final Wood LARCH = new Wood("larch", List.of(LARCH_LEAVES), LARCH_SAPLING, List.of());
+
+    public static final List<Wood> WOODS = List.of(MAPLE, REDWOOD, LARCH);
 
     /** Blocks with an axis property (pillar block states). */
     public static final List<String> PILLARS = WOODS.stream().flatMap(wood -> wood.pillars().stream()).toList();
@@ -144,6 +149,10 @@ public final class TerraIds {
     /** Configured features grown by the redwood sapling: one sapling, and a 2x2 square of saplings. */
     public static final String REDWOOD_TREE = "redwood";
     public static final String REDWOOD_MEGA_TREE = "mega_redwood";
+
+    /** Configured features grown by the larch sapling: the usual slender tree and the rarer tall one. */
+    public static final String LARCH_TREE = "larch";
+    public static final String LARCH_TALL_TREE = "tall_larch";
 
     /**
      * Built-in resource pack (folder {@code resourcepacks/<path>} of the mod) that redraws the vanilla sign
