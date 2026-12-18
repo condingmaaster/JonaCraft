@@ -5,7 +5,7 @@ plugins {
 }
 version = "0.1.0-dev.4"
 base.archivesName.set("jonacraft-dev-candidate")
-val jonaCraftModules = listOf(":core", ":terra", ":industry", ":wildlife", ":atmosphere", ":voicechat", ":visuals", ":furniture", ":building")
+val jonaCraftModules = listOf(":core", ":terra", ":industry", ":wildlife", ":atmosphere", ":voicechat", ":visuals", ":furniture", ":building", ":combat")
 dependencies {
     minecraft("com.mojang:minecraft:${property("minecraft_version")}")
     mappings(loom.officialMojangMappings())
