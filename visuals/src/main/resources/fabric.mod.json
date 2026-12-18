@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "jonacraft_visuals",
+  "version": "${version}",
+  "name": "JonaCraft Visuals",
+  "description": "Client-only view tweaks for JonaCraft. Development prototype: smaller first-person shield/totem and a lower, more transparent on-fire overlay.",
+  "authors": [
+    "JonaCraft contributors"
+  ],
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "io.github.codingjona.jonacraft.visuals.client.JonaCraftVisualsClient"
+    ]
+  },
+  "mixins": [
+    {
+      "config": "jonacraft_visuals.mixins.json",
+      "environment": "client"
+    }
+  ],
+  "depends": {
+    "fabricloader": ">=0.16.14",
+    "minecraft": "1.21.1",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}
