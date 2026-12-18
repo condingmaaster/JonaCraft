@@ -10,8 +10,12 @@ import net.fabricmc.fabric.api.registry.FlammableBlockRegistry;
 import net.fabricmc.fabric.api.registry.StrippableBlockRegistry;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.HangingSignItem;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.SignItem;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.ButtonBlock;
+import net.minecraft.world.level.block.CeilingHangingSignBlock;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.FenceBlock;
 import net.minecraft.world.level.block.FenceGateBlock;
@@ -20,7 +24,11 @@ import net.minecraft.world.level.block.RotatedPillarBlock;
 import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.StandingSignBlock;
 import net.minecraft.world.level.block.TrapDoorBlock;
+import net.minecraft.world.level.block.WallHangingSignBlock;
+import net.minecraft.world.level.block.WallSignBlock;
+import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockSetType;
@@ -32,14 +40,15 @@ import net.minecraft.world.level.material.PushReaction;
 /**
  * The thirteen wood blocks of one wood: log, wood, their stripped forms, planks, stairs, slab, fence, fence
  * gate, door, trapdoor, pressure plate and button. Properties follow the vanilla overworld wood sets; block
- * set type and wood type copy oak (sounds, opened by hand) under our own name. Signs and boats are not part
- * of a family.
+ * set type and wood type copy oak (sounds, opened by hand) under our own name. The four sign blocks are kept
+ * apart in {@link #signBlocks()} because they share two items; boats are not part of a family.
  */
 public final class WoodFamily {
     public final TerraIds.Wood ids;
     public final BlockSetType setType;
     public final WoodType woodType;
     private final Map<String, Block> blocks = new LinkedHashMap<>();
+    private final Map<String, Block> signs = new LinkedHashMap<>();
 
     /**
      * Creates the blocks; nothing is registered in the block registry yet.
@@ -73,9 +82,46 @@ public final class WoodFamily {
         // Like vanilla wooden buttons: stays pressed for 30 ticks, no map colour, does not catch fire from lava.
         blocks.put(ids.button(), new Button(setType, 30, BlockBehaviour.Properties.of().noCollission()
                 .strength(0.5f).pushReaction(PushReaction.DESTROY)));
-        if (!blocks.keySet().stream().toList().equals(ids.woodBlocks())) {
+        // Like the vanilla oak signs: walk-through, strength 1; the block classes take their sound from the
+        // wood type. Vanilla's dropsLike(standing sign) must not be used here: it reads the loot table key of
+        // the other block immediately, and for a block that is not registered yet that key is
+        // minecraft:blocks/air, cached in both blocks (seen on the test server: no drops). The wall blocks
+        // have their own loot tables instead.
+        signs.put(ids.sign(), new StandingSignBlock(woodType, signProperties(plankColour)));
+        signs.put(ids.wallSign(), new WallSignBlock(woodType, signProperties(plankColour)));
+        signs.put(ids.hangingSign(), new CeilingHangingSignBlock(woodType, signProperties(plankColour)));
+        signs.put(ids.wallHangingSign(), new WallHangingSignBlock(woodType, signProperties(plankColour)));
+        if (!blocks.keySet().stream().toList().equals(ids.woodBlocks())
+                || !signs.keySet().stream().toList().equals(ids.signBlocks())) {
             throw new IllegalStateException("Wood family " + ids.name() + " differs from its id list");
         }
+    }
+
+    /** Sign blocks by path, in {@link TerraIds.Wood#signBlocks()} order. */
+    public Map<String, Block> signBlocks() {
+        return Collections.unmodifiableMap(signs);
+    }
+
+    /**
+     * Lets the vanilla sign block entity types accept this family's sign blocks (Fabric injects
+     * {@code addSupportedBlock} into {@link BlockEntityType}; without it the block entity would be rejected
+     * as invalid for the block). Call after the blocks are registered.
+     */
+    public void registerSignBlockEntities() {
+        BlockEntityType.SIGN.addSupportedBlock(signs.get(ids.sign()));
+        BlockEntityType.SIGN.addSupportedBlock(signs.get(ids.wallSign()));
+        BlockEntityType.HANGING_SIGN.addSupportedBlock(signs.get(ids.hangingSign()));
+        BlockEntityType.HANGING_SIGN.addSupportedBlock(signs.get(ids.wallHangingSign()));
+    }
+
+    /** One sign item for the standing and wall block, one hanging sign item; both stack to 16 like vanilla. */
+    public Map<String, Item> createSignItems() {
+        Map<String, Item> items = new LinkedHashMap<>();
+        items.put(ids.sign(), new SignItem(new Item.Properties().stacksTo(16),
+                signs.get(ids.sign()), signs.get(ids.wallSign())));
+        items.put(ids.hangingSign(), new HangingSignItem(signs.get(ids.hangingSign()),
+                signs.get(ids.wallHangingSign()), new Item.Properties().stacksTo(16)));
+        return items;
     }
 
     /** Wood blocks by path, in {@link TerraIds.Wood#woodBlocks()} order. */
@@ -105,6 +151,16 @@ public final class WoodFamily {
                 .mapColor(colour)
                 .instrument(NoteBlockInstrument.BASS)
                 .sound(SoundType.WOOD)
+                .ignitedByLava();
+    }
+
+    private static BlockBehaviour.Properties signProperties(MapColor colour) {
+        return BlockBehaviour.Properties.of()
+                .mapColor(colour)
+                .forceSolidOn()
+                .instrument(NoteBlockInstrument.BASS)
+                .noCollission()
+                .strength(1.0f)
                 .ignitedByLava();
     }
 

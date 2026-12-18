@@ -20,6 +20,7 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.DoubleHighBlockItem;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.LeavesBlock;
@@ -99,6 +100,20 @@ public final class JonaCraftTerra implements ModInitializer {
             items.put(path, Registry.register(BuiltInRegistries.ITEM, id(path), item));
         });
 
+        // Signs: four blocks and two items per family, using the vanilla sign block entities.
+        for (WoodFamily wood : WOODS) {
+            wood.signBlocks().forEach((path, block) -> Registry.register(BuiltInRegistries.BLOCK, id(path), block));
+            wood.registerSignBlockEntities();
+            // A loot table key read before registration would be cached as minecraft:blocks/air.
+            wood.signBlocks().forEach((path, block) -> {
+                if (!block.getLootTable().location().equals(id("blocks/" + path))) {
+                    throw new IllegalStateException("Wrong loot table for " + path + ": " + block.getLootTable());
+                }
+            });
+            wood.createSignItems().forEach((path, item) ->
+                    items.put(path, Registry.register(BuiltInRegistries.ITEM, id(path), item)));
+        }
+
         // Same burn values as the vanilla equivalents (logs 5/5, planks 5/20, leaves 30/60). Furnace fuel
         // needs no code: vanilla derives it from the item tags (logs, planks, wooden_slabs, ...).
         WOODS.forEach(WoodFamily::registerBehaviour);
@@ -126,8 +141,13 @@ public final class JonaCraftTerra implements ModInitializer {
             }
         });
 
-        LOGGER.info("JonaCraft Terra loaded: {} blocks in {} wood families, data-driven biomes and preview presets",
-                BLOCKS.size(), WOODS.size());
+        // Behind the last vanilla overworld wood, in the vanilla order sign, hanging sign.
+        ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.FUNCTIONAL_BLOCKS).register(entries ->
+                entries.addAfter(Items.CHERRY_HANGING_SIGN,
+                        TerraIds.SIGN_ITEMS.stream().map(items::get).toArray(Item[]::new)));
+
+        LOGGER.info("JonaCraft Terra loaded: {} blocks and {} sign blocks in {} wood families, data-driven biomes"
+                + " and preview presets", BLOCKS.size(), TerraIds.SIGN_BLOCKS.size(), WOODS.size());
     }
 
     private static Map<String, Block> blocks() {
