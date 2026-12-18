@@ -197,3 +197,41 @@ To check in a client, because no client was run: all models, textures and animat
 Stack sizes: every slot of a processing machine is limited to the stack size of the item in it (16 for snowballs or ender pearls, 1 for unstackable items), not to a flat 64. The recipe table carries the limits (`MillRecipes.maxStack`, filled from the item registry), so the pure state enforces them: insertion stops at the input item's stack size, and work pauses while the next output batch or a possible by-product batch would exceed the result's stack size, resuming once a hopper or player has made room for a whole batch. A recipe whose single batch is larger than its result's stack size (for example 2 of an unstackable item) can never complete; it is skipped when the table is built, with the log line `Ignoring <family> recipe <id>: a batch of N <item> exceeds its stack size of M`. Data saved before this limit could hold up to 64 of a 16-stack item (the shipped snow block recipe made that possible): on load the slot is clamped and the excess is dropped as items at the block on the next tick (kept in the `Spill` tag if the world is saved first), so nothing is deleted. Covered by the self-test (16-stack and unstackable results, hopper-style extraction and return, loading of over-full data); not re-run on a server.
 
 By-product rolls, decision: the seed stays derived from the block position and the roll counter starts at 0 in a new block entity. Breaking a machine and placing it elsewhere (or at the same spot) therefore starts a sequence again. This is accepted as ordinary randomness and deliberately not "fixed": every roll still has exactly the recipe's chance, one roll still costs one input item and its work, and no item is created or lost by moving, so there is nothing to gain beyond what repeated rolling gives anyway. Carrying seed and counter in the dropped item would add item components and stacking rules for no gameplay value. What the seed is for is reproducibility: the same machine at the same position with the same history always yields the same by-products, which keeps tests and bug reports deterministic.
+
+## Machine sounds
+Style: soft and stylised like vanilla block sounds, explicitly not realistic recordings. All files are synthesized (noise, filters, envelopes; see `industry/SOUND_SOURCES.md`), mono OGG Vorbis 44.1 kHz. Events `jonacraft_industry:block.saw_bench.saw` (4 stroke variants, two ending in a small woody knock) and `jonacraft_industry:block.hand_mill.grind` (3 grinding variants with soft fades so repeats feel like a loop), with subtitles in en_us/de_de. Both play in the BLOCKS category at the existing rate limit (one sound per 30 ticks while work progresses), volume 0.55 (saw) / 0.5 (mill), pitch 0.92-1.08 random. The saw crank plays a saw stroke; the mill crank keeps the vanilla grindstone sound (a stone wheel turned by hand fits).
+
+Loudness (ffmpeg `ebur128`, integrated LUFS / sample peak dBFS), vanilla measured read-only for reference:
+
+| Sound | LUFS | Peak |
+|---|---|---|
+| vanilla dig/wood1, wood2 | -26.3, -28.2 | -1.9, -5.1 |
+| vanilla step/wood1 | -27.5 | -6.5 |
+| vanilla item/axe/strip1, strip2 | -27.7, -26.5 | -1.7, -4.5 |
+| vanilla block/grindstone 1, 2 | -20.0, -21.9 | -7.0, -9.1 |
+| vanilla dig/stone1 | -28.5 | -4.1 |
+| ours saw 1-4 (before trim, peak-normalized to -10 dBFS) | -21.7 to -21.9 | -10 |
+| ours saw 1-4 (shipped) | -24.2 to -24.4 | -11.9 to -12.6 |
+| ours grind 1-3 (before trim) | -25.0 to -27.7 | -10 |
+| ours grind 1-3 (shipped) | -25.3 to -25.8 | -8.1 to -10.4 |
+
+## Flour and dough
+One wheat mills into one flour. Flour is now a real baking ingredient; every vanilla recipe stays available.
+
+| Product | Vanilla | With flour |
+|---|---|---|
+| Bread | 3 wheat → 1 bread (3 wheat per bread) | 2 flour → 1 bread (2 wheat per bread), or 4 flour + water bucket → 3 dough (bucket returned), each dough baked (furnace 200 t, smoker 100 t, campfire 600 t) → 1 bread: **1.33 wheat per bread** |
+| Cake | 3 milk, 2 sugar, 1 egg, 3 wheat | 3 milk, 2 sugar, 1 egg, 2 flour (pattern `MMM / SES / _F_`) |
+| Cookies | 2 wheat + 1 cocoa → 8 | 2 flour + 1 cocoa → **12** |
+| Pumpkin pie | pumpkin, sugar, egg → 1 | pumpkin, sugar, egg, flour → **2** |
+
+Water: the water bucket is used because its crafting remainder is the empty bucket (verified in 1.21.1 `Items`: `craftRemainder(BUCKET)`); a water bottle cannot be matched by a plain 1.21.1 ingredient (it is a potion with a component) and would not return the bottle. Dough is not edible raw. Not done: an extra `flatbread` food.
+
+## Work debris
+Particles: while the synced `Working` flag is set the client block entity ticker (no server packets) spawns about one particle every 3 ticks at the saw blade (sawdust item particles, every third one a chip of the log being cut, tossed up and falling over the table edge) and about one every 4 ticks at the millstone gap (a small puff of the item being ground, flour when empty). `Level.addParticle` applies the vanilla particle setting; particle options are cached (rebuilt only when the input item changes), so nothing is allocated per frame.
+
+Sawdust piles: block `jonacraft_industry:sawdust_pile` (snow-layer shapes and support rule, layers 1-8, never melts, replaceable, not solid so flowing water washes it away, burns (60/100), pistons destroy it, shovel tag, no item). A working saw bench adds one layer per `debris.logs_per_layer` sawn logs (default 4) to one of its eight horizontal neighbours at the same height, round-robin, only where the spot is air and can carry the pile, or holds a pile below `debris.max_layers` (default 3, clamped 1-4: never higher than half a block, so the bench is never buried). Anything else (hoppers, shafts, any block, liquids, unsupported air, unloaded chunks) is skipped and never replaced; nothing spreads beyond the ring. Breaking a pile drops 1 sawdust per layer (any tool, shovel is fastest); the by-product slot is unchanged. Counter and cursor are saved in the block entity (`Dust` tag, sanitized; older data starts at zero). Cost: at most eight block reads and one write per placed layer. The mill only makes particles.
+
+Config `config/jonacraft_industry.properties` (written with defaults if missing; nonsense values fall back to defaults or are clamped, never crash): `debris.accumulation=true`, `debris.max_layers=3`, `debris.logs_per_layer=4`. Changes apply on the next start.
+
+Server evidence (flat world, saw bench at 5 -60 5 fed 64 oak logs by `data merge`, rotation refilled every second, hopper placed east, stone north-west, floor removed south, config `logs_per_layer=1`, `max_layers=3`): after 30 sawn logs the five valid neighbours each reported `[Server] pile N/NE/SE/SW/W layers=3` and growth stopped there (15 layers for 30 logs at one layer per log: the cap was reached and the other 15 logs added nothing); `E is still a hopper`, `NW is still stone`, `S (unsupported) is still air`; breaking the west pile dropped `{count: 3, id: "jonacraft_industry:sawdust"}`; a water source next to the north pile gave `N pile washed away by water` and sawdust item drops. With `debris.accumulation=false` 15 logs were sawn and no pile appeared. Particles and sounds need a client check.
