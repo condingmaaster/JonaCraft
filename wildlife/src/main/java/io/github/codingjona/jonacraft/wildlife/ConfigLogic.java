@@ -8,6 +8,7 @@ public final class ConfigLogic {
     public static final String ZOMBIE = "monsters.zombie";
     public static final String SKELETON = "monsters.skeleton";
     public static final String HEARING = "monsters.hearing";
+    public static final String ROAM = "monsters.roam";
 
     private ConfigLogic() {}
 
@@ -31,6 +32,9 @@ public final class ConfigLogic {
                 + "# Movement/positioning behaviour added to vanilla monsters. Damage, health and drops stay vanilla.\n"
                 + MONSTERS + "=true\n" + ZOMBIE + "=true\n" + SKELETON + "=true\n"
                 + "# Zombies and skeletons without a target walk to noises they hear (also through walls) and search there.\n"
-                + HEARING + "=true\n";
+                + HEARING + "=true\n"
+                + "# Zombies without a target roam in legs with pauses, look around and loosely keep together\n"
+                + "# (false: vanilla random stroll only).\n"
+                + ROAM + "=true\n";
     }
 }

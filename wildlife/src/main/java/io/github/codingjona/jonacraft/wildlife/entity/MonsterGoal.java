@@ -49,6 +49,7 @@ abstract class MonsterGoal extends Goal {
     private long hearPathAt;
     private int hearVersion = -1;
     private long noisesHeard;
+    private boolean hadTarget;
 
     MonsterGoal(Monster mob, SmoothMoveControl control) {
         this.mob = mob;
@@ -88,6 +89,10 @@ abstract class MonsterGoal extends Goal {
     @Override
     public void start() {
         if (control != null) control.setOwnMove(true);
+        // The vanilla bow goal strafes by writing a sideways input (xxa = +-0.5) that nothing resets when it is
+        // interrupted; it only decays by 2 % per tick. Left in place it is added to our forward walk, which made
+        // a retreating skeleton slide diagonally at more than twice its walking speed.
+        mob.setXxa(0f);
     }
 
     @Override
@@ -101,6 +106,17 @@ abstract class MonsterGoal extends Goal {
     private void consider() {
         long now = mob.level().getGameTime();
         int interval = control == null ? Locomotion.Tier.ACTIVE.decisionInterval() : control.tier().decisionInterval();
+        // A monster that is following a sound thinks at the fastest rate whatever its tier, and gaining or
+        // losing a target is noticed at once so the vanilla attack goal is never held up by our own move.
+        if (hearing.phase() != MonsterLogic.Hearing.Phase.IDLE) {
+            interval = Math.min(interval, Locomotion.Tier.ACTIVE.decisionInterval());
+            if (nextThink != Long.MIN_VALUE) nextThink = Math.min(nextThink, now + interval);
+        }
+        boolean hasTarget = mob.getTarget() != null;
+        if (hasTarget != hadTarget) {
+            hadTarget = hasTarget;
+            if (nextThink != Long.MIN_VALUE) nextThink = now;
+        }
         if (nextThink == Long.MIN_VALUE) nextThink = AdapterMath.firstDecisionTick(now, mob.getId(), interval);
         if (!AdapterMath.decisionDue(now, nextThink, interval)) return;
         nextThink = now + interval;
@@ -223,9 +239,7 @@ abstract class MonsterGoal extends Goal {
                     hearPathAt = now + SEARCH_PAUSE_TICKS;
                 }
                 if (hearWalking) return;
-                double yaw = Math.toRadians(MonsterLogic.lookAroundDegrees(AdapterMath.seed(mob.getUUID()), now));
-                mob.getLookControl().setLookAt(mob.getX() - Math.sin(yaw) * 4.0, mob.getEyeY(),
-                        mob.getZ() + Math.cos(yaw) * 4.0, 20f, 20f);
+                lookAround(now);
                 if (now < hearPathAt) return;
                 double[] point = h.searchPoint(AdapterMath.seed(mob.getUUID()));
                 if (!mob.level().isLoaded(BlockPos.containing(point[0], point[1], point[2]))) {
@@ -246,6 +260,15 @@ abstract class MonsterGoal extends Goal {
             default -> { }
         }
     }
+
+    /** Slow individual sweep of the head while standing. */
+    protected void lookAround(long now) {
+        double yaw = Math.toRadians(MonsterLogic.lookAroundDegrees(AdapterMath.seed(mob.getUUID()), now));
+        mob.getLookControl().setLookAt(mob.getX() - Math.sin(yaw) * 4.0, mob.getEyeY(),
+                mob.getZ() + Math.cos(yaw) * 4.0, 20f, 20f);
+    }
+
+    String modeName() { return mode(); }
 
     private void approachFailed(MonsterLogic.Hearing h, long now) {
         h.pathFailed();

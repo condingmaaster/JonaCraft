@@ -31,6 +31,9 @@ final class SkeletonGoal extends MonsterGoal {
     private static final int PAUSE_TICKS = 60;
     private static final int BLIND_TICKS = 40;
     private static final int SPOT_SAMPLES = 6;
+    private static final double RETREAT_SPEED = 1.0;
+    private static final int LOOK_BACK_PERIOD_TICKS = 30;
+    private static final int LOOK_BACK_TICKS = 6;
 
     private enum Mode { VANILLA, RETREAT, REPOSITION, INVESTIGATE, SEARCH }
 
@@ -137,9 +140,14 @@ final class SkeletonGoal extends MonsterGoal {
             return;
         }
         LivingEntity target = skeleton.getTarget();
-        if (target != null) skeleton.getLookControl().setLookAt(target, 30f, 30f);
+        // Retreating is a normal-speed turn-and-walk (vanilla skeletons walk at 1.0; faster looks like sliding)
+        // with a short glance back now and then; only the reposition move keeps its eyes on the target.
+        boolean glance = mode != Mode.RETREAT
+                || Math.floorMod(now + skeleton.getId(), (long) LOOK_BACK_PERIOD_TICKS) < LOOK_BACK_TICKS;
+        if (target != null && glance) skeleton.getLookControl().setLookAt(target, 30f, 30f);
         if (!pathStarted && destination != null) {
-            pathStarted = walkTo(destination, mode == Mode.RETREAT ? 1.2 : 1.0, mode == Mode.RETREAT, now);
+            pathStarted = walkTo(destination, RETREAT_SPEED, mode == Mode.RETREAT, now);
+            if (pathStarted) skeleton.setXxa(0f);
         }
     }
 

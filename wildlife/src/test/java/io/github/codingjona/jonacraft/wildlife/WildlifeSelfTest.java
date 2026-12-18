@@ -905,7 +905,7 @@ public final class WildlifeSelfTest {
         } catch (java.io.IOException e) {
             throw new AssertionError(e);
         }
-        check(written.size() == 4 && ConfigLogic.monster(written, ConfigLogic.ZOMBIE) && ConfigLogic.monster(written, ConfigLogic.SKELETON));
+        check(written.size() == 5 && ConfigLogic.monster(written, ConfigLogic.ROAM) && ConfigLogic.monster(written, ConfigLogic.ZOMBIE) && ConfigLogic.monster(written, ConfigLogic.SKELETON));
         // Hearing switch: on by default (also when the key is missing in an older file), off with the master switch.
         check(ConfigLogic.monster(written, ConfigLogic.HEARING) && ConfigLogic.monster(new java.util.Properties(), ConfigLogic.HEARING));
         written.setProperty(ConfigLogic.HEARING, "false");
@@ -1054,11 +1054,15 @@ public final class WildlifeSelfTest {
                 && MonsterLogic.heardLoudness(0f, 0, 0) == 0f && MonsterLogic.heardLoudness(12f, -1, 0) == 1f);
         // The server test case: range 12 behind a one-block wall, 7 blocks away, is clearly audible.
         check(MonsterLogic.audible(MonsterLogic.heardLoudness(12f, 7.0, 1)));
-        // Normal speech through the voice bridge (-30 dBFS: loudness 20/35, range 4 + 12 * 20/35 = 10.86 blocks):
-        // heard up to 9.2 blocks in the open and up to 8.4 blocks behind a one-block wall.
-        float speech = 4f + 12f * 20f / 35f;
-        check(MonsterLogic.audible(MonsterLogic.heardLoudness(speech, 9.2, 0)) && !MonsterLogic.audible(MonsterLogic.heardLoudness(speech, 9.3, 0)));
-        check(MonsterLogic.audible(MonsterLogic.heardLoudness(speech, 8.3, 1)) && !MonsterLogic.audible(MonsterLogic.heardLoudness(speech, 8.5, 1)));
+        // Normal speech through the voice bridge (-30 dBFS: loudness 20/35). With the bridge's old max_range 16 the
+        // range was 10.86 blocks: heard up to 9.2 blocks in the open, 8.4 behind a one-block wall. With the
+        // default 24 the range is 15.43 blocks: heard up to 13.1 blocks in the open, 12.2 behind a one-block wall.
+        float oldSpeech = 4f + 12f * 20f / 35f;
+        check(MonsterLogic.audible(MonsterLogic.heardLoudness(oldSpeech, 9.2, 0)) && !MonsterLogic.audible(MonsterLogic.heardLoudness(oldSpeech, 9.3, 0)));
+        check(MonsterLogic.audible(MonsterLogic.heardLoudness(oldSpeech, 8.3, 1)) && !MonsterLogic.audible(MonsterLogic.heardLoudness(oldSpeech, 8.5, 1)));
+        float speech = 4f + 20f * 20f / 35f;
+        check(MonsterLogic.audible(MonsterLogic.heardLoudness(speech, 13.1, 0)) && !MonsterLogic.audible(MonsterLogic.heardLoudness(speech, 13.2, 0)));
+        check(MonsterLogic.audible(MonsterLogic.heardLoudness(speech, 12.2, 1)) && !MonsterLogic.audible(MonsterLogic.heardLoudness(speech, 12.4, 1)));
         check(MonsterLogic.audible(MonsterLogic.HEARING_MIN_LOUDNESS) && !MonsterLogic.audible(MonsterLogic.HEARING_MIN_LOUDNESS - 0.01f));
         // The quietest voice (min_range 4) still reaches a monster 3 blocks away behind a one-block wall? No: 3 blocks of
         // range are left, so only up to 2.5 blocks. Documented, not hidden.
@@ -1084,6 +1088,36 @@ public final class WildlifeSelfTest {
             float yaw = MonsterLogic.lookAroundDegrees(-12345L, t);
             check(yaw >= 0f && yaw < 360f);
         }
+
+        // Roaming: headings swing but stay individual and bounded, pauses stay in their bounds, a blocked way
+        // turns a quarter, companions bend the direction, and far from home the way home wins.
+        for (int i = 0; i < 500; i++) {
+            long seed = random.nextLong();
+            int leg = random.nextInt(1000);
+            float heading = MonsterLogic.roamHeading(seed, leg, 0);
+            check(heading >= 0f && heading < 360f && heading == MonsterLogic.roamHeading(seed, leg, 0));
+            float base = Math.floorMod(seed, 360L);
+            check(Math.abs(Locomotion.angleDifference(base, heading)) <= 60.5f);
+            check(Math.abs(Math.abs(Locomotion.angleDifference(heading, MonsterLogic.roamHeading(seed, leg, 1))) - 90f) < 0.01f);
+            int pause = MonsterLogic.roamPause(seed, leg);
+            check(pause >= MonsterLogic.ROAM_PAUSE_MIN_TICKS && pause <= MonsterLogic.ROAM_PAUSE_MAX_TICKS);
+            double[] dir = MonsterLogic.roamDirection(heading, random.nextDouble() * 2 - 1, random.nextDouble() * 2 - 1,
+                    random.nextDouble() * 80 - 40, random.nextDouble() * 80 - 40);
+            check(Math.abs(Math.sqrt(dir[0] * dir[0] + dir[1] * dir[1]) - 1.0) < 1e-6);
+        }
+        java.util.Set<Integer> pauses = new java.util.HashSet<>();
+        for (int leg = 0; leg < 40; leg++) pauses.add(MonsterLogic.roamPause(99L, leg));
+        check(pauses.size() > 10);
+        double[] plain = MonsterLogic.roamDirection(0f, 0, 0, 0, 0);
+        check(Math.abs(plain[0] - 1.0) < 1e-9 && Math.abs(plain[1]) < 1e-9);
+        double[] pulled = MonsterLogic.roamDirection(0f, 0, 1, 0, 0);
+        check(pulled[1] > 0.7 && pulled[0] > 0.0);
+        double[] nan = MonsterLogic.roamDirection(0f, Double.NaN, 0, 0, 0);
+        check(nan[0] == plain[0] && nan[1] == plain[1]);
+        double[] homeward = MonsterLogic.roamDirection(0f, 0, 1, -(MonsterLogic.ROAM_HOME_RADIUS + 1), 0);
+        check(Math.abs(homeward[0] + 1.0) < 1e-9 && Math.abs(homeward[1]) < 1e-9);
+        double[] nearHome = MonsterLogic.roamDirection(0f, 0, 0, -(MonsterLogic.ROAM_HOME_RADIUS - 1), 0);
+        check(nearHome[0] > 0.99);
 
         // State machine: idle -> turn -> investigate -> search -> idle.
         MonsterLogic.Hearing h = new MonsterLogic.Hearing();

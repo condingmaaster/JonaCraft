@@ -2,6 +2,7 @@ package io.github.codingjona.jonacraft.wildlife.entity;
 
 import com.mojang.brigadier.arguments.BoolArgumentType;
 import com.mojang.brigadier.arguments.FloatArgumentType;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import io.github.codingjona.jonacraft.wildlife.MonsterLogic;
 import io.github.codingjona.jonacraft.wildlife.NoiseBuffer;
 import java.util.Collections;
@@ -44,6 +45,11 @@ public final class JonaCraftWildlife implements ModInitializer {
     private static final Set<WildWolfGoal> LOADED = Collections.newSetFromMap(new IdentityHashMap<>());
     private static final Set<MonsterGoal> MONSTERS = Collections.newSetFromMap(new IdentityHashMap<>());
     private static boolean debugNames;
+    private static final org.slf4j.Logger LOGGER = org.slf4j.LoggerFactory.getLogger(MOD_ID);
+    private static final int TRACE_STEP_TICKS = 2;
+    private static Monster traced;
+    private static long traceUntil;
+    private static Vec3 tracePos;
 
     @Override
     public void onInitialize() {
@@ -68,6 +74,7 @@ public final class JonaCraftWildlife implements ModInitializer {
         });
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             if (server.getTickCount() % NAME_SYNC_INTERVAL_TICKS == 0) syncNames();
+            if (traced != null && server.getTickCount() % TRACE_STEP_TICKS == 0) trace();
             // Second noise source: sprinting players, sampled twice a second (merged per place by the buffer).
             if (server.getTickCount() % SPRINT_SAMPLE_TICKS == 0) {
                 for (net.minecraft.server.level.ServerPlayer player : server.getPlayerList().getPlayers()) {
@@ -81,6 +88,7 @@ public final class JonaCraftWildlife implements ModInitializer {
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
             LOADED.clear();
             MONSTERS.clear();
+            traced = null;
             WildlifeRuntime.reset();
             debugNames = false;
         });
@@ -95,6 +103,10 @@ public final class JonaCraftWildlife implements ModInitializer {
                 Commands.literal(MOD_ID).requires(source -> source.hasPermission(2))
                         .then(Commands.literal("inspect").executes(context -> inspect(context.getSource())))
                         .then(Commands.literal("scare").executes(context -> scare(context.getSource())))
+                        .then(Commands.literal("trace").then(Commands.argument("ticks",
+                                        IntegerArgumentType.integer(2, 1200))
+                                .executes(context -> trace(context.getSource(),
+                                        IntegerArgumentType.getInteger(context, "ticks")))))
                         .then(Commands.literal("noises").executes(context -> noises(context.getSource())))
                         .then(Commands.literal("noise").then(Commands.argument("range",
                                         FloatArgumentType.floatArg(1f, NoiseBuffer.MAX_RANGE))
@@ -208,6 +220,49 @@ public final class JonaCraftWildlife implements ModInitializer {
         String id = nearest.getUUID().toString().substring(0, 8);
         source.sendSuccess(() -> Component.literal("Startled deer " + id + "."), false);
         return 1;
+    }
+
+    /** Diagnostics: logs position, real speed, movement heading and facing of the nearest affected monster. */
+    private static int trace(CommandSourceStack source, int ticks) {
+        Vec3 origin = source.getPosition();
+        AABB box = AABB.ofSize(origin, INSPECT_RANGE * 2, INSPECT_RANGE * 2, INSPECT_RANGE * 2);
+        Monster nearest = null;
+        for (Monster monster : source.getLevel().getEntitiesOfClass(Monster.class, box,
+                m -> m.isAlive() && MonsterGoal.find(m) != null)) {
+            if (nearest == null || monster.distanceToSqr(origin) < nearest.distanceToSqr(origin)) nearest = monster;
+        }
+        if (nearest == null) {
+            source.sendFailure(Component.literal("No affected monster within " + (int) INSPECT_RANGE + " blocks."));
+            return 0;
+        }
+        traced = nearest;
+        tracePos = nearest.position();
+        traceUntil = source.getLevel().getGameTime() + ticks;
+        String id = nearest.getType().toShortString() + " " + nearest.getUUID().toString().substring(0, 8);
+        source.sendSuccess(() -> Component.literal("Tracing " + id + " for " + ticks + " ticks (see the server log)."), false);
+        return 1;
+    }
+
+    private static void trace() {
+        Monster mob = traced;
+        long now = mob.level().getGameTime();
+        MonsterGoal goal = MonsterGoal.find(mob);
+        if (!mob.isAlive() || mob.isRemoved() || goal == null || now > traceUntil) {
+            traced = null;
+            return;
+        }
+        Vec3 pos = mob.position();
+        double dx = pos.x - tracePos.x, dz = pos.z - tracePos.z;
+        double speed = Math.sqrt(dx * dx + dz * dz) / TRACE_STEP_TICKS;
+        // Same convention as entity yaw: 0 = south (+z), 90 = west (-x).
+        String heading = speed < 0.005 ? "-" : String.format(java.util.Locale.ROOT, "%.0f",
+                net.minecraft.util.Mth.wrapDegrees(Math.toDegrees(Math.atan2(dz, dx)) - 90.0));
+        tracePos = pos;
+        LOGGER.info(String.format(java.util.Locale.ROOT, "trace %s t=%d mode=%s pos=%.2f,%.2f,%.2f speed=%.3f b/t"
+                        + " moveHeading=%s bodyYaw=%.0f headYaw=%.0f target=%s", mob.getType().toShortString(), now,
+                goal.modeName(), pos.x, pos.y, pos.z, speed, heading, net.minecraft.util.Mth.wrapDegrees(mob.yBodyRot),
+                net.minecraft.util.Mth.wrapDegrees(mob.getYHeadRot()),
+                mob.getTarget() == null ? "-" : mob.getTarget().getType().toShortString()));
     }
 
     /** Diagnostics: every unexpired noise within reach of the command position, newest first. */

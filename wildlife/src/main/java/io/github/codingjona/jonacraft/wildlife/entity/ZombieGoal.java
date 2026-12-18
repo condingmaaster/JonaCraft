@@ -1,11 +1,14 @@
 package io.github.codingjona.jonacraft.wildlife.entity;
 
 import io.github.codingjona.jonacraft.wildlife.AdapterMath;
+import io.github.codingjona.jonacraft.wildlife.HerdLogic;
+import io.github.codingjona.jonacraft.wildlife.Locomotion;
 import io.github.codingjona.jonacraft.wildlife.MonsterLogic;
 import java.util.List;
 import java.util.Locale;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.util.DefaultRandomPos;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.AABB;
@@ -17,7 +20,10 @@ import net.minecraft.world.phys.Vec3;
  * zombie INVESTIGATEs where it last saw its prey or a noise it hears (also through walls), SEARCHes around that
  * place for a while once it has arrived, and a burning zombie with nothing else to do SEEKs SHADE (vanilla
  * zombies have no flee-sun goal). Everything else is vanilla wandering, slowed a little and swaying through the
- * shared move control. Sound never sets an attack target.
+ * shared move control. Sound never sets an attack target. With nothing else to do the zombie ROAMs: it walks
+ * legs of about ten blocks along an individual heading, pauses and looks around in between, bends its way
+ * towards nearby zombies that are getting far (and away from ones too close), stays out of the sun by day and
+ * turns back when it is far from where it started.
  */
 final class ZombieGoal extends MonsterGoal {
     static final int PRIORITY = 1;
@@ -27,7 +33,9 @@ final class ZombieGoal extends MonsterGoal {
     private static final int REPATH_TICKS = 15;
     private static final int SHADE_SAMPLES = 10;
 
-    private enum Mode { VANILLA, APPROACH, INVESTIGATE, SEARCH, SEEK_SHADE }
+    private static final int ROAM_MAX_TRIES = 12;
+
+    private enum Mode { VANILLA, APPROACH, INVESTIGATE, SEARCH, SEEK_SHADE, ROAM }
 
     private final Zombie zombie;
     private Mode mode = Mode.VANILLA;
@@ -37,6 +45,15 @@ final class ZombieGoal extends MonsterGoal {
     private long nextPath;
     private float slot;
     private int pack = 1;
+    private Vec3 roamHome;
+    private Vec3 roamTarget;
+    private boolean roamWalking;
+    private long roamPauseUntil;
+    private int roamLeg;
+    private int roamTurns;
+    private int roamTries;
+    private int roamMates;
+    private long roamLegs;
 
     ZombieGoal(Zombie zombie, SmoothMoveControl control) {
         super(zombie, control);
@@ -80,6 +97,14 @@ final class ZombieGoal extends MonsterGoal {
             } else if (burningInSun()) {
                 if (mode != Mode.SEEK_SHADE) destination = shade(now);
                 mode = destination == null || starved() ? Mode.VANILLA : Mode.SEEK_SHADE;
+            } else if (WildlifeRuntime.roamEnabled() && !zombie.isOnFire() && !starved()) {
+                if (mode != Mode.ROAM) {
+                    roamWalking = false;
+                    roamPauseUntil = now + MonsterLogic.roamPause(AdapterMath.seed(zombie.getUUID()), roamLeg) / 2;
+                    if (roamHome == null) roamHome = zombie.position();
+                }
+                mode = Mode.ROAM;
+                tune(0.85, 0.2);
             } else {
                 mode = Mode.VANILLA;
             }
@@ -147,6 +172,7 @@ final class ZombieGoal extends MonsterGoal {
                 if (walkTo(goal, 1.0, false, now) || walkTo(target.position(), 1.0, false, now)) nextPath = now + REPATH_TICKS;
             }
             case INVESTIGATE, SEARCH -> actHearing(now, 1.0);
+            case ROAM -> roam(now);
             case SEEK_SHADE -> {
                 if (destination == null) return;
                 if (!burningInSun()) {
@@ -161,9 +187,64 @@ final class ZombieGoal extends MonsterGoal {
         }
     }
 
+    private void roam(long now) {
+        if (roamWalking) {
+            if (!zombie.getNavigation().isDone()) return;
+            roamWalking = false;
+            roamLeg++;
+            roamLegs++;
+            roamPauseUntil = now + MonsterLogic.roamPause(AdapterMath.seed(zombie.getUUID()), roamLeg);
+        }
+        lookAround(now);
+        if (now < roamPauseUntil) return;
+        if (roamTarget == null) roamTarget = roamGoal();
+        if (roamTarget != null && walkTo(roamTarget, 1.0, false, now)) {
+            roamWalking = true;
+            roamTarget = null;
+            roamTries = 0;
+            return;
+        }
+        // No spot, no path, or simply not this zombie's path slot (the budget staggers requests over four
+        // ticks, so the retry must come on the following ticks): after a dozen tries turn a quarter and wait.
+        if (++roamTries >= ROAM_MAX_TRIES) {
+            roamTries = 0;
+            roamTurns++;
+            roamTarget = null;
+            roamPauseUntil = now + MonsterLogic.ROAM_PAUSE_MIN_TICKS;
+        }
+    }
+
+    // One walkable spot about a leg away along the heading, bent by the nearby zombies; never out into the sun.
+    private Vec3 roamGoal() {
+        List<Zombie> mates = zombie.level().getEntitiesOfClass(Zombie.class, AABB.ofSize(zombie.position(),
+                        MonsterLogic.ROAM_NEIGHBOUR_RANGE * 2, 6.0, MonsterLogic.ROAM_NEIGHBOUR_RANGE * 2),
+                other -> other != zombie && other.isAlive() && other.getTarget() == null);
+        int n = Math.min(mates.size(), HerdLogic.MAX_NEIGHBOURS);
+        roamMates = n;
+        double[] xs = new double[n], zs = new double[n];
+        for (int i = 0; i < n; i++) {
+            xs[i] = mates.get(i).getX();
+            zs[i] = mates.get(i).getZ();
+        }
+        double[] group = Locomotion.groupVector(zombie.getX(), zombie.getZ(), xs, zs, n,
+                MonsterLogic.ROAM_COHESION_RADIUS, MonsterLogic.ROAM_SEPARATION_RADIUS);
+        float heading = MonsterLogic.roamHeading(AdapterMath.seed(zombie.getUUID()), roamLeg, roamTurns);
+        Vec3 home = roamHome == null ? zombie.position() : roamHome;
+        double[] dir = MonsterLogic.roamDirection(heading, group[0], group[1], home.x - zombie.getX(), home.z - zombie.getZ());
+        Vec3 toward = zombie.position().add(dir[0] * MonsterLogic.ROAM_LEG, 0, dir[1] * MonsterLogic.ROAM_LEG);
+        Vec3 spot = DefaultRandomPos.getPosTowards(zombie, 10, 4, toward, Math.PI / 3);
+        // Nothing walkable that way (a wall, a cliff): any spot the vanilla stroll would accept is better than standing.
+        if (spot == null) spot = DefaultRandomPos.getPos(zombie, 10, 4);
+        if (spot == null) return null;
+        if (zombie.level().isDay() && zombie.level().canSeeSky(BlockPos.containing(spot))) return null;
+        return spot;
+    }
+
     @Override
     protected String detail(long now) {
-        return String.format(Locale.ROOT, "slot=%.0fdeg pack=%d lastSeenAgo=%s shade=%s", slot, pack,
+        return String.format(Locale.ROOT, "roam(legs=%d walking=%s pauseLeft=%d mates=%d turns=%d) slot=%.0fdeg pack=%d"
+                        + " lastSeenAgo=%s shade=%s", roamLegs, roamWalking, Math.max(0, roamPauseUntil - now), roamMates,
+                roamTurns, slot, pack,
                 lastSeen == Long.MIN_VALUE ? "-" : Long.toString(now - lastSeen),
                 destination == null ? "-" : String.format(Locale.ROOT, "%.1f,%.1f,%.1f", destination.x, destination.y, destination.z));
     }

@@ -316,4 +316,50 @@ public final class MonsterLogic {
             phase = Phase.IDLE;
         }
     }
+
+    // ---- Roaming -------------------------------------------------------------------------------------------
+
+    public static final int ROAM_PAUSE_MIN_TICKS = 40;
+    public static final int ROAM_PAUSE_MAX_TICKS = 100;
+    /** Length of one roaming leg in blocks. */
+    public static final double ROAM_LEG = 10.0;
+    /** A roamer farther than this from where it started heads back, so groups do not drift away for ever. */
+    public static final double ROAM_HOME_RADIUS = 24.0;
+    public static final double ROAM_NEIGHBOUR_RANGE = 12.0;
+    public static final double ROAM_COHESION_RADIUS = 6.0;
+    public static final double ROAM_SEPARATION_RADIUS = 1.5;
+    public static final double ROAM_GROUP_WEIGHT = 1.5;
+
+    /**
+     * Compass heading in degrees for roaming leg {@code leg} of an individual: its own base direction, swinging
+     * by up to 60 degrees from leg to leg, plus a quarter turn for every time the way was blocked.
+     */
+    public static float roamHeading(long seed, int leg, int blockedTurns) {
+        double base = Math.floorMod(seed, 360L);
+        double swing = 60.0 * Math.sin(leg * 1.3 + Math.floorMod(seed >>> 9, 628L) / 100.0);
+        return (float) Math.floorMod(Math.round(base + swing) + 90L * blockedTurns, 360L);
+    }
+
+    /** Pause between two roaming legs: individual and different from leg to leg, within the fixed bounds. */
+    public static int roamPause(long seed, int leg) {
+        long mixed = (seed ^ (leg * 0x9E3779B97F4A7C15L)) * 0xBF58476D1CE4E5B9L;
+        return ROAM_PAUSE_MIN_TICKS + (int) Math.floorMod(mixed >>> 20, (long) (ROAM_PAUSE_MAX_TICKS - ROAM_PAUSE_MIN_TICKS + 1));
+    }
+
+    /**
+     * Unit direction {x, z} of the next roaming leg: the heading, bent by the group vector (towards companions
+     * that are too far, away from ones that are too close). Beyond the home radius the way home wins.
+     */
+    public static double[] roamDirection(float headingDegrees, double groupX, double groupZ, double homeDx, double homeDz) {
+        double home = Math.sqrt(homeDx * homeDx + homeDz * homeDz);
+        if (home > ROAM_HOME_RADIUS) return new double[] {homeDx / home, homeDz / home};
+        double a = Math.toRadians(headingDegrees);
+        double x = Math.cos(a), z = Math.sin(a);
+        if (groupX == groupX && groupZ == groupZ) {
+            x += groupX * ROAM_GROUP_WEIGHT;
+            z += groupZ * ROAM_GROUP_WEIGHT;
+        }
+        double length = Math.sqrt(x * x + z * z);
+        return length < 1.0e-6 ? new double[] {Math.cos(a), Math.sin(a)} : new double[] {x / length, z / length};
+    }
 }
