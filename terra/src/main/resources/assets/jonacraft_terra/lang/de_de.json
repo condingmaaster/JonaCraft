@@ -44,11 +44,20 @@
   "block.jonacraft_terra.redwood_sapling": "Rotholzsetzling",
   "generator.jonacraft_terra.maple_wood_preview": "JonaCraft: Ahornwald (Vorschau)",
   "generator.jonacraft_terra.old_growth_redwood_preview": "JonaCraft: Urwüchsiger Rotholzwald (Vorschau)",
-  "generator.jonacraft_terra.terra_preview": "JonaCraft: Ahorn und Rotholz (Vorschau)",
+  "generator.jonacraft_terra.terra_preview": "JonaCraft: Ahorn, Rotholz und Alpenwiese (Vorschau)",
   "pack.jonacraft_terra.signs": "JonaCraft-Schilder",
   "pack.jonacraft_terra.signs.description": "Vanilla-Schilder im JonaCraft-Stil neu gezeichnet",
   "pack.jonacraft_terra.signs_light": "JonaCraft-Schilder: helle dunkle Hölzer",
   "pack.jonacraft_terra.signs_light.description": "Hellere Fichten-, Schwarzeichen-, Mangroven- und Karmesinschilder, besser lesbar",
   "tag.item.jonacraft_terra.maple_logs": "Ahornstämme",
-  "tag.item.jonacraft_terra.redwood_logs": "Rotholzstämme"
+  "tag.item.jonacraft_terra.redwood_logs": "Rotholzstämme",
+  "biome.jonacraft_terra.alpine_meadow": "Alpenwiese",
+  "generator.jonacraft_terra.alpine_meadow_preview": "JonaCraft: Alpenwiese (Vorschau)",
+  "block.jonacraft_terra.gentian": "Enzian",
+  "block.jonacraft_terra.edelweiss": "Edelweiß",
+  "block.jonacraft_terra.alpine_aster": "Alpen-Aster",
+  "block.jonacraft_terra.alpine_grass": "Alpengras",
+  "block.jonacraft_terra.tall_alpine_grass": "Hohes Alpengras",
+  "block.jonacraft_terra.mountain_heather": "Bergheide",
+  "block.jonacraft_terra.lichen_stone": "Flechtenstein"
 }

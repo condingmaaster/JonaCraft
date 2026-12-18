@@ -15,6 +15,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.CreativeModeTabs;
@@ -23,10 +24,13 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.DoublePlantBlock;
+import net.minecraft.world.level.block.FlowerBlock;
 import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.grower.TreeGrower;
 import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.block.state.properties.NoteBlockInstrument;
 import net.minecraft.world.level.levelgen.feature.ConfiguredFeature;
 import net.minecraft.world.level.material.MapColor;
 import net.minecraft.world.level.material.PushReaction;
@@ -80,6 +84,24 @@ public final class JonaCraftTerra implements ModInitializer {
             .ignitedByLava()
             .pushReaction(PushReaction.DESTROY));
 
+    // Alpine plants: vanilla flower properties (no collision, instant break, random XZ offset); the stew
+    // effects follow comparable vanilla flowers (night vision 5 s, regeneration 8 s, saturation 0.35 s).
+    public static final Block GENTIAN = new FlowerBlock(MobEffects.NIGHT_VISION, 5.0f, plant(MapColor.COLOR_BLUE));
+    public static final Block EDELWEISS = new FlowerBlock(MobEffects.REGENERATION, 8.0f, plant(MapColor.SNOW));
+    public static final Block ALPINE_ASTER = new FlowerBlock(MobEffects.SATURATION, 0.35f,
+            plant(MapColor.COLOR_PURPLE));
+    public static final Block ALPINE_GRASS = new AlpineGrassBlock(plant(MapColor.PLANT).replaceable()
+            .ignitedByLava());
+    public static final Block TALL_ALPINE_GRASS = new DoublePlantBlock(plant(MapColor.PLANT).replaceable()
+            .ignitedByLava());
+    public static final Block MOUNTAIN_HEATHER = new HeatherBlock(plant(MapColor.COLOR_PINK).ignitedByLava());
+    /** Plain stone values (strength 1.5, blast resistance 6, needs a pickaxe to drop). */
+    public static final Block LICHEN_STONE = new Block(BlockBehaviour.Properties.of()
+            .mapColor(MapColor.STONE)
+            .instrument(NoteBlockInstrument.BASEDRUM)
+            .requiresCorrectToolForDrops()
+            .strength(1.5f, 6.0f));
+
     /** Registration order; the paths must be exactly {@link TerraIds#BLOCKS}. */
     private static final Map<String, Block> BLOCKS = blocks();
 
@@ -95,7 +117,8 @@ public final class JonaCraftTerra implements ModInitializer {
         BLOCKS.forEach((path, block) -> {
             Registry.register(BuiltInRegistries.BLOCK, id(path), block);
             // Doors need the vanilla two-block item so the upper half is placed correctly.
-            Item item = block instanceof DoorBlock ? new DoubleHighBlockItem(block, new Item.Properties())
+            Item item = block instanceof DoorBlock || block instanceof DoublePlantBlock
+                    ? new DoubleHighBlockItem(block, new Item.Properties())
                     : new BlockItem(block, new Item.Properties());
             items.put(path, Registry.register(BuiltInRegistries.ITEM, id(path), item));
         });
@@ -120,6 +143,12 @@ public final class JonaCraftTerra implements ModInitializer {
         FlammableBlockRegistry flammable = FlammableBlockRegistry.getDefaultInstance();
         for (String leaves : TerraIds.LEAVES) flammable.add(BLOCKS.get(leaves), 30, 60);
         flammable.add(FALLEN_MAPLE_LEAVES, 30, 60);
+        // Like vanilla grass and flowers: 60/100. Compost chances as short grass, tall grass and flowers.
+        for (String plant : TerraIds.PLANTS) {
+            flammable.add(BLOCKS.get(plant), 60, 100);
+            CompostingChanceRegistry.INSTANCE.add(items.get(plant), TerraIds.FLOWERS.contains(plant) ? 0.65f
+                    : TerraIds.DOUBLE_PLANTS.contains(plant) ? 0.5f : 0.3f);
+        }
 
         for (TerraIds.Wood wood : TerraIds.WOODS) {
             for (String path : wood.blocks().subList(wood.woodBlocks().size(), wood.blocks().size())) {
@@ -139,6 +168,8 @@ public final class JonaCraftTerra implements ModInitializer {
                     entries.accept(items.get(path));
                 }
             }
+            for (String path : TerraIds.PLANTS) entries.accept(items.get(path));
+            for (String path : TerraIds.STONES) entries.accept(items.get(path));
         });
 
         // Behind the last vanilla overworld wood, in the vanilla order sign, hanging sign.
@@ -146,7 +177,7 @@ public final class JonaCraftTerra implements ModInitializer {
                 entries.addAfter(Items.CHERRY_HANGING_SIGN,
                         TerraIds.SIGN_ITEMS.stream().map(items::get).toArray(Item[]::new)));
 
-        LOGGER.info("JonaCraft Terra loaded: {} blocks and {} sign blocks in {} wood families, data-driven biomes"
+        LOGGER.info("JonaCraft Terra loaded: {} blocks and {} sign blocks, {} wood families, data-driven biomes"
                 + " and preview presets", BLOCKS.size(), TerraIds.SIGN_BLOCKS.size(), WOODS.size());
     }
 
@@ -160,6 +191,13 @@ public final class JonaCraftTerra implements ModInitializer {
         blocks.putAll(REDWOOD.blocks());
         blocks.put(TerraIds.REDWOOD_LEAVES, REDWOOD_LEAVES);
         blocks.put(TerraIds.REDWOOD_SAPLING, REDWOOD_SAPLING);
+        blocks.put(TerraIds.GENTIAN, GENTIAN);
+        blocks.put(TerraIds.EDELWEISS, EDELWEISS);
+        blocks.put(TerraIds.ALPINE_ASTER, ALPINE_ASTER);
+        blocks.put(TerraIds.ALPINE_GRASS, ALPINE_GRASS);
+        blocks.put(TerraIds.TALL_ALPINE_GRASS, TALL_ALPINE_GRASS);
+        blocks.put(TerraIds.MOUNTAIN_HEATHER, MOUNTAIN_HEATHER);
+        blocks.put(TerraIds.LICHEN_STONE, LICHEN_STONE);
         return blocks;
     }
 
@@ -170,6 +208,7 @@ public final class JonaCraftTerra implements ModInitializer {
             for (String path : List.of(wood.door(), wood.trapdoor(), wood.sapling())) cutout.add(BLOCKS.get(path));
             for (String path : wood.extras()) cutout.add(BLOCKS.get(path));
         }
+        for (String path : TerraIds.PLANTS) cutout.add(BLOCKS.get(path));
         return cutout;
     }
 
@@ -180,6 +219,17 @@ public final class JonaCraftTerra implements ModInitializer {
 
     private static ResourceKey<ConfiguredFeature<?, ?>> feature(String path) {
         return ResourceKey.create(Registries.CONFIGURED_FEATURE, id(path));
+    }
+
+    /** Shared plant properties: walk-through, breaks instantly, grass sound, shifted a little per position. */
+    private static BlockBehaviour.Properties plant(MapColor colour) {
+        return BlockBehaviour.Properties.of()
+                .mapColor(colour)
+                .noCollission()
+                .instabreak()
+                .sound(SoundType.GRASS)
+                .offsetType(BlockBehaviour.OffsetType.XZ)
+                .pushReaction(PushReaction.DESTROY);
     }
 
     /** Vanilla sapling behaviour and properties. */

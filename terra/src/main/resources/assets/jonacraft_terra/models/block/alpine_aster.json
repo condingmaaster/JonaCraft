@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:block/cross",
+  "textures": {
+    "cross": "jonacraft_terra:block/alpine_aster"
+  }
+}

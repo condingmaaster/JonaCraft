@@ -101,8 +101,37 @@ public final class TerraIds {
     public static final List<String> LEAVES = WOODS.stream().flatMap(wood -> wood.leaves().stream()).toList();
     /** Sapling blocks of every family. */
     public static final List<String> SAPLINGS = WOODS.stream().map(Wood::sapling).toList();
+    /** Blocks of the wood families that have a block item of the same path (signs are separate). */
+    public static final List<String> WOOD_BLOCKS = WOODS.stream().flatMap(wood -> wood.blocks().stream()).toList();
+
+    public static final String GENTIAN = "gentian";
+    public static final String EDELWEISS = "edelweiss";
+    public static final String ALPINE_ASTER = "alpine_aster";
+    public static final String ALPINE_GRASS = "alpine_grass";
+    public static final String TALL_ALPINE_GRASS = "tall_alpine_grass";
+    public static final String MOUNTAIN_HEATHER = "mountain_heather";
+    public static final String LICHEN_STONE = "lichen_stone";
+
+    /** Small alpine flowers (vanilla {@code small_flowers} tag, dye recipes, suspicious stew). */
+    public static final List<String> FLOWERS = List.of(GENTIAN, EDELWEISS, ALPINE_ASTER);
+    /** Two blocks high; the block state has a {@code half} property and the item shows the upper half. */
+    public static final List<String> DOUBLE_PLANTS = List.of(TALL_ALPINE_GRASS);
+    /** Plants drawn as a cross of two flat cutout textures, in registration order. */
+    public static final List<String> PLANTS = List.of(GENTIAN, EDELWEISS, ALPINE_ASTER, ALPINE_GRASS,
+            TALL_ALPINE_GRASS, MOUNTAIN_HEATHER);
+    /** Plants that drop only when cut with shears. */
+    public static final List<String> SHEARED = List.of(ALPINE_GRASS, TALL_ALPINE_GRASS);
+    /** Double plant and the single block it drops (two of them). */
+    public static final java.util.Map<String, String> SHORT_FORMS = java.util.Map.of(TALL_ALPINE_GRASS, ALPINE_GRASS);
+    /** Plain full cubes mined with a pickaxe. */
+    public static final List<String> STONES = List.of(LICHEN_STONE);
+    /** Dye recipes {@code <dye>_dye_from_<plant>}: plant path and vanilla dye colour. */
+    public static final java.util.Map<String, String> DYES = java.util.Map.of(GENTIAN, "blue", EDELWEISS, "white",
+            ALPINE_ASTER, "purple", MOUNTAIN_HEATHER, "pink");
+
     /** Every path registered as a block with a plain block item of the same path (signs are separate). */
-    public static final List<String> BLOCKS = WOODS.stream().flatMap(wood -> wood.blocks().stream()).toList();
+    public static final List<String> BLOCKS = java.util.stream.Stream.of(WOOD_BLOCKS, PLANTS, STONES)
+            .flatMap(List::stream).toList();
     /** Sign blocks of every family: standing, wall, ceiling hanging and wall hanging. */
     public static final List<String> SIGN_BLOCKS = WOODS.stream().flatMap(wood -> wood.signBlocks().stream()).toList();
     /** Sign items of every family; each is also the path of the block it places on the floor or ceiling. */

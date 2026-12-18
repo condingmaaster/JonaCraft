@@ -44,11 +44,20 @@
   "block.jonacraft_terra.redwood_sapling": "Redwood Sapling",
   "generator.jonacraft_terra.maple_wood_preview": "JonaCraft: Maple Wood (preview)",
   "generator.jonacraft_terra.old_growth_redwood_preview": "JonaCraft: Old Growth Redwood (preview)",
-  "generator.jonacraft_terra.terra_preview": "JonaCraft: Maple and Redwood (preview)",
+  "generator.jonacraft_terra.terra_preview": "JonaCraft: Maple, Redwood and Alpine Meadow (preview)",
   "pack.jonacraft_terra.signs": "JonaCraft Signs",
   "pack.jonacraft_terra.signs.description": "Vanilla signs redrawn in the JonaCraft style",
   "pack.jonacraft_terra.signs_light": "JonaCraft Signs: lighter dark woods",
   "pack.jonacraft_terra.signs_light.description": "Lighter spruce, dark oak, mangrove and crimson signs for easier reading",
   "tag.item.jonacraft_terra.maple_logs": "Maple Logs",
-  "tag.item.jonacraft_terra.redwood_logs": "Redwood Logs"
+  "tag.item.jonacraft_terra.redwood_logs": "Redwood Logs",
+  "biome.jonacraft_terra.alpine_meadow": "Alpine Meadow",
+  "generator.jonacraft_terra.alpine_meadow_preview": "JonaCraft: Alpine Meadow (preview)",
+  "block.jonacraft_terra.gentian": "Gentian",
+  "block.jonacraft_terra.edelweiss": "Edelweiss",
+  "block.jonacraft_terra.alpine_aster": "Alpine Aster",
+  "block.jonacraft_terra.alpine_grass": "Alpine Grass",
+  "block.jonacraft_terra.tall_alpine_grass": "Tall Alpine Grass",
+  "block.jonacraft_terra.mountain_heather": "Mountain Heather",
+  "block.jonacraft_terra.lichen_stone": "Lichen Stone"
 }
