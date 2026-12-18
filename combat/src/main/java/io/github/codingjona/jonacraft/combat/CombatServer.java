@@ -1,0 +1,708 @@
+package io.github.codingjona.jonacraft.combat;
+
+import io.github.codingjona.jonacraft.combat.logic.CombatConfig;
+import io.github.codingjona.jonacraft.combat.logic.CombatMath;
+import io.github.codingjona.jonacraft.combat.logic.CombatState;
+import io.github.codingjona.jonacraft.combat.logic.Move;
+import io.github.codingjona.jonacraft.combat.logic.MoveCatalog;
+import io.github.codingjona.jonacraft.combat.logic.MoveSpec;
+import io.github.codingjona.jonacraft.combat.logic.Reject;
+import io.github.codingjona.jonacraft.combat.net.CombatPayloads;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.tags.ItemTags;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.UseAnim;
+import net.minecraft.world.item.enchantment.EnchantmentHelper;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+
+/** Server-authoritative combat: per-player state, request validation, move effects, stagger, throws. */
+public final class CombatServer {
+    public static final TagKey<EntityType<?>> GRAB_IMMUNE = TagKey.create(Registries.ENTITY_TYPE,
+            ResourceLocation.fromNamespaceAndPath(JonaCraftCombat.MOD_ID, "grab_immune"));
+    static final ResourceLocation COMBO_MODIFIER = ResourceLocation.fromNamespaceAndPath(JonaCraftCombat.MOD_ID, "combo");
+    static final ResourceLocation CHARGE_SLOW = ResourceLocation.fromNamespaceAndPath(JonaCraftCombat.MOD_ID, "charge_slow");
+    static final double CONE_DEGREES = 60;
+    static final int MAX_REQUESTS_PER_TICK = 4;
+
+    /** Per-actor data next to the pure state machine. */
+    static final class Actor {
+        final ServerPlayer player;
+        final CombatState state;
+        int dodgeKeys;
+        int targetHint = -1;
+        LivingEntity held;
+        boolean shieldWas;
+        long requestTick = Long.MIN_VALUE;
+        int requestsThisTick;
+        float lastSentStamina = -1;
+        byte lastReject;
+        boolean comboModifier;
+
+        Actor(ServerPlayer player, CombatState state) {
+            this.player = player;
+            this.state = state;
+        }
+    }
+
+    record Thrown(LivingEntity target, ServerPlayer thrower, long start, float damage, int stagger) {}
+
+    record Finisher(LivingEntity target, ServerPlayer attacker, float knockback, int stagger) {}
+
+    static CombatConfig config = CombatConfig.DEFAULTS;
+    static MoveCatalog catalog = MoveCatalog.parse(MoveCatalog.bundledDefaults(), null);
+
+    private static final Map<UUID, Actor> ACTORS = new LinkedHashMap<>();
+    private static final Map<UUID, Long> STAGGERED = new HashMap<>();
+    private static final List<Thrown> THROWN = new ArrayList<>();
+    private static final List<Finisher> FINISHERS = new ArrayList<>();
+
+    private CombatServer() {}
+
+    static void configure(CombatConfig cfg, MoveCatalog cat) {
+        config = cfg;
+        catalog = cat;
+        for (Actor a : ACTORS.values()) {
+            a.state.reconfigure(cfg, cat);
+        }
+    }
+
+    static Actor actor(ServerPlayer p) {
+        Actor a = ACTORS.get(p.getUUID());
+        if (a == null || a.player != p) {
+            a = new Actor(p, new CombatState(config, catalog));
+            ACTORS.put(p.getUUID(), a);
+        }
+        return a;
+    }
+
+    static CombatState stateOf(ServerPlayer p) {
+        return actor(p).state;
+    }
+
+    static void forget(ServerPlayer p) {
+        Actor a = ACTORS.remove(p.getUUID());
+        if (a != null) {
+            removeModifiers(a);
+        }
+    }
+
+    static void reset(ServerPlayer p) {
+        Actor a = actor(p);
+        removeModifiers(a);
+        a.state.reset();
+        a.held = null;
+        a.lastSentStamina = -1;
+    }
+
+    private static boolean creative(ServerPlayer p) {
+        return p.getAbilities().instabuild;
+    }
+
+    private static long now(ServerPlayer p) {
+        return p.serverLevel().getGameTime();
+    }
+
+    // ------------------------------------------------------------------ requests
+
+    /** Entry point for a client request (already on the server thread). Returns the outcome for tests/logging. */
+    static Reject handle(ServerPlayer p, CombatPayloads.MoveRequest req) {
+        if (!p.isAlive() || p.isSpectator() || p.isSleeping() || !config.enabled()) {
+            return Reject.DISABLED;
+        }
+        Actor a = actor(p);
+        long now = now(p);
+        if (a.requestTick != now) {
+            a.requestTick = now;
+            a.requestsThisTick = 0;
+        }
+        if (++a.requestsThisTick > MAX_REQUESTS_PER_TICK) {
+            return Reject.BUSY;
+        }
+        CombatState s = a.state;
+        boolean creative = creative(p);
+        boolean unarmed = p.getMainHandItem().isEmpty();
+        a.targetHint = req.targetHint();
+        Reject r;
+        switch (req.action()) {
+            case CombatPayloads.MoveRequest.DODGE -> {
+                boolean ok = !p.isFallFlying() && !p.isPassenger() && !p.isInWater();
+                a.dodgeKeys = req.arg() & 15;
+                r = s.request(Move.DODGE, now, creative, ok);
+            }
+            case CombatPayloads.MoveRequest.KICK -> {
+                if (s.move() == Move.GRAB && s.phase(now) == CombatState.Phase.ACTIVE) {
+                    r = s.request(Move.TAKEDOWN, now, creative, true);
+                } else {
+                    r = s.request(unarmed ? Move.ROUNDHOUSE : Move.KICK, now, creative, true);
+                }
+            }
+            case CombatPayloads.MoveRequest.HEAVY_START -> {
+                r = s.startCharge(now, creative);
+                if (r == Reject.OK) {
+                    AttributeInstance speed = p.getAttribute(Attributes.MOVEMENT_SPEED);
+                    if (speed != null && !speed.hasModifier(CHARGE_SLOW)) {
+                        speed.addTransientModifier(new AttributeModifier(CHARGE_SLOW, -0.4,
+                                AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
+                    }
+                    broadcast(p, Move.HEAVY, 0, variant(p));
+                }
+            }
+            case CombatPayloads.MoveRequest.HEAVY_RELEASE -> {
+                removeChargeSlow(p);
+                r = s.releaseCharge(now, creative, p.getAttackStrengthScale(0.5f));
+                if (r != Reject.OK) {
+                    broadcast(p, Move.NONE, 0, (byte) 0);
+                }
+            }
+            case CombatPayloads.MoveRequest.GRAB -> {
+                if (s.move() == Move.GRAB && s.phase(now) == CombatState.Phase.ACTIVE) {
+                    r = s.request(Move.THROW, now, creative, true);
+                } else if (!unarmed) {
+                    r = Reject.WRONG_WEAPON;
+                } else if (s.phase(now) != CombatState.Phase.IDLE) {
+                    r = Reject.BUSY;
+                } else {
+                    LivingEntity t = findTarget(p, catalog.get(Move.GRAB).reach(), a.targetHint, true);
+                    if (t == null) {
+                        r = Reject.NO_TARGET;
+                    } else {
+                        r = s.request(Move.GRAB, now, creative, true);
+                        if (r == Reject.OK) {
+                            a.held = t;
+                        }
+                    }
+                }
+            }
+            default -> r = Reject.DISABLED;
+        }
+        if (r == Reject.OK) {
+            Move m = s.move();
+            if (s.phase(now) != CombatState.Phase.CHARGING && m != Move.NONE) {
+                broadcast(p, m, s.currentTotal(), variant(p));
+                Move fired = s.pollActivation(now);
+                if (fired != Move.NONE) {
+                    perform(a, fired, now);
+                }
+            }
+        }
+        a.lastReject = (byte) r.ordinal();
+        sendStamina(a, true);
+        return r;
+    }
+
+    // ------------------------------------------------------------------ tick
+
+    static void tick(MinecraftServer server) {
+        for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+            actor(p);
+        }
+        Iterator<Actor> it = ACTORS.values().iterator();
+        while (it.hasNext()) {
+            Actor a = it.next();
+            ServerPlayer p = a.player;
+            if (p.isRemoved() && !(p instanceof net.fabricmc.fabric.api.entity.FakePlayer)) {
+                removeModifiers(a);
+                it.remove();
+                continue;
+            }
+            removeComboModifier(a);
+            long now = now(p);
+            pollShield(a, now);
+            float regen = 1f;
+            if (p.isSprinting()) {
+                regen *= 0.5f;
+            }
+            if (a.shieldWas) {
+                regen *= 0.5f;
+            }
+            int food = p.getFoodData().getFoodLevel();
+            if (food <= 6) {
+                regen *= 0.5f;
+            }
+            float maxFactor = food == 0 ? 0.5f : 1f;
+            Move before = a.state.move();
+            Move fired = a.state.tick(now, regen, maxFactor, creative(p));
+            if (a.state.autoThrown()) {
+                broadcast(p, Move.THROW, a.state.currentTotal(), variant(p));
+            }
+            if (fired != Move.NONE) {
+                perform(a, fired, now);
+            }
+            if (!a.state.charging()) {
+                removeChargeSlow(p);
+            }
+            holdGrabbed(a, now);
+            if (before != Move.NONE && a.state.move() == Move.NONE && a.held != null) {
+                a.held = null; // grab recovered without a throw
+            }
+            sendStamina(a, false);
+        }
+        tickThrown(server);
+        for (Finisher f : FINISHERS) {
+            if (f.target.isAlive() && f.target.distanceTo(f.attacker) < 6) {
+                push(f.attacker, f.target, f.knockback);
+                stagger(f.target, f.stagger, f.attacker.serverLevel().getGameTime());
+            }
+        }
+        FINISHERS.clear();
+        if (server.getTickCount() % 100 == 0) {
+            long t = server.overworld().getGameTime();
+            STAGGERED.values().removeIf(until -> until < t - 200);
+        }
+    }
+
+    private static void pollShield(Actor a, long now) {
+        ServerPlayer p = a.player;
+        ItemStack use = p.getUseItem();
+        boolean shield = p.isUsingItem() && !use.isEmpty() && use.getItem().getUseAnimation(use) == UseAnim.BLOCK;
+        if (shield && !a.shieldWas) {
+            a.state.shieldRaised(now - p.getTicksUsingItem());
+        } else if (!shield && a.shieldWas) {
+            a.state.shieldLowered(now, creative(p));
+        }
+        a.shieldWas = shield;
+    }
+
+    private static void holdGrabbed(Actor a, long now) {
+        LivingEntity t = a.held;
+        if (t == null || a.state.move() != Move.GRAB) {
+            return;
+        }
+        if (!t.isAlive() || t.level() != a.player.level() || t.distanceTo(a.player) > 4) {
+            a.held = null;
+            return;
+        }
+        if (a.state.phase(now) == CombatState.Phase.ACTIVE) {
+            Vec3 look = a.player.getLookAngle();
+            Vec3 hold = a.player.position().add(look.x * 1.2, 0.1, look.z * 1.2);
+            Vec3 pull = hold.subtract(t.position()).scale(0.5);
+            t.setDeltaMovement(pull.x, Math.min(0.2, pull.y), pull.z);
+            t.hurtMarked = true;
+            stagger(t, 4, now);
+        }
+    }
+
+    private static void tickThrown(MinecraftServer server) {
+        Iterator<Thrown> it = THROWN.iterator();
+        while (it.hasNext()) {
+            Thrown th = it.next();
+            LivingEntity t = th.target;
+            long now = t.level().getGameTime();
+            long age = now - th.start;
+            if (!t.isAlive() || t.isRemoved() || age > 60) {
+                it.remove();
+                continue;
+            }
+            if (age >= 3 && t.onGround()) {
+                DamageSource src = t.damageSources().playerAttack(th.thrower);
+                t.hurt(src, th.damage);
+                stagger(t, th.stagger, now);
+                if (t.level() instanceof ServerLevel sl) {
+                    sl.sendParticles(ParticleTypes.POOF, t.getX(), t.getY() + 0.1, t.getZ(), 8, 0.3, 0.05, 0.3, 0.02);
+                    sl.playSound(null, t.getX(), t.getY(), t.getZ(), SoundEvents.PLAYER_SMALL_FALL, SoundSource.PLAYERS, 1f, 0.8f);
+                }
+                JonaCraftCombat.LOG.debug("[jonacraft_combat] throw landed: {} at {} age {}", t.getType(), t.position(), age);
+                it.remove();
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ effects
+
+    private static void perform(Actor a, Move m, long now) {
+        ServerPlayer p = a.player;
+        MoveSpec spec = catalog.get(m);
+        if (!creative(p) && spec.exhaustion() > 0) {
+            p.causeFoodExhaustion(spec.exhaustion());
+        }
+        switch (m) {
+            case DODGE -> {
+                double[] dir = CombatMath.dodgeVector(p.getYRot(), a.dodgeKeys);
+                double speed = spec.knockback();
+                p.setDeltaMovement(dir[0] * speed, 0.1, dir[1] * speed);
+                p.hurtMarked = true;
+                sound(p, SoundEvents.PLAYER_ATTACK_NODAMAGE, 0.6f, 1.6f);
+            }
+            case KICK, ROUNDHOUSE -> {
+                LivingEntity t = findTarget(p, spec.reach(), a.targetHint, false);
+                if (t != null) {
+                    float dmg = spec.damage() * a.state.consumeCounter(now);
+                    t.hurt(p.damageSources().playerAttack(p), dmg);
+                    push(p, t, spec.knockback());
+                    stagger(t, spec.stagger(), now);
+                    sound(p, SoundEvents.PLAYER_ATTACK_KNOCKBACK, 1f, m == Move.KICK ? 1.0f : 0.85f);
+                } else {
+                    sound(p, SoundEvents.PLAYER_ATTACK_NODAMAGE, 0.8f, 1.0f);
+                }
+            }
+            case HEAVY -> heavy(a, spec, now);
+            case GRAB -> {
+                LivingEntity t = a.held;
+                if (t == null || !grabbable(p, t) || !t.isAlive()
+                        || reachTo(p, t) > spec.reach() + 0.5) {
+                    a.held = null;
+                    sound(p, SoundEvents.PLAYER_ATTACK_NODAMAGE, 0.6f, 1.2f);
+                } else {
+                    stagger(t, 6, now);
+                    sound(p, SoundEvents.PLAYER_ATTACK_WEAK, 0.8f, 0.8f);
+                }
+            }
+            case THROW -> {
+                LivingEntity t = a.held;
+                a.held = null;
+                if (t != null && t.isAlive()) {
+                    Vec3 look = p.getLookAngle();
+                    Vec3 flat = new Vec3(look.x, 0, look.z);
+                    flat = flat.lengthSqr() < 1e-6 ? new Vec3(0, 0, 1) : flat.normalize();
+                    double v = spec.knockback();
+                    t.setDeltaMovement(flat.x * v, 0.45, flat.z * v);
+                    t.hurtMarked = true;
+                    float dmg = spec.damage() * a.state.consumeCounter(now);
+                    THROWN.add(new Thrown(t, p, now, dmg, spec.stagger()));
+                    sound(p, SoundEvents.PLAYER_ATTACK_STRONG, 0.8f, 0.9f);
+                }
+            }
+            case TAKEDOWN -> {
+                LivingEntity t = a.held;
+                a.held = null;
+                if (t != null && t.isAlive()) {
+                    t.setDeltaMovement(0, -0.6, 0);
+                    t.hurtMarked = true;
+                    t.hurt(p.damageSources().playerAttack(p), spec.damage() * a.state.consumeCounter(now));
+                    stagger(t, spec.stagger(), now);
+                    if (p.level() instanceof ServerLevel sl) {
+                        sl.sendParticles(ParticleTypes.POOF, t.getX(), t.getY() + 0.1, t.getZ(), 8, 0.3, 0.05, 0.3, 0.02);
+                    }
+                    sound(p, SoundEvents.PLAYER_ATTACK_STRONG, 1f, 0.7f);
+                }
+            }
+            default -> {
+            }
+        }
+    }
+
+    private static void heavy(Actor a, MoveSpec spec, long now) {
+        ServerPlayer p = a.player;
+        ItemStack weapon = p.getMainHandItem();
+        boolean unarmed = weapon.isEmpty();
+        boolean sword = weapon.is(ItemTags.SWORDS);
+        boolean axe = weapon.is(ItemTags.AXES);
+        float mult = a.state.heavyMultiplier(unarmed) * a.state.consumeCounter(now);
+        LivingEntity t = findTarget(p, spec.reach(), a.targetHint, false);
+        boolean full = a.state.chargeFraction() >= 0.999f;
+        if (t != null) {
+            DamageSource src = p.damageSources().playerAttack(p);
+            float base = attackDamage(p, t, src);
+            t.hurt(src, base * mult);
+            push(p, t, 0.4f + spec.knockback());
+            if (full || unarmed) {
+                stagger(t, unarmed ? 30 : spec.stagger(), now);
+            }
+            if (axe && t instanceof Player victim && config.pvp() && victim.isBlocking()) {
+                victim.disableShield();
+            }
+            if (p.level() instanceof ServerLevel sl) {
+                sl.sendParticles(ParticleTypes.CRIT, t.getX(), t.getY(0.6), t.getZ(), 10, 0.3, 0.3, 0.3, 0.1);
+            }
+            sound(p, SoundEvents.PLAYER_ATTACK_STRONG, 1f, 0.9f);
+        } else {
+            sound(p, SoundEvents.PLAYER_ATTACK_NODAMAGE, 1f, 0.8f);
+        }
+        if (sword) {
+            float sweep = config.sweepFraction();
+            DamageSource src = p.damageSources().playerAttack(p);
+            for (LivingEntity o : candidates(p, spec.reach())) {
+                if (o == t || !CombatMath.inCone(p.getLookAngle().x, 0, p.getLookAngle().z,
+                        o.getX() - p.getX(), 0, o.getZ() - p.getZ(), 50)) {
+                    continue;
+                }
+                o.hurt(src, attackDamage(p, o, src) * a.state.heavyMultiplier(false) * sweep);
+                push(p, o, 0.6f);
+            }
+            if (p.level() instanceof ServerLevel sl) {
+                Vec3 l = p.getLookAngle();
+                sl.sendParticles(ParticleTypes.SWEEP_ATTACK, p.getX() + l.x, p.getY(0.5), p.getZ() + l.z, 1, 0, 0, 0, 0);
+            }
+            sound(p, SoundEvents.PLAYER_ATTACK_SWEEP, 1f, 1f);
+        }
+        p.resetAttackStrengthTicker();
+    }
+
+    /** Attack damage attribute incl. weapon, then enchantment bonuses against this target. */
+    private static float attackDamage(ServerPlayer p, LivingEntity target, DamageSource src) {
+        float base = (float) p.getAttributeValue(Attributes.ATTACK_DAMAGE);
+        return EnchantmentHelper.modifyDamage(p.serverLevel(), p.getMainHandItem(), target, src, base);
+    }
+
+    static void push(Entity from, LivingEntity t, float strength) {
+        if (strength <= 0) {
+            return;
+        }
+        double dx = t.getX() - from.getX();
+        double dz = t.getZ() - from.getZ();
+        if (dx * dx + dz * dz < 1e-6) {
+            dx = -Math.sin(Math.toRadians(from.getYRot()));
+            dz = Math.cos(Math.toRadians(from.getYRot()));
+        }
+        // LivingEntity.knockback pushes *away* from (x, z), i.e. it expects attacker minus target
+        t.knockback(strength, -dx, -dz);
+        t.hurtMarked = true;
+    }
+
+    /** Stagger: slowness (no particles) + the attacks of this mob are cancelled until the time runs out. */
+    static void stagger(LivingEntity t, int ticks, long now) {
+        if (ticks <= 0 || t.getType().is(GRAB_IMMUNE)) {
+            return;
+        }
+        if (t instanceof Player && !config.pvp()) {
+            return;
+        }
+        t.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, ticks, 3, false, false, true));
+        STAGGERED.merge(t.getUUID(), now + ticks, Math::max);
+    }
+
+    static boolean staggered(Entity e, long now) {
+        Long until = STAGGERED.get(e.getUUID());
+        return until != null && until > now;
+    }
+
+    // ------------------------------------------------------------------ damage hook
+
+    /** {@code ServerLivingEntityEvents.ALLOW_DAMAGE}: dodge i-frames, perfect parry, staggered attackers. */
+    static boolean allowDamage(LivingEntity victim, DamageSource source, float amount) {
+        if (victim.level().isClientSide() || !config.enabled()) {
+            return true;
+        }
+        Entity attacker = source.getEntity();
+        long now = victim.level().getGameTime();
+        if (victim instanceof ServerPlayer p) {
+            Actor a = actor(p);
+            if (attacker != null && a.state.invulnerable(now)) {
+                return false;
+            }
+            if (attacker instanceof LivingEntity la && source.getDirectEntity() == attacker
+                    && (!(attacker instanceof Player) || config.pvp()) && la.distanceTo(p) <= 4) {
+                pollShield(a, now);
+                if (a.shieldWas && a.state.tryParry(now, p.getTicksUsingItem())) {
+                    MoveSpec parry = catalog.get(Move.PARRY);
+                    push(p, la, parry.knockback());
+                    stagger(la, parry.stagger(), now);
+                    sound(p, SoundEvents.SHIELD_BLOCK, 1f, 1.5f);
+                    if (p.level() instanceof ServerLevel sl) {
+                        sl.sendParticles(ParticleTypes.CRIT, la.getX(), la.getY(0.7), la.getZ(), 12, 0.3, 0.3, 0.3, 0.2);
+                    }
+                    broadcast(p, Move.PARRY, 10, (byte) 0);
+                    return false;
+                }
+            }
+        }
+        if (attacker instanceof LivingEntity && !(attacker instanceof Player) && staggered(attacker, now)) {
+            return false;
+        }
+        return true;
+    }
+
+    // ------------------------------------------------------------------ light combo
+
+    /** {@code AttackEntityCallback} (HEAD of ServerPlayer.attack, before vanilla computes damage). */
+    static InteractionResult onAttack(Player player, Level level, InteractionHand hand, Entity entity) {
+        if (level.isClientSide() || !(player instanceof ServerPlayer p) || !(entity instanceof LivingEntity target)
+                || !config.enabled() || player.isSpectator()) {
+            return InteractionResult.PASS;
+        }
+        if (target instanceof Player && !config.pvp()) {
+            return InteractionResult.PASS;
+        }
+        Actor a = actor(p);
+        long now = now(p);
+        boolean unarmed = p.getMainHandItem().isEmpty();
+        CombatState.ComboHit hit = a.state.comboHit(now, p.getAttackStrengthScale(0.5f), unarmed, creative(p));
+        float mult = (hit == null ? 1f : hit.multiplier()) * a.state.consumeCounter(now);
+        if (mult != 1f) {
+            AttributeInstance dmg = p.getAttribute(Attributes.ATTACK_DAMAGE);
+            if (dmg != null) {
+                dmg.removeModifier(COMBO_MODIFIER);
+                dmg.addTransientModifier(new AttributeModifier(COMBO_MODIFIER, mult - 1f,
+                        AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
+                a.comboModifier = true;
+            }
+        }
+        if (hit != null) {
+            if (hit.knockback() > 0 || hit.stagger() > 0) {
+                FINISHERS.add(new Finisher(target, p, hit.knockback(), hit.stagger()));
+            }
+            broadcast(p, hit.step(), 8, variant(p));
+            sendStamina(a, true);
+        }
+        return InteractionResult.PASS;
+    }
+
+    // ------------------------------------------------------------------ targeting
+
+    private static List<LivingEntity> candidates(ServerPlayer p, double reach) {
+        AABB box = p.getBoundingBox().inflate(reach + 1.0);
+        return p.level().getEntitiesOfClass(LivingEntity.class, box,
+                e -> e != p && e.isAlive() && !e.isSpectator() && (!(e instanceof Player) || config.pvp()));
+    }
+
+    static double reachTo(ServerPlayer p, LivingEntity e) {
+        Vec3 eye = p.getEyePosition();
+        AABB b = e.getBoundingBox();
+        return CombatMath.distanceToBox(eye.x, eye.y, eye.z, b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ);
+    }
+
+    private static boolean valid(ServerPlayer p, LivingEntity e, double reach, boolean grab) {
+        if (e == p || !e.isAlive() || e.isRemoved() || e.level() != p.level()) {
+            return false;
+        }
+        if (e instanceof Player && !(config.pvp() && (!grab || config.grabPlayers()))) {
+            return false;
+        }
+        if (grab && !grabbable(p, e)) {
+            return false;
+        }
+        if (reachTo(p, e) > reach) {
+            return false;
+        }
+        Vec3 eye = p.getEyePosition();
+        Vec3 look = p.getLookAngle();
+        Vec3 c = e.getBoundingBox().getCenter();
+        return CombatMath.inCone(look.x, look.y, look.z, c.x - eye.x, c.y - eye.y, c.z - eye.z, CONE_DEGREES)
+                && p.hasLineOfSight(e);
+    }
+
+    static boolean grabbable(ServerPlayer p, LivingEntity e) {
+        return !e.getType().is(GRAB_IMMUNE) && !e.isPassenger() && !e.isVehicle()
+                && CombatMath.grabbableSize(e.getBbWidth(), e.getBbHeight(), config.grabMaxWidth(), config.grabMaxHeight());
+    }
+
+    /** The hinted entity if it passes every check, otherwise the nearest valid entity in the cone. */
+    static LivingEntity findTarget(ServerPlayer p, double reach, int hint, boolean grab) {
+        if (hint >= 0 && p.level().getEntity(hint) instanceof LivingEntity h && valid(p, h, reach, grab)) {
+            return h;
+        }
+        LivingEntity best = null;
+        double bestD = Double.MAX_VALUE;
+        for (LivingEntity e : candidates(p, reach)) {
+            if (!valid(p, e, reach, grab)) {
+                continue;
+            }
+            double d = reachTo(p, e);
+            if (d < bestD) {
+                bestD = d;
+                best = e;
+            }
+        }
+        return best;
+    }
+
+    // ------------------------------------------------------------------ sync and helpers
+
+    private static byte variant(ServerPlayer p) {
+        ItemStack w = p.getMainHandItem();
+        if (w.isEmpty()) {
+            return 3;
+        }
+        if (w.is(ItemTags.SWORDS)) {
+            return 1;
+        }
+        return (byte) (w.is(ItemTags.AXES) ? 2 : 0);
+    }
+
+    static void broadcast(ServerPlayer p, Move m, int total, byte variant) {
+        CombatPayloads.MoveState msg = new CombatPayloads.MoveState(p.getId(), (byte) m.ordinal(), total, variant);
+        if (p.connection != null && ServerPlayNetworking.canSend(p, CombatPayloads.MoveState.TYPE)) {
+            ServerPlayNetworking.send(p, msg);
+        }
+        for (ServerPlayer other : PlayerLookup.tracking(p)) {
+            if (other != p && ServerPlayNetworking.canSend(other, CombatPayloads.MoveState.TYPE)) {
+                ServerPlayNetworking.send(other, msg);
+            }
+        }
+    }
+
+    private static void sendStamina(Actor a, boolean force) {
+        ServerPlayer p = a.player;
+        float st = a.state.stamina();
+        if (!force && Math.round(st) == Math.round(a.lastSentStamina)) {
+            return;
+        }
+        if (!force && p.serverLevel().getGameTime() % 2 != 0) {
+            return;
+        }
+        a.lastSentStamina = st;
+        if (p.connection != null && !(p instanceof net.fabricmc.fabric.api.entity.FakePlayer)
+                && ServerPlayNetworking.canSend(p, CombatPayloads.Stamina.TYPE)) {
+            ServerPlayNetworking.send(p, new CombatPayloads.Stamina(st, a.state.staminaMax(), a.lastReject));
+        }
+        a.lastReject = 0;
+    }
+
+    private static void sound(ServerPlayer p, SoundEvent e, float vol, float pitch) {
+        p.level().playSound(null, p.getX(), p.getY(), p.getZ(), e, SoundSource.PLAYERS, vol, pitch);
+    }
+
+    private static void removeComboModifier(Actor a) {
+        if (a.comboModifier) {
+            AttributeInstance dmg = a.player.getAttribute(Attributes.ATTACK_DAMAGE);
+            if (dmg != null) {
+                dmg.removeModifier(COMBO_MODIFIER);
+            }
+            a.comboModifier = false;
+        }
+    }
+
+    private static void removeChargeSlow(ServerPlayer p) {
+        AttributeInstance speed = p.getAttribute(Attributes.MOVEMENT_SPEED);
+        if (speed != null && speed.hasModifier(CHARGE_SLOW)) {
+            speed.removeModifier(CHARGE_SLOW);
+        }
+    }
+
+    private static void removeModifiers(Actor a) {
+        a.comboModifier = true;
+        removeComboModifier(a);
+        removeChargeSlow(a.player);
+    }
+
+    /** Debug hook for the test command. */
+    static void debugRegister(ServerPlayer fake) {
+        ACTORS.put(fake.getUUID(), new Actor(fake, new CombatState(config, catalog)));
+    }
+
+    static void debugRemove(ServerPlayer fake) {
+        ACTORS.remove(fake.getUUID());
+    }
+}

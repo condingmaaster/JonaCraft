@@ -1,0 +1,418 @@
+package io.github.codingjona.jonacraft.combat;
+
+import io.github.codingjona.jonacraft.combat.logic.CombatConfig;
+import io.github.codingjona.jonacraft.combat.logic.CombatMath;
+import io.github.codingjona.jonacraft.combat.logic.CombatState;
+import io.github.codingjona.jonacraft.combat.logic.CombatState.Phase;
+import io.github.codingjona.jonacraft.combat.logic.Move;
+import io.github.codingjona.jonacraft.combat.logic.MoveCatalog;
+import io.github.codingjona.jonacraft.combat.logic.MoveSpec;
+import io.github.codingjona.jonacraft.combat.logic.Reject;
+import java.io.IOException;
+import java.io.Reader;
+import java.io.StringReader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Properties;
+
+/** Dependency-free self-test of the combat logic, data, config and resources. Does not start Minecraft. */
+public final class CombatSelfTest {
+    private static final Path RES = Path.of("src/main/resources");
+    private static int checks;
+
+    public static void main(String[] args) throws IOException {
+        catalog();
+        timelines();
+        stamina();
+        heavy();
+        combo();
+        parry();
+        dodge();
+        grab();
+        switches();
+        geometry();
+        resources();
+        System.out.println("CombatSelfTest passed: " + checks + " checks");
+    }
+
+    static void check(boolean condition, String message) {
+        checks++;
+        if (!condition) {
+            throw new AssertionError(message);
+        }
+    }
+
+    static MoveCatalog defaults() {
+        return MoveCatalog.parse(MoveCatalog.bundledDefaults(), null);
+    }
+
+    static CombatState fresh() {
+        return new CombatState(CombatConfig.DEFAULTS, defaults());
+    }
+
+    private static void catalog() {
+        MoveCatalog c = defaults();
+        check(c.get(Move.DODGE).active() == 5, "dodge i-frames 5");
+        check(c.get(Move.KICK).windup() == 4 && c.get(Move.KICK).recovery() == 8, "kick timings");
+        check(c.get(Move.ROUNDHOUSE).group().equals("kick"), "roundhouse shares kick cooldown");
+        check(c.get(Move.THROW).group().equals("grapple"), "throw group");
+        check(c.get(Move.HEAVY).multMax() == 1.75f, "heavy mult max");
+        check(c.get(Move.HOOK).stagger() == 20, "hook stagger");
+        for (Move m : Move.values()) {
+            MoveSpec s = c.get(m);
+            check(s != null, "spec for " + m);
+            check(s.cost() >= 0 && s.windup() >= 0 && s.active() >= 0 && s.recovery() >= 0, "non-negative " + m);
+            if (m.phased()) {
+                check(s.total() > 0, "phased move has a timeline " + m);
+                check(s.cost() > 0, "every phased move costs stamina " + m);
+            }
+        }
+        Properties o = new Properties();
+        o.setProperty("move.kick.windup", "7");
+        o.setProperty("move.kick.cost", "broken");
+        o.setProperty("move.dodge.active", "9999");
+        MoveCatalog t = MoveCatalog.parse(MoveCatalog.bundledDefaults(), o);
+        check(t.get(Move.KICK).windup() == 7, "override applied");
+        check(t.get(Move.KICK).cost() == 20f, "broken override keeps data value");
+        check(t.get(Move.DODGE).active() == 200, "override clamped");
+    }
+
+    /** Every phased move: exact wind-up/active/recovery boundaries and one activation. */
+    private static void timelines() {
+        MoveCatalog c = defaults();
+        for (Move m : new Move[] {Move.DODGE, Move.KICK, Move.ROUNDHOUSE, Move.GRAB}) {
+            CombatState s = fresh();
+            MoveSpec spec = c.get(m);
+            long t0 = 1000;
+            check(s.request(m, t0, false, true) == Reject.OK, m + " accepted");
+            int activations = 0;
+            for (long t = t0; t < t0 + spec.total() + 2; t++) {
+                Phase expected = t < t0 + spec.windup() ? Phase.WINDUP
+                        : t < t0 + spec.windup() + spec.active() ? Phase.ACTIVE
+                        : t < t0 + spec.total() ? Phase.RECOVERY : Phase.IDLE;
+                if (m == Move.GRAB && t >= t0 + spec.windup() + spec.active() - 1) {
+                    break; // grab chains into an auto-throw, checked in grab()
+                }
+                check(s.phase(t) == expected, m + " phase at +" + (t - t0) + " expected " + expected + " got " + s.phase(t));
+                Move fired = s.tick(t, 1, 1, false);
+                if (fired == m) {
+                    activations++;
+                    check(t == t0 + spec.windup(), m + " activates exactly at end of wind-up");
+                }
+                if (t < t0 + spec.total()) {
+                    Reject again = s.request(Move.KICK == m ? Move.DODGE : Move.KICK, t, false, true);
+                    check(again == Reject.BUSY, m + " blocks other moves at +" + (t - t0) + " got " + again);
+                }
+            }
+            if (m != Move.GRAB) {
+                check(activations == 1, m + " activates once, got " + activations);
+                long after = t0 + spec.total();
+                Reject cd = s.request(m, after, false, true);
+                check(spec.cooldown() == 0 || cd == Reject.COOLDOWN, m + " cooldown after recovery " + cd);
+                check(s.request(m, after + spec.cooldown(), false, true) == Reject.OK || s.stamina() < spec.cost(),
+                        m + " available after cooldown");
+            }
+        }
+        // windup 0: dodge fires right on the request tick via pollActivation
+        CombatState s = fresh();
+        s.request(Move.DODGE, 50, false, true);
+        check(s.pollActivation(50) == Move.DODGE, "dodge activates on request tick");
+        check(s.pollActivation(50) == Move.NONE, "activation fires once");
+        // roundhouse and kick share a cooldown group
+        s = fresh();
+        s.request(Move.KICK, 0, false, true);
+        MoveSpec k = defaults().get(Move.KICK);
+        check(s.request(Move.ROUNDHOUSE, k.total(), false, true) == Reject.COOLDOWN, "kick group cooldown");
+    }
+
+    private static void stamina() {
+        CombatState s = fresh();
+        long t = 0;
+        int accepted = 0;
+        for (int i = 0; i < 20; i++) {
+            Reject r = s.request(Move.DODGE, t, false, true);
+            if (r == Reject.OK) {
+                accepted++;
+            }
+            check(s.stamina() >= 0 && s.stamina() <= s.staminaMax(), "stamina bounded " + s.stamina());
+            for (int k = 0; k < 20; k++) {
+                s.tick(t++, 1, 1, false);
+                check(s.stamina() >= 0 && s.stamina() <= s.staminaMax(), "stamina bounded in tick");
+            }
+        }
+        check(accepted >= 4 && accepted < 20, "stamina limits dodges, accepted " + accepted);
+        // empty: refused with NO_STAMINA, no state change
+        CombatState e = fresh();
+        long now = 0;
+        while (e.stamina() >= 25) {
+            check(e.request(Move.DODGE, now, false, true) == Reject.OK, "drain");
+            now += 30; // past recovery + cooldown, but regen delay is 20 so regen interleaves; tick to keep it honest
+            for (long u = now - 30; u < now; u++) {
+                e.tick(u, 0, 1, false); // regen factor 0: no regeneration
+            }
+        }
+        float before = e.stamina();
+        check(e.request(Move.DODGE, now, false, true) == Reject.NO_STAMINA, "refused without stamina");
+        check(e.stamina() == before && e.phase(now) == Phase.IDLE, "refusal has no side effect");
+        check(e.request(Move.DODGE, now, true, true) == Reject.OK, "creative ignores stamina");
+        check(e.stamina() == before, "creative spends nothing");
+        // regeneration delay
+        CombatState r = fresh();
+        r.request(Move.KICK, 100, false, true);
+        float afterSpend = r.stamina();
+        for (long u = 100; u < 120; u++) {
+            r.tick(u, 1, 1, false);
+        }
+        check(r.stamina() == afterSpend, "no regen within delay");
+        r.tick(120, 1, 1, false);
+        check(Math.abs(r.stamina() - (afterSpend + 0.6f)) < 1e-4, "regen after delay " + r.stamina());
+        for (long u = 121; u < 1000; u++) {
+            r.tick(u, 1, 1, false);
+        }
+        check(r.stamina() == r.staminaMax(), "regen caps at max");
+        r.tick(1000, 1, 0.5f, false);
+        check(r.stamina() == r.staminaMax() * 0.5f, "starving caps at half");
+    }
+
+    private static void heavy() {
+        CombatConfig cfg = CombatConfig.DEFAULTS;
+        CombatState s = fresh();
+        check(s.request(Move.HEAVY, 0, false, true) == Reject.DISABLED, "heavy only via charge");
+        check(s.startCharge(0, false) == Reject.OK, "charge starts");
+        check(s.phase(5) == Phase.CHARGING, "charging phase");
+        check(s.request(Move.KICK, 5, false, true) == Reject.BUSY, "no kick while charging");
+        float st = s.stamina();
+        check(s.releaseCharge(5, false, 1f) == Reject.TOO_SHORT, "short charge cancelled");
+        check(s.stamina() == st && s.phase(5) == Phase.IDLE, "short charge costs nothing");
+        s.startCharge(10, false);
+        check(s.releaseCharge(10 + cfg.heavyMinCharge(), false, 0.5f) == Reject.COOLDOWN, "needs attack strength");
+        s.startCharge(100, false);
+        check(s.releaseCharge(100 + cfg.heavyMinCharge(), false, 1f) == Reject.OK, "min charge releases");
+        check(Math.abs(s.heavyMultiplier(false) - 1.0f) < 1e-6, "min charge mult 1.0");
+        check(s.pollActivation(100 + cfg.heavyMinCharge()) == Move.HEAVY, "heavy active on release");
+        CombatState f = fresh();
+        f.startCharge(0, false);
+        f.releaseCharge(500, false, 1f);
+        check(Math.abs(f.heavyMultiplier(false) - 1.75f) < 1e-6, "full charge capped at 1.75");
+        check(Math.abs(f.heavyMultiplier(true) - 2.0f) < 1e-6, "unarmed hook 2.0");
+        CombatState h = fresh();
+        h.startCharge(0, false);
+        h.releaseCharge(20, false, 1f);
+        check(Math.abs(h.heavyMultiplier(false) - 1.375f) < 1e-6, "half charge mult " + h.heavyMultiplier(false));
+        CombatState stuck = fresh();
+        stuck.startCharge(0, false);
+        for (long t = 0; t <= CombatState.CHARGE_TIMEOUT + 1; t++) {
+            stuck.tick(t, 1, 1, false);
+        }
+        check(!stuck.charging(), "stuck charge dropped");
+    }
+
+    private static void combo() {
+        CombatState s = fresh();
+        CombatState.ComboHit a = s.comboHit(0, 1f, false, false);
+        CombatState.ComboHit b = s.comboHit(12, 1f, false, false);
+        CombatState.ComboHit c = s.comboHit(24, 1f, false, false);
+        check(a.index() == 1 && b.index() == 2 && c.index() == 3, "combo ramps 1-2-3");
+        check(a.multiplier() == 1.0f && b.multiplier() == 1.10f && c.multiplier() == 1.25f, "combo multipliers");
+        check(c.stagger() == 10 && c.knockback() == 0.6f, "finisher stagger and knockback");
+        check(s.comboHit(36, 1f, false, false).index() == 1, "after finisher starts again");
+        // timeout breaks
+        CombatState t = fresh();
+        t.comboHit(0, 1f, false, false);
+        check(t.comboHit(25, 1f, false, false).index() == 2, "inside window (25) continues");
+        check(t.comboHit(51, 1f, false, false).index() == 1, "outside window (26) breaks");
+        // spam clicking resets
+        CombatState sp = fresh();
+        sp.comboHit(0, 1f, false, false);
+        check(sp.comboHit(3, 0.3f, false, false) == null, "weak hit not counted");
+        check(sp.comboHit(15, 1f, false, false).index() == 1, "weak hit reset the combo");
+        // unarmed names
+        CombatState u = fresh();
+        check(u.comboHit(0, 1f, true, false).step() == Move.JAB, "jab");
+        check(u.comboHit(10, 1f, true, false).step() == Move.CROSS, "cross");
+        CombatState.ComboHit hook = u.comboHit(20, 1f, true, false);
+        check(hook.step() == Move.HOOK && hook.multiplier() == 1.35f && hook.stagger() == 20, "hook finisher");
+        // own move running: not counted
+        CombatState busy = fresh();
+        busy.request(Move.KICK, 0, false, true);
+        check(busy.comboHit(2, 1f, false, false) == null, "no combo during own move");
+    }
+
+    private static void parry() {
+        CombatConfig cfg = CombatConfig.DEFAULTS;
+        for (int ticks = 0; ticks <= 12; ticks++) {
+            CombatState s = fresh();
+            s.shieldRaised(1000);
+            boolean parried = s.tryParry(1000 + ticks, ticks);
+            check(parried == (ticks <= cfg.parryWindow()), "parry only inside window, ticks " + ticks);
+            if (parried) {
+                check(s.counterActive(1000 + ticks), "counter window opens");
+                check(!s.counterActive(1000 + ticks + cfg.counterWindow()), "counter window closes");
+            }
+        }
+        CombatState s = fresh();
+        s.shieldRaised(100);
+        check(s.tryParry(102, 2), "first parry");
+        check(!s.tryParry(103, 3), "one parry per raise");
+        check(s.consumeCounter(110) == 1f + cfg.counterBonus(), "counter bonus");
+        check(s.consumeCounter(111) == 1f, "counter used up");
+        s.shieldLowered(120, false);
+        s.shieldRaised(125); // re-raise within lockout
+        check(!s.tryParry(126, 1), "lockout after quick re-raise");
+        s.shieldLowered(140, false);
+        s.shieldRaised(200);
+        check(s.tryParry(201, 1), "after lockout parry works again");
+        CombatState w = fresh();
+        w.shieldRaised(0);
+        float st = w.stamina();
+        w.shieldLowered(5, false);
+        check(w.stamina() == st - 10f, "whiffed parry costs 10");
+        CombatState hold = fresh();
+        hold.shieldRaised(0);
+        hold.shieldLowered(200, false);
+        check(hold.stamina() == hold.staminaMax(), "normal blocking costs nothing");
+        CombatState lowered = fresh();
+        check(!lowered.tryParry(0, 0), "no parry without shield up");
+    }
+
+    private static void dodge() {
+        CombatState s = fresh();
+        long t0 = 500;
+        s.request(Move.DODGE, t0, false, true);
+        int frames = 0;
+        for (long t = t0 - 2; t < t0 + 20; t++) {
+            boolean inv = s.invulnerable(t);
+            check(inv == (t >= t0 && t < t0 + 5), "i-frame exact at +" + (t - t0));
+            if (inv) {
+                frames++;
+            }
+            s.tick(t, 1, 1, false);
+        }
+        check(frames == 5, "exactly 5 i-frames");
+        check(!fresh().invulnerable(0), "no i-frames idle");
+        CombatState k = fresh();
+        k.request(Move.KICK, 0, false, true);
+        for (long t = 0; t < 20; t++) {
+            check(!k.invulnerable(t), "kick gives no i-frames");
+        }
+    }
+
+    private static void grab() {
+        MoveCatalog c = defaults();
+        CombatState s = fresh();
+        check(s.request(Move.THROW, 0, false, true) == Reject.BUSY, "throw needs a grab");
+        check(s.request(Move.GRAB, 0, false, true) == Reject.OK, "grab");
+        check(s.request(Move.THROW, 1, false, true) == Reject.BUSY, "throw not during grab wind-up");
+        s.tick(0, 1, 1, false);
+        s.tick(1, 1, 1, false);
+        s.tick(2, 1, 1, false);
+        check(s.tick(3, 1, 1, false) == Move.GRAB, "grab active after wind-up");
+        check(s.request(Move.THROW, 5, false, true) == Reject.OK, "throw chains from grab");
+        check(s.move() == Move.THROW, "now throwing");
+        // auto-throw at the end of the hold
+        CombatState a = fresh();
+        a.request(Move.GRAB, 0, false, true);
+        boolean auto = false;
+        long holdEnd = c.get(Move.GRAB).windup() + c.get(Move.GRAB).active();
+        for (long t = 0; t < holdEnd + 2; t++) {
+            a.tick(t, 1, 1, false);
+            auto |= a.autoThrown();
+        }
+        check(auto && a.move() == Move.THROW, "grab hold expiry throws");
+        // takedown chain
+        CombatState d = fresh();
+        d.request(Move.GRAB, 0, false, true);
+        for (long t = 0; t < 5; t++) {
+            d.tick(t, 1, 1, false);
+        }
+        check(d.request(Move.TAKEDOWN, 5, false, true) == Reject.OK, "takedown chains");
+        check(d.request(Move.GRAB, 6, false, true) == Reject.BUSY, "no new grab during takedown");
+        check(!CombatMath.grabbableSize(1.4f, 0.9f, 1.0f, 2.0f), "wide mob not grabbable");
+        check(CombatMath.grabbableSize(0.9f, 0.9f, 1.0f, 2.0f), "pig-size grabbable");
+        check(CombatMath.grabbableSize(0.6f, 1.95f, 1.0f, 2.0f), "zombie-size grabbable");
+        check(!CombatMath.grabbableSize(1.4f, 2.7f, 1.0f, 2.0f), "iron golem not grabbable");
+    }
+
+    private static void switches() throws IOException {
+        Properties p = new Properties();
+        p.setProperty("moves.dodge", "false");
+        p.setProperty("moves.combo", "false");
+        p.setProperty("moves.parry", "false");
+        p.setProperty("stamina.max", "abc");
+        p.setProperty("parry.window", "99");
+        CombatConfig cfg = CombatConfig.parse(p);
+        check(!cfg.moveEnabled(Move.DODGE) && cfg.moveEnabled(Move.KICK), "per-move switch");
+        check(cfg.staminaMax() == 100f, "bad number falls back");
+        check(cfg.parryWindow() == 40, "window clamped");
+        CombatState s = new CombatState(cfg, defaults());
+        check(s.request(Move.DODGE, 0, false, true) == Reject.DISABLED, "disabled dodge refused");
+        check(s.comboHit(0, 1f, false, false) == null && !cfg.moveEnabled(Move.HOOK), "combo switch covers unarmed");
+        s.shieldRaised(0);
+        check(!s.tryParry(1, 1), "disabled parry");
+        Properties off = new Properties();
+        off.setProperty("enabled", "false");
+        CombatConfig none = CombatConfig.parse(off);
+        for (Move m : Move.values()) {
+            check(!none.moveEnabled(m), "master switch disables " + m);
+        }
+        CombatState n = new CombatState(none, defaults());
+        check(n.startCharge(0, false) == Reject.DISABLED, "master switch heavy");
+        check(fresh().request(Move.KICK, 0, false, false) == Reject.WRONG_WEAPON, "weapon check");
+        Properties round = new Properties();
+        round.load(new StringReader(CombatConfig.DEFAULTS.toFileText()));
+        check(CombatConfig.parse(round).equals(CombatConfig.DEFAULTS), "default file round-trips");
+        check(!CombatConfig.DEFAULTS.pvp() && !CombatConfig.DEFAULTS.grabPlayers(), "PvP off by default");
+    }
+
+    private static void geometry() {
+        double[] fwd = CombatMath.dodgeVector(0, CombatMath.FORWARD);
+        check(Math.abs(fwd[0]) < 1e-9 && Math.abs(fwd[1] - 1) < 1e-9, "yaw 0 forward = +Z");
+        double[] back = CombatMath.dodgeVector(0, 0);
+        check(Math.abs(back[1] + 1) < 1e-9, "no key = back-step");
+        double[] left = CombatMath.dodgeVector(0, CombatMath.LEFT);
+        check(Math.abs(left[0] - 1) < 1e-9, "yaw 0 left = +X (vanilla input vector)");
+        double[] w = CombatMath.dodgeVector(90, CombatMath.FORWARD);
+        check(Math.abs(w[0] + 1) < 1e-9, "yaw 90 forward = -X");
+        double[] diag = CombatMath.dodgeVector(0, CombatMath.FORWARD | CombatMath.RIGHT);
+        check(Math.abs(Math.hypot(diag[0], diag[1]) - 1) < 1e-9, "diagonal normalised");
+        double[] cancel = CombatMath.dodgeVector(0, CombatMath.LEFT | CombatMath.RIGHT);
+        check(Math.abs(cancel[1] + 1) < 1e-9, "opposite keys cancel to back-step");
+        check(CombatMath.inCone(0, 0, 1, 0.5, 0, 1, 60), "inside cone");
+        check(!CombatMath.inCone(0, 0, 1, 1, 0, -0.1, 60), "behind not in cone");
+        check(CombatMath.distanceToBox(0, 0, 0, 1, -1, -1, 2, 1, 1) == 1, "box distance");
+        check(CombatMath.distanceToBox(1.5, 0, 0, 1, -1, -1, 2, 1, 1) == 0, "inside box");
+    }
+
+    private static void resources() throws IOException {
+        String mod = Files.readString(RES.resolve("fabric.mod.json"), StandardCharsets.UTF_8);
+        check(mod.contains("\"id\": \"jonacraft_combat\""), "mod id");
+        check(mod.contains("\"license\": \"MIT\"") && mod.contains("\"java\": \">=21\""), "license and java");
+        check(mod.contains("\"environment\": \"client\""), "client mixins are client-only");
+        String mixins = Files.readString(RES.resolve("jonacraft_combat.client.mixins.json"), StandardCharsets.UTF_8);
+        check(mixins.contains("client.mixin") && mixins.contains("\"mixins\": []"), "mixin package is client-only");
+        check(Files.exists(RES.resolve("data/jonacraft_combat/tags/entity_type/grab_immune.json")), "immune tag");
+        Properties data = new Properties();
+        try (Reader r = Files.newBufferedReader(RES.resolve("jonacraft_combat/moves.properties"), StandardCharsets.UTF_8)) {
+            data.load(r);
+        }
+        for (String key : data.stringPropertyNames()) {
+            String id = key.substring(0, key.indexOf('.'));
+            check(Move.byId(id) != null, "data key names a move: " + key);
+        }
+        // the common package must not reference client classes
+        try (var files = Files.walk(Path.of("src/main/java/io/github/codingjona/jonacraft/combat"))) {
+            for (Path f : (Iterable<Path>) files.filter(x -> x.toString().endsWith(".java"))::iterator) {
+                if (f.toString().contains("/client/")) {
+                    continue;
+                }
+                String src = Files.readString(f, StandardCharsets.UTF_8);
+                check(!src.contains("net.minecraft.client") && !src.contains(".client."), "no client import in " + f);
+                if (f.toString().contains("/logic/")) {
+                    check(!src.contains("import net.minecraft") && !src.contains("import net.fabricmc"),
+                            "logic is pure: " + f);
+                }
+            }
+        }
+    }
+}
