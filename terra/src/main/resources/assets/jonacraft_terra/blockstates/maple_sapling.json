@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "stage=0": {
+      "model": "jonacraft_terra:block/maple_sapling"
+    },
+    "stage=1": {
+      "model": "jonacraft_terra:block/maple_sapling"
+    }
+  }
+}
