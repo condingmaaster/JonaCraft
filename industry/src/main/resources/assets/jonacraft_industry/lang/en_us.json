@@ -11,5 +11,8 @@
   "gui.jonacraft_industry.hand_mill.rotation": "Rotation: %s / %s",
   "gui.jonacraft_industry.hand_mill.rotation_hint": "The mill only grinds while it turns",
   "gui.jonacraft_industry.hand_mill.crank": "Crank",
-  "gui.jonacraft_industry.hand_mill.crank_hint": "Click to turn the mill"
+  "gui.jonacraft_industry.hand_mill.crank_hint": "Click to turn the mill",
+  "block.jonacraft_industry.shaft": "Shaft",
+  "tooltip.jonacraft_industry.shaft": "Passes rotation along its axis; place shafts end to end",
+  "tooltip.jonacraft_industry.hand_mill.shaft": "A shaft on the left or right side turns the mill for you"
 }

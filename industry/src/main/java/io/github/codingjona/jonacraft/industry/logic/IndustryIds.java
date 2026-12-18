@@ -7,9 +7,14 @@ public final class IndustryIds {
     public static final String MOD_ID = "jonacraft_industry";
     public static final String HAND_MILL = "hand_mill";
     public static final String IRON_CONCENTRATE = "iron_concentrate";
+    public static final String SHAFT = "shaft";
 
     /** Paths registered as blocks (each also has a block item and a block entity of the same path). */
-    public static final List<String> BLOCKS = List.of(HAND_MILL);
+    public static final List<String> BLOCKS = List.of(HAND_MILL, SHAFT);
+    /** Wooden blocks: mined with an axe; all others in {@link #BLOCKS} need a pickaxe. */
+    public static final List<String> AXE_BLOCKS = List.of(SHAFT);
+    /** Blocks whose model is split into a static part and a "_rotor" model turned by the renderer. */
+    public static final List<String> ROTOR_BLOCKS = List.of(HAND_MILL, SHAFT);
     /** Paths registered as plain items. */
     public static final List<String> ITEMS = List.of(IRON_CONCENTRATE);
 

@@ -1,17 +1,70 @@
 package io.github.codingjona.jonacraft.industry.client;
 
+import io.github.codingjona.jonacraft.industry.HandMillBlock;
+import io.github.codingjona.jonacraft.industry.HandMillBlockEntity;
 import io.github.codingjona.jonacraft.industry.JonaCraftIndustry;
+import io.github.codingjona.jonacraft.industry.ShaftBlock;
+import io.github.codingjona.jonacraft.industry.ShaftBlockEntity;
+import io.github.codingjona.jonacraft.industry.logic.IndustryIds;
+import io.github.codingjona.jonacraft.industry.logic.MillMotion;
+import io.github.codingjona.jonacraft.industry.logic.SpinMotion;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin;
 import net.minecraft.client.gui.screens.MenuScreens;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderers;
+import net.minecraft.core.Direction;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.block.state.BlockState;
 
 /** Client entrypoint of the Industry module; the only place that references client-only classes. */
 public final class JonaCraftIndustryClient implements ClientModInitializer {
+    /** Turning parts are not part of any blockstate, so they are requested as extra models. */
+    public static ResourceLocation rotorModel(String block) {
+        return JonaCraftIndustry.id("block/" + block + "_rotor");
+    }
+
     @Override public void onInitializeClient() {
         MenuScreens.register(JonaCraftIndustry.HAND_MILL_MENU, HandMillScreen::new);
-        // The rotor is not part of any blockstate, so it has to be requested as an extra model.
-        ModelLoadingPlugin.register(context -> context.addModels(HandMillRenderer.ROTOR_MODEL));
-        BlockEntityRenderers.register(JonaCraftIndustry.HAND_MILL_ENTITY, HandMillRenderer::new);
+        ModelLoadingPlugin.register(context -> {
+            for (String block : IndustryIds.ROTOR_BLOCKS) context.addModels(rotorModel(block));
+        });
+        BlockEntityRenderers.register(JonaCraftIndustry.HAND_MILL_ENTITY, context ->
+                new RotatingPartRenderer<>(rotorModel(IndustryIds.HAND_MILL), JonaCraftIndustryClient::aimMill));
+        BlockEntityRenderers.register(JonaCraftIndustry.SHAFT_ENTITY, context ->
+                new RotatingPartRenderer<>(rotorModel(IndustryIds.SHAFT), JonaCraftIndustryClient::aimShaft));
+    }
+
+    /** Runner stone and crank: clockwise seen from above, around the vertical axis through the block centre. */
+    private static boolean aimMill(HandMillBlockEntity mill, float partialTick, RotatingPartRenderer.Turn turn) {
+        BlockState state = mill.getBlockState();
+        if (!state.hasProperty(HandMillBlock.FACING) || mill.getLevel() == null) return false;
+        MillMotion motion = mill.motion();
+        motion.advance(mill.getLevel().getGameTime());
+        turn.degrees = -motion.angle(partialTick);
+        turn.stateY = horizontalStateY(state.getValue(HandMillBlock.FACING));
+        return true;
+    }
+
+    /** The shaft model lies along Y; the blockstate rotations are those of a log. */
+    private static boolean aimShaft(ShaftBlockEntity shaft, float partialTick, RotatingPartRenderer.Turn turn) {
+        BlockState state = shaft.getBlockState();
+        if (!state.hasProperty(ShaftBlock.AXIS) || shaft.getLevel() == null) return false;
+        SpinMotion motion = shaft.motion();
+        motion.advance(shaft.getLevel().getGameTime());
+        turn.degrees = motion.angle(partialTick);
+        Direction.Axis axis = state.getValue(ShaftBlock.AXIS);
+        turn.stateX = axis == Direction.Axis.Y ? 0.0f : 90.0f;
+        turn.stateY = axis == Direction.Axis.X ? 90.0f : 0.0f;
+        return true;
+    }
+
+    /** The "y" of the usual four-way blockstate whose model faces north. */
+    static float horizontalStateY(Direction facing) {
+        return switch (facing) {
+            case EAST -> 90.0f;
+            case SOUTH -> 180.0f;
+            case WEST -> 270.0f;
+            default -> 0.0f;
+        };
     }
 }

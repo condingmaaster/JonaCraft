@@ -11,5 +11,8 @@
   "gui.jonacraft_industry.hand_mill.rotation": "Drehung: %s / %s",
   "gui.jonacraft_industry.hand_mill.rotation_hint": "Die Mühle mahlt nur, solange sie sich dreht",
   "gui.jonacraft_industry.hand_mill.crank": "Kurbeln",
-  "gui.jonacraft_industry.hand_mill.crank_hint": "Klicken, um die Mühle zu drehen"
+  "gui.jonacraft_industry.hand_mill.crank_hint": "Klicken, um die Mühle zu drehen",
+  "block.jonacraft_industry.shaft": "Welle",
+  "tooltip.jonacraft_industry.shaft": "Überträgt Drehung entlang ihrer Achse; Wellen Ende an Ende setzen",
+  "tooltip.jonacraft_industry.hand_mill.shaft": "Eine Welle an der linken oder rechten Seite dreht die Mühle für dich"
 }

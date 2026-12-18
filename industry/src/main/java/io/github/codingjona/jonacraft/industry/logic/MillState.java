@@ -78,6 +78,16 @@ public final class MillState {
         return changed;
     }
 
+    /**
+     * Adds rotation delivered by a shaft, up to the same bound as cranking. Returns the units accepted;
+     * the rest is not stored anywhere (a full mill simply does not take more).
+     */
+    public int addRotation(int units) {
+        int accepted = Math.max(0, Math.min(units, MAX_ROTATION - rotation));
+        rotation += accepted;
+        return accepted;
+    }
+
     /** True when the current input has a recipe whose whole output batch fits the output slot. */
     public boolean canWork(MillRecipes recipes) {
         if (inputCount <= 0) return false;

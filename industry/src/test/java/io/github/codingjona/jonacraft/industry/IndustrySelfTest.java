@@ -5,6 +5,9 @@ import io.github.codingjona.jonacraft.industry.logic.MillMotion;
 import io.github.codingjona.jonacraft.industry.logic.MillRecipes;
 import io.github.codingjona.jonacraft.industry.logic.MillSlots;
 import io.github.codingjona.jonacraft.industry.logic.MillState;
+import io.github.codingjona.jonacraft.industry.logic.RotationIntake;
+import io.github.codingjona.jonacraft.industry.logic.RotationNetwork;
+import io.github.codingjona.jonacraft.industry.logic.SpinMotion;
 
 import java.io.DataInputStream;
 import java.io.IOException;
@@ -52,12 +55,380 @@ public final class IndustrySelfTest {
         motionSyncIsContinuous();
         motionPausesWhenOutputIsFull();
         motionClockAndBounds();
+        rotationNetwork();
+        rotationIntake();
+        millAcceptsShaftRotation();
+        spinMotion();
         resources();
         splitModels();
+        rotorModels();
         System.out.println("IndustrySelfTest passed: " + checks + " checks");
     }
 
     // ---------------------------------------------------------------- logic
+
+    /** A test world: cells keyed by "x,y,z"; everything else is empty. */
+    private static RotationNetwork.Grid grid(Map<String, RotationNetwork.Part> cells) {
+        return (x, y, z) -> cells.get(x + "," + y + "," + z);
+    }
+
+    private static void line(Map<String, RotationNetwork.Part> cells, int fromX, int toX, RotationNetwork.Part part) {
+        for (int x = fromX; x <= toX; x++) cells.put(x + ",0,0", part);
+    }
+
+    private static void rotationNetwork() {
+        final int X = RotationNetwork.AXIS_X;
+        RotationNetwork.Part shaftX = RotationNetwork.Part.shaft(X);
+        RotationNetwork.Part any = RotationNetwork.Part.consumer(RotationNetwork.ANY_AXIS);
+
+        // Source, three shafts, one consumer: everything arrives, nothing is created.
+        Map<String, RotationNetwork.Part> cells = new HashMap<>();
+        cells.put("0,0,0", RotationNetwork.Part.source(X));
+        line(cells, 1, 3, shaftX);
+        cells.put("4,0,0", any);
+        RotationNetwork.Result result = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 10, 0);
+        equal(5, result.count());
+        equal(1, result.consumers());
+        equal(10, result.delivered());
+        equal(10, result.power(result.find(4, 0, 0)));
+        equal(10, result.power(result.find(2, 0, 0)));   // shafts turn with the supply
+        check(!result.truncated());
+
+        // No consumer: shafts turn, nothing is delivered.
+        cells.remove("4,0,0");
+        result = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 10, 0);
+        equal(0, result.delivered());
+        equal(4, result.count());
+
+        // A break isolates what lies behind it.
+        cells.put("4,0,0", any);
+        cells.remove("2,0,0");
+        result = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 10, 0);
+        equal(2, result.count());
+        equal(-1, result.find(3, 0, 0));
+        equal(-1, result.find(4, 0, 0));
+        equal(0, result.delivered());
+        cells.put("2,0,0", shaftX);
+
+        // A shaft lying across the line does not connect; a consumer bound to another axis refuses.
+        cells.put("2,0,0", RotationNetwork.Part.shaft(RotationNetwork.AXIS_Z));
+        equal(0, RotationNetwork.evaluate(grid(cells), 0, 0, 0, 10, 0).delivered());
+        cells.put("2,0,0", shaftX);
+        cells.put("4,0,0", RotationNetwork.Part.consumer(RotationNetwork.AXIS_Z));
+        equal(0, RotationNetwork.evaluate(grid(cells), 0, 0, 0, 10, 0).delivered());
+        cells.put("4,0,0", RotationNetwork.Part.consumer(X));
+        equal(10, RotationNetwork.evaluate(grid(cells), 0, 0, 0, 10, 0).delivered());
+        // Shafts never feed sideways: a consumer beside the line gets nothing.
+        cells.put("2,0,1", any);
+        cells.put("2,1,0", any);
+        result = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 10, 0);
+        equal(1, result.consumers());
+
+        // Two consumers, one at each end: a fair split whose remainder alternates with the turn counter.
+        cells.clear();
+        cells.put("0,0,0", RotationNetwork.Part.source(X));
+        line(cells, 1, 2, shaftX);
+        line(cells, -2, -1, shaftX);
+        cells.put("3,0,0", any);
+        cells.put("-3,0,0", any);
+        int[] totals = new int[2];
+        for (int turn = 0; turn < 10; turn++) {
+            result = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 7, turn);
+            int left = result.power(result.find(-3, 0, 0));
+            int right = result.power(result.find(3, 0, 0));
+            equal(7, left + right);
+            equal(7, result.delivered());
+            check(Math.abs(left - right) == 1);
+            totals[0] += left;
+            totals[1] += right;
+        }
+        equal(totals[0], totals[1]);
+        result = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 8, 3);
+        equal(4, result.power(result.find(-3, 0, 0)));
+        equal(4, result.power(result.find(3, 0, 0)));
+        // Negative turn counters are valid too.
+        equal(7, RotationNetwork.evaluate(grid(cells), 0, 0, 0, 7, -5).delivered());
+
+        // A second source on the line passes rotation through and is not fed.
+        cells.put("1,0,0", RotationNetwork.Part.source(X));
+        result = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 6, 0);
+        equal(6, result.delivered());
+        equal(RotationNetwork.Kind.SOURCE, result.kind(result.find(1, 0, 0)));
+        // Evaluated from the other source, the same consumers are reached.
+        equal(2, RotationNetwork.evaluate(grid(cells), 1, 0, 0, 6, 0).consumers());
+
+        // Supply is clamped: never negative, never above the bound.
+        equal(0, RotationNetwork.evaluate(grid(cells), 0, 0, 0, -5, 0).delivered());
+        equal(RotationNetwork.MAX_POWER, RotationNetwork.evaluate(grid(cells), 0, 0, 0, 1_000_000, 0).delivered());
+
+        // Starting anywhere but on a transmitting part gives nothing.
+        equal(0, RotationNetwork.evaluate(grid(cells), 3, 0, 0, 5, 0).count());
+        equal(0, RotationNetwork.evaluate(grid(cells), 50, 0, 0, 5, 0).count());
+        equal(0, RotationNetwork.evaluate((x, y, z) -> null, 0, 0, 0, 5, 0).count());
+
+        // Bounded: an endless line stops at the node limit and what lies beyond is not reached.
+        RotationNetwork.Grid endless = (x, y, z) -> y == 0 && z == 0 ? shaftX : null;
+        result = RotationNetwork.evaluate(endless, 0, 0, 0, 5, 0);
+        equal(RotationNetwork.MAX_NODES, result.count());
+        check(result.truncated());
+        equal(0, result.delivered());
+        cells.clear();
+        cells.put("0,0,0", RotationNetwork.Part.source(X));
+        line(cells, 1, 200, shaftX);
+        cells.put("201,0,0", any);
+        result = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 5, 0);
+        equal(0, result.delivered());
+        check(result.count() <= RotationNetwork.MAX_NODES);
+        cells.put("40,0,0", any);
+        equal(5, RotationNetwork.evaluate(grid(cells), 0, 0, 0, 5, 0).delivered());
+
+        // Cycle-safe: a ring of shafts (coordinates wrap) is walked once.
+        RotationNetwork.Grid ring = (x, y, z) -> y == 0 && z == 0 ? shaftX : null;
+        RotationNetwork.Grid wrapped = (x, y, z) -> ring.at(Math.floorMod(x, 8), y, z);
+        check(RotationNetwork.evaluate(wrapped, 0, 0, 0, 5, 0).count() <= RotationNetwork.MAX_NODES);
+
+        // Deterministic: the same world gives the same answer, node by node.
+        RotationNetwork.Result first = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 9, 4);
+        RotationNetwork.Result second = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 9, 4);
+        equal(first.count(), second.count());
+        for (int node = 0; node < first.count(); node++) {
+            equal(first.x(node), second.x(node));
+            equal(first.power(node), second.power(node));
+        }
+
+        // Randomized conservation over small three-dimensional worlds.
+        Random random = new Random(7);
+        for (int round = 0; round < 300; round++) {
+            Map<String, RotationNetwork.Part> world = new HashMap<>();
+            for (int i = 0; i < 40; i++) {
+                String key = random.nextInt(5) + "," + random.nextInt(3) + "," + random.nextInt(5);
+                int roll = random.nextInt(10);
+                world.put(key, roll < 6 ? RotationNetwork.Part.shaft(random.nextInt(3))
+                        : roll < 8 ? RotationNetwork.Part.consumer(random.nextInt(4) - 1)
+                        : RotationNetwork.Part.source(random.nextInt(3)));
+            }
+            world.put("2,1,2", RotationNetwork.Part.source(random.nextInt(3)));
+            int supply = random.nextInt(80) - 5;
+            RotationNetwork.Result r = RotationNetwork.evaluate(grid(world), 2, 1, 2, supply, random.nextInt());
+            int clamped = Math.max(0, Math.min(RotationNetwork.MAX_POWER, supply));
+            equal(clamped, r.supply());
+            equal(r.consumers() == 0 ? 0 : clamped, r.delivered());
+            check(r.count() <= RotationNetwork.MAX_NODES);
+            int consumers = 0;
+            for (int node = 0; node < r.count(); node++) {
+                check(r.power(node) >= 0 && r.power(node) <= clamped);
+                equal(node, r.find(r.x(node), r.y(node), r.z(node)));   // every cell appears once
+                if (r.kind(node) == RotationNetwork.Kind.CONSUMER) consumers++;
+            }
+            equal(consumers, r.consumers());
+        }
+        // Invalid parts cannot be built.
+        try {
+            RotationNetwork.Part.shaft(RotationNetwork.ANY_AXIS);
+            throw new AssertionError("shaft without axis accepted");
+        } catch (IllegalArgumentException expected) {
+            checks++;
+        }
+    }
+
+    private static void rotationIntake() {
+        RotationIntake intake = new RotationIntake();
+        equal(0, intake.rate(100));
+        equal(0, intake.draw(100));
+        check(intake.offer(1L, 4, 100, 30));
+        equal(4, intake.rate(100));
+        equal(4, intake.rate(129));
+        equal(0, intake.rate(130));          // the lease ran out
+        equal(0, intake.rate(100));          // and stays dropped even if the clock goes back
+
+        // Renewal replaces, it does not add; a second source adds.
+        intake.offer(1L, 4, 200, 30);
+        intake.offer(1L, 4, 210, 30);
+        equal(4, intake.rate(220));
+        intake.offer(2L, 6, 220, 30);
+        equal(10, intake.rate(220));
+        equal(6, intake.rate(245));          // source 1 expired at 240
+        intake.offer(2L, 0, 245, 30);        // withdrawn
+        equal(0, intake.rate(245));
+
+        // Whole units only, the fraction is carried: 6 power per tick is 1.5 rotation units.
+        intake.clear();
+        intake.offer(1L, 6, 0, 30);
+        int units = 0;
+        for (int tick = 0; tick < 20; tick++) units += intake.draw(tick);
+        equal(20 * 6 / RotationIntake.POWER_PER_ROTATION, units);
+        equal(6, intake.lastRate());
+        // One power unit per tick gives one rotation unit every fourth tick.
+        intake.clear();
+        intake.offer(1L, 1, 0, 30);
+        units = 0;
+        for (int tick = 0; tick < 12; tick++) units += intake.draw(tick);
+        equal(3, units);
+
+        // Bounds: lease length, rate and number of sources.
+        intake.clear();
+        intake.offer(1L, 5, 0, 10_000);
+        equal(5, intake.rate(RotationIntake.MAX_LEASE - 1));
+        equal(0, intake.rate(RotationIntake.MAX_LEASE));
+        intake.offer(1L, 1_000_000, 0, 30);
+        equal(RotationNetwork.MAX_POWER, intake.rate(1));
+        intake.clear();
+        for (int source = 0; source < RotationIntake.SLOTS; source++) check(intake.offer(source + 10, 20, 0, 30));
+        check(!intake.offer(99L, 20, 0, 30));
+        equal(RotationNetwork.MAX_POWER, intake.rate(1));   // combined rate is capped as well
+        check(intake.offer(99L, 20, 40, 30));               // expired slots are reused
+        equal(20, intake.rate(41));
+        // A lease from "the future" (clock jumped back) is not trusted.
+        intake.clear();
+        intake.offer(1L, 5, 1_000, 30);
+        equal(0, intake.rate(10));
+    }
+
+    private static void millAcceptsShaftRotation() {
+        MillState mill = new MillState();
+        equal(0, mill.addRotation(0));
+        equal(0, mill.addRotation(-3));
+        equal(5, mill.addRotation(5));
+        equal(5, mill.rotation());
+        equal(MillState.MAX_ROTATION - 5, mill.addRotation(1_000));   // same bound as cranking
+        equal(MillState.MAX_ROTATION, mill.rotation());
+        equal(0, mill.addRotation(1));
+        check(!mill.crank());
+
+        // A steady intake of one unit per tick grinds a whole stack without a single crank and conserves items.
+        mill = new MillState();
+        equal(8, mill.insert(RAW_IRON, 8, RECIPES));
+        MillRecipes.Recipe recipe = RECIPES.find(RAW_IRON).orElseThrow();
+        RotationIntake intake = new RotationIntake();
+        int ticks = 0;
+        while (mill.inputCount() > 0 && ticks < 10_000) {
+            if (ticks % 20 == 0) intake.offer(1L, RotationIntake.POWER_PER_ROTATION, ticks, 30);
+            mill.addRotation(intake.draw(ticks));
+            mill.tick(RECIPES);
+            check(mill.rotation() >= 0 && mill.rotation() <= MillState.MAX_ROTATION);
+            ticks++;
+        }
+        equal(0, mill.inputCount());
+        equal(8 * recipe.outputCount(), mill.outputCount());
+        equal(8 * recipe.workRequired(), ticks);
+        // Once the source stops renewing, the idle mill runs down and stays still.
+        for (int tick = ticks; tick < ticks + 200; tick++) {
+            mill.addRotation(intake.draw(tick));
+            mill.tick(RECIPES);
+        }
+        equal(0, mill.rotation());
+        check(!mill.tick(RECIPES));
+
+        // The client prediction holds the rotation while driven and plays it out afterwards.
+        MillMotion motion = new MillMotion();
+        motion.sync(1, true);
+        motion.setDriven(true);
+        for (int i = 0; i < 100; i++) motion.step();
+        equal(1, motion.rotation());
+        check(motion.speed() > MillMotion.TURN_SPEED - 0.01f && motion.speed() <= MillMotion.TURN_SPEED);
+        check(!motion.atRest());
+        sane(motion);
+        motion.setDriven(false);
+        for (int i = 0; i < 200; i++) motion.step();
+        check(motion.atRest());
+        sane(motion);
+    }
+
+    private static void spinMotion() {
+        check(SpinMotion.speedFor(0) == 0.0f && SpinMotion.speedFor(-4) == 0.0f);
+        check(SpinMotion.speedFor(1) > 0.0f);
+        check(SpinMotion.speedFor(8) > SpinMotion.speedFor(4));
+        check(SpinMotion.speedFor(1_000_000) == SpinMotion.MAX_SPEED);
+
+        SpinMotion motion = new SpinMotion();
+        check(motion.atRest());
+        motion.step();
+        check(motion.angle() == 0.0f && motion.speed() == 0.0f);
+        motion.setPower(8);
+        float last = 0.0f;
+        for (int i = 0; i < 200; i++) {
+            motion.step();
+            check(motion.speed() >= last && motion.speed() <= SpinMotion.MAX_SPEED);
+            check(motion.angle() >= 0.0f && motion.angle() < 360.0f);
+            last = motion.speed();
+        }
+        check(motion.speed() == SpinMotion.speedFor(8));
+        // Interpolation stays between the two tick angles and handles bad partial ticks.
+        float end = motion.angle();
+        check(motion.angle(1.0f) == end);
+        check(motion.angle(Float.NaN) == end);
+        float mid = motion.angle(0.5f);
+        check(mid >= 0.0f && mid < 360.0f && mid != end);
+        // Losing power eases down to an exact standstill.
+        motion.setPower(0);
+        last = motion.speed();
+        for (int i = 0; i < 400; i++) {
+            motion.step();
+            check(motion.speed() <= last && motion.speed() >= 0.0f);
+            last = motion.speed();
+        }
+        check(motion.atRest());
+        float resting = motion.angle();
+        motion.step();
+        check(motion.angle() == resting && motion.angle(0.3f) == resting);
+
+        // advance(): first call records the time, a standing or backwards clock integrates nothing,
+        // a huge gap is bounded.
+        SpinMotion clocked = new SpinMotion();
+        clocked.setPower(4);
+        clocked.advance(1_000);
+        check(clocked.angle() == 0.0f);
+        clocked.advance(1_000);
+        clocked.advance(990);
+        check(clocked.angle() == 0.0f);
+        clocked.advance(991);
+        check(clocked.speed() > 0.0f);
+        clocked.advance(Long.MAX_VALUE / 2);
+        check(clocked.speed() == SpinMotion.speedFor(4));
+        check(Float.isFinite(clocked.angle()) && clocked.angle() >= 0.0f && clocked.angle() < 360.0f);
+        // Two motions given the same inputs agree exactly.
+        SpinMotion a = new SpinMotion();
+        SpinMotion b = new SpinMotion();
+        a.setPower(6);
+        b.setPower(6);
+        for (int i = 0; i < 50; i++) { a.step(); b.step(); }
+        check(a.angle() == b.angle() && a.speed() == b.speed());
+    }
+
+    /**
+     * Every block with a turning part: the blockstate model holds what stands still (possibly nothing but
+     * the particle texture), the "_rotor" model what the renderer turns, the item model both.
+     */
+    private static void rotorModels() throws IOException {
+        for (String block : IndustryIds.ROTOR_BLOCKS) {
+            check(IndustryIds.BLOCKS.contains(block));
+            Map<String, Object> base = object(json(ASSETS + "models/block/" + block + ".json"));
+            Map<String, Object> rotor = object(json(ASSETS + "models/block/" + block + "_rotor.json"));
+            Map<String, Object> item = object(json(ASSETS + "models/item/" + block + ".json"));
+            model(ASSETS + "models/block/" + block + ".json");
+            model(ASSETS + "models/block/" + block + "_rotor.json");
+            check(object(base.get("textures")).containsKey("particle"));
+            Map<String, Object> variants = object(object(json(ASSETS + "blockstates/" + block + ".json")).get("variants"));
+            for (Object variant : variants.values()) {
+                equal(IndustryIds.id("block/" + block), object(variant).get("model"));
+            }
+            List<Object> staticElements = base.containsKey("elements") ? list(base.get("elements")) : List.of();
+            List<Object> rotorElements = list(rotor.get("elements"));
+            List<Object> itemElements = list(item.get("elements"));
+            check(!rotorElements.isEmpty());
+            equal(itemElements.size(), staticElements.size() + rotorElements.size());
+            List<Object> joined = new ArrayList<>(staticElements);
+            joined.addAll(rotorElements);
+            for (Object element : itemElements) check(joined.remove(element));
+            check(joined.isEmpty());
+            check(object(item.get("display")).containsKey("gui"));
+            for (Object raw : rotorElements) {
+                // A turning face can never be hidden by a neighbouring block.
+                for (Object face : object(object(raw).get("faces")).values()) check(!object(face).containsKey("cullface"));
+            }
+        }
+    }
+
 
     private static void recipeTable() {
         MillRecipes.Recipe iron = RECIPES.find(RAW_IRON).orElseThrow();
@@ -1033,7 +1404,7 @@ public final class IndustrySelfTest {
         check(exists(clientEntrypoint.replace('.', '/') + ".class"));
         String clientPackage = clientEntrypoint.substring(0, clientEntrypoint.lastIndexOf('.')).replace('.', '/');
         check(exists(clientPackage + "/HandMillScreen.class"));
-        check(exists(clientPackage + "/HandMillRenderer.class"));
+        check(exists(clientPackage + "/RotatingPartRenderer.class"));
         check(exists(entrypoint.substring(0, entrypoint.lastIndexOf('.')).replace('.', '/') + "/HandMillMenu.class"));
         equal("*", mod.get("environment"));
 
@@ -1057,7 +1428,11 @@ public final class IndustrySelfTest {
             Map<String, Object> recipe = object(json(DATA + "recipe/" + block + ".json"));
             equal(IndustryIds.id(block), object(recipe.get("result")).get("id"));
             shapedRecipe(recipe);
-            Map<String, Object> tag = object(json("data/minecraft/tags/block/mineable/pickaxe.json"));
+            boolean wooden = IndustryIds.AXE_BLOCKS.contains(block);
+            Map<String, Object> tag = object(json("data/minecraft/tags/block/mineable/" + (wooden ? "axe" : "pickaxe") + ".json"));
+            Map<String, Object> otherTag = object(json("data/minecraft/tags/block/mineable/" + (wooden ? "pickaxe" : "axe") + ".json"));
+            check(!list(otherTag.get("values")).contains(IndustryIds.id(block)));
+            check(en.containsKey("tooltip." + IndustryIds.MOD_ID + "." + block) || block.equals(IndustryIds.HAND_MILL));
             check(list(tag.get("values")).contains(IndustryIds.id(block)));
             equal(Boolean.FALSE, tag.get("replace"));
         }

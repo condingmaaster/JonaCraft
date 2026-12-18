@@ -39,6 +39,15 @@ public final class JonaCraftIndustry implements ModInitializer {
     public static final Item IRON_CONCENTRATE = new Item(new Item.Properties());
     public static final BlockEntityType<HandMillBlockEntity> HAND_MILL_ENTITY =
             BlockEntityType.Builder.of(HandMillBlockEntity::new, HAND_MILL).build(null);
+    public static final Block SHAFT = new ShaftBlock(BlockBehaviour.Properties.of()
+            .mapColor(MapColor.WOOD)
+            .strength(1.5f, 3.0f)
+            .sound(SoundType.WOOD)
+            .ignitedByLava()
+            .noOcclusion());
+    public static final Item SHAFT_ITEM = new BlockItem(SHAFT, new Item.Properties());
+    public static final BlockEntityType<ShaftBlockEntity> SHAFT_ENTITY =
+            BlockEntityType.Builder.of(ShaftBlockEntity::new, SHAFT).build(null);
     /** Plain menu type: the screen needs no block position, all values arrive through the menu sync. */
     public static final MenuType<HandMillMenu> HAND_MILL_MENU =
             new MenuType<>(HandMillMenu::new, FeatureFlags.VANILLA_SET);
@@ -53,9 +62,15 @@ public final class JonaCraftIndustry implements ModInitializer {
         Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.IRON_CONCENTRATE), IRON_CONCENTRATE);
         Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id(IndustryIds.HAND_MILL), HAND_MILL_ENTITY);
         Registry.register(BuiltInRegistries.MENU, id(IndustryIds.HAND_MILL), HAND_MILL_MENU);
+        Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.SHAFT), SHAFT);
+        Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.SHAFT), SHAFT_ITEM);
+        Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id(IndustryIds.SHAFT), SHAFT_ENTITY);
 
         ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.FUNCTIONAL_BLOCKS)
-                .register(entries -> entries.accept(HAND_MILL_ITEM));
+                .register(entries -> {
+                    entries.accept(HAND_MILL_ITEM);
+                    entries.accept(SHAFT_ITEM);
+                });
         ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.INGREDIENTS)
                 .register(entries -> entries.accept(IRON_CONCENTRATE));
 
