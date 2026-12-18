@@ -485,12 +485,35 @@ public class BirdEntity extends PathfinderMob {
                 return;
             }
         }
+        if (best < 0) {
+            // Still nothing (sparse trees, or a fresh load): a bird that stands on something suitable stays
+            // there instead of beating its wings on the spot while it keeps looking.
+            perch = standingPerch();
+            if (perch != null) {
+                fallbackPerch = profile.clings();
+                stateUntil = now + BirdLogic.MAX_FLIGHT_TICKS;
+                perchCount++;
+                flyTo(perch.landing(), FLY_SPEED);
+                return;
+            }
+        }
         stateUntil = now + (best < 0 ? 40 : BirdLogic.MAX_FLIGHT_TICKS);
         if (best < 0) return;
         perch = found[best];
         if (perch.kind() == PerchKind.LOG_SIDE) rememberTrunk(perch.block());
         perchCount++;
         flyTo(perch.landing(), FLY_SPEED);
+    }
+
+    // The block under the bird's feet as a perch, if it is foliage or a log (or ground for a ground bird).
+    private Perch standingPerch() {
+        if (!onGround()) return null;
+        BlockPos below = BlockPos.containing(getX(), getY() - 0.2, getZ());
+        BlockState state = level().getBlockState(below);
+        PerchKind perchKind = state.is(BlockTags.LEAVES) ? PerchKind.LEAVES : state.is(BlockTags.LOGS) ? PerchKind.LOG_TOP
+                : profile.groundChance() > 0f && state.blocksMotion() ? PerchKind.GROUND : PerchKind.NONE;
+        if (perchKind == PerchKind.NONE) return null;
+        return new Perch(below, new Vec3(below.getX() + 0.5, below.getY() + 1.0, below.getZ() + 0.5), perchKind, null, 1, null);
     }
 
     private void rememberTrunk(BlockPos log) {

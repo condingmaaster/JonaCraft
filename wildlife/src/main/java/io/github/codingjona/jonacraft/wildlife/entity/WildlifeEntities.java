@@ -82,12 +82,12 @@ public final class WildlifeEntities {
         BiomeModifications.addSpawn(BiomeSelectors.includeByKey(biome("maple_wood"), biome("old_growth_redwood"),
                 biome("alpine_meadow")), MobCategory.CREATURE, SONGBIRD, 6, 2, 3);
         BiomeModifications.addSpawn(BiomeSelectors.includeByKey(biome("maple_wood"), biome("old_growth_redwood")),
-                MobCategory.CREATURE, WOODPECKER, 2, 1, 1);
+                MobCategory.CREATURE, WOODPECKER, 4, 1, 1);
         BiomeModifications.addSpawn(BiomeSelectors.includeByKey(biome("old_growth_redwood")),
-                MobCategory.CREATURE, OWL, 1, 1, 1);
+                MobCategory.CREATURE, OWL, 2, 1, 1);
         BiomeModifications.addSpawn(BiomeSelectors.includeByKey(biome("maple_wood"), biome("old_growth_redwood"),
                 biome("alpine_meadow")),
-                MobCategory.CREATURE, RAVEN, 2, 1, 2);
+                MobCategory.CREATURE, RAVEN, 3, 1, 2);
         BiomeModifications.addSpawn(BiomeSelectors.includeByKey(biome("maple_wood"), biome("alpine_meadow")),
                 MobCategory.CREATURE, DEER, 6, 2, 4);
     }
