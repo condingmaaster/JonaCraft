@@ -1,10 +1,62 @@
 package io.github.codingjona.jonacraft.terra;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /** Namespaced ids owned by the Terra module. Pure Java so tests can check resources against them. */
 public final class TerraIds {
     public static final String MOD_ID = BiomeSelector.NAMESPACE;
+
+    /**
+     * Block paths of one wood family. The thirteen wood blocks follow the vanilla naming scheme; leaves,
+     * sapling and extra blocks differ per family.
+     *
+     * @param name    wood name used in every path, for example {@code maple}
+     * @param leaves  leaf blocks of this tree, all dropping {@code sapling}
+     * @param sapling sapling block
+     * @param extras  further blocks belonging to the family (not wood, not leaves)
+     */
+    public record Wood(String name, List<String> leaves, String sapling, List<String> extras) {
+        public Wood {
+            if (!name.matches("[a-z]{3,16}")) throw new IllegalArgumentException("Invalid wood name: " + name);
+            leaves = List.copyOf(leaves);
+            extras = List.copyOf(extras);
+        }
+
+        public String log() { return name + "_log"; }
+        public String strippedLog() { return "stripped_" + name + "_log"; }
+        public String wood() { return name + "_wood"; }
+        public String strippedWood() { return "stripped_" + name + "_wood"; }
+        public String planks() { return name + "_planks"; }
+        public String stairs() { return name + "_stairs"; }
+        public String slab() { return name + "_slab"; }
+        public String fence() { return name + "_fence"; }
+        public String fenceGate() { return name + "_fence_gate"; }
+        public String door() { return name + "_door"; }
+        public String trapdoor() { return name + "_trapdoor"; }
+        public String pressurePlate() { return name + "_pressure_plate"; }
+        public String button() { return name + "_button"; }
+        /** Path of the block and item tag holding the four log-like blocks. */
+        public String logsTag() { return name + "_logs"; }
+
+        /** Blocks with an axis property, in the order used by the {@code <name>_logs} tag. */
+        public List<String> pillars() { return List.of(log(), wood(), strippedLog(), strippedWood()); }
+
+        /** The thirteen wood blocks in creative-tab order (same order as the vanilla wood sets). */
+        public List<String> woodBlocks() {
+            return List.of(log(), wood(), strippedLog(), strippedWood(), planks(), stairs(), slab(), fence(),
+                    fenceGate(), door(), trapdoor(), pressurePlate(), button());
+        }
+
+        /** Every block of the family: wood blocks, leaves, sapling, extras. */
+        public List<String> blocks() {
+            List<String> all = new ArrayList<>(woodBlocks());
+            all.addAll(leaves);
+            all.add(sapling);
+            all.addAll(extras);
+            return List.copyOf(all);
+        }
+    }
 
     public static final String MAPLE_LOG = "maple_log";
     public static final String STRIPPED_MAPLE_LOG = "stripped_maple_log";
@@ -16,13 +68,21 @@ public final class TerraIds {
     public static final String MAPLE_SAPLING = "maple_sapling";
     public static final String FALLEN_MAPLE_LEAVES = "fallen_maple_leaves";
 
+    public static final Wood MAPLE = new Wood("maple",
+            List.of(RED_MAPLE_LEAVES, ORANGE_MAPLE_LEAVES, GOLDEN_MAPLE_LEAVES), MAPLE_SAPLING,
+            List.of(FALLEN_MAPLE_LEAVES));
+
+    /** Every wood family, in registration order. */
+    public static final List<Wood> WOODS = List.of(MAPLE);
+
     /** Blocks with an axis property (pillar block states). */
-    public static final List<String> PILLARS = List.of(MAPLE_LOG, STRIPPED_MAPLE_LOG, MAPLE_WOOD);
-    /** Leaf blocks, one per autumn tone. */
-    public static final List<String> LEAVES = List.of(RED_MAPLE_LEAVES, ORANGE_MAPLE_LEAVES, GOLDEN_MAPLE_LEAVES);
+    public static final List<String> PILLARS = WOODS.stream().flatMap(wood -> wood.pillars().stream()).toList();
+    /** Leaf blocks of every family. */
+    public static final List<String> LEAVES = WOODS.stream().flatMap(wood -> wood.leaves().stream()).toList();
+    /** Sapling blocks of every family. */
+    public static final List<String> SAPLINGS = WOODS.stream().map(Wood::sapling).toList();
     /** Every path registered as a block; each also has a block item of the same path. */
-    public static final List<String> BLOCKS = List.of(MAPLE_LOG, STRIPPED_MAPLE_LOG, MAPLE_WOOD, MAPLE_PLANKS,
-            RED_MAPLE_LEAVES, ORANGE_MAPLE_LEAVES, GOLDEN_MAPLE_LEAVES, MAPLE_SAPLING, FALLEN_MAPLE_LEAVES);
+    public static final List<String> BLOCKS = WOODS.stream().flatMap(wood -> wood.blocks().stream()).toList();
 
     /** Configured features grown by the maple sapling: the usual tree and the rarer bigger one. */
     public static final String SAPLING_TREE = "maple_sapling_small";

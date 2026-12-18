@@ -4,14 +4,14 @@ import io.github.codingjona.jonacraft.terra.fabric.JonaCraftTerra;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.blockrenderlayer.v1.BlockRenderLayerMap;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.world.level.block.Block;
 
 /** Client-only entry point: textures with transparent pixels need a cutout render layer. */
 public final class JonaCraftTerraClient implements ClientModInitializer {
     @Override public void onInitializeClient() {
         BlockRenderLayerMap.INSTANCE.putBlocks(RenderType.cutoutMipped(),
-                JonaCraftTerra.RED_MAPLE_LEAVES, JonaCraftTerra.ORANGE_MAPLE_LEAVES,
-                JonaCraftTerra.GOLDEN_MAPLE_LEAVES);
+                JonaCraftTerra.leafBlocks().toArray(Block[]::new));
         BlockRenderLayerMap.INSTANCE.putBlocks(RenderType.cutout(),
-                JonaCraftTerra.MAPLE_SAPLING, JonaCraftTerra.FALLEN_MAPLE_LEAVES);
+                JonaCraftTerra.cutoutBlocks().toArray(Block[]::new));
     }
 }
