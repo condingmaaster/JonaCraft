@@ -1,4 +1,4 @@
-# JonaCraft developer candidate 0.1.0-dev.4
+# JonaCraft developer candidate 0.1.0-dev.5
 
 A first look for developers at one biome, one machine and one animal behaviour. This is not a release:
 content is small, balance is untuned and nothing here has been seen in a game window yet.
@@ -33,6 +33,15 @@ Use a new, disposable world. Worlds made with this candidate are not guaranteed 
   Music & Sounds -> "JonaCraft Sounds...".
 - **Voice chat (optional)**: with Simple Voice Chat installed, monsters hear the microphone
   (`config/jonacraft_voicechat.properties`; creative players are ignored by default).
+
+## Added in candidate 5
+See `docs/DEVELOPMENT_STATUS.md` for the list and the evidence. In short: a JonaCraft creative tab; gearbox,
+water wheel with a real body, saw and mill sounds, dough and flour recipes, sawdust piles; pressboard and
+flat-pack furniture with connecting shelves; lanterns, torches, candles, pots and heads on slabs, stairs and
+tables; carpets and laminate panels flush with the floor (sneak-place for the vanilla way); player combat
+moves with stamina (keys under Controls -> "JonaCraft Combat", design in `docs/design/COMBAT.md`); mob
+tactics; attack through grass and flowers; the "JonaCraft: Highlands" world type. Module JARs now also
+include `jonacraft-visuals`, `jonacraft-furniture`, `jonacraft-building` and `jonacraft-combat`.
 
 ## Verified so far
 `./gradlew --no-daemon check build` passes with all pure-Java self-tests. On headless dedicated servers
