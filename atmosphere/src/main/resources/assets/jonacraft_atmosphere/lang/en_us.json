@@ -17,5 +17,17 @@
   "subtitles.jonacraft_atmosphere.block.leaf_litter.break": "Leaves break",
   "subtitles.jonacraft_atmosphere.block.leaf_litter.place": "Leaves placed",
   "subtitles.jonacraft_atmosphere.block.leaf_litter.hit": "Leaves rustle",
-  "subtitles.jonacraft_atmosphere.block.leaf_litter.fall": "Something lands in leaves"
+  "subtitles.jonacraft_atmosphere.block.leaf_litter.fall": "Something lands in leaves",
+  "jonacraft_atmosphere.options.open": "JonaCraft Sounds...",
+  "jonacraft_atmosphere.options.title": "JonaCraft Sounds",
+  "jonacraft_atmosphere.options.reset": "Reset to defaults",
+  "jonacraft_atmosphere.options.volume.master": "All JonaCraft sounds",
+  "jonacraft_atmosphere.options.volume.wind": "Wind",
+  "jonacraft_atmosphere.options.volume.leaves": "Leaves",
+  "jonacraft_atmosphere.options.volume.drips": "Drips",
+  "jonacraft_atmosphere.options.volume.creak": "Creaking trunks",
+  "jonacraft_atmosphere.options.volume.water": "Water",
+  "jonacraft_atmosphere.options.volume.animals": "Birds and animals",
+  "key.jonacraft_atmosphere.sounds": "Open JonaCraft sound settings",
+  "key.categories.jonacraft": "JonaCraft"
 }

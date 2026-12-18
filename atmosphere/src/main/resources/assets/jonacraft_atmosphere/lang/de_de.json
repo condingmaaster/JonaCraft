@@ -17,5 +17,17 @@
   "subtitles.jonacraft_atmosphere.block.leaf_litter.break": "Laub zerfällt",
   "subtitles.jonacraft_atmosphere.block.leaf_litter.place": "Laub platziert",
   "subtitles.jonacraft_atmosphere.block.leaf_litter.hit": "Laub raschelt",
-  "subtitles.jonacraft_atmosphere.block.leaf_litter.fall": "Etwas landet im Laub"
+  "subtitles.jonacraft_atmosphere.block.leaf_litter.fall": "Etwas landet im Laub",
+  "jonacraft_atmosphere.options.open": "JonaCraft-Geräusche...",
+  "jonacraft_atmosphere.options.title": "JonaCraft-Geräusche",
+  "jonacraft_atmosphere.options.reset": "Standardwerte",
+  "jonacraft_atmosphere.options.volume.master": "Alle JonaCraft-Geräusche",
+  "jonacraft_atmosphere.options.volume.wind": "Wind",
+  "jonacraft_atmosphere.options.volume.leaves": "Laub",
+  "jonacraft_atmosphere.options.volume.drips": "Tropfen",
+  "jonacraft_atmosphere.options.volume.creak": "Knarrende Stämme",
+  "jonacraft_atmosphere.options.volume.water": "Wasser",
+  "jonacraft_atmosphere.options.volume.animals": "Vögel und Tiere",
+  "key.jonacraft_atmosphere.sounds": "JonaCraft-Geräusche öffnen",
+  "key.categories.jonacraft": "JonaCraft"
 }
