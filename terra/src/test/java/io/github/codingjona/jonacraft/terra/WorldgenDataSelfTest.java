@@ -141,7 +141,7 @@ public final class WorldgenDataSelfTest {
         for (String language : List.of("en_us", "de_de")) {
             Map<String, Object> lang = object(load("assets/jonacraft_terra/lang/" + language + ".json"));
             List<String> keys = new ArrayList<>(List.of("biome.jonacraft_terra.maple_wood",
-                    "generator.jonacraft_terra.maple_wood_preview"));
+                    "generator.jonacraft_terra.maple_wood_preview", "tag.item.jonacraft_terra.maple_logs"));
             for (String block : TerraIds.BLOCKS) keys.add("block.jonacraft_terra." + block);
             for (String key : keys) {
                 check(lang.get(key) instanceof String text && !text.isBlank(), language + " " + key);
