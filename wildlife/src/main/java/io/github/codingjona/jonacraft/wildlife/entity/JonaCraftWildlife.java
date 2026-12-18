@@ -45,6 +45,11 @@ public final class JonaCraftWildlife implements ModInitializer {
     private static final Set<WildWolfGoal> LOADED = Collections.newSetFromMap(new IdentityHashMap<>());
     private static final Set<MonsterGoal> MONSTERS = Collections.newSetFromMap(new IdentityHashMap<>());
     private static boolean debugNames;
+
+    /** Whether {@code debug true} is on: birds then log every landing with its height numbers. */
+    static boolean debugEnabled() { return debugNames; }
+
+    static org.slf4j.Logger logger() { return LOGGER; }
     private static final org.slf4j.Logger LOGGER = org.slf4j.LoggerFactory.getLogger(MOD_ID);
     private static final int TRACE_STEP_TICKS = 2;
     private static Monster traced;

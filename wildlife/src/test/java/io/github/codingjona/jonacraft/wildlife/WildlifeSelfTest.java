@@ -691,8 +691,81 @@ public final class WildlifeSelfTest {
         check(BirdLogic.fleeTriggered(raven, 9.5, false, GR) && !BirdLogic.fleeTriggered(raven, 9.5, true, GR));
         check(BirdLogic.perchScore(raven, BirdLogic.PerchKind.GROUND, 0, 2, false, false) < 0f);
         check(BirdLogic.perchScore(raven, BirdLogic.PerchKind.LEAVES, 8, 2, false, false) > 0f);
+        lowFlight(song, pecker, owl, raven);
         // Rarer species are capped lower than the songbird.
         check(pecker.localCap() <= 2 && owl.localCap() <= 2 && raven.localCap() <= 3 && song.localCap() > raven.localCap());
+    }
+
+    private static void lowFlight(BirdLogic.Profile song, BirdLogic.Profile pecker, BirdLogic.Profile owl,
+                                  BirdLogic.Profile raven) {
+        BirdLogic.PerchKind leaves = BirdLogic.PerchKind.LEAVES;
+        // Bands: songbird low/mid, raven mid/high, owl mid/high; all start above the ground.
+        BirdLogic.Band sb = BirdLogic.band(song), rb = BirdLogic.band(raven), ob = BirdLogic.band(owl);
+        check(sb.low() >= 1 && sb.high() <= 8 && rb.low() > sb.low() && rb.high() > sb.high() && ob.high() >= rb.high());
+        check(sb.contains(3) && !sb.contains(0) && sb.miss(sb.high() + 3) == 3 && sb.miss(sb.low()) == 0);
+        // A low perch in the band beats the canopy top of the same tree for every awake non-clinging bird.
+        for (BirdLogic.Profile p : new BirdLogic.Profile[] {song, owl, raven}) {
+            BirdLogic.Band b = BirdLogic.band(p);
+            int mid = (b.low() + b.high()) / 2;
+            float low = BirdLogic.perchScoreLow(p, leaves, mid, 3, false, false, false, false);
+            float canopyTop = BirdLogic.perchScoreLow(p, leaves, 14, 3, false, false, true, false);
+            float canopyInBand = BirdLogic.perchScoreLow(p, leaves, mid, 3, false, false, true, false);
+            check(low > canopyTop && low > canopyInBand && canopyTop >= 0f);
+            // Inside the band is better than below or above it, and farther outside is worse.
+            check(low > BirdLogic.perchScoreLow(p, leaves, b.high() + 2, 3, false, false, false, false));
+            check(BirdLogic.perchScoreLow(p, leaves, b.high() + 2, 3, false, false, false, false)
+                    > BirdLogic.perchScoreLow(p, leaves, b.high() + 5, 3, false, false, false, false));
+            // The place just left still loses, so the bird moves on.
+            check(low > BirdLogic.perchScoreLow(p, leaves, mid, 3, true, false, false, false));
+            // Still unusable stays unusable.
+            check(BirdLogic.perchScoreLow(p, BirdLogic.PerchKind.NONE, mid, 3, false, false, false, false) < 0f);
+            check(BirdLogic.perchScoreLow(p, leaves, mid, p.homeRadius() + 3, false, false, false, false) < 0f);
+        }
+        // Fences, walls and raised rocks are low perches like a log top.
+        check(BirdLogic.perchScoreLow(song, BirdLogic.PerchKind.POST, 2, 3, false, false, false, false)
+                > BirdLogic.perchScoreLow(song, leaves, 14, 3, false, false, true, false));
+        // The owl's day roost is the exception: asleep it prefers the canopy top.
+        check(BirdLogic.perchScoreLow(owl, leaves, 10, 3, false, false, true, true)
+                > BirdLogic.perchScoreLow(owl, leaves, 8, 3, false, false, false, true));
+        check(BirdLogic.perchScoreLow(song, leaves, 12, 3, false, false, true, true)
+                < BirdLogic.perchScoreLow(song, leaves, 3, 3, false, false, false, true));
+        // Clinging and ground scores are unchanged.
+        check(BirdLogic.perchScoreLow(pecker, BirdLogic.PerchKind.LOG_SIDE, 5, 2, false, false, false, false)
+                == BirdLogic.perchScore(pecker, BirdLogic.PerchKind.LOG_SIDE, 5, 2, false, false));
+        check(BirdLogic.perchScoreLow(raven, BirdLogic.PerchKind.GROUND, 0, 2, false, true, false, false)
+                == BirdLogic.perchScore(raven, BirdLogic.PerchKind.GROUND, 0, 2, false, true));
+        // Cruise base: level with the landing place, never lower than the clearance above the ground.
+        check(Math.abs(BirdLogic.cruiseBase(68.0, 64.0) - 68.3) < 1e-9);
+        check(BirdLogic.cruiseBase(64.0, 64.0) == 64.0 + BirdLogic.CRUISE_CLEARANCE);
+        check(BirdLogic.cruiseBase(Double.NaN, 64.0) == 64.0 + BirdLogic.CRUISE_CLEARANCE);
+        check(Math.abs(BirdLogic.cruiseBase(70.0, Double.NaN) - 70.3) < 1e-9);
+        // Cruise rise: the smallest step that clears every sample, blocked beyond the limit or when one is blocked.
+        check(BirdLogic.cruiseRise(new int[] {0, 0, 0}, 3) == 0);
+        check(BirdLogic.cruiseRise(new int[] {0, 2, 1}, 3) == 2);
+        check(BirdLogic.cruiseRise(new int[] {0, -1, 0}, 3) == -1);
+        check(BirdLogic.cruiseRise(new int[] {0, BirdLogic.MAX_RISE + 1}, 2) == -1);
+        check(BirdLogic.cruiseRise(new int[] {0, 9}, 1) == 0 && BirdLogic.cruiseRise(new int[0], 0) == 0);
+        // Route fallback order: direct, then the side offsets in their fixed order, then over the canopy.
+        boolean[] none = new boolean[BirdLogic.SIDE_OFFSETS.length];
+        check(BirdLogic.chooseRoute(true, none) == BirdLogic.ROUTE_DIRECT);
+        check(BirdLogic.chooseRoute(false, none) == BirdLogic.ROUTE_OVER_CANOPY);
+        for (int i = 0; i < none.length; i++) {
+            boolean[] sides = new boolean[none.length];
+            for (int j = i; j < sides.length; j++) sides[j] = true;
+            check(BirdLogic.chooseRoute(false, sides) == 1 + i);
+            check(BirdLogic.chooseRoute(true, sides) == BirdLogic.ROUTE_DIRECT);
+        }
+        check(Math.abs(BirdLogic.SIDE_OFFSETS[0]) <= Math.abs(BirdLogic.SIDE_OFFSETS[BirdLogic.SIDE_OFFSETS.length - 1]));
+        // Ground forays: songbirds only, awake only, about the foray share, a few seconds long.
+        int forays = 0, visits = 4000;
+        for (long n = 0; n < visits; n++) {
+            check(!BirdLogic.wantsForage(song, 5L, n, false) && !BirdLogic.wantsForage(owl, 5L, n, true));
+            check(!BirdLogic.wantsForage(pecker, 5L, n, true) && !BirdLogic.wantsForage(raven, 5L, n, true));
+            if (BirdLogic.wantsForage(song, 5L, n, true)) forays++;
+            int d = BirdLogic.forageDuration(5L, n);
+            check(d >= BirdLogic.FORAGE_MIN_TICKS && d <= BirdLogic.FORAGE_MAX_TICKS && d < BirdLogic.GROUND_MIN_TICKS);
+        }
+        check(Math.abs(forays / (float) visits - BirdLogic.FORAGE_CHANCE) < 0.04f);
     }
 
     private static BirdLogic.Facts facts(boolean awake, boolean threatened, boolean arrived, boolean timer,

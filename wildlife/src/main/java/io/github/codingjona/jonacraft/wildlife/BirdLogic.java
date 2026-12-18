@@ -8,7 +8,7 @@ public final class BirdLogic {
     public enum State { FLYING, PERCHED, SINGING, ROOSTING, FLEEING, GROUND, DRUMMING }
 
     /** What a sampled block column offers as a landing place. */
-    public enum PerchKind { NONE, LEAVES, LOG_TOP, LOG_SIDE, GROUND }
+    public enum PerchKind { NONE, LEAVES, LOG_TOP, LOG_SIDE, GROUND, POST }
 
     /** Events the adapter reports for one decision step. */
     public record Facts(boolean awake, boolean threatened, boolean arrived, boolean timerExpired, boolean hasPerch,
@@ -149,7 +149,7 @@ public final class BirdLogic {
         } else {
             switch (kind) {
                 case LEAVES -> base = 1f;
-                case LOG_TOP -> base = 0.7f;
+                case LOG_TOP, POST -> base = 0.7f;
                 default -> { return -1f; }
             }
             if (heightAboveGround < 1) return -1f;
@@ -158,6 +158,97 @@ public final class BirdLogic {
                 : 0.4f * (1f - Math.min(1f, Math.abs(heightAboveGround - profile.preferredHeight()) / 8f));
         float homeFit = 0.3f * (1f - (float) Math.min(1.0, distanceFromHome / profile.homeRadius()));
         return base + heightFit + homeFit - (justLeft ? 0.9f : 0f);
+    }
+
+    /** Preferred perch heights above the ground, inclusive, for a species that does not cling. */
+    public record Band(int low, int high) {
+        public boolean contains(int height) { return height >= low && height <= high; }
+        /** Blocks outside the band, 0 inside it. */
+        public int miss(int height) { return height < low ? low - height : height > high ? height - high : 0; }
+    }
+
+    /** Songbirds sit low and mid, ravens mid to high (and walk the ground), owls mid to high. */
+    public static Band band(Profile profile) {
+        if (profile.nocturnal()) return new Band(4, 12);
+        if (profile.groundChance() > 0f) return new Band(3, 10);
+        return new Band(1, 6);
+    }
+
+    /** Highest block above the ground a perch probe looks at; bounds the per-column block reads. */
+    public static final int LOW_PROBE = 12;
+    /** Short ground forays of songbirds: a few seconds of hopping before going back to a perch. */
+    public static final int FORAGE_MIN_TICKS = 60;
+    public static final int FORAGE_MAX_TICKS = 140;
+    public static final float FORAGE_CHANCE = 0.25f;
+    /** Cruise this far above the highest ground, stump or rock under the flight line. */
+    public static final double CRUISE_CLEARANCE = 1.5;
+    /** The low route may rise at most this far above its base before it counts as blocked. */
+    public static final int MAX_RISE = 3;
+    /** Sideways waypoint offsets tried in order when the direct low line is blocked. */
+    public static final double[] SIDE_OFFSETS = {2.5, -2.5, 5.0, -5.0};
+    /** Route choices in fallback order: the direct low line, then each side offset, then over the canopy. */
+    public static final int ROUTE_DIRECT = 0;
+    public static final int ROUTE_OVER_CANOPY = -1;
+
+    /**
+     * Desirability of a perch for a bird that does not cling, with the low-flight preference: a perch whose
+     * height above the ground lies in the species' {@link #band} scores well, one outside it loses a little per
+     * block, and a canopy top (open sky above, the old default) is only a fallback. The owl's day roost is the
+     * exception: asleep it prefers the canopy. Ground and clinging birds score exactly as {@link #perchScore}.
+     */
+    public static float perchScoreLow(Profile profile, PerchKind kind, int heightAboveGround, double distanceFromHome,
+                                      boolean justLeft, boolean ground, boolean canopy, boolean roosting) {
+        float old = perchScore(profile, kind, heightAboveGround, distanceFromHome, justLeft, ground);
+        if (old < 0f || ground || profile.clings()) return old;
+        Band band = band(profile);
+        float fit = 0.6f - Math.min(0.6f, band.miss(heightAboveGround) * 0.12f);
+        float canopyFit = canopy ? (roosting && profile.nocturnal() ? 0.6f : -0.5f) : 0f;
+        return Math.max(0f, old + fit + canopyFit);
+    }
+
+    /** Whether visit number {@code n} is a short ground foray: songbird-like species only, awake only. */
+    public static boolean wantsForage(Profile profile, long seed, long n, boolean awake) {
+        if (!awake || profile.nocturnal() || profile.clings() || profile.groundChance() > 0f) return false;
+        return roll(seed ^ 0x6A09E667L, n) < FORAGE_CHANCE;
+    }
+
+    /** Deterministic length of foray number {@code n}: a few seconds. */
+    public static int forageDuration(long seed, long n) {
+        return range(seed, n * 2 + 13, FORAGE_MIN_TICKS, FORAGE_MAX_TICKS);
+    }
+
+    /**
+     * Base cruise height of a low flight: level with the landing place (a touch above it) so the bird arrives
+     * from the side instead of dropping through cover, and at least {@link #CRUISE_CLEARANCE} above the ground
+     * there. The adapter adds the smallest rise that clears the line ({@link #cruiseRise}).
+     */
+    public static double cruiseBase(double targetY, double groundY) {
+        if (targetY != targetY) return groundY + CRUISE_CLEARANCE;
+        if (groundY != groundY) return targetY + 0.3;
+        return Math.max(targetY + 0.3, groundY + CRUISE_CLEARANCE);
+    }
+
+    /**
+     * Smallest rise (0..{@link #MAX_RISE}) at which every sampled point of the line is free, given for each
+     * sample the lowest free rise above the base (or -1 when no rise up to the limit is free); -1 when blocked.
+     */
+    public static int cruiseRise(int[] freeRise, int count) {
+        int rise = 0;
+        for (int i = 0; i < Math.min(count, freeRise.length); i++) {
+            if (freeRise[i] < 0 || freeRise[i] > MAX_RISE) return -1;
+            rise = Math.max(rise, freeRise[i]);
+        }
+        return rise;
+    }
+
+    /**
+     * Which route to take given whether the direct line and each side offset (in {@link #SIDE_OFFSETS} order)
+     * are clear: {@link #ROUTE_DIRECT}, {@code 1 + i} for side offset i, or {@link #ROUTE_OVER_CANOPY}.
+     */
+    public static int chooseRoute(boolean directClear, boolean[] sideClear) {
+        if (directClear) return ROUTE_DIRECT;
+        for (int i = 0; i < Math.min(sideClear.length, SIDE_OFFSETS.length); i++) if (sideClear[i]) return 1 + i;
+        return ROUTE_OVER_CANOPY;
     }
 
     /** Index of the best non-negative score, first wins on ties; -1 when nothing is usable. */
