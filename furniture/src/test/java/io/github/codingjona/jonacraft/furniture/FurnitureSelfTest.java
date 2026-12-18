@@ -50,7 +50,8 @@ public final class FurnitureSelfTest {
     // ------------------------------------------------------------------ logic
     private static void boxes() {
         double[][] all = Boxes.concat(Boxes.SHELF_UNIT, Boxes.DRAWER_CHEST, Boxes.SIDE_TABLE, Boxes.CHAIR,
-                Boxes.WALL_SHELF, Boxes.TABLE_TOP, Boxes.TABLE_LEGS_NEG, Boxes.TABLE_LEGS_POS);
+                Boxes.WALL_SHELF, Boxes.TABLE_TOP, Boxes.TABLE_RAIL, Boxes.TABLE_RAIL_END_A, Boxes.TABLE_RAIL_END_B,
+                Boxes.TABLE_LEG);
         for (double[] b : all) {
             check(b.length == 6 && b[0] < b[3] && b[1] < b[4] && b[2] < b[5], "box is empty: " + Arrays.toString(b));
             check(b[0] >= 0 && b[3] <= 16 && b[2] >= 0 && b[5] <= 16 && b[1] >= 0 && b[4] <= 24,
@@ -72,10 +73,37 @@ public final class FurnitureSelfTest {
         check(south[2] == 0 && south[5] == 7, "south-facing wall shelf must sit at the north side");
         double[] west = bounds(Boxes.rotate(Boxes.WALL_SHELF, Boxes.turns("west")));
         check(west[0] == 9 && west[3] == 16, "west-facing wall shelf must sit at the east side");
-        // Table ends: the low-x legs become the low-z legs after the quarter turn the z axis uses.
-        check(bounds(Boxes.TABLE_LEGS_NEG)[3] <= 3 && bounds(Boxes.TABLE_LEGS_POS)[0] >= 13, "table leg ends");
-        check(bounds(Boxes.rotate(Boxes.TABLE_LEGS_NEG, 1))[5] <= 3, "negative end must map to low z");
-        check(bounds(Boxes.rotate(Boxes.TABLE_LEGS_POS, 1))[2] >= 13, "positive end must map to high z");
+        // Tables: legs only in corners where both sides are open; any length and any 2D surface.
+        check(Boxes.table(new boolean[4]).length == 1 + 4 + 4, "free-standing table: top, 4 rails, 4 legs");
+        boolean[] middle = {false, true, false, true};
+        check(count(Boxes.table(middle), Boxes.TABLE_LEG) == 0, "the middle of a row has no legs");
+        check(count(Boxes.table(new boolean[] {false, true, false, false}), Boxes.TABLE_LEG) == 2, "end of a row");
+        check(count(Boxes.table(new boolean[] {true, true, true, true}), Boxes.TABLE_LEG) == 0
+                && Boxes.table(new boolean[] {true, true, true, true}).length == 1, "inside of a surface");
+        check(count(Boxes.table(new boolean[] {false, true, true, false}), Boxes.TABLE_LEG) == 1, "outer corner");
+        // A 12-long row along x: legs only at the two ends, and rails without gaps along both sides.
+        int legs = 0;
+        for (int i = 0; i < 12; i++) {
+            boolean[] joined = {false, i < 11, false, i > 0};
+            double[][] t = Boxes.table(joined);
+            legs += count(t, Boxes.TABLE_LEG);
+            double northRail = 0;
+            for (double[] b : t) {
+                if (b[1] == 12 && b[2] == 2 && b[5] == 3) {
+                    northRail += b[3] - b[0];
+                }
+            }
+            check(northRail == 16 - (i == 0 ? 3 : 0) - (i == 11 ? 3 : 0), "rail along a long table, block " + i);
+        }
+        check(legs == 4, "12-long table has exactly 4 legs");
+        // 3 x 3 surface: four legs, all at outer corners.
+        legs = 0;
+        for (int x = 0; x < 3; x++) {
+            for (int z = 0; z < 3; z++) {
+                legs += count(Boxes.table(new boolean[] {z > 0, x < 2, z < 2, x > 0}), Boxes.TABLE_LEG);
+            }
+        }
+        check(legs == 4, "3x3 table has 4 legs");
         check(Arrays.deepEquals(Boxes.mirrorX(Boxes.mirrorX(all)), all), "mirror twice");
         check(Boxes.CHAIR_SEAT_HEIGHT == bounds(new double[][] {Boxes.CHAIR[0]})[4], "seat height is the seat top");
         check(FurnitureIds.allBlocks().size() == 1 + 3 * 4 + 3 * 6, "block count");
@@ -218,6 +246,20 @@ public final class FurnitureSelfTest {
             out.add(Arrays.toString(vector(object(element).get("from"))) + Arrays.toString(vector(object(element).get("to"))));
         }
         return out;
+    }
+
+    /** How many boxes of {@code boxes} are some quarter turn of the single box in {@code part}. */
+    private static int count(double[][] boxes, double[][] part) {
+        int n = 0;
+        for (double[] b : boxes) {
+            for (int turns = 0; turns < 4; turns++) {
+                if (Arrays.equals(b, Boxes.rotate(part, turns)[0])) {
+                    n++;
+                    break;
+                }
+            }
+        }
+        return n;
     }
 
     private static double[] bounds(double[][] boxes) {
@@ -373,7 +415,8 @@ public final class FurnitureSelfTest {
             } else if (id.endsWith("_shelf_unit")) {
                 check(((List<?>) state.get("multipart")).size() == 4 * 7, "multipart " + id);
             } else {
-                check(id.endsWith("_dining_table") && ((List<?>) state.get("multipart")).size() == 6, "multipart " + id);
+                check(id.endsWith("_dining_table") && ((List<?>) state.get("multipart")).size() == 1 + 2 * 4 * 4,
+                        "multipart " + id);
             }
         }
         try (Stream<Path> files = Files.list(ASSETS.resolve("blockstates"))) {
@@ -393,11 +436,12 @@ public final class FurnitureSelfTest {
             modelBounds(finish + "_side_table", Boxes.SIDE_TABLE);
             modelBounds(finish + "_chair", Boxes.CHAIR);
             modelBounds(finish + "_wall_shelf", Boxes.WALL_SHELF);
-            modelBounds(finish + "_dining_table",
-                    Boxes.concat(Boxes.TABLE_TOP, Boxes.TABLE_LEGS_NEG, Boxes.TABLE_LEGS_POS));
+            modelBounds(finish + "_dining_table", Boxes.table(new boolean[4]));
             modelBounds(finish + "_dining_table_top", Boxes.TABLE_TOP);
-            modelBounds(finish + "_dining_table_legs_neg", Boxes.TABLE_LEGS_NEG);
-            modelBounds(finish + "_dining_table_legs_pos", Boxes.TABLE_LEGS_POS);
+            modelBounds(finish + "_dining_table_rail", Boxes.TABLE_RAIL);
+            modelBounds(finish + "_dining_table_rail_end_a", Boxes.TABLE_RAIL_END_A);
+            modelBounds(finish + "_dining_table_rail_end_b", Boxes.TABLE_RAIL_END_B);
+            modelBounds(finish + "_dining_table_leg", Boxes.TABLE_LEG);
         }
 
         // Textures: 16x16 RGBA PNGs, each one used.
