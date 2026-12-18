@@ -5,7 +5,7 @@
       {
         "name": "jonacraft_atmosphere:ambient/maple_wood_loop",
         "stream": true,
-        "volume": 0.8
+        "volume": 1.0
       }
     ]
   },
@@ -30,7 +30,7 @@
       {
         "name": "jonacraft_atmosphere:ambient/old_growth_redwood_loop",
         "stream": true,
-        "volume": 0.8
+        "volume": 1.0
       }
     ]
   },
@@ -141,7 +141,7 @@
       },
       {
         "name": "jonacraft_atmosphere:emitter/owl3",
-        "volume": 0.9,
+        "volume": 0.55,
         "attenuation_distance": 48
       }
     ]
@@ -185,12 +185,12 @@
       },
       {
         "name": "jonacraft_atmosphere:emitter/woodpecker3",
-        "volume": 0.8,
+        "volume": 0.7,
         "attenuation_distance": 40
       },
       {
         "name": "jonacraft_atmosphere:emitter/woodpecker4",
-        "volume": 0.8,
+        "volume": 0.7,
         "attenuation_distance": 40
       }
     ]
@@ -275,22 +275,22 @@
     "sounds": [
       {
         "name": "jonacraft_atmosphere:emitter/drip1",
-        "volume": 0.6,
+        "volume": 0.4,
         "attenuation_distance": 12
       },
       {
         "name": "jonacraft_atmosphere:emitter/drip2",
-        "volume": 0.6,
+        "volume": 0.4,
         "attenuation_distance": 12
       },
       {
         "name": "jonacraft_atmosphere:emitter/drip3",
-        "volume": 0.6,
+        "volume": 0.4,
         "attenuation_distance": 12
       },
       {
         "name": "jonacraft_atmosphere:emitter/drip4",
-        "volume": 0.6,
+        "volume": 0.4,
         "attenuation_distance": 12
       }
     ]
@@ -320,17 +320,17 @@
     "sounds": [
       {
         "name": "jonacraft_atmosphere:emitter/water_trickle1",
-        "volume": 0.6,
+        "volume": 0.3,
         "attenuation_distance": 16
       },
       {
         "name": "jonacraft_atmosphere:emitter/water_trickle2",
-        "volume": 0.6,
+        "volume": 0.3,
         "attenuation_distance": 16
       },
       {
         "name": "jonacraft_atmosphere:emitter/water_trickle3",
-        "volume": 0.6,
+        "volume": 0.3,
         "attenuation_distance": 16
       }
     ]

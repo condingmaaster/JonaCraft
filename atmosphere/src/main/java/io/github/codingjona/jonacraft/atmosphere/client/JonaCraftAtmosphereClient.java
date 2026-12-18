@@ -1,22 +1,37 @@
 package io.github.codingjona.jonacraft.atmosphere.client;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import io.github.codingjona.jonacraft.atmosphere.JonaCraftAtmosphere;
+import io.github.codingjona.jonacraft.atmosphere.logic.BedMixer;
 import io.github.codingjona.jonacraft.atmosphere.logic.EmitterConfig;
 import io.github.codingjona.jonacraft.atmosphere.logic.EmitterRules;
 import io.github.codingjona.jonacraft.atmosphere.logic.EmitterRules.BiomeKind;
 import io.github.codingjona.jonacraft.atmosphere.logic.EmitterRules.BlockKind;
 import io.github.codingjona.jonacraft.atmosphere.logic.EmitterScheduler;
 import io.github.codingjona.jonacraft.atmosphere.logic.EmitterType;
+import io.github.codingjona.jonacraft.atmosphere.logic.VolumeGroup;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
+import net.fabricmc.fabric.api.client.screen.v1.Screens;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.options.SoundOptionsScreen;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.sounds.SoundManager;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
 import net.minecraft.core.particles.BlockParticleOption;
 import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.network.chat.CommonComponents;
+import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
@@ -31,55 +46,147 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 
 /**
- * Client-only positional emitters: every client tick a few random blocks near the camera are looked at
- * (loaded chunks only, constant work, no scans). When a block fits an emitter (leaves, logs, leaf litter,
- * flowing water) and the pure {@link EmitterScheduler} agrees, the matching sound is played AT that block
- * through the normal sound engine, so distance attenuation, the vanilla volume sliders and sound mods apply.
+ * Client side of the soundscape.
+ * <ul>
+ * <li>Positional emitters: every client tick a few random blocks near the camera are looked at (loaded chunks
+ * only, constant work, no scans). When a block fits an emitter (leaves, logs, leaf litter, flowing water) and the
+ * pure {@link EmitterScheduler} agrees, the matching sound is played AT that block through the normal sound
+ * engine, so distance attenuation, the vanilla volume sliders and sound mods apply.</li>
+ * <li>Wind beds: one looping non-positional {@link BedSoundInstance} per biome, faded by the pure {@link BedMixer}.</li>
+ * <li>Settings: the JonaCraft volume sliders ({@link AtmosphereSoundsScreen}), reachable from a button on the
+ * vanilla Music &amp; Sounds screen and from an (unbound) key mapping; stored in the config directory.</li>
+ * </ul>
  */
 public final class JonaCraftAtmosphereClient implements ClientModInitializer {
     private static final int BIOME_REFRESH_TICKS = 20;
     private static final int MAX_BELOW_CAMERA = 8;
     private static final int WOODPECKER_PARTICLES = 4;
+    private static final int BED_RETRY_TICKS = 40;
+    private static final int OPTIONS_BUTTON_MAX_WIDTH = 150;
     private static final Direction[] HORIZONTAL = {Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST};
+    private static final Component OPEN_LABEL = Component.translatable("jonacraft_atmosphere.options.open");
+
+    private static volatile EmitterConfig config = EmitterConfig.defaults();
+    private static Path configFile;
 
     private final EmitterScheduler scheduler = new EmitterScheduler();
+    private final BedMixer mixer = new BedMixer();
+    private final BedSoundInstance[] beds = new BedSoundInstance[BedMixer.Bed.values().length];
+    private final long[] bedRetryAt = new long[BedMixer.Bed.values().length];
     private final RandomSource random = RandomSource.create();
-    private EmitterConfig config = EmitterConfig.defaults();
+    private KeyMapping openKey;
     private ClientLevel lastLevel;
     private long ticks;
     private BiomeKind biome = BiomeKind.OTHER;
 
-    @Override
-    public void onInitializeClient() {
-        config = loadConfig(FabricLoader.getInstance().getConfigDir().resolve(EmitterConfig.FILE_NAME));
-        ClientTickEvents.END_CLIENT_TICK.register(this::tick);
+    /** Current settings; replaced as a whole whenever a slider moves. */
+    public static EmitterConfig config() {
+        return config;
     }
 
-    /** Reads the switches; writes the default file once if none exists. Never throws. */
+    public static void setConfig(EmitterConfig updated) {
+        if (updated != null) config = updated;
+    }
+
+    @Override
+    public void onInitializeClient() {
+        configFile = FabricLoader.getInstance().getConfigDir().resolve(EmitterConfig.FILE_NAME);
+        config = loadConfig(configFile);
+        openKey = KeyBindingHelper.registerKeyBinding(new KeyMapping("key.jonacraft_atmosphere.sounds",
+                InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), "key.categories.jonacraft"));
+        ClientTickEvents.END_CLIENT_TICK.register(this::tick);
+        ScreenEvents.AFTER_INIT.register((client, screen, width, height) -> {
+            if (screen instanceof SoundOptionsScreen) addOptionsButton(client, screen);
+        });
+    }
+
+    /** Reads the settings; writes the default file once if none exists. Never throws. */
     private static EmitterConfig loadConfig(Path file) {
         try {
             if (Files.isRegularFile(file)) {
-                if (Files.size(file) > 16_384) return EmitterConfig.defaults();
+                if (Files.size(file) > EmitterConfig.MAX_TEXT_LENGTH) return EmitterConfig.defaults();
                 return EmitterConfig.parse(Files.readString(file, StandardCharsets.UTF_8));
             }
-            Files.createDirectories(file.getParent());
-            Files.writeString(file, EmitterConfig.defaults().toText(), StandardCharsets.UTF_8);
+            write(file, EmitterConfig.defaults());
         } catch (IOException | RuntimeException exception) {
             // Unreadable or unwritable config is not fatal: keep the safe defaults.
         }
         return EmitterConfig.defaults();
     }
 
+    /** Persists the current settings (temporary file, then atomic move). Never throws. */
+    public static void saveConfig() {
+        Path file = configFile;
+        if (file == null) return;
+        try {
+            write(file, config);
+        } catch (IOException | RuntimeException exception) {
+            // Settings stay active for this session even if they cannot be stored.
+        }
+    }
+
+    private static void write(Path file, EmitterConfig value) throws IOException {
+        Files.createDirectories(file.getParent());
+        Path temporary = file.resolveSibling(file.getFileName() + ".tmp");
+        Files.writeString(temporary, value.toText(), StandardCharsets.UTF_8);
+        try {
+            Files.move(temporary, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException atomicMoveUnsupported) {
+            Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
+    /**
+     * Adds "JonaCraft Sounds..." to the vanilla Music &amp; Sounds screen: to the right of Done when there is
+     * room, otherwise in the top-right corner. The position is derived from the existing Done button and is
+     * re-applied every screen tick because that screen only re-arranges its own widgets on resize.
+     */
+    private static void addOptionsButton(Minecraft client, Screen screen) {
+        Button open = Button.builder(OPEN_LABEL, button -> client.setScreen(new AtmosphereSoundsScreen(screen)))
+                .bounds(0, 0, OPTIONS_BUTTON_MAX_WIDTH, 20).build();
+        placeOptionsButton(screen, open);
+        Screens.getButtons(screen).add(open);
+        ScreenEvents.afterTick(screen).register(ticked -> placeOptionsButton(ticked, open));
+    }
+
+    private static void placeOptionsButton(Screen screen, Button open) {
+        Font font = Screens.getTextRenderer(screen);
+        int wanted = Math.min(OPTIONS_BUTTON_MAX_WIDTH, font.width(OPEN_LABEL) + 12);
+        AbstractWidget done = null;
+        for (AbstractWidget widget : Screens.getButtons(screen)) {
+            if (widget != open && widget instanceof Button && CommonComponents.GUI_DONE.equals(widget.getMessage())) {
+                done = widget;
+            }
+        }
+        if (done != null) {
+            int x = done.getX() + done.getWidth() + 8;
+            int space = screen.width - x - 6;
+            if (space >= wanted) {
+                open.setWidth(Math.min(space, OPTIONS_BUTTON_MAX_WIDTH));
+                open.setPosition(x, done.getY());
+                return;
+            }
+        }
+        open.setWidth(wanted);
+        open.setPosition(screen.width - wanted - 6, 6);
+    }
+
     private void tick(Minecraft client) {
+        while (openKey.consumeClick()) {
+            if (client.screen == null) client.setScreen(new AtmosphereSoundsScreen(null));
+        }
         ClientLevel level = client.level;
         if (level == null || client.player == null) {
             lastLevel = null;
+            stopBeds(client.getSoundManager());
             return;
         }
         if (client.isPaused()) return;
         ticks++;
+        EmitterConfig config = JonaCraftAtmosphereClient.config;
         if (level != lastLevel) {
             lastLevel = level;
             biome = BiomeKind.OTHER;
@@ -91,12 +198,47 @@ public final class JonaCraftAtmosphereClient implements ClientModInitializer {
         if (ticks % BIOME_REFRESH_TICKS == 0 || biome == BiomeKind.OTHER && ticks % 5 == 0) {
             biome = biomeKind(level.getBiome(cameraPos));
         }
+        tickBeds(client.getSoundManager(), config);
         int budget = scheduler.sampleBudget(config, biome);
         if (budget == 0) return;
         EmitterRules.Conditions conditions = new EmitterRules.Conditions(biome, level.getDayTime(), level.isRaining(),
                 level.isThundering(), scheduler.ticksSinceRain());
         for (int i = 0; i < budget; i++) {
-            sample(level, camera, cameraPos, conditions);
+            sample(level, camera, cameraPos, conditions, config);
+        }
+    }
+
+    /** Keeps at most one looping instance per bed alive while it is audible; fades come from the mixer. */
+    private void tickBeds(SoundManager sounds, EmitterConfig config) {
+        mixer.tick(biome, config.masterEnabled());
+        for (BedMixer.Bed bed : BedMixer.Bed.values()) {
+            int i = bed.ordinal();
+            BedSoundInstance instance = beds[i];
+            if (instance != null && (instance.isStopped() || !sounds.isActive(instance))) {
+                instance = beds[i] = null;                   // the engine dropped it (resource reload, no free channel)
+            }
+            if (mixer.audible(bed)) {
+                if (instance == null && ticks >= bedRetryAt[i]) {
+                    beds[i] = new BedSoundInstance(bed, () -> mixer.volume(bed, JonaCraftAtmosphereClient.config));
+                    bedRetryAt[i] = ticks + BED_RETRY_TICKS;
+                    sounds.play(beds[i]);
+                }
+            } else if (instance != null) {
+                instance.end();
+                beds[i] = null;
+            }
+        }
+    }
+
+    private void stopBeds(SoundManager sounds) {
+        mixer.reset();
+        for (int i = 0; i < beds.length; i++) {
+            if (beds[i] != null) {
+                beds[i].end();
+                sounds.stop(beds[i]);
+                beds[i] = null;
+            }
+            bedRetryAt[i] = 0;
         }
     }
 
@@ -107,7 +249,8 @@ public final class JonaCraftAtmosphereClient implements ClientModInitializer {
     }
 
     /** Looks at one random column near the camera; a fixed, small number of block lookups. */
-    private void sample(ClientLevel level, Vec3 camera, BlockPos cameraPos, EmitterRules.Conditions conditions) {
+    private void sample(ClientLevel level, Vec3 camera, BlockPos cameraPos, EmitterRules.Conditions conditions,
+                        EmitterConfig config) {
         int radius = EmitterRules.RADIUS;
         int x = cameraPos.getX() + random.nextInt(2 * radius + 1) - radius;
         int z = cameraPos.getZ() + random.nextInt(2 * radius + 1) - radius;
@@ -166,6 +309,8 @@ public final class JonaCraftAtmosphereClient implements ClientModInitializer {
         if (emission == null) return;
 
         EmitterType type = emission.type();
+        float volume = config.effectiveVolume(emission.volume(), VolumeGroup.of(type));
+        if (volume <= 0.0f) return;                          // slider at 0: nothing to play (and no particles)
         if (type == EmitterType.DRIP) {
             sy -= 1.0;
         } else if (type == EmitterType.WOODPECKER && exposed != null) {
@@ -180,6 +325,6 @@ public final class JonaCraftAtmosphereClient implements ClientModInitializer {
         }
         SoundSource source = type.blockOwned() ? SoundSource.BLOCKS : SoundSource.AMBIENT;
         level.playLocalSound(sx, sy, sz, JonaCraftAtmosphere.sound(type.soundEvent()), source,
-                emission.volume(), emission.pitch(), false);
+                volume, emission.pitch(), false);
     }
 }

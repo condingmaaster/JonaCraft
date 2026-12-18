@@ -1,6 +1,7 @@
 package io.github.codingjona.jonacraft.atmosphere;
 
 import io.github.codingjona.jonacraft.atmosphere.logic.AtmosphereIds;
+import io.github.codingjona.jonacraft.atmosphere.logic.BedMixer;
 import io.github.codingjona.jonacraft.atmosphere.logic.EmitterConfig;
 import io.github.codingjona.jonacraft.atmosphere.logic.EmitterRules;
 import io.github.codingjona.jonacraft.atmosphere.logic.EmitterRules.BiomeKind;
@@ -9,6 +10,7 @@ import io.github.codingjona.jonacraft.atmosphere.logic.EmitterRules.Candidate;
 import io.github.codingjona.jonacraft.atmosphere.logic.EmitterRules.Conditions;
 import io.github.codingjona.jonacraft.atmosphere.logic.EmitterScheduler;
 import io.github.codingjona.jonacraft.atmosphere.logic.EmitterType;
+import io.github.codingjona.jonacraft.atmosphere.logic.VolumeGroup;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -41,6 +43,8 @@ public final class AtmosphereSelfTest {
         schedulerBasics();
         schedulerSimulation();
         config();
+        volumes();
+        bedMixer();
         soundResources();
         languages();
         metadata();
@@ -344,6 +348,176 @@ public final class AtmosphereSelfTest {
         check(EmitterConfig.FILE_NAME.endsWith(".properties"));
     }
 
+    private static void volumes() {
+        EmitterConfig defaults = EmitterConfig.defaults();
+        // Defaults: wind clearly quieter, everything else full.
+        for (VolumeGroup group : VolumeGroup.values()) {
+            equal(group == VolumeGroup.WIND ? 40 : 100, group.defaultPercent());
+            equal(group.defaultPercent(), defaults.volumePercent(group));
+            check(group.key().matches("[a-z]+"));
+        }
+        // Every emitter belongs to exactly one category slider, never to master or wind.
+        for (EmitterType type : EmitterType.values()) {
+            VolumeGroup group = VolumeGroup.of(type);
+            check(group != VolumeGroup.MASTER && group != VolumeGroup.WIND);
+            equal(!type.blockOwned(), group == VolumeGroup.ANIMALS);
+        }
+        equal(VolumeGroup.LEAVES, VolumeGroup.of(EmitterType.LEAF_RUSTLE));
+        equal(VolumeGroup.LEAVES, VolumeGroup.of(EmitterType.LEAF_FALL));
+        equal(VolumeGroup.LEAVES, VolumeGroup.of(EmitterType.LITTER_SCUTTLE));
+        equal(VolumeGroup.DRIPS, VolumeGroup.of(EmitterType.DRIP));
+        equal(VolumeGroup.CREAK, VolumeGroup.of(EmitterType.TRUNK_CREAK));
+        equal(VolumeGroup.WATER, VolumeGroup.of(EmitterType.WATER_TRICKLE));
+        equal(0, VolumeGroup.clampPercent(-5));
+        equal(100, VolumeGroup.clampPercent(101));
+        equal(37, VolumeGroup.clampPercent(37));
+
+        // Old config files (switches only, no volume keys) keep working and get default volumes.
+        EmitterConfig old = EmitterConfig.parse("enabled=true\nwoodpecker_particles=false\nemitter.owl=false\n");
+        check(old.masterEnabled() && !old.particlesEnabled() && !old.enabled(EmitterType.OWL));
+        for (VolumeGroup group : VolumeGroup.values()) equal(group.defaultPercent(), old.volumePercent(group));
+
+        // Round trip of every slider value, switches untouched.
+        EmitterConfig custom = EmitterConfig.parse("emitter.drip=false");
+        int value = 3;
+        for (VolumeGroup group : VolumeGroup.values()) {
+            custom = custom.withVolume(group, value);
+            value += 13;
+        }
+        EmitterConfig read = EmitterConfig.parse(custom.toText());
+        equal(custom.toText(), read.toText());
+        value = 3;
+        for (VolumeGroup group : VolumeGroup.values()) {
+            equal(value, read.volumePercent(group));
+            value += 13;
+        }
+        check(!read.enabled(EmitterType.DRIP) && read.enabled(EmitterType.OWL) && read.masterEnabled());
+        for (int percent = 0; percent <= 100; percent++) {
+            equal(percent, EmitterConfig.parse(defaults.withVolume(VolumeGroup.WIND, percent).toText()).volumePercent(VolumeGroup.WIND));
+        }
+        // withVolume is a copy and clamps; reset restores volumes but keeps switches.
+        EmitterConfig changed = defaults.withVolume(VolumeGroup.WATER, 250).withVolume(VolumeGroup.DRIPS, -7);
+        equal(100, changed.volumePercent(VolumeGroup.WATER));
+        equal(0, changed.volumePercent(VolumeGroup.DRIPS));
+        equal(100, defaults.volumePercent(VolumeGroup.DRIPS));
+        EmitterConfig reset = EmitterConfig.parse("emitter.owl=false\nvolume.wind=90\nvolume.master=5").withDefaultVolumes();
+        equal(40, reset.volumePercent(VolumeGroup.WIND));
+        equal(100, reset.volumePercent(VolumeGroup.MASTER));
+        check(!reset.enabled(EmitterType.OWL));
+
+        // Accepted spellings and clamps.
+        equal(55, EmitterConfig.parse("volume.wind=55").volumePercent(VolumeGroup.WIND));
+        equal(55, EmitterConfig.parse(" VOLUME.Wind = 55 % ").volumePercent(VolumeGroup.WIND));
+        equal(13, EmitterConfig.parse("volume.wind=12.6").volumePercent(VolumeGroup.WIND));
+        equal(0, EmitterConfig.parse("volume.wind=-20").volumePercent(VolumeGroup.WIND));
+        equal(100, EmitterConfig.parse("volume.wind=4000").volumePercent(VolumeGroup.WIND));
+        equal(100, EmitterConfig.parse("volume.wind=1e30").volumePercent(VolumeGroup.WIND));
+        equal(70, EmitterConfig.parse("volume.wind=10\nvolume.wind=70").volumePercent(VolumeGroup.WIND));
+        // Malformed values fall back to the default of that slider and never throw.
+        for (String bad : new String[]{"", " ", "loud", "true", "NaN", "Infinity", "-Infinity", "50%%", "5 0", "0x20", "1,5",
+                "99999999999999999999", "%", "=", "\u0000"}) {
+            EmitterConfig parsed = EmitterConfig.parse("volume.wind=" + bad + "\nvolume.unknown=10\nvolume.=10\nvolume.water=30");
+            equal(40, parsed.volumePercent(VolumeGroup.WIND));
+            equal(30, parsed.volumePercent(VolumeGroup.WATER));
+            equal(100, parsed.volumePercent(VolumeGroup.MASTER));
+        }
+
+        // Effective volume = base x category x master, only ever scaling down.
+        near(1.0f, defaults.gain(VolumeGroup.MASTER));
+        near(0.4f, defaults.gain(VolumeGroup.WIND));
+        near(0.6f, defaults.effectiveVolume(0.6f, VolumeGroup.LEAVES));
+        EmitterConfig half = defaults.withVolume(VolumeGroup.MASTER, 50).withVolume(VolumeGroup.ANIMALS, 50);
+        near(0.5f, half.gain(VolumeGroup.MASTER));
+        near(0.25f, half.gain(VolumeGroup.ANIMALS));
+        near(0.2f, half.effectiveVolume(0.8f, VolumeGroup.ANIMALS));
+        near(0.4f, half.effectiveVolume(0.8f, VolumeGroup.LEAVES));
+        near(0.5f, half.effectiveVolume(5.0f, VolumeGroup.LEAVES));        // bases above 1 are clamped first
+        equal(0.0f, half.effectiveVolume(0.0f, VolumeGroup.LEAVES));
+        equal(0.0f, half.effectiveVolume(-1.0f, VolumeGroup.LEAVES));
+        equal(0.0f, half.effectiveVolume(Float.NaN, VolumeGroup.LEAVES));
+        equal(0.0f, defaults.withVolume(VolumeGroup.MASTER, 0).effectiveVolume(1.0f, VolumeGroup.WATER));
+        equal(0.0f, defaults.withVolume(VolumeGroup.WATER, 0).effectiveVolume(1.0f, VolumeGroup.WATER));
+        for (VolumeGroup group : VolumeGroup.values()) {
+            for (int master = 0; master <= 100; master += 20) {
+                for (int own = 0; own <= 100; own += 20) {
+                    EmitterConfig c = defaults.withVolume(group, own).withVolume(VolumeGroup.MASTER, master);
+                    for (float base : new float[]{0.05f, 0.5f, 1.0f}) {
+                        float volume = c.effectiveVolume(base, group);
+                        check(volume >= 0.0f && volume <= base + 1e-6f);
+                    }
+                }
+            }
+        }
+    }
+
+    private static void bedMixer() {
+        EmitterConfig config = EmitterConfig.defaults();
+        BedMixer mixer = new BedMixer();
+        BedMixer.Bed maple = BedMixer.Bed.MAPLE_WOOD;
+        BedMixer.Bed redwood = BedMixer.Bed.OLD_GROWTH_REDWOOD;
+        equal(AtmosphereIds.MAPLE_LOOP, maple.soundEvent());
+        equal(AtmosphereIds.REDWOOD_LOOP, redwood.soundEvent());
+        check(!mixer.audible(maple) && !mixer.audible(redwood));
+        equal(0.0f, mixer.volume(maple, config));
+        // Outside the biomes nothing ever becomes audible.
+        for (int i = 0; i < 100; i++) mixer.tick(BiomeKind.OTHER, true);
+        check(!mixer.audible(maple) && !mixer.audible(redwood));
+        // Fade in over FADE_TICKS, monotonically, up to wind x master.
+        float previous = 0.0f;
+        for (int i = 1; i <= BedMixer.FADE_TICKS; i++) {
+            mixer.tick(BiomeKind.MAPLE_WOOD, true);
+            check(mixer.audible(maple) && !mixer.audible(redwood));
+            float volume = mixer.volume(maple, config);
+            check(volume > previous && volume <= 0.4f + 1e-6f);
+            previous = volume;
+        }
+        near(1.0f, mixer.level(maple));
+        near(0.4f, mixer.volume(maple, config));
+        mixer.tick(BiomeKind.MAPLE_WOOD, true);
+        near(1.0f, mixer.level(maple));
+        // Sliders apply immediately, without touching the fade.
+        near(0.2f, mixer.volume(maple, config.withVolume(VolumeGroup.MASTER, 50)));
+        near(1.0f, mixer.volume(maple, config.withVolume(VolumeGroup.WIND, 100)));
+        equal(0.0f, mixer.volume(maple, config.withVolume(VolumeGroup.WIND, 0)));
+        check(mixer.audible(maple));                                   // slider at 0 keeps the single instance alive
+        // Biome change: cross-fade, both audible in between, sum of levels stays 1.
+        for (int i = 1; i < BedMixer.FADE_TICKS; i++) {
+            mixer.tick(BiomeKind.OLD_GROWTH_REDWOOD, true);
+            check(mixer.audible(maple) && mixer.audible(redwood));
+            near(1.0f, mixer.level(maple) + mixer.level(redwood));
+        }
+        mixer.tick(BiomeKind.OLD_GROWTH_REDWOOD, true);
+        check(!mixer.audible(maple) && mixer.audible(redwood));
+        near(1.0f, mixer.level(redwood));
+        // Leaving the biomes or switching the soundscape off fades out; reset silences at once.
+        mixer.tick(BiomeKind.OTHER, true);
+        check(mixer.audible(redwood) && mixer.level(redwood) < 1.0f);
+        for (int i = 0; i < BedMixer.FADE_TICKS; i++) mixer.tick(BiomeKind.OTHER, true);
+        check(!mixer.audible(redwood));
+        for (int i = 0; i < 10; i++) mixer.tick(BiomeKind.MAPLE_WOOD, true);
+        mixer.tick(BiomeKind.MAPLE_WOOD, false);
+        check(mixer.audible(maple) && mixer.level(maple) < 10.0f / BedMixer.FADE_TICKS);
+        mixer.reset();
+        check(!mixer.audible(maple) && !mixer.audible(redwood));
+        equal(0.0f, mixer.level(maple));
+        // Rapid biome flicker never leaves the 0..1 range.
+        Random random = new Random(7);
+        for (int i = 0; i < 5000; i++) {
+            mixer.tick(BiomeKind.values()[random.nextInt(3)], random.nextInt(10) != 0);
+            for (BedMixer.Bed bed : BedMixer.Bed.values()) {
+                float level = mixer.level(bed);
+                float volume = mixer.volume(bed, config);
+                if (!(level >= 0 && level <= 1 && volume >= 0 && volume <= 0.4f + 1e-6f)) throw new AssertionError("fade range");
+            }
+        }
+        checks++;
+    }
+
+    private static void near(float expected, float actual) {
+        if (Math.abs(expected - actual) > 1e-5f) throw new AssertionError("Expected " + expected + " but got " + actual);
+        checks++;
+    }
+
     // ------------------------------------------------------------ resources
 
     private static void soundResources() throws IOException {
@@ -425,7 +599,15 @@ public final class AtmosphereSelfTest {
         Map<String, Object> english = object(json(ASSETS + "lang/en_us.json"));
         Map<String, Object> german = object(json(ASSETS + "lang/de_de.json"));
         equal(english.keySet(), german.keySet());
-        equal(AtmosphereIds.SOUND_EVENTS.size(), english.size());
+        List<String> ui = new ArrayList<>(List.of("jonacraft_atmosphere.options.open", "jonacraft_atmosphere.options.title",
+                "jonacraft_atmosphere.options.reset", "key.jonacraft_atmosphere.sounds", "key.categories.jonacraft"));
+        for (VolumeGroup group : VolumeGroup.values()) ui.add("jonacraft_atmosphere.options.volume." + group.key());
+        for (String key : ui) {
+            for (Map<String, Object> lang : List.of(english, german)) {
+                check(lang.get(key) instanceof String string && !string.isBlank() && string.length() <= 40);
+            }
+        }
+        equal(AtmosphereIds.SOUND_EVENTS.size() + ui.size(), english.size());
         for (String event : AtmosphereIds.SOUND_EVENTS) {
             String key = "subtitles." + AtmosphereIds.MOD_ID + "." + event;
             for (Map<String, Object> lang : List.of(english, german)) {

@@ -2,9 +2,6 @@ package io.github.codingjona.jonacraft.atmosphere;
 
 import io.github.codingjona.jonacraft.atmosphere.logic.AtmosphereIds;
 import net.fabricmc.api.ModInitializer;
-import net.fabricmc.fabric.api.biome.v1.BiomeModifications;
-import net.fabricmc.fabric.api.biome.v1.BiomeSelectors;
-import net.fabricmc.fabric.api.biome.v1.ModificationPhase;
 import net.minecraft.core.Holder;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -21,10 +18,9 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Common entrypoint of the Atmosphere module: registers the sound events and gives the JonaCraft biomes
- * their wind bed through biome modifications (the biome's own mood sound is left alone, so caves keep the
- * vanilla cave mood; the mood sound events of this mod are registered but not applied). No client-only code. Terra is optional:
- * biomes are selected by key, so nothing happens when they are absent.
+ * Common entrypoint of the Atmosphere module: registers the sound events, the leaf-litter tag key and the
+ * leaf-litter block sound set. No client-only code and no biome modification; all playback is client-side.
+ * Terra is optional: its biomes are only referenced by key.
  */
 public final class JonaCraftAtmosphere implements ModInitializer {
     public static final String MOD_ID = AtmosphereIds.MOD_ID;
@@ -70,10 +66,7 @@ public final class JonaCraftAtmosphere implements ModInitializer {
 
     @Override
     public void onInitialize() {
-        BiomeModifications.create(id("biome_soundscapes"))
-                .add(ModificationPhase.REPLACEMENTS, BiomeSelectors.includeByKey(MAPLE_WOOD),
-                        context -> context.getEffects().setAmbientSound(holder(AtmosphereIds.MAPLE_LOOP)))
-                .add(ModificationPhase.REPLACEMENTS, BiomeSelectors.includeByKey(OLD_GROWTH_REDWOOD),
-                        context -> context.getEffects().setAmbientSound(holder(AtmosphereIds.REDWOOD_LOOP)));
+        // Sound events are registered by the static initialiser above. The wind beds are played by the client
+        // (client/BedSoundInstance) so their volume can follow the JonaCraft sliders; biomes are not modified.
     }
 }
