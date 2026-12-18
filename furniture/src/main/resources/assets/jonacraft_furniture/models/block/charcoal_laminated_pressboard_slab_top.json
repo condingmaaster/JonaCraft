@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/slab_top",
+  "textures": {
+    "bottom": "jonacraft_furniture:block/charcoal_laminate",
+    "top": "jonacraft_furniture:block/charcoal_laminate",
+    "side": "jonacraft_furniture:block/charcoal_laminate_side"
+  }
+}

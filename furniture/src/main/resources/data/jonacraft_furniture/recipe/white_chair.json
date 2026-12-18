@@ -1,0 +1,22 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "P ",
+    "PP",
+    "SS"
+  ],
+  "key": {
+    "P": {
+      "item": "jonacraft_furniture:white_laminated_pressboard_panel"
+    },
+    "S": {
+      "item": "minecraft:stick"
+    }
+  },
+  "result": {
+    "id": "jonacraft_furniture:white_chair",
+    "count": 1
+  },
+  "group": "chair"
+}

@@ -1,0 +1,19 @@
+{
+  "fabric:load_conditions": [
+    {
+      "condition": "fabric:all_mods_loaded",
+      "values": [
+        "jonacraft_industry"
+      ]
+    }
+  ],
+  "type": "jonacraft_industry:sawing",
+  "ingredient": {
+    "item": "jonacraft_furniture:birch_laminated_pressboard_panel"
+  },
+  "result": {
+    "id": "jonacraft_furniture:birch_wall_shelf",
+    "count": 1
+  },
+  "work": 20
+}

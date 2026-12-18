@@ -1,0 +1,13 @@
+{
+  "variants": {
+    "type=bottom": {
+      "model": "jonacraft_furniture:block/charcoal_laminated_pressboard_slab"
+    },
+    "type=top": {
+      "model": "jonacraft_furniture:block/charcoal_laminated_pressboard_slab_top"
+    },
+    "type=double": {
+      "model": "jonacraft_furniture:block/charcoal_laminated_pressboard"
+    }
+  }
+}

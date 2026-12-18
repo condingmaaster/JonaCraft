@@ -1,0 +1,562 @@
+package io.github.codingjona.jonacraft.furniture;
+
+import io.github.codingjona.jonacraft.furniture.logic.Boxes;
+import io.github.codingjona.jonacraft.furniture.logic.FurnitureIds;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Stream;
+
+/** Dependency-free self-test: shape logic and consistency of every shipped resource. Does not start Minecraft. */
+public final class FurnitureSelfTest {
+    private static final String NS = FurnitureIds.MOD_ID;
+    private static final Path RES = Path.of("src/main/resources");
+    private static final Path ASSETS = RES.resolve("assets").resolve(NS);
+    private static final Path DATA = RES.resolve("data").resolve(NS);
+    /** Obvious furniture retailer names that must never appear in player-visible text or ids. */
+    private static final List<String> DENY = List.of(
+            "ikea", "jysk", "wayfair", "poco", "roller", "xxxlutz", "höffner", "hoeffner", "conforama", "billy", "kallax",
+            "malm", "pax", "lack", "hemnes", "ashley", "segmüller", "moemax", "mömax", "bauhaus", "hornbach", "obi");
+    private static int checks;
+
+    public static void main(String[] args) throws IOException {
+        boxes();
+        resources();
+        System.out.println("FurnitureSelfTest passed: " + checks + " checks");
+    }
+
+    private static void check(boolean condition, String message) {
+        checks++;
+        if (!condition) {
+            throw new AssertionError(message);
+        }
+    }
+
+    // ------------------------------------------------------------------ logic
+    private static void boxes() {
+        double[][] all = Boxes.concat(Boxes.SHELF_UNIT, Boxes.DRAWER_CHEST, Boxes.SIDE_TABLE, Boxes.CHAIR,
+                Boxes.WALL_SHELF, Boxes.TABLE_TOP, Boxes.TABLE_LEGS_NEG, Boxes.TABLE_LEGS_POS);
+        for (double[] b : all) {
+            check(b.length == 6 && b[0] < b[3] && b[1] < b[4] && b[2] < b[5], "box is empty: " + Arrays.toString(b));
+            check(b[0] >= 0 && b[3] <= 16 && b[2] >= 0 && b[5] <= 16 && b[1] >= 0 && b[4] <= 24,
+                    "box leaves the cell: " + Arrays.toString(b));
+        }
+        for (int turns = -4; turns <= 8; turns++) {
+            double[][] once = Boxes.rotate(all, turns);
+            check(Arrays.deepEquals(Boxes.rotate(once, 4 - Math.floorMod(turns, 4)), all), "rotation is not cyclic");
+            for (double[] b : once) {
+                check(b[0] < b[3] && b[2] < b[5], "rotation inverted a box");
+            }
+        }
+        // The wall shelf hangs on the south side of its cell when its front faces north ...
+        check(bounds(Boxes.WALL_SHELF)[5] == 16 && bounds(Boxes.WALL_SHELF)[2] == 9, "wall shelf is not at the back");
+        // ... and a quarter turn (front to the east) moves that back to the west side.
+        double[] east = bounds(Boxes.rotate(Boxes.WALL_SHELF, Boxes.turns("east")));
+        check(east[0] == 0 && east[3] == 7, "east-facing wall shelf must sit at the west side");
+        double[] south = bounds(Boxes.rotate(Boxes.WALL_SHELF, Boxes.turns("south")));
+        check(south[2] == 0 && south[5] == 7, "south-facing wall shelf must sit at the north side");
+        double[] west = bounds(Boxes.rotate(Boxes.WALL_SHELF, Boxes.turns("west")));
+        check(west[0] == 9 && west[3] == 16, "west-facing wall shelf must sit at the east side");
+        // Table ends: the low-x legs become the low-z legs after the quarter turn the z axis uses.
+        check(bounds(Boxes.TABLE_LEGS_NEG)[3] <= 3 && bounds(Boxes.TABLE_LEGS_POS)[0] >= 13, "table leg ends");
+        check(bounds(Boxes.rotate(Boxes.TABLE_LEGS_NEG, 1))[5] <= 3, "negative end must map to low z");
+        check(bounds(Boxes.rotate(Boxes.TABLE_LEGS_POS, 1))[2] >= 13, "positive end must map to high z");
+        check(Arrays.deepEquals(Boxes.mirrorX(Boxes.mirrorX(all)), all), "mirror twice");
+        check(Boxes.CHAIR_SEAT_HEIGHT == bounds(new double[][] {Boxes.CHAIR[0]})[4], "seat height is the seat top");
+        check(FurnitureIds.allBlocks().size() == 1 + 3 * 4 + 3 * 6, "block count");
+        check(new HashSet<>(FurnitureIds.allBlocks()).size() == FurnitureIds.allBlocks().size(), "duplicate ids");
+    }
+
+    private static double[] bounds(double[][] boxes) {
+        double[] r = {99, 99, 99, -99, -99, -99};
+        for (double[] b : boxes) {
+            for (int i = 0; i < 3; i++) {
+                r[i] = Math.min(r[i], b[i]);
+                r[i + 3] = Math.max(r[i + 3], b[i + 3]);
+            }
+        }
+        return r;
+    }
+
+    // ------------------------------------------------------------------ resources
+    private static final Map<String, Map<String, Object>> MODELS = new HashMap<>();
+    private static final Set<String> USED_TEXTURES = new HashSet<>();
+
+    private static void resources() throws IOException {
+        check(Files.isDirectory(ASSETS) && Files.isDirectory(DATA), "run from the module directory");
+        Map<String, Object> en = object(parseFile(ASSETS.resolve("lang/en_us.json")));
+        Map<String, Object> de = object(parseFile(ASSETS.resolve("lang/de_de.json")));
+        check(en.keySet().equals(de.keySet()), "en_us and de_de must have the same keys");
+        for (Map<String, Object> lang : List.of(en, de)) {
+            for (Map.Entry<String, Object> e : lang.entrySet()) {
+                String text = ((String) e.getValue()).toLowerCase(Locale.ROOT);
+                check(!text.isBlank(), "empty translation " + e.getKey());
+                for (String word : text.split("[^\\p{L}]+")) {
+                    check(!DENY.contains(word), "brand-like word '" + word + "' in " + e.getKey());
+                }
+            }
+        }
+        check(en.containsKey("entity." + NS + ".seat"), "seat entity name");
+
+        try (Stream<Path> files = Files.list(ASSETS.resolve("models/block"))) {
+            for (Path file : files.sorted().toList()) {
+                String name = file.getFileName().toString();
+                check(name.endsWith(".json"), "unexpected file " + file);
+                MODELS.put(NS + ":block/" + name.substring(0, name.length() - 5), object(parseFile(file)));
+            }
+        }
+        for (String model : MODELS.keySet()) {
+            model(model);
+        }
+
+        // Every recipe, and what it makes.
+        Set<String> crafted = new HashSet<>();
+        Set<String> all = new HashSet<>();
+        for (String id : FurnitureIds.allBlocks()) {
+            all.add(NS + ":" + id);
+        }
+        int guarded = 0;
+        try (Stream<Path> files = Files.walk(DATA.resolve("recipe"))) {
+            for (Path file : files.filter(Files::isRegularFile).sorted().toList()) {
+                Map<String, Object> recipe = object(parseFile(file));
+                String type = (String) recipe.get("type");
+                check(type != null, "recipe without type " + file);
+                Object conditions = recipe.get("fabric:load_conditions");
+                Set<String> foreign = new HashSet<>();
+                for (Map.Entry<String, Object> e : recipe.entrySet()) {
+                    if (!e.getKey().equals("fabric:load_conditions")) {
+                        collectIds(e.getValue(), foreign);
+                    }
+                }
+                Set<String> own = new HashSet<>();
+                for (String id : foreign) {
+                    if (id.startsWith(NS + ":")) {
+                        own.add(id);
+                    }
+                }
+                foreign.removeIf(id -> id.startsWith("minecraft:") || id.startsWith(NS + ":"));
+                for (String id : own) {
+                    check(all.contains(id), file + " names unknown item " + id);
+                }
+                if (!foreign.isEmpty()) {
+                    guarded++;
+                    check(conditions instanceof List<?> list && !list.isEmpty(),
+                            file + " references " + foreign + " without fabric:load_conditions");
+                    String text = Files.readString(file);
+                    check(text.contains("\"fabric:all_mods_loaded\"") || text.contains("\"fabric:registry_contains\""),
+                            file + " needs a mod-loaded or registry-contains condition");
+                    for (String id : foreign) {
+                        check(id.startsWith("jonacraft_industry:"), file + ": unexpected foreign id " + id);
+                    }
+                }
+                Map<String, Object> result = object(recipe.get("result"));
+                String made = (String) result.get("id");
+                long count = (Long) result.get("count");
+                check(all.contains(made), file + " makes unknown " + made);
+                check(count >= 1 && count <= 64, file + " count");
+                if (type.startsWith("minecraft:crafting_")) {
+                    crafted.add(made);
+                    if (type.equals("minecraft:crafting_shaped")) {
+                        Map<String, Object> key = object(recipe.get("key"));
+                        Set<Character> usedKeys = new HashSet<>();
+                        int width = -1;
+                        for (Object row : (List<?>) recipe.get("pattern")) {
+                            String s = (String) row;
+                            check(width < 0 || width == s.length(), file + " ragged pattern");
+                            width = s.length();
+                            for (char c : s.toCharArray()) {
+                                if (c != ' ') {
+                                    usedKeys.add(c);
+                                    check(key.containsKey(String.valueOf(c)), file + " pattern key " + c);
+                                }
+                            }
+                        }
+                        check(usedKeys.size() == key.size(), file + " unused key");
+                    }
+                } else {
+                    check(type.equals("jonacraft_industry:sawing"), file + " unexpected type " + type);
+                    check(file.getParent().getFileName().toString().equals("sawing"), file + " belongs in sawing/");
+                    check(object(recipe.get("ingredient")).get("item") instanceof String, file + " ingredient");
+                    check((Long) recipe.get("work") > 0, file + " work");
+                }
+            }
+        }
+        // One sawdust recipe and three sawing recipes per finish name Industry's items or recipe type.
+        check(guarded == 1 + 3 * 3, "expected 10 recipes that reference Industry, found " + guarded);
+        check(Files.readString(DATA.resolve("recipe/pressboard_from_sticks.json")).contains("\"fabric:not\""),
+                "the stick fallback must only exist without Industry");
+
+        for (String id : FurnitureIds.allBlocks()) {
+            String full = NS + ":" + id;
+            check(en.containsKey("block." + NS + "." + id), "lang for " + id);
+            check(!DENY.contains(id), "id on deny list");
+            check(crafted.contains(full), "no crafting recipe makes " + id);
+            Map<String, Object> item = object(parseFile(ASSETS.resolve("models/item/" + id + ".json")));
+            check(MODELS.containsKey((String) item.get("parent")), "item model parent of " + id);
+            Map<String, Object> loot = object(parseFile(DATA.resolve("loot_table/blocks/" + id + ".json")));
+            check("minecraft:block".equals(loot.get("type")), "loot type of " + id);
+            check(Files.readString(DATA.resolve("loot_table/blocks/" + id + ".json")).contains("\"" + full + "\""),
+                    "loot of " + id + " must drop itself");
+            Map<String, Object> state = object(parseFile(ASSETS.resolve("blockstates/" + id + ".json")));
+            Set<String> refs = new HashSet<>();
+            collectIds(state, refs);
+            check(!refs.isEmpty(), "blockstate of " + id + " has no model");
+            for (String ref : refs) {
+                check(MODELS.containsKey(ref), "blockstate of " + id + " names missing model " + ref);
+            }
+            if (state.containsKey("variants")) {
+                Set<String> variants = object(state.get("variants")).keySet();
+                String kind = id.substring(id.indexOf('_') + 1);
+                if (FurnitureIds.FURNITURE.contains(kind)) {
+                    check(variants.equals(Set.of("facing=north", "facing=east", "facing=south", "facing=west")),
+                            "facing variants of " + id);
+                } else if (id.endsWith("_panel")) {
+                    check(variants.size() == 6, "panel variants");
+                } else if (id.endsWith("_slab")) {
+                    check(variants.equals(Set.of("type=bottom", "type=top", "type=double")), "slab variants");
+                } else if (id.endsWith("_stairs")) {
+                    check(variants.size() == 40, "stairs variants");
+                }
+            } else {
+                check(id.endsWith("_dining_table") && ((List<?>) state.get("multipart")).size() == 6, "multipart " + id);
+            }
+        }
+        try (Stream<Path> files = Files.list(ASSETS.resolve("blockstates"))) {
+            check(files.count() == FurnitureIds.allBlocks().size(), "stray blockstate file");
+        }
+        try (Stream<Path> files = Files.list(DATA.resolve("loot_table/blocks"))) {
+            check(files.count() == FurnitureIds.allBlocks().size(), "stray loot table");
+        }
+        try (Stream<Path> files = Files.list(ASSETS.resolve("models/item"))) {
+            check(files.count() == FurnitureIds.allBlocks().size(), "stray item model");
+        }
+
+        // Models of the furniture fill the same bounds as the collision boxes.
+        for (String finish : FurnitureIds.FINISHES) {
+            modelBounds(finish + "_shelf_unit", Boxes.SHELF_UNIT);
+            modelBounds(finish + "_drawer_chest", Boxes.DRAWER_CHEST);
+            modelBounds(finish + "_side_table", Boxes.SIDE_TABLE);
+            modelBounds(finish + "_chair", Boxes.CHAIR);
+            modelBounds(finish + "_wall_shelf", Boxes.WALL_SHELF);
+            modelBounds(finish + "_dining_table",
+                    Boxes.concat(Boxes.TABLE_TOP, Boxes.TABLE_LEGS_NEG, Boxes.TABLE_LEGS_POS));
+            modelBounds(finish + "_dining_table_top", Boxes.TABLE_TOP);
+            modelBounds(finish + "_dining_table_legs_neg", Boxes.TABLE_LEGS_NEG);
+            modelBounds(finish + "_dining_table_legs_pos", Boxes.TABLE_LEGS_POS);
+        }
+
+        // Textures: 16x16 RGBA PNGs, each one used.
+        try (Stream<Path> files = Files.list(ASSETS.resolve("textures/block"))) {
+            for (Path file : files.sorted().toList()) {
+                String name = file.getFileName().toString();
+                check(name.endsWith(".png"), "unexpected file " + file);
+                byte[] b = Files.readAllBytes(file);
+                check(b.length > 33 && (b[0] & 255) == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G', "png " + name);
+                check(new String(b, 12, 4, StandardCharsets.US_ASCII).equals("IHDR"), "IHDR " + name);
+                check(intAt(b, 16) == 16 && intAt(b, 20) == 16, name + " must be 16x16");
+                check(b[24] == 8 && b[25] == 6, name + " must be 8-bit RGBA");
+                check(USED_TEXTURES.contains(NS + ":block/" + name.substring(0, name.length() - 4)), "unused " + name);
+            }
+        }
+
+        // Tags name existing ids only; the fuel tag's foreign entry is optional.
+        for (String tag : List.of("data/minecraft/tags/block/mineable/axe.json", "data/minecraft/tags/block/stairs.json",
+                "data/minecraft/tags/block/slabs.json", "data/minecraft/tags/item/stairs.json",
+                "data/minecraft/tags/item/slabs.json", "data/" + NS + "/tags/item/laminate_panels.json")) {
+            Map<String, Object> json = object(parseFile(RES.resolve(tag)));
+            check(Boolean.FALSE.equals(json.get("replace")), tag + " must not replace");
+            List<?> values = (List<?>) json.get("values");
+            check(!values.isEmpty(), tag + " is empty");
+            for (Object value : values) {
+                check(all.contains(value), tag + " names unknown " + value);
+            }
+            if (tag.endsWith("axe.json")) {
+                check(values.size() == all.size(), "every block must be mineable with an axe");
+            }
+        }
+        Map<String, Object> fuel = object(parseFile(DATA.resolve("tags/item/sawdust_fuel.json")));
+        Map<String, Object> entry = object(((List<?>) fuel.get("values")).get(0));
+        check("jonacraft_industry:sawdust".equals(entry.get("id")) && Boolean.FALSE.equals(entry.get("required")),
+                "sawdust must be an optional tag entry");
+
+        Map<String, Object> mod = object(parseFile(RES.resolve("fabric.mod.json")));
+        check(NS.equals(mod.get("id")) && "MIT".equals(mod.get("license")), "mod metadata");
+        check(!object(mod.get("depends")).containsKey("jonacraft_industry")
+                && object(mod.get("suggests")).containsKey("jonacraft_industry"), "industry is suggested, not required");
+    }
+
+    private static int intAt(byte[] b, int at) {
+        return ((b[at] & 255) << 24) | ((b[at + 1] & 255) << 16) | ((b[at + 2] & 255) << 8) | (b[at + 3] & 255);
+    }
+
+    /** Validates one model: parent chain, element bounds, and that every texture variable resolves to a file. */
+    private static void model(String id) throws IOException {
+        Map<String, String> textures = new LinkedHashMap<>();
+        List<Map<String, Object>> elements = null;
+        String current = id;
+        int depth = 0;
+        while (current != null && current.startsWith(NS + ":")) {
+            check(depth++ < 8, "parent loop at " + id);
+            Map<String, Object> json = MODELS.get(current);
+            check(json != null, "missing parent model " + current + " of " + id);
+            if (json.get("textures") != null) {
+                for (Map.Entry<String, Object> e : object(json.get("textures")).entrySet()) {
+                    textures.putIfAbsent(e.getKey(), (String) e.getValue());
+                }
+            }
+            if (elements == null && json.get("elements") != null) {
+                elements = new ArrayList<>();
+                for (Object element : (List<?>) json.get("elements")) {
+                    elements.add(object(element));
+                }
+            }
+            current = (String) json.get("parent");
+        }
+        check(current != null && current.startsWith("minecraft:block/"), "model " + id + " needs a vanilla root parent");
+        boolean template = id.contains("/template_");
+        if (elements != null) {
+            for (Map<String, Object> element : elements) {
+                double[] from = vector(element.get("from"));
+                double[] to = vector(element.get("to"));
+                for (int i = 0; i < 3; i++) {
+                    check(from[i] >= -16 && to[i] <= 32 && from[i] < to[i], "element bounds in " + id);
+                }
+                Map<String, Object> faces = object(element.get("faces"));
+                check(faces.keySet().equals(Set.of("down", "up", "north", "south", "west", "east")), "faces of " + id);
+                for (Object face : faces.values()) {
+                    String ref = (String) object(face).get("texture");
+                    check(ref.startsWith("#"), "face texture must be a variable in " + id);
+                    if (!template) {
+                        check(resolve(textures, ref) != null, id + " leaves " + ref + " undefined");
+                    }
+                }
+            }
+        }
+        if (!template) {
+            check(!textures.isEmpty(), id + " defines no texture");
+            for (String key : textures.keySet()) {
+                String file = resolve(textures, "#" + key);
+                check(file != null, id + " texture variable " + key + " does not resolve");
+                check(file.startsWith(NS + ":block/"), id + " must use this module's textures, not " + file);
+                check(Files.isRegularFile(ASSETS.resolve("textures/block/" + file.substring(file.indexOf('/') + 1) + ".png")),
+                        "missing texture " + file);
+                USED_TEXTURES.add(file);
+            }
+        }
+    }
+
+    private static String resolve(Map<String, String> textures, String ref) {
+        for (int i = 0; i < 8 && ref != null && ref.startsWith("#"); i++) {
+            ref = textures.get(ref.substring(1));
+        }
+        return ref == null || ref.startsWith("#") ? null : ref;
+    }
+
+    private static void modelBounds(String name, double[][] shape) {
+        Map<String, Object> json = MODELS.get(NS + ":block/" + name);
+        check(json != null, "model " + name);
+        Map<String, Object> template = MODELS.get((String) json.get("parent"));
+        List<double[]> boxes = new ArrayList<>();
+        for (Object element : (List<?>) template.get("elements")) {
+            double[] from = vector(object(element).get("from"));
+            double[] to = vector(object(element).get("to"));
+            boxes.add(new double[] {from[0], from[1], from[2], to[0], to[1], to[2]});
+        }
+        double[] model = bounds(boxes.toArray(double[][]::new));
+        double[] expected = bounds(shape);
+        for (int i = 0; i < 6; i++) {
+            check(Math.abs(model[i] - expected[i]) <= 0.5, name + ": model bounds " + Arrays.toString(model)
+                    + " differ from shape bounds " + Arrays.toString(expected));
+        }
+    }
+
+    private static double[] vector(Object value) {
+        List<?> list = (List<?>) value;
+        check(list.size() == 3, "vector length");
+        double[] r = new double[3];
+        for (int i = 0; i < 3; i++) {
+            r[i] = ((Number) list.get(i)).doubleValue();
+        }
+        return r;
+    }
+
+    /** Collects every string that looks like a namespaced id, from values only. */
+    private static void collectIds(Object value, Set<String> out) {
+        if (value instanceof String s) {
+            if (s.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")) {
+                out.add(s);
+            }
+        } else if (value instanceof List<?> list) {
+            list.forEach(v -> collectIds(v, out));
+        } else if (value instanceof Map<?, ?> map) {
+            map.values().forEach(v -> collectIds(v, out));
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> object(Object value) {
+        check(value instanceof Map, "expected a JSON object but found " + value);
+        return (Map<String, Object>) value;
+    }
+
+    // ------------------------------------------------------------------ strict JSON
+    private static Object parseFile(Path file) throws IOException {
+        check(Files.isRegularFile(file), "missing file " + file);
+        try {
+            return new Json(Files.readString(file, StandardCharsets.UTF_8)).document();
+        } catch (IllegalArgumentException e) {
+            throw new AssertionError(file + ": " + e.getMessage());
+        }
+    }
+
+    /** Strict parser: no comments, no trailing commas, no duplicate keys, nothing after the document. */
+    private static final class Json {
+        private final String s;
+        private int i;
+
+        Json(String s) {
+            this.s = s;
+        }
+
+        Object document() {
+            Object value = value();
+            ws();
+            if (i != s.length()) {
+                throw fail("trailing content");
+            }
+            return value;
+        }
+
+        private IllegalArgumentException fail(String message) {
+            return new IllegalArgumentException(message + " at offset " + i);
+        }
+
+        private void ws() {
+            while (i < s.length() && " \t\r\n".indexOf(s.charAt(i)) >= 0) {
+                i++;
+            }
+        }
+
+        private Object value() {
+            ws();
+            if (i >= s.length()) {
+                throw fail("unexpected end");
+            }
+            char c = s.charAt(i);
+            if (c == '{') {
+                i++;
+                Map<String, Object> map = new LinkedHashMap<>();
+                ws();
+                if (s.charAt(i) == '}') {
+                    i++;
+                    return map;
+                }
+                while (true) {
+                    ws();
+                    if (s.charAt(i) != '"') {
+                        throw fail("expected key");
+                    }
+                    String key = string();
+                    ws();
+                    if (s.charAt(i++) != ':') {
+                        throw fail("expected ':'");
+                    }
+                    if (map.put(key, value()) != null) {
+                        throw fail("duplicate key " + key);
+                    }
+                    ws();
+                    char d = s.charAt(i++);
+                    if (d == '}') {
+                        return map;
+                    }
+                    if (d != ',') {
+                        throw fail("expected ',' or '}'");
+                    }
+                }
+            }
+            if (c == '[') {
+                i++;
+                List<Object> list = new ArrayList<>();
+                ws();
+                if (s.charAt(i) == ']') {
+                    i++;
+                    return list;
+                }
+                while (true) {
+                    list.add(value());
+                    ws();
+                    char d = s.charAt(i++);
+                    if (d == ']') {
+                        return list;
+                    }
+                    if (d != ',') {
+                        throw fail("expected ',' or ']'");
+                    }
+                }
+            }
+            if (c == '"') {
+                return string();
+            }
+            for (String word : List.of("true", "false", "null")) {
+                if (s.startsWith(word, i)) {
+                    i += word.length();
+                    return word.equals("null") ? null : Boolean.valueOf(word);
+                }
+            }
+            int start = i;
+            while (i < s.length() && "+-0123456789.eE".indexOf(s.charAt(i)) >= 0) {
+                i++;
+            }
+            String number = s.substring(start, i);
+            if (!number.matches("-?(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?")) {
+                throw fail("bad token");
+            }
+            return number.matches("-?[0-9]+") ? (Object) Long.valueOf(number) : (Object) Double.valueOf(number);
+        }
+
+        private String string() {
+            StringBuilder out = new StringBuilder();
+            i++;
+            while (true) {
+                if (i >= s.length()) {
+                    throw fail("unterminated string");
+                }
+                char c = s.charAt(i++);
+                if (c == '"') {
+                    return out.toString();
+                }
+                if (c < 0x20) {
+                    throw fail("control character in string");
+                }
+                if (c != '\\') {
+                    out.append(c);
+                    continue;
+                }
+                char e = s.charAt(i++);
+                switch (e) {
+                    case '"', '\\', '/' -> out.append(e);
+                    case 'n' -> out.append('\n');
+                    case 't' -> out.append('\t');
+                    case 'r' -> out.append('\r');
+                    case 'b' -> out.append('\b');
+                    case 'f' -> out.append('\f');
+                    case 'u' -> {
+                        out.append((char) Integer.parseInt(s.substring(i, i + 4), 16));
+                        i += 4;
+                    }
+                    default -> throw fail("bad escape");
+                }
+            }
+        }
+    }
+}

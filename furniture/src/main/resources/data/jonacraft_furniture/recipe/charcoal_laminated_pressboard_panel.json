@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "##"
+  ],
+  "key": {
+    "#": {
+      "item": "jonacraft_furniture:charcoal_laminated_pressboard"
+    }
+  },
+  "result": {
+    "id": "jonacraft_furniture:charcoal_laminated_pressboard_panel",
+    "count": 8
+  }
+}

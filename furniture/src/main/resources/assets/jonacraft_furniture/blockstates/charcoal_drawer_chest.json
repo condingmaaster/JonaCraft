@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "jonacraft_furniture:block/charcoal_drawer_chest"
+    },
+    "facing=east": {
+      "model": "jonacraft_furniture:block/charcoal_drawer_chest",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "jonacraft_furniture:block/charcoal_drawer_chest",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "jonacraft_furniture:block/charcoal_drawer_chest",
+      "y": 270
+    }
+  }
+}
