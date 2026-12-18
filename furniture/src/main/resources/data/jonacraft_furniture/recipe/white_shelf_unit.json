@@ -1,0 +1,22 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "PSP",
+    "PPP",
+    "PSP"
+  ],
+  "key": {
+    "P": {
+      "item": "jonacraft_furniture:white_laminated_pressboard_panel"
+    },
+    "S": {
+      "item": "minecraft:stick"
+    }
+  },
+  "result": {
+    "id": "jonacraft_furniture:white_shelf_unit",
+    "count": 1
+  },
+  "group": "shelf_unit"
+}

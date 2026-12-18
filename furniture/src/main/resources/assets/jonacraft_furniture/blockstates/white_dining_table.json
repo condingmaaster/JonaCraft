@@ -1,0 +1,59 @@
+{
+  "multipart": [
+    {
+      "when": {
+        "axis": "x"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/white_dining_table_top"
+      }
+    },
+    {
+      "when": {
+        "axis": "x",
+        "neg": "false"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/white_dining_table_legs_neg"
+      }
+    },
+    {
+      "when": {
+        "axis": "x",
+        "pos": "false"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/white_dining_table_legs_pos"
+      }
+    },
+    {
+      "when": {
+        "axis": "z"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/white_dining_table_top",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "axis": "z",
+        "neg": "false"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/white_dining_table_legs_neg",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "axis": "z",
+        "pos": "false"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/white_dining_table_legs_pos",
+        "y": 90
+      }
+    }
+  ]
+}

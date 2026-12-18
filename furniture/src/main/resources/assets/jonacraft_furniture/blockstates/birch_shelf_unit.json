@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "jonacraft_furniture:block/birch_shelf_unit"
+    },
+    "facing=east": {
+      "model": "jonacraft_furniture:block/birch_shelf_unit",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "jonacraft_furniture:block/birch_shelf_unit",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "jonacraft_furniture:block/birch_shelf_unit",
+      "y": 270
+    }
+  }
+}

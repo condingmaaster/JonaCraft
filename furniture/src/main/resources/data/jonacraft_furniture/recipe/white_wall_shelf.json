@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "PPP",
+    "N N"
+  ],
+  "key": {
+    "P": {
+      "item": "jonacraft_furniture:white_laminated_pressboard_panel"
+    },
+    "N": {
+      "item": "minecraft:iron_nugget"
+    }
+  },
+  "result": {
+    "id": "jonacraft_furniture:white_wall_shelf",
+    "count": 3
+  },
+  "group": "wall_shelf"
+}

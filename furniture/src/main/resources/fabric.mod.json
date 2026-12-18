@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "jonacraft_furniture",
+  "version": "${version}",
+  "name": "JonaCraft Furniture",
+  "description": "Pressboard made from sawdust, laminated building blocks and simple flat-pack furniture for JonaCraft. Development prototype.",
+  "authors": [
+    "JonaCraft contributors"
+  ],
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "io.github.codingjona.jonacraft.furniture.JonaCraftFurniture"
+    ],
+    "client": [
+      "io.github.codingjona.jonacraft.furniture.client.JonaCraftFurnitureClient"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.16.14",
+    "minecraft": "1.21.1",
+    "java": ">=21",
+    "fabric-api": "*"
+  },
+  "suggests": {
+    "jonacraft_industry": "*"
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "PP",
+    "SS"
+  ],
+  "key": {
+    "P": {
+      "item": "jonacraft_furniture:birch_laminated_pressboard_panel"
+    },
+    "S": {
+      "item": "minecraft:stick"
+    }
+  },
+  "result": {
+    "id": "jonacraft_furniture:birch_side_table",
+    "count": 1
+  },
+  "group": "side_table"
+}

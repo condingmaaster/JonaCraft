@@ -1,0 +1,22 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "PPP",
+    "PNP",
+    "PPP"
+  ],
+  "key": {
+    "P": {
+      "item": "jonacraft_furniture:white_laminated_pressboard_panel"
+    },
+    "N": {
+      "item": "minecraft:iron_nugget"
+    }
+  },
+  "result": {
+    "id": "jonacraft_furniture:white_drawer_chest",
+    "count": 1
+  },
+  "group": "drawer_chest"
+}
