@@ -1,6 +1,7 @@
 package io.github.codingjona.jonacraft.atmosphere;
 
 import io.github.codingjona.jonacraft.atmosphere.logic.AtmosphereIds;
+import io.github.codingjona.jonacraft.atmosphere.logic.BedLifecycle;
 import io.github.codingjona.jonacraft.atmosphere.logic.BedMixer;
 import io.github.codingjona.jonacraft.atmosphere.logic.EmitterConfig;
 import io.github.codingjona.jonacraft.atmosphere.logic.EmitterRules;
@@ -19,6 +20,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -45,6 +47,8 @@ public final class AtmosphereSelfTest {
         config();
         volumes();
         bedMixer();
+        bedLifecycle();
+        wildlifeHandover();
         soundResources();
         languages();
         metadata();
@@ -511,6 +515,241 @@ public final class AtmosphereSelfTest {
             }
         }
         checks++;
+    }
+
+    /** A stand-in for the sound engine: counts the instances that exist for one bed. */
+    private static final class FakeBedEngine {
+        final BedLifecycle lifecycle = new BedLifecycle();
+        final BedMixer.Bed bed;
+        boolean holding;          // the client holds a handle
+        boolean playing;          // the engine still knows the held instance
+        int live;                 // instances created and not yet stopped: must never exceed 1
+        int starts;
+        int releases;
+
+        FakeBedEngine(BedMixer.Bed bed) { this.bed = bed; }
+
+        BedLifecycle.Action step(long now, boolean audible, boolean engineReady, boolean engineAccepts) {
+            BedLifecycle.Action action = lifecycle.step(bed, now, audible, engineReady, holding && playing);
+            switch (action) {
+                case START -> {
+                    if (holding || live != 0) throw new AssertionError("second instance for " + bed + " at " + now);
+                    holding = true;
+                    playing = engineAccepts;
+                    live++;
+                    starts++;
+                }
+                case RELEASE -> {
+                    if (!holding) throw new AssertionError("release without handle at " + now);
+                    holding = false;                 // client: end() + SoundManager.stop(), then forget
+                    playing = false;
+                    live--;
+                    releases++;
+                }
+                case NONE -> { }
+            }
+            if (holding != lifecycle.held(bed) || live < 0 || live > 1) throw new AssertionError("handle mismatch at " + now);
+            return action;
+        }
+
+        void unload() {
+            if (holding) { holding = false; playing = false; live--; releases++; }
+            lifecycle.reset();
+        }
+    }
+
+    private static void bedLifecycle() {
+        BedMixer.Bed maple = BedMixer.Bed.MAPLE_WOOD;
+        BedMixer.Bed redwood = BedMixer.Bed.OLD_GROWTH_REDWOOD;
+        int retry = BedLifecycle.RETRY_TICKS;
+        check(retry >= 20);
+
+        // Start: nothing while inaudible, exactly one start when audible, then quiet.
+        FakeBedEngine engine = new FakeBedEngine(maple);
+        equal(BedLifecycle.Action.NONE, engine.step(0, false, true, true));
+        check(!engine.lifecycle.held(maple));
+        equal(BedLifecycle.Action.START, engine.step(1, true, true, true));
+        check(engine.lifecycle.held(maple) && !engine.lifecycle.held(redwood));
+        for (long now = 2; now < 500; now++) equal(BedLifecycle.Action.NONE, engine.step(now, true, true, true));
+        equal(1, engine.starts);
+
+        // Engine drops it (resource reload, channel lost): release first, restart on a later tick, never both at once.
+        engine.playing = false;
+        equal(BedLifecycle.Action.RELEASE, engine.step(500, true, true, true));
+        equal(0, engine.live);
+        equal(BedLifecycle.Action.START, engine.step(501, true, true, true));
+        equal(1, engine.live);
+
+        // Retry: an engine that never accepts the instance gets one attempt per RETRY_TICKS, each one
+        // released before the next is created.
+        engine = new FakeBedEngine(maple);
+        for (long now = 0; now < 10L * retry; now++) engine.step(now, true, true, false);
+        equal(10, engine.starts);
+        check(engine.releases >= 9 && engine.live <= 1);
+        equal(10, engine.releases);
+
+        // Engine not ready (master or Ambient slider at 0): a held instance is released, nothing is started,
+        // and the bed comes back once the slider is up again.
+        engine = new FakeBedEngine(maple);
+        equal(BedLifecycle.Action.START, engine.step(0, true, true, true));
+        equal(BedLifecycle.Action.RELEASE, engine.step(100, true, false, true));
+        for (long now = 101; now < 400; now++) equal(BedLifecycle.Action.NONE, engine.step(now, true, false, true));
+        equal(1, engine.starts);
+        equal(BedLifecycle.Action.START, engine.step(400, true, true, true));
+        // The stale "alive" flag of an old instance is irrelevant while nothing is held.
+        BedLifecycle bare = new BedLifecycle();
+        equal(BedLifecycle.Action.NONE, bare.step(maple, 0, false, true, true));
+        equal(BedLifecycle.Action.START, bare.step(maple, 1, true, true, true));
+
+        // Biome change driven by the real mixer: cross-fade holds one instance per bed, the old bed is
+        // released exactly when its fade-out ends.
+        BedMixer mixer = new BedMixer();
+        FakeBedEngine mapleEngine = new FakeBedEngine(maple);
+        FakeBedEngine redwoodEngine = new FakeBedEngine(redwood);
+        long now = 0;
+        for (int i = 0; i < 100; i++, now++) {
+            mixer.tick(BiomeKind.MAPLE_WOOD, true);
+            mapleEngine.step(now, mixer.audible(maple), true, true);
+            redwoodEngine.step(now, mixer.audible(redwood), true, true);
+        }
+        check(mapleEngine.holding && !redwoodEngine.holding);
+        for (int i = 1; i < BedMixer.FADE_TICKS; i++, now++) {
+            mixer.tick(BiomeKind.OLD_GROWTH_REDWOOD, true);
+            mapleEngine.step(now, mixer.audible(maple), true, true);
+            redwoodEngine.step(now, mixer.audible(redwood), true, true);
+            check(mapleEngine.holding && redwoodEngine.holding);
+        }
+        mixer.tick(BiomeKind.OLD_GROWTH_REDWOOD, true);
+        equal(BedLifecycle.Action.RELEASE, mapleEngine.step(now, mixer.audible(maple), true, true));
+        equal(BedLifecycle.Action.NONE, redwoodEngine.step(now, mixer.audible(redwood), true, true));
+        equal(1, mapleEngine.starts);
+        equal(1, redwoodEngine.starts);
+        equal(0, mapleEngine.live);
+        equal(1, redwoodEngine.live);
+
+        // Level unload: everything released, retry delays forgotten, so the next level starts at once.
+        redwoodEngine.unload();
+        equal(0, redwoodEngine.live);
+        check(!redwoodEngine.lifecycle.held(redwood));
+        equal(BedLifecycle.Action.START, redwoodEngine.step(now + 1, true, true, true));
+        engine = new FakeBedEngine(maple);
+        equal(BedLifecycle.Action.START, engine.step(1000, true, true, false));
+        engine.unload();
+        equal(BedLifecycle.Action.START, engine.step(1001, true, true, true));
+
+        // Random abuse: whatever the world and the engine do, never two live instances, never a start
+        // within RETRY_TICKS of the previous one (except after an unload).
+        Random random = new Random(42);
+        engine = new FakeBedEngine(redwood);
+        long lastStart = Long.MIN_VALUE / 2;
+        boolean audible = false;
+        boolean ready = true;
+        for (now = 0; now < 200_000; now++) {
+            if (random.nextInt(50) == 0) audible = !audible;
+            if (random.nextInt(300) == 0) ready = !ready;
+            if (random.nextInt(40) == 0) engine.playing = false;
+            if (random.nextInt(5000) == 0) {
+                engine.unload();
+                lastStart = Long.MIN_VALUE / 2;
+            }
+            BedLifecycle.Action action = engine.step(now, audible, ready, random.nextInt(4) != 0);
+            if (action == BedLifecycle.Action.START) {
+                if (!audible || !ready || now - lastStart < retry) throw new AssertionError("bad start at " + now);
+                lastStart = now;
+            }
+        }
+        check(engine.starts > 100 && engine.releases >= engine.starts - 1);
+    }
+
+    /** Songbird hand-over to the Wildlife mod: auto / explicit switches and the old file format. */
+    private static void wildlifeHandover() {
+        equal("jonacraft_wildlife", EmitterConfig.WILDLIFE_MOD_ID);
+        equal(EnumSet.of(EmitterType.SONGBIRD), EmitterConfig.WILDLIFE_BIRD_KINDS);
+        // The pure default rule.
+        Set<EmitterType> none = EnumSet.noneOf(EmitterType.class);
+        Set<EmitterType> later = EnumSet.of(EmitterType.SONGBIRD, EmitterType.OWL);
+        for (EmitterType type : EmitterType.values()) {
+            check(EmitterConfig.defaultEnabled(type, false, EmitterConfig.WILDLIFE_BIRD_KINDS));
+            check(EmitterConfig.defaultEnabled(type, false, EnumSet.allOf(EmitterType.class)));
+            check(EmitterConfig.defaultEnabled(type, true, none));
+            equal(type != EmitterType.SONGBIRD, EmitterConfig.defaultEnabled(type, true, EmitterConfig.WILDLIFE_BIRD_KINDS));
+            equal(type != EmitterType.SONGBIRD && type != EmitterType.OWL, EmitterConfig.defaultEnabled(type, true, later));
+            if (type.blockOwned()) check(!EmitterConfig.WILDLIFE_BIRD_KINDS.contains(type));
+        }
+        // Defaults: without Wildlife everything, with Wildlife everything but the songbird.
+        equal(EmitterType.values().length, EmitterConfig.defaults(false).enabledCount());
+        EmitterConfig with = EmitterConfig.defaults(true);
+        check(with.wildlifePresent() && !EmitterConfig.defaults().wildlifePresent());
+        equal(EmitterType.values().length - 1, with.enabledCount());
+        check(!with.enabled(EmitterType.SONGBIRD) && with.enabled(EmitterType.OWL) && with.enabled(EmitterType.RAVEN)
+                && with.enabled(EmitterType.WOODPECKER) && with.enabled(EmitterType.LEAF_RUSTLE));
+        for (EmitterType type : EmitterType.values()) check(with.explicit(type) == null);
+
+        // Current format: absent and auto follow the default, explicit true/false always win.
+        String head = "format=2\n";
+        check(!EmitterConfig.parse(head, true).enabled(EmitterType.SONGBIRD));
+        check(EmitterConfig.parse(head, false).enabled(EmitterType.SONGBIRD));
+        check(!EmitterConfig.parse(head + "emitter.songbird=auto", true).enabled(EmitterType.SONGBIRD));
+        check(EmitterConfig.parse(head + "emitter.songbird= AUTO ", false).enabled(EmitterType.SONGBIRD));
+        EmitterConfig forced = EmitterConfig.parse(head + "emitter.songbird=true", true);
+        check(forced.enabled(EmitterType.SONGBIRD) && !forced.legacyFormat());
+        equal(Boolean.TRUE, forced.explicit(EmitterType.SONGBIRD));
+        check(forced.explicit(EmitterType.OWL) == null && forced.enabled(EmitterType.OWL));
+        EmitterConfig off = EmitterConfig.parse(head + "emitter.songbird=false\nemitter.owl=false", false);
+        check(!off.enabled(EmitterType.SONGBIRD) && !off.enabled(EmitterType.OWL));
+        equal(Boolean.FALSE, off.explicit(EmitterType.SONGBIRD));
+        check(!EmitterConfig.parse(head + "emitter.songbird=false", true).enabled(EmitterType.SONGBIRD));
+        // The position of the format line does not matter; the last value of a key wins; garbage is ignored.
+        check(EmitterConfig.parse("emitter.songbird=true\nformat=2", true).enabled(EmitterType.SONGBIRD));
+        check(!EmitterConfig.parse(head + "emitter.songbird=true\nemitter.songbird=auto", true).enabled(EmitterType.SONGBIRD));
+        check(EmitterConfig.parse(head + "emitter.songbird=auto\nemitter.songbird=on", true).enabled(EmitterType.SONGBIRD));
+        check(EmitterConfig.parse(head + "emitter.songbird=true\nemitter.songbird=maybe", true).enabled(EmitterType.SONGBIRD));
+        check(!EmitterConfig.parse(head + "emitter.songbird=maybe", true).enabled(EmitterType.SONGBIRD));
+        check(EmitterConfig.parse(head + "enabled=auto", true).masterEnabled());
+
+        // Old format (no format line): "true" was the written default and counts as auto; "false" is kept.
+        EmitterConfig old = EmitterConfig.parse(
+                "enabled=true\nemitter.songbird=true\nemitter.owl=true\nemitter.raven=false\n", true);
+        check(old.legacyFormat());
+        check(!old.enabled(EmitterType.SONGBIRD) && old.enabled(EmitterType.OWL) && !old.enabled(EmitterType.RAVEN));
+        check(old.explicit(EmitterType.SONGBIRD) == null && old.explicit(EmitterType.OWL) == null);
+        equal(Boolean.FALSE, old.explicit(EmitterType.RAVEN));
+        check(EmitterConfig.parse("emitter.songbird=true", false).enabled(EmitterType.SONGBIRD));
+        for (String legacy : new String[]{"format=1\nemitter.songbird=true", "format=x\nemitter.songbird=true",
+                "format=\nemitter.songbird=true", "format=-3\nemitter.songbird=true"}) {
+            check(!EmitterConfig.parse(legacy, true).enabled(EmitterType.SONGBIRD));
+        }
+        check(EmitterConfig.parse("format=3\nemitter.songbird=true", true).enabled(EmitterType.SONGBIRD));
+        check(EmitterConfig.parse(null, true).wildlifePresent() && !EmitterConfig.parse(null, true).enabled(EmitterType.SONGBIRD));
+
+        // Text form: auto stays auto, explicit stays explicit, and the result is in the current format.
+        String text = with.toText();
+        check(text.contains("format=2\n") && text.contains("emitter.songbird=auto\n") && text.contains("emitter.owl=auto\n"));
+        for (EmitterType type : EmitterType.values()) check(text.contains("emitter." + type.key() + "=auto\n"));
+        for (boolean wildlife : new boolean[]{false, true}) {
+            EmitterConfig again = EmitterConfig.parse(text, wildlife);
+            check(!again.legacyFormat());
+            equal(!wildlife, again.enabled(EmitterType.SONGBIRD));
+            equal(text, again.toText());
+        }
+        String forcedText = forced.toText();
+        check(forcedText.contains("emitter.songbird=true\n") && forcedText.contains("emitter.owl=auto\n"));
+        check(EmitterConfig.parse(forcedText, true).enabled(EmitterType.SONGBIRD));
+        String migrated = old.toText();
+        check(migrated.contains("emitter.songbird=auto\n") && migrated.contains("emitter.raven=false\n"));
+        EmitterConfig reread = EmitterConfig.parse(migrated, true);
+        check(!reread.legacyFormat() && !reread.enabled(EmitterType.SONGBIRD) && !reread.enabled(EmitterType.RAVEN));
+        // Slider copies keep the switches and the Wildlife flag.
+        EmitterConfig moved = forced.withVolume(VolumeGroup.WIND, 10).withDefaultVolumes();
+        check(moved.enabled(EmitterType.SONGBIRD) && moved.wildlifePresent());
+        check(!with.withVolume(VolumeGroup.WIND, 10).enabled(EmitterType.SONGBIRD));
+        // The scheduler obeys the effective switch.
+        EmitterScheduler scheduler = new EmitterScheduler();
+        scheduler.reset(0, () -> 0.0);
+        for (long tick = 0; tick < 5000; tick += EmitterScheduler.MIN_GAP_TICKS) {
+            EmitterScheduler.Emission emission = scheduler.offer(with, MAPLE_DAY, HIGH_LEAVES, tick, () -> 0.0);
+            check(emission == null || emission.type() != EmitterType.SONGBIRD);
+        }
     }
 
     private static void near(float expected, float actual) {
