@@ -1,4 +1,14 @@
 {
   "biome.jonacraft_terra.maple_wood": "Ahornwald",
-  "generator.jonacraft_terra.maple_wood_preview": "JonaCraft: Ahornwald (Vorschau)"
+  "block.jonacraft_terra.maple_log": "Ahornstamm",
+  "block.jonacraft_terra.stripped_maple_log": "Entrindeter Ahornstamm",
+  "block.jonacraft_terra.maple_wood": "Ahornholz",
+  "block.jonacraft_terra.maple_planks": "Ahornholzbretter",
+  "block.jonacraft_terra.red_maple_leaves": "Rotes Ahornlaub",
+  "block.jonacraft_terra.orange_maple_leaves": "Orangefarbenes Ahornlaub",
+  "block.jonacraft_terra.golden_maple_leaves": "Goldenes Ahornlaub",
+  "block.jonacraft_terra.maple_sapling": "Ahornsetzling",
+  "block.jonacraft_terra.fallen_maple_leaves": "Gefallenes Ahornlaub",
+  "generator.jonacraft_terra.maple_wood_preview": "JonaCraft: Ahornwald (Vorschau)",
+  "tag.item.jonacraft_terra.maple_logs": "Ahornstämme"
 }

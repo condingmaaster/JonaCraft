@@ -1,0 +1,16 @@
+{
+  "variants": {
+    "axis=x": {
+      "model": "jonacraft_terra:block/maple_wood",
+      "x": 90,
+      "y": 90
+    },
+    "axis=y": {
+      "model": "jonacraft_terra:block/maple_wood"
+    },
+    "axis=z": {
+      "model": "jonacraft_terra:block/maple_wood",
+      "x": 90
+    }
+  }
+}

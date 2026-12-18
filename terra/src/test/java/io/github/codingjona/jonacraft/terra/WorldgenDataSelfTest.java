@@ -7,15 +7,23 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 
 /**
- * Structural guard for the bundled data files. The game is never launched by this test, so it only
+ * Structural guard for the bundled data and asset files (worldgen, maple blocks, lang, metadata). The game is never launched by this test, so it only
  * catches syntax errors, typos in ids and missing keys; it cannot prove that Minecraft accepts the data.
  */
 public final class WorldgenDataSelfTest {
     private static final String BIOME_ID = "jonacraft_terra:maple_wood";
     private static final String PRESET_ID = "jonacraft_terra:maple_wood_preview";
     private static final String DATA = "data/jonacraft_terra/worldgen/";
+    private static final String ASSETS = "assets/jonacraft_terra/";
+    private static final String TREES = "jonacraft_terra:trees_maple_wood";
+    private static final String LITTER = "jonacraft_terra:fallen_maple_leaves_patch";
+    private static final List<String> MAPLE_FEATURES = List.of(TREES, LITTER);
+    private static final List<String> MAPLE_TREES = List.of("maple_small_red", "maple_small_orange",
+            "maple_small_golden", "maple_medium_red", "maple_medium_orange", "maple_medium_golden", "maple_large");
     private static int checks;
 
     public static void main(String[] args) throws IOException {
@@ -26,6 +34,9 @@ public final class WorldgenDataSelfTest {
         preset();
         tagAndLang();
         modMetadata();
+        mapleAssets();
+        mapleLootRecipesAndTags();
+        mapleWorldgen();
         System.out.println("WorldgenDataSelfTest passed: " + checks
                 + " checks (JSON structure only, Minecraft not launched)");
     }
@@ -75,16 +86,20 @@ public final class WorldgenDataSelfTest {
         int features = 0;
         for (int step = 0; step < steps.size(); step++) {
             for (Object feature : list(steps.get(step))) {
-                vanillaId(feature);
+                if (step == 9 && MAPLE_FEATURES.contains(feature)) placedFeature((String) feature);
+                else vanillaId(feature);
                 if (step == 9) vegetation.add((String) feature);
                 features++;
             }
         }
         check(features >= 40, "default ores, springs and vegetation present");
-        check(vegetation.contains("minecraft:trees_birch_and_oak"), "trees in vegetal decoration step");
-        // Relative order must match vanilla forest; a different order can crash world creation.
-        check(vegetation.indexOf("minecraft:forest_flowers") < vegetation.indexOf("minecraft:trees_birch_and_oak")
-                && vegetation.indexOf("minecraft:trees_birch_and_oak") < vegetation.indexOf("minecraft:flower_default")
+        check(vegetation.containsAll(MAPLE_FEATURES), "maple trees and leaf litter in vegetal decoration step");
+        check(vegetation.stream().noneMatch(id -> id.startsWith("minecraft:trees_")), "no vanilla tree feature left");
+        // The vanilla features keep their relative forest order (a different order can crash world
+        // creation); the maple features take the slot of the vanilla trees, litter after the trees.
+        check(vegetation.indexOf("minecraft:forest_flowers") < vegetation.indexOf(TREES)
+                && vegetation.indexOf(TREES) < vegetation.indexOf(LITTER)
+                && vegetation.indexOf(LITTER) < vegetation.indexOf("minecraft:flower_default")
                 && vegetation.indexOf("minecraft:flower_default") < vegetation.indexOf("minecraft:patch_grass_forest"),
                 "vanilla forest vegetation order");
         check(list(steps.get(10)).equals(List.of("minecraft:freeze_top_layer")), "top layer step");
@@ -125,10 +140,13 @@ public final class WorldgenDataSelfTest {
         check(list(tag.get("values")).equals(List.of(PRESET_ID)), "preset listed on Create World screen");
         for (String language : List.of("en_us", "de_de")) {
             Map<String, Object> lang = object(load("assets/jonacraft_terra/lang/" + language + ".json"));
-            for (String key : List.of("biome.jonacraft_terra.maple_wood",
-                    "generator.jonacraft_terra.maple_wood_preview")) {
+            List<String> keys = new ArrayList<>(List.of("biome.jonacraft_terra.maple_wood",
+                    "generator.jonacraft_terra.maple_wood_preview", "tag.item.jonacraft_terra.maple_logs"));
+            for (String block : TerraIds.BLOCKS) keys.add("block.jonacraft_terra." + block);
+            for (String key : keys) {
                 check(lang.get(key) instanceof String text && !text.isBlank(), language + " " + key);
             }
+            check(lang.size() == keys.size(), language + " has no stray key");
         }
     }
 
@@ -144,6 +162,337 @@ public final class WorldgenDataSelfTest {
         String entry = (String) list(object(mod.get("entrypoints")).get("main")).get(0);
         check(WorldgenDataSelfTest.class.getClassLoader()
                 .getResource(entry.replace('.', '/') + ".class") != null, "entrypoint class exists");
+        String client = (String) list(object(mod.get("entrypoints")).get("client")).get(0);
+        check(client.contains(".client.") && exists(client.replace('.', '/') + ".class"),
+                "client entrypoint class exists in a client package");
+        // Common classes must load on a dedicated server: no reference to any client package.
+        String base = entry.substring(0, entry.lastIndexOf('.')).replace('.', '/') + "/";
+        for (String common : List.of(base + "JonaCraftTerra", base + "FallenLeavesBlock", base + "MapleSaplingBlock",
+                TerraIds.class.getName().replace('.', '/'))) {
+            check(!new String(bytes(common + ".class"), StandardCharsets.ISO_8859_1).contains("/client/"),
+                    "no client reference in " + common);
+        }
+    }
+
+    // ---- maple blocks: client assets
+
+    private static void mapleAssets() throws IOException {
+        check(TerraIds.BLOCKS.size() == 9 && Set.copyOf(TerraIds.BLOCKS).size() == 9, "nine distinct block ids");
+        check(TerraIds.BLOCKS.containsAll(TerraIds.PILLARS) && TerraIds.BLOCKS.containsAll(TerraIds.LEAVES),
+                "pillar and leaf ids are block ids");
+        Set<String> textures = new TreeSet<>();
+        for (String block : TerraIds.BLOCKS) {
+            Map<String, Object> variants = object(object(load(ASSETS + "blockstates/" + block + ".json"))
+                    .get("variants"));
+            Set<String> expected = TerraIds.PILLARS.contains(block) ? Set.of("axis=x", "axis=y", "axis=z")
+                    : block.equals(TerraIds.MAPLE_SAPLING) ? Set.of("stage=0", "stage=1") : Set.of("");
+            check(variants.keySet().equals(expected), "block state variants of " + block);
+            List<String> models = new ArrayList<>();
+            strings(variants, "model", models);
+            check(!models.isEmpty(), "models of " + block);
+            for (String model : models) textures.addAll(model(model));
+
+            Map<String, Object> item = object(load(ASSETS + "models/item/" + block + ".json"));
+            String parent = (String) item.get("parent");
+            if ("minecraft:item/generated".equals(parent)) {
+                textures.add(texture((String) object(item.get("textures")).get("layer0")));
+            } else {
+                check(TerraIds.id("block/" + block).equals(parent), "item model parent of " + block);
+            }
+        }
+        for (String leaves : TerraIds.LEAVES) {
+            check("minecraft:block/leaves".equals(object(load(ASSETS + "models/block/" + leaves + ".json"))
+                    .get("parent")), "leaves parent of " + leaves);
+        }
+        check(textures.size() == 10, "ten distinct textures are used: " + textures);
+        for (String texture : textures) {
+            byte[] png = bytes(texture);
+            check(png.length > 33 && (png[0] & 255) == 0x89 && png[1] == 'P' && png[2] == 'N' && png[3] == 'G'
+                    && png[12] == 'I' && png[13] == 'H' && png[14] == 'D' && png[15] == 'R', "PNG header " + texture);
+            check(int32(png, 16) == 16 && int32(png, 20) == 16, "16x16 texture " + texture);
+            check(png[24] == 8 && png[25] == 6, "8-bit RGBA texture " + texture);
+        }
+    }
+
+    /** Checks one of our block models and returns the texture files it uses. */
+    private static Set<String> model(String id) throws IOException {
+        check(id.startsWith("jonacraft_terra:block/"), "own block model: " + id);
+        Map<String, Object> model = object(load(ASSETS + "models/" + id.substring(id.indexOf(':') + 1) + ".json"));
+        check(model.get("parent") instanceof String parent && parent.startsWith("minecraft:block/"),
+                "vanilla parent of " + id);
+        Set<String> files = new TreeSet<>();
+        for (Object value : object(model.get("textures")).values()) {
+            String reference = (String) value;
+            if (!reference.startsWith("#")) files.add(texture(reference));
+        }
+        check(!files.isEmpty(), "model uses a texture: " + id);
+        return files;
+    }
+
+    private static String texture(String id) {
+        check(id != null && id.matches("jonacraft_terra:block/[a-z_]+"), "own texture id: " + id);
+        String path = ASSETS + "textures/" + id.substring(id.indexOf(':') + 1) + ".png";
+        check(exists(path), "texture file " + path);
+        return path;
+    }
+
+    // ---- maple blocks: loot, recipes, tags
+
+    private static void mapleLootRecipesAndTags() throws IOException {
+        String loot = "data/jonacraft_terra/loot_table/blocks/";
+        for (String block : TerraIds.BLOCKS) {
+            Map<String, Object> table = object(load(loot + block + ".json"));
+            check("minecraft:block".equals(table.get("type")), "loot type of " + block);
+            check(TerraIds.id("blocks/" + block).equals(table.get("random_sequence")), "loot sequence of " + block);
+            List<String> drops = new ArrayList<>();
+            strings(table.get("pools"), "name", drops);
+            List<String> expected = TerraIds.LEAVES.contains(block)
+                    ? List.of(TerraIds.id(block), TerraIds.id(TerraIds.MAPLE_SAPLING), "minecraft:stick")
+                    : List.of(TerraIds.id(block));
+            check(drops.equals(expected), "drops of " + block + ": " + drops);
+        }
+
+        Map<String, Object> planks = object(load("data/jonacraft_terra/recipe/maple_planks.json"));
+        check("minecraft:crafting_shapeless".equals(planks.get("type")), "planks recipe type");
+        check(list(planks.get("ingredients")).equals(List.of(Map.of("tag", "jonacraft_terra:maple_logs"))),
+                "planks from any maple log");
+        result(planks, TerraIds.MAPLE_PLANKS, 4);
+        Map<String, Object> wood = object(load("data/jonacraft_terra/recipe/maple_wood.json"));
+        check("minecraft:crafting_shaped".equals(wood.get("type")), "wood recipe type");
+        check(list(wood.get("pattern")).equals(List.of("##", "##")), "wood pattern");
+        check(object(wood.get("key")).equals(Map.of("#", Map.of("item", TerraIds.id(TerraIds.MAPLE_LOG)))),
+                "wood from maple logs");
+        result(wood, TerraIds.MAPLE_WOOD, 3);
+
+        List<String> logs = List.of(TerraIds.id(TerraIds.MAPLE_LOG), TerraIds.id(TerraIds.MAPLE_WOOD),
+                TerraIds.id(TerraIds.STRIPPED_MAPLE_LOG));
+        List<String> leaves = TerraIds.LEAVES.stream().map(TerraIds::id).toList();
+        for (String kind : List.of("block", "item")) {
+            check(tag("jonacraft_terra", kind, "maple_logs").equals(logs), kind + " tag maple_logs");
+            // Leaf decay measures the distance to blocks in minecraft:logs.
+            check(tag("minecraft", kind, "logs").equals(logs), kind + " tag logs");
+            check(tag("minecraft", kind, "logs_that_burn").equals(logs), kind + " tag logs_that_burn");
+            check(tag("minecraft", kind, "leaves").equals(leaves), kind + " tag leaves");
+            check(tag("minecraft", kind, "planks").equals(List.of(TerraIds.id(TerraIds.MAPLE_PLANKS))),
+                    kind + " tag planks");
+            check(tag("minecraft", kind, "saplings").equals(List.of(TerraIds.id(TerraIds.MAPLE_SAPLING))),
+                    kind + " tag saplings");
+        }
+        String litter = TerraIds.id(TerraIds.FALLEN_MAPLE_LEAVES);
+        check(tag("minecraft", "block", "mineable/axe").containsAll(logs)
+                && tag("minecraft", "block", "mineable/axe").contains(TerraIds.id(TerraIds.MAPLE_PLANKS)), "axe tag");
+        check(tag("minecraft", "block", "mineable/hoe").containsAll(leaves)
+                && tag("minecraft", "block", "mineable/hoe").contains(litter), "hoe tag");
+        check(tag("minecraft", "block", "overworld_natural_logs").equals(List.of(TerraIds.id(TerraIds.MAPLE_LOG))),
+                "natural logs tag");
+        // Trees and saplings must be able to grow through the leaf litter.
+        check(tag("minecraft", "block", "replaceable_by_trees").equals(List.of(litter)), "replaceable_by_trees tag");
+        check(tag("minecraft", "block", "sword_efficient").equals(List.of(litter)), "sword_efficient tag");
+    }
+
+    private static void result(Map<String, Object> recipe, String block, double count) {
+        Map<String, Object> result = object(recipe.get("result"));
+        check(TerraIds.BLOCKS.contains(block) && TerraIds.id(block).equals(result.get("id")), "recipe result " + block);
+        check(number(result, "count") == count && result.size() == 2, "recipe count " + block);
+    }
+
+    /** Loads a tag, checks every entry is one of our block ids or one of our tags, returns it flattened. */
+    private static List<String> tag(String namespace, String kind, String name) throws IOException {
+        Map<String, Object> tag = object(load("data/" + namespace + "/tags/" + kind + "/" + name + ".json"));
+        check(Boolean.FALSE.equals(tag.get("replace")) && tag.size() == 2, "tag does not replace: " + name);
+        List<String> flat = new ArrayList<>();
+        for (Object value : list(tag.get("values"))) {
+            String id = (String) value;
+            if (id.startsWith("#jonacraft_terra:")) {
+                check(!namespace.equals("jonacraft_terra"), "no nested own tag");
+                flat.addAll(tag("jonacraft_terra", kind, id.substring(id.indexOf(':') + 1)));
+            } else {
+                blockId(id);
+                flat.add(id);
+            }
+        }
+        check(!flat.isEmpty() && Set.copyOf(flat).size() == flat.size(), "tag entries distinct: " + name);
+        return flat;
+    }
+
+    // ---- maple trees and leaf litter
+
+    private static void mapleWorldgen() throws IOException {
+        String sapling = TerraIds.id(TerraIds.MAPLE_SAPLING);
+        List<String> leafIds = TerraIds.LEAVES.stream().map(TerraIds::id).toList();
+        Set<String> tonesUsed = new TreeSet<>();
+        for (String name : MAPLE_TREES) {
+            Map<String, Object> feature = object(load(DATA + "configured_feature/" + name + ".json"));
+            check("minecraft:tree".equals(feature.get("type")), "tree feature " + name);
+            Map<String, Object> config = object(feature.get("config"));
+            check(config.keySet().equals(Set.of("decorators", "dirt_provider", "foliage_placer", "foliage_provider",
+                    "force_dirt", "ignore_vines", "minimum_size", "trunk_placer", "trunk_provider")),
+                    "tree config keys of " + name);
+            check(object(config.get("trunk_provider")).get("state").equals(Map.of("Name",
+                    TerraIds.id(TerraIds.MAPLE_LOG), "Properties", Map.of("axis", "y"))), "maple trunk of " + name);
+            Map<String, Object> foliage = object(config.get("foliage_provider"));
+            check("minecraft:weighted_state_provider".equals(foliage.get("type")), "weighted foliage of " + name);
+            double best = 0;
+            double total = 0;
+            for (Object entry : list(foliage.get("entries"))) {
+                Map<String, Object> state = object(object(entry).get("data"));
+                check(leafIds.contains(state.get("Name")), "maple foliage of " + name);
+                check(state.get("Properties").equals(Map.of("distance", "7", "persistent", "false",
+                        "waterlogged", "false")), "decaying leaf state of " + name);
+                tonesUsed.add((String) state.get("Name"));
+                double weight = number(object(entry), "weight");
+                check(weight >= 1 && weight == Math.rint(weight), "foliage weight of " + name);
+                best = Math.max(best, weight);
+                total += weight;
+            }
+            check(best * 2 >= total, "one dominant tone in " + name);
+            Map<String, Object> trunk = object(config.get("trunk_placer"));
+            Map<String, Object> placer = object(config.get("foliage_placer"));
+            vanillaId(trunk.get("type"));
+            vanillaId(placer.get("type"));
+            vanillaId(object(config.get("minimum_size")).get("type"));
+            double height = number(trunk, "base_height");
+            check(height >= 4 && height + number(trunk, "height_rand_a") + number(trunk, "height_rand_b") <= 16,
+                    "trunk height of " + name);
+            // A blob crown around one trunk decays beyond 6 blocks (x + z) from the log: radius 3 is the limit.
+            check(number(placer, "radius") <= 3 && number(placer, "radius") >= 2, "crown radius of " + name);
+
+            Map<String, Object> placed = object(load(DATA + "placed_feature/" + name + "_checked.json"));
+            check(TerraIds.id(name).equals(placed.get("feature")), "checked feature of " + name);
+            Map<String, Object> filter = object(list(placed.get("placement")).get(0));
+            check("minecraft:block_predicate_filter".equals(filter.get("type"))
+                    && list(placed.get("placement")).size() == 1, "sapling filter of " + name);
+            check(filter.get("predicate").equals(Map.of("type", "minecraft:would_survive", "state",
+                    Map.of("Name", sapling, "Properties", Map.of("stage", "0")))), "would_survive of " + name);
+        }
+        check(tonesUsed.size() == 3, "all three leaf tones grow");
+
+        check(selector("trees_maple_wood").equals(Set.copyOf(MAPLE_TREES)), "forest selector offers every tree");
+        check(selector(TerraIds.SAPLING_TREE).equals(Set.of("maple_small_red", "maple_small_orange",
+                "maple_small_golden")), "sapling grows the small trees");
+        check(selector(TerraIds.SAPLING_SECONDARY_TREE).equals(Set.of("maple_medium_red", "maple_medium_orange",
+                "maple_medium_golden")), "sapling rarely grows the medium trees");
+
+        Map<String, Object> trees = placedFeature(TREES);
+        check(placementTypes(trees).equals(List.of("minecraft:count", "minecraft:in_square",
+                "minecraft:surface_water_depth_filter", "minecraft:heightmap", "minecraft:biome")),
+                "vanilla forest tree placement");
+
+        Map<String, Object> litter = placedFeature(LITTER);
+        check(placementTypes(litter).equals(List.of("minecraft:count", "minecraft:in_square",
+                "minecraft:heightmap", "minecraft:biome")), "litter placement");
+        Map<String, Object> patch = object(load(DATA + "configured_feature/fallen_maple_leaves_patch.json"));
+        check("minecraft:random_patch".equals(patch.get("type")), "litter patch type");
+        Map<String, Object> patchConfig = object(patch.get("config"));
+        check(number(patchConfig, "tries") <= 96 && number(patchConfig, "xz_spread") <= 7, "bounded litter patch");
+        Map<String, Object> inner = object(patchConfig.get("feature"));
+        check(object(object(object(object(inner.get("feature")).get("config")).get("to_place")).get("state"))
+                .equals(Map.of("Name", TerraIds.id(TerraIds.FALLEN_MAPLE_LEAVES))), "litter block state");
+        List<String> predicates = new ArrayList<>();
+        strings(inner.get("placement"), "type", predicates);
+        check(predicates.containsAll(List.of("minecraft:matching_blocks", "minecraft:would_survive")),
+                "litter only replaces air where it survives");
+
+        // Every own id anywhere in the worldgen files resolves to a block or a feature file.
+        List<String> files = new ArrayList<>(List.of("biome/maple_wood", "configured_feature/trees_maple_wood",
+                "configured_feature/" + TerraIds.SAPLING_TREE, "configured_feature/" + TerraIds.SAPLING_SECONDARY_TREE,
+                "configured_feature/fallen_maple_leaves_patch", "placed_feature/trees_maple_wood",
+                "placed_feature/fallen_maple_leaves_patch"));
+        for (String name : MAPLE_TREES) {
+            files.add("configured_feature/" + name);
+            files.add("placed_feature/" + name + "_checked");
+        }
+        for (String file : files) {
+            List<String> all = new ArrayList<>();
+            strings(load(DATA + file + ".json"), null, all);
+            for (String value : all) {
+                if (!value.startsWith("jonacraft_terra:")) continue;
+                String path = value.substring(value.indexOf(':') + 1);
+                check(TerraIds.BLOCKS.contains(path) || exists(DATA + "configured_feature/" + path + ".json")
+                        || exists(DATA + "placed_feature/" + path + ".json"), "dangling id " + value + " in " + file);
+            }
+        }
+    }
+
+    /** Checks a random selector of checked tree features and returns the tree names it can pick. */
+    private static Set<String> selector(String name) throws IOException {
+        Map<String, Object> feature = object(load(DATA + "configured_feature/" + name + ".json"));
+        check("minecraft:random_selector".equals(feature.get("type")), "selector type of " + name);
+        Map<String, Object> config = object(feature.get("config"));
+        List<String> picks = new ArrayList<>(List.of((String) config.get("default")));
+        for (Object entry : list(config.get("features"))) {
+            double chance = number(object(entry), "chance");
+            check(chance > 0 && chance < 1, "selector chance in " + name);
+            picks.add((String) object(entry).get("feature"));
+        }
+        Set<String> names = new TreeSet<>();
+        for (String pick : picks) {
+            check(pick.matches("jonacraft_terra:[a-z_]+_checked") && exists(DATA + "placed_feature/"
+                    + pick.substring(pick.indexOf(':') + 1) + ".json"), "selector entry " + pick);
+            check(names.add(pick.substring(pick.indexOf(':') + 1, pick.length() - "_checked".length())),
+                    "selector entry listed once: " + pick);
+        }
+        return names;
+    }
+
+    /** Loads one of our placed features and checks that its configured feature file exists. */
+    private static Map<String, Object> placedFeature(String id) throws IOException {
+        check(id.startsWith("jonacraft_terra:"), "own placed feature: " + id);
+        String path = id.substring(id.indexOf(':') + 1);
+        Map<String, Object> placed = object(load(DATA + "placed_feature/" + path + ".json"));
+        check(placed.get("feature") instanceof String feature && feature.startsWith("jonacraft_terra:")
+                && exists(DATA + "configured_feature/" + feature.substring(feature.indexOf(':') + 1) + ".json"),
+                "configured feature of " + id);
+        check(placed.size() == 2, "placed feature keys of " + id);
+        return placed;
+    }
+
+    private static List<String> placementTypes(Map<String, Object> placed) {
+        List<String> types = new ArrayList<>();
+        for (Object modifier : list(placed.get("placement"))) types.add((String) object(modifier).get("type"));
+        return types;
+    }
+
+    private static void blockId(String id) {
+        check(id.startsWith("jonacraft_terra:") && TerraIds.BLOCKS.contains(id.substring(id.indexOf(':') + 1)),
+                "registered block id: " + id);
+    }
+
+    /** Collects string values depth-first; with a key only the values stored under that key. */
+    private static void strings(Object value, String key, List<String> out) {
+        if (value instanceof Map<?, ?> map) {
+            for (Map.Entry<?, ?> entry : map.entrySet()) {
+                if (entry.getValue() instanceof String text) {
+                    if (key == null || key.equals(entry.getKey())) out.add(text);
+                } else {
+                    strings(entry.getValue(), key, out);
+                }
+            }
+        } else if (value instanceof List<?> values) {
+            for (Object element : values) {
+                if (element instanceof String text) {
+                    if (key == null) out.add(text);
+                } else {
+                    strings(element, key, out);
+                }
+            }
+        }
+    }
+
+    private static boolean exists(String path) {
+        return WorldgenDataSelfTest.class.getClassLoader().getResource(path) != null;
+    }
+
+    private static byte[] bytes(String path) throws IOException {
+        try (InputStream in = WorldgenDataSelfTest.class.getClassLoader().getResourceAsStream(path)) {
+            if (in == null) throw new AssertionError("Missing resource: " + path);
+            checks++;
+            return in.readAllBytes();
+        }
+    }
+
+    private static int int32(byte[] data, int at) {
+        return (data[at] & 255) << 24 | (data[at + 1] & 255) << 16 | (data[at + 2] & 255) << 8 | data[at + 3] & 255;
     }
 
     private static void parserRejectsBrokenJson() {

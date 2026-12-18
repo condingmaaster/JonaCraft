@@ -1,0 +1,116 @@
+package io.github.codingjona.jonacraft.industry.logic;
+
+/**
+ * Translates container-style slot operations (look, remove, overwrite) into validated {@link MillState}
+ * operations. Pure arithmetic, no Minecraft types. {@link MillState} stays the only place where items
+ * are stored; nothing here can add an item that was not handed in or remove one without returning it.
+ */
+public final class MillSlots {
+    public static final int INPUT = 0;
+    public static final int OUTPUT = 1;
+    public static final int SIZE = 2;
+
+    public static final int DATA_PROGRESS = 0;
+    public static final int DATA_WORK = 1;
+    public static final int DATA_ROTATION = 2;
+    public static final int DATA_MAX_ROTATION = 3;
+    public static final int DATA_COUNT = 4;
+    /** Synced menu values travel as signed 16-bit numbers. */
+    public static final int DATA_LIMIT = Short.MAX_VALUE;
+
+    /**
+     * Outcome of {@link #replace}: {@code rejected} items were offered but not stored and still belong to the
+     * caller; {@code missing} counts items the caller claimed to have taken that the mill no longer held.
+     */
+    public record Result(MillState.Stack rejected, int missing) {
+        public static final Result CLEAN = new Result(MillState.Stack.EMPTY, 0);
+        public boolean clean() { return rejected.isEmpty() && missing == 0; }
+    }
+
+    /** Current content of a slot; {@link MillState.Stack#EMPTY} for an empty or unknown slot. */
+    public static MillState.Stack view(MillState state, int slot) {
+        if (slot == INPUT && state.inputCount() > 0) return new MillState.Stack(state.inputId(), state.inputCount());
+        if (slot == OUTPUT && state.outputCount() > 0) return new MillState.Stack(state.outputId(), state.outputCount());
+        return MillState.Stack.EMPTY;
+    }
+
+    /**
+     * How many items of {@code id} the slot would accept right now. Only the input slot accepts anything, and
+     * only plain items (no custom components) that have a recipe and match what is already inside.
+     */
+    public static int capacity(MillState state, int slot, String id, boolean plain, MillRecipes recipes) {
+        if (slot != INPUT || !plain || recipes.find(id).isEmpty()) return 0;
+        if (state.inputCount() > 0 && !state.inputId().equals(id)) return 0;
+        return MillState.MAX_STACK - state.inputCount();
+    }
+
+    /** Removes up to {@code amount} items from a slot and returns exactly what was removed. */
+    public static MillState.Stack remove(MillState state, int slot, int amount) {
+        if (slot == INPUT) return state.takeInput(amount);
+        if (slot == OUTPUT) return state.takeOutput(amount);
+        return MillState.Stack.EMPTY;
+    }
+
+    /**
+     * Container "overwrite" expressed as a difference: the caller last saw {@code seen} in the slot and now
+     * wants it to hold {@code wanted}. Items the caller dropped from the slot (count went down, or the item
+     * changed) are removed from the state, items it added are inserted through the normal insertion rules.
+     * Working with the difference instead of the absolute count keeps the ledger balanced when the mill
+     * processed items between the caller's look and its write.
+     *
+     * <p>The output slot never accepts items, so anything added there comes back as {@code rejected}.
+     */
+    public static Result replace(MillState state, int slot, MillState.Stack seen, MillState.Stack wanted,
+                                 boolean plain, MillRecipes recipes) {
+        MillState.Stack before = normalize(seen);
+        MillState.Stack after = normalize(wanted);
+        if (slot != INPUT && slot != OUTPUT) return new Result(after, before.count());
+        boolean same = !before.isEmpty() && !after.isEmpty() && before.id().equals(after.id());
+        int toRemove = before.isEmpty() ? 0 : same ? Math.max(0, before.count() - after.count()) : before.count();
+        int toInsert = after.isEmpty() ? 0 : same ? Math.max(0, after.count() - before.count()) : after.count();
+
+        int removed = 0;
+        if (toRemove > 0 && view(state, slot).id().equals(before.id())) {
+            removed = remove(state, slot, toRemove).count();
+        }
+        int accepted = 0;
+        if (toInsert > 0 && capacity(state, slot, after.id(), plain, recipes) > 0) {
+            accepted = state.insert(after.id(), toInsert, recipes);
+        }
+        int rejected = toInsert - accepted;
+        int missing = toRemove - removed;
+        if (rejected == 0 && missing == 0) return Result.CLEAN;
+        return new Result(rejected > 0 ? new MillState.Stack(after.id(), rejected) : MillState.Stack.EMPTY, missing);
+    }
+
+    /**
+     * Value of one synced menu field. Progress and work are halved together until the work fits the
+     * 16-bit transport, which keeps their ratio; work is 0 while nothing can be processed.
+     */
+    public static int data(MillState state, int index, MillRecipes recipes) {
+        if (index == DATA_ROTATION) return state.rotation();
+        if (index == DATA_MAX_ROTATION) return MillState.MAX_ROTATION;
+        if (index != DATA_PROGRESS && index != DATA_WORK) return 0;
+        MillRecipes.Recipe recipe = state.inputCount() > 0 ? recipes.find(state.inputId()).orElse(null) : null;
+        if (recipe == null) return 0;
+        int work = recipe.workRequired();
+        int progress = Math.min(state.progress(), work);
+        while (work > DATA_LIMIT) {
+            work >>= 1;
+            progress >>= 1;
+        }
+        return index == DATA_WORK ? work : progress;
+    }
+
+    /** Pixels of a {@code width} wide bar to fill for {@code value} out of {@code max}; 0 for a non-positive max. */
+    public static int scaled(int value, int max, int width) {
+        if (max <= 0 || value <= 0 || width <= 0) return 0;
+        return (int) Math.min(width, (long) value * width / max);
+    }
+
+    private static MillState.Stack normalize(MillState.Stack stack) {
+        return stack == null || stack.isEmpty() || stack.id() == null ? MillState.Stack.EMPTY : stack;
+    }
+
+    private MillSlots() {}
+}

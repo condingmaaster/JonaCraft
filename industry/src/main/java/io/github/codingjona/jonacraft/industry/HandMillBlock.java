@@ -1,13 +1,17 @@
 package io.github.codingjona.jonacraft.industry;
 
 import com.mojang.serialization.MapCodec;
+import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.ItemInteractionResult;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
@@ -28,9 +32,17 @@ import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
+import java.util.List;
+
 /**
- * Hand-cranked mill. GUI-less interaction: use with a millable item to insert, use with an empty hand to
- * crank, sneak-use with empty hands to take the output (or, without output, the input) back.
+ * Hand-cranked mill. Interaction rule (main hand decides):
+ * <ul>
+ *   <li>empty hand: crank; the action bar shows the status and how to open the screen;</li>
+ *   <li>sneaking with both hands empty: open the screen;</li>
+ *   <li>a millable item: quick-insert the held stack;</li>
+ *   <li>any other item: open the screen (the held item is not used).</li>
+ * </ul>
+ * Sneaking while holding an item never reaches the block (vanilla uses the item instead).
  */
 public final class HandMillBlock extends BaseEntityBlock {
     public static final MapCodec<HandMillBlock> CODEC = simpleCodec(HandMillBlock::new);
@@ -82,9 +94,9 @@ public final class HandMillBlock extends BaseEntityBlock {
     @Override protected ItemInteractionResult useItemOn(ItemStack stack, BlockState state, Level level, BlockPos pos,
                                                         Player player, InteractionHand hand, BlockHitResult hit) {
         if (stack.isEmpty()) return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
-        if (!HandMillBlockEntity.isMillable(stack)) return ItemInteractionResult.SKIP_DEFAULT_BLOCK_INTERACTION;
         if (!level.isClientSide && level.getBlockEntity(pos) instanceof HandMillBlockEntity mill) {
-            mill.insertFrom(player, stack);
+            if (HandMillBlockEntity.isMillable(stack)) mill.insertFrom(player, stack);
+            else player.openMenu(mill);
         }
         return ItemInteractionResult.sidedSuccess(level.isClientSide);
     }
@@ -93,10 +105,16 @@ public final class HandMillBlock extends BaseEntityBlock {
                                                          BlockHitResult hit) {
         if (!player.getMainHandItem().isEmpty()) return InteractionResult.PASS;
         if (!level.isClientSide && level.getBlockEntity(pos) instanceof HandMillBlockEntity mill) {
-            if (player.isShiftKeyDown()) mill.extractTo(player);
+            if (player.isShiftKeyDown()) player.openMenu(mill);
             else mill.crank(player);
         }
         return InteractionResult.sidedSuccess(level.isClientSide);
+    }
+
+    @Override public void appendHoverText(ItemStack stack, Item.TooltipContext context, List<Component> tooltip,
+                                          TooltipFlag flag) {
+        tooltip.add(Component.translatable("tooltip.jonacraft_industry.hand_mill.crank").withStyle(ChatFormatting.GRAY));
+        tooltip.add(Component.translatable("tooltip.jonacraft_industry.hand_mill.open").withStyle(ChatFormatting.GRAY));
     }
 
     @Override protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean moved) {

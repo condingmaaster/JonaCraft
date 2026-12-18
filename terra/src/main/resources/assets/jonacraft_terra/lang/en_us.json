@@ -1,4 +1,14 @@
 {
   "biome.jonacraft_terra.maple_wood": "Maple Wood",
-  "generator.jonacraft_terra.maple_wood_preview": "JonaCraft: Maple Wood (preview)"
+  "block.jonacraft_terra.maple_log": "Maple Log",
+  "block.jonacraft_terra.stripped_maple_log": "Stripped Maple Log",
+  "block.jonacraft_terra.maple_wood": "Maple Wood",
+  "block.jonacraft_terra.maple_planks": "Maple Planks",
+  "block.jonacraft_terra.red_maple_leaves": "Red Maple Leaves",
+  "block.jonacraft_terra.orange_maple_leaves": "Orange Maple Leaves",
+  "block.jonacraft_terra.golden_maple_leaves": "Golden Maple Leaves",
+  "block.jonacraft_terra.maple_sapling": "Maple Sapling",
+  "block.jonacraft_terra.fallen_maple_leaves": "Fallen Maple Leaves",
+  "generator.jonacraft_terra.maple_wood_preview": "JonaCraft: Maple Wood (preview)",
+  "tag.item.jonacraft_terra.maple_logs": "Maple Logs"
 }

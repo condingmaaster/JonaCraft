@@ -3,12 +3,13 @@
   "id": "jonacraft_terra",
   "version": "${version}",
   "name": "JonaCraft Terra",
-  "description": "World generation module of JonaCraft. Development prototype: one data-driven biome and a preview world preset.",
+  "description": "World generation module of JonaCraft. Development prototype: maple blocks and trees, one data-driven biome and a preview world preset.",
   "authors": ["JonaCraft contributors"],
   "license": "MIT",
   "environment": "*",
   "entrypoints": {
-    "main": ["io.github.codingjona.jonacraft.terra.fabric.JonaCraftTerra"]
+    "main": ["io.github.codingjona.jonacraft.terra.fabric.JonaCraftTerra"],
+    "client": ["io.github.codingjona.jonacraft.terra.fabric.client.JonaCraftTerraClient"]
   },
   "depends": {
     "fabricloader": ">=0.16.14",

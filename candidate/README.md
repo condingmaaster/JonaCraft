@@ -1,4 +1,4 @@
-# JonaCraft developer candidate 0.1.0-dev.1
+# JonaCraft developer candidate 0.1.0-dev.2
 
 A first look for developers at one biome, one machine and one animal behaviour. This is not a release:
 content is small, balance is untuned and nothing here has been seen in a game window yet.
@@ -10,13 +10,15 @@ Minecraft Java 1.21.1 with Fabric Loader 0.16.14 or newer, Java 21 and Fabric AP
 Use a new, disposable world. Worlds made with this candidate are not guaranteed to load in later builds.
 
 ## What to look at
-- **Maple wood biome**: Create New World -> More -> World Type -> "JonaCraft: Maple Wood (preview)". The whole
-  overworld is `jonacraft_terra:maple_wood` on vanilla terrain: a forest with autumn foliage colours. It uses
-  vanilla trees; birch leaves keep their fixed vanilla tint.
+- **Maple wood biome**: Create New World -> World tab -> World Type -> "JonaCraft: Maple Wood (preview)". The
+  whole overworld is `jonacraft_terra:maple_wood` on vanilla terrain, now with its own blocks: maple log,
+  stripped log, wood, planks, red/orange/golden maple leaves, a sapling and fallen leaves on the forest
+  floor. Maple trees generate in three sizes (large ones are rare); saplings grow small or medium trees.
 - **Hand mill**: craft it (planks, stick, planks / three cobblestone / three stone) or take it from the
-  Functional Blocks creative tab. Right-click with raw iron or bones to insert, right-click with an empty hand
-  to crank, sneak + right-click with empty hands to take the output. Raw iron gives 2 iron concentrate, which
-  smelts into iron ingots; bones give 4 bone meal. No GUI and no animation yet.
+  Functional Blocks creative tab. Right-click with an empty hand to crank. Sneak + right-click with empty
+  hands (or right-click holding any non-millable item) opens its screen with input slot, output slot,
+  progress arrow, rotation gauge and a crank button. Right-click with raw iron or bones quick-inserts.
+  Raw iron gives 2 iron concentrate, which smelts into iron ingots; bones give 4 bone meal.
 - **Wild wolves**: untamed adult wolves now act on hunger, thirst, fatigue and fear: they eat dropped meat,
   walk to water, rest, and keep away from players who are not sneaking. Tamed wolves are unchanged.
   `/jonacraft_wildlife debug true` shows each wild wolf's current action as a name tag and
@@ -25,14 +27,15 @@ Use a new, disposable world. Worlds made with this candidate are not guaranteed 
 
 ## Verified so far
 `./gradlew --no-daemon check build` passes with all pure-Java self-tests. On a headless dedicated server
-(no client) the four mods loaded without errors, a world with the preview preset generated, the biome was
-found at spawn, the mill processed raw iron, dropped its contents when broken and kept its state across a
-restart, and a summoned wolf ate dropped beef and showed its debug tag.
+(no client) the four mods loaded without errors; a preview world generated with maple logs, all three leaf
+tones and fallen leaves around spawn; every maple tree feature could be placed by command; loot tables
+dropped the expected items; the mill block placed with its block entity. Candidate 1 was also started as a
+client by the project owner (biome, mill and wolf were used in game).
 
 ## Not verified
-Anything visual (biome colours, mill model and textures in the world, wolf resting pose), the Create World
-entry, player interaction with the mill, behaviour feel, performance, and compatibility with other mods.
-Wolf needs and memory are not saved and restart fresh after a reload.
+How the new maple blocks, trees and the mill screen look and behave in a client (the screen cannot open
+on a headless server), sapling growth, axe stripping, leaf decay, behaviour feel, performance, and
+compatibility with other mods. Wolf needs and memory are not saved and restart fresh after a reload.
 
 ## Run from source
 `./gradlew :candidate:runClient` starts a development client with all modules. `:candidate:runServer` needs
