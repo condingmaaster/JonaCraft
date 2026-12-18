@@ -7,6 +7,7 @@ public final class ConfigLogic {
     public static final String MONSTERS = "monsters.enabled";
     public static final String ZOMBIE = "monsters.zombie";
     public static final String SKELETON = "monsters.skeleton";
+    public static final String HEARING = "monsters.hearing";
 
     private ConfigLogic() {}
 
@@ -28,6 +29,8 @@ public final class ConfigLogic {
     public static String defaults() {
         return "# JonaCraft Wildlife (development prototype)\n"
                 + "# Movement/positioning behaviour added to vanilla monsters. Damage, health and drops stay vanilla.\n"
-                + MONSTERS + "=true\n" + ZOMBIE + "=true\n" + SKELETON + "=true\n";
+                + MONSTERS + "=true\n" + ZOMBIE + "=true\n" + SKELETON + "=true\n"
+                + "# Zombies and skeletons without a target walk to noises they hear (also through walls) and search there.\n"
+                + HEARING + "=true\n";
     }
 }

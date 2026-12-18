@@ -2,11 +2,9 @@ package io.github.codingjona.jonacraft.wildlife.entity;
 
 import io.github.codingjona.jonacraft.wildlife.AdapterMath;
 import io.github.codingjona.jonacraft.wildlife.MonsterLogic;
-import io.github.codingjona.jonacraft.wildlife.NoiseBuffer;
 import java.util.List;
 import java.util.Locale;
 import net.minecraft.core.BlockPos;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.level.levelgen.Heightmap;
@@ -16,27 +14,26 @@ import net.minecraft.world.phys.Vec3;
 /**
  * Zombie positioning. APPROACH walks a spread slot around the target until the last few blocks, then steps
  * aside so the vanilla melee goal (priority 2) closes in and attacks exactly as before. Without a target the
- * zombie INVESTIGATEs where it last saw its prey or the loudest recent noise, and a burning zombie with nothing
- * else to do SEEKs SHADE (vanilla zombies have no flee-sun goal). Everything else is vanilla wandering, slowed
- * a little and swaying through the shared move control.
+ * zombie INVESTIGATEs where it last saw its prey or a noise it hears (also through walls), SEARCHes around that
+ * place for a while once it has arrived, and a burning zombie with nothing else to do SEEKs SHADE (vanilla
+ * zombies have no flee-sun goal). Everything else is vanilla wandering, slowed a little and swaying through the
+ * shared move control. Sound never sets an attack target.
  */
 final class ZombieGoal extends MonsterGoal {
     static final int PRIORITY = 1;
     private static final double ENGAGE_DISTANCE = 5.0;
     private static final double HANDOVER_DISTANCE = 3.5;
     private static final double PACK_RANGE = 10.0;
-    private static final float MIN_LOUDNESS = 0.15f;
     private static final int REPATH_TICKS = 15;
     private static final int SHADE_SAMPLES = 10;
 
-    private enum Mode { VANILLA, APPROACH, INVESTIGATE, SEEK_SHADE }
+    private enum Mode { VANILLA, APPROACH, INVESTIGATE, SEARCH, SEEK_SHADE }
 
     private final Zombie zombie;
     private Mode mode = Mode.VANILLA;
     private long lastSeen = Long.MIN_VALUE;
     private Vec3 lastSeenPos;
     private Vec3 destination;
-    private long interestUntil;
     private long nextPath;
     private float slot;
     private int pack = 1;
@@ -63,19 +60,23 @@ final class ZombieGoal extends MonsterGoal {
             mode = far && !starved() ? Mode.APPROACH : Mode.VANILLA;
             if (mode == Mode.APPROACH) assignSlot(target);
             tune(1.0, 0.25);
-        } else if (lastSeenPos != null && !MonsterLogic.lostInterest(now, lastSeen)) {
-            investigate(lastSeenPos, lastSeen + MonsterLogic.INTEREST_TICKS);
-            lastSeenPos = null;
-        } else if (mode == Mode.INVESTIGATE) {
-            if (now >= interestUntil || destination == null || zombie.position().closerThan(destination, 2.0)
-                    || starved()) {
-                mode = Mode.VANILLA;
-            }
+            hearing.stop();
         } else {
-            NoiseBuffer.Noise noise = zombie.level() instanceof ServerLevel level
-                    ? WildlifeRuntime.noise(level).loudestAt(zombie.getX(), zombie.getY(), zombie.getZ(), now) : null;
-            if (noise != null && noise.loudnessAt(zombie.getX(), zombie.getY(), zombie.getZ()) >= MIN_LOUDNESS) {
-                investigate(new Vec3(noise.x(), noise.y(), noise.z()), now + MonsterLogic.INTEREST_TICKS);
+            if (lastSeenPos != null && !MonsterLogic.lostInterest(now, lastSeen)) {
+                hearing.track(lastSeenPos.x, lastSeenPos.y, lastSeenPos.z, lastSeen + MonsterLogic.INTEREST_TICKS);
+            }
+            lastSeenPos = null;
+            MonsterLogic.Hearing.Phase phase = listen(now);
+            if (phase != MonsterLogic.Hearing.Phase.IDLE && starved()) {
+                hearing.stop();
+                phase = MonsterLogic.Hearing.Phase.IDLE;
+            }
+            if (phase == MonsterLogic.Hearing.Phase.SEARCH) {
+                mode = Mode.SEARCH;
+                tune(0.75, 0.15);
+            } else if (phase != MonsterLogic.Hearing.Phase.IDLE) {
+                mode = Mode.INVESTIGATE;
+                tune(0.85, 0.2);
             } else if (burningInSun()) {
                 if (mode != Mode.SEEK_SHADE) destination = shade(now);
                 mode = destination == null || starved() ? Mode.VANILLA : Mode.SEEK_SHADE;
@@ -96,13 +97,6 @@ final class ZombieGoal extends MonsterGoal {
         control.setSmooth(true);
         control.setSpeedScale(speedScale);
         control.setSway(sway);
-    }
-
-    private void investigate(Vec3 where, long until) {
-        mode = Mode.INVESTIGATE;
-        destination = where;
-        interestUntil = until;
-        tune(0.85, 0.2);
     }
 
     private boolean burningInSun() {
@@ -152,14 +146,14 @@ final class ZombieGoal extends MonsterGoal {
                 Vec3 goal = Math.abs(y - target.getY()) <= 2.0 ? new Vec3(point[0], y, point[1]) : target.position();
                 if (walkTo(goal, 1.0, false, now) || walkTo(target.position(), 1.0, false, now)) nextPath = now + REPATH_TICKS;
             }
-            case INVESTIGATE, SEEK_SHADE -> {
+            case INVESTIGATE, SEARCH -> actHearing(now, 1.0);
+            case SEEK_SHADE -> {
                 if (destination == null) return;
-                if (mode == Mode.SEEK_SHADE && !burningInSun()) {
+                if (!burningInSun()) {
                     mode = Mode.VANILLA;
                     return;
                 }
-                if (now >= nextPath && zombie.getNavigation().isDone()
-                        && walkTo(destination, mode == Mode.SEEK_SHADE ? 1.1 : 0.85, mode == Mode.SEEK_SHADE, now)) {
+                if (now >= nextPath && zombie.getNavigation().isDone() && walkTo(destination, 1.1, true, now)) {
                     nextPath = now + REPATH_TICKS * 4;
                 }
             }
@@ -169,7 +163,7 @@ final class ZombieGoal extends MonsterGoal {
 
     @Override
     protected String detail(long now) {
-        return String.format(Locale.ROOT, "slot=%.0fdeg pack=%d lastSeenAgo=%s destination=%s", slot, pack,
+        return String.format(Locale.ROOT, "slot=%.0fdeg pack=%d lastSeenAgo=%s shade=%s", slot, pack,
                 lastSeen == Long.MIN_VALUE ? "-" : Long.toString(now - lastSeen),
                 destination == null ? "-" : String.format(Locale.ROOT, "%.1f,%.1f,%.1f", destination.x, destination.y, destination.z));
     }

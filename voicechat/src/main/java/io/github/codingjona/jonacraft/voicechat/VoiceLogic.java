@@ -18,6 +18,8 @@ public final class VoiceLogic {
     public static final int POST_INTERVAL_TICKS = 10;
     /** The same interval on the voice thread, which has no tick clock. */
     public static final long POST_INTERVAL_MILLIS = POST_INTERVAL_TICKS * 50L;
+    /** At most one summary log line per speaker in this many server ticks. */
+    public static final int SUMMARY_INTERVAL_TICKS = 200;
 
     private VoiceLogic() {}
 
@@ -52,6 +54,37 @@ public final class VoiceLogic {
     public static boolean mayPost(boolean enabled, boolean alive, boolean spectator, boolean creative,
                                   boolean ignoreCreative) {
         return enabled && alive && !spectator && !(creative && ignoreCreative);
+    }
+
+    /** Why a voice sample was or was not turned into a noise; used for the decision and for the log. */
+    public enum Gate {
+        OK("posted"),
+        DISABLED("enabled=false"),
+        DEAD("the player is dead"),
+        SPECTATOR("spectators never make voice noise"),
+        CREATIVE("creative mode and ignore_creative=true"),
+        SILENT("the measured loudness is silence");
+
+        private final String reason;
+
+        Gate(String reason) { this.reason = reason; }
+
+        public String reason() { return reason; }
+    }
+
+    /** The first gate that stops a sample, or OK. Agrees with {@link #mayPost} and {@link #range}. */
+    public static Gate gate(boolean enabled, boolean alive, boolean spectator, boolean creative,
+                            boolean ignoreCreative, float level) {
+        if (!enabled) return Gate.DISABLED;
+        if (!alive) return Gate.DEAD;
+        if (spectator) return Gate.SPECTATOR;
+        if (creative && ignoreCreative) return Gate.CREATIVE;
+        return level > 0f ? Gate.OK : Gate.SILENT;
+    }
+
+    /** Inverse of {@link #level} for documentation and tests: the loudness of a level given in dBFS. */
+    public static float levelOfDb(float db) {
+        return clamp01((db - SILENCE_DB) / (LOUD_DB - SILENCE_DB));
     }
 
     /** True when at least {@code interval} has passed since {@code last}; a clock that ran backwards is due. */

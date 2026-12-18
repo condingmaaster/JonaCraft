@@ -19,7 +19,9 @@ import net.minecraft.world.phys.Vec3;
  * can see its target. This goal (priority 3, just above the bow goal) takes over only for two short moves the
  * vanilla goal lacks: RETREAT when the target gets inside the near edge of the band, and REPOSITION to a spot
  * with a clear line to a target it has not seen for a while. Each move is time-boxed and followed by a pause,
- * so shooting (interval, accuracy, damage) is always done by the untouched vanilla goal.
+ * so shooting (interval, accuracy, damage) is always done by the untouched vanilla goal. Without a target the
+ * skeleton INVESTIGATEs a noise it hears (also through walls) and SEARCHes around it, like the zombie; sound
+ * never sets an attack target.
  */
 final class SkeletonGoal extends MonsterGoal {
     static final int PRIORITY = 3;
@@ -30,7 +32,7 @@ final class SkeletonGoal extends MonsterGoal {
     private static final int BLIND_TICKS = 40;
     private static final int SPOT_SAMPLES = 6;
 
-    private enum Mode { VANILLA, RETREAT, REPOSITION }
+    private enum Mode { VANILLA, RETREAT, REPOSITION, INVESTIGATE, SEARCH }
 
     private final Skeleton skeleton;
     private Mode mode = Mode.VANILLA;
@@ -54,7 +56,22 @@ final class SkeletonGoal extends MonsterGoal {
     protected void think(long now) {
         if (control != null) control.setSmooth(true);
         LivingEntity target = skeleton.getTarget();
-        if (target == null || !target.isAlive() || !skeleton.isHolding(Items.BOW)) {
+        if (target == null || !target.isAlive()) {
+            band = BandMove.HOLD;
+            lastDistance = Double.NaN;
+            MonsterLogic.Hearing.Phase phase = listen(now);
+            if (phase != MonsterLogic.Hearing.Phase.IDLE && starved()) {
+                hearing.stop();
+                phase = MonsterLogic.Hearing.Phase.IDLE;
+            }
+            mode = phase == MonsterLogic.Hearing.Phase.SEARCH ? Mode.SEARCH
+                    : phase != MonsterLogic.Hearing.Phase.IDLE ? Mode.INVESTIGATE : Mode.VANILLA;
+            if (mode == Mode.VANILLA) forgive();
+            return;
+        }
+        hearing.stop();
+        if (mode == Mode.INVESTIGATE || mode == Mode.SEARCH) mode = Mode.VANILLA;
+        if (!skeleton.isHolding(Items.BOW)) {
             mode = Mode.VANILLA;
             band = BandMove.HOLD;
             lastDistance = Double.NaN;
@@ -115,6 +132,10 @@ final class SkeletonGoal extends MonsterGoal {
 
     @Override
     protected void act(long now) {
+        if (mode == Mode.INVESTIGATE || mode == Mode.SEARCH) {
+            actHearing(now, 1.0);
+            return;
+        }
         LivingEntity target = skeleton.getTarget();
         if (target != null) skeleton.getLookControl().setLookAt(target, 30f, 30f);
         if (!pathStarted && destination != null) {

@@ -1,6 +1,8 @@
 package io.github.codingjona.jonacraft.wildlife.entity;
 
 import com.mojang.brigadier.arguments.BoolArgumentType;
+import com.mojang.brigadier.arguments.FloatArgumentType;
+import io.github.codingjona.jonacraft.wildlife.MonsterLogic;
 import io.github.codingjona.jonacraft.wildlife.NoiseBuffer;
 import java.util.Collections;
 import java.util.IdentityHashMap;
@@ -32,6 +34,7 @@ import net.minecraft.world.phys.Vec3;
 public final class JonaCraftWildlife implements ModInitializer {
     public static final String MOD_ID = "jonacraft_wildlife";
     private static final double INSPECT_RANGE = 32.0;
+    private static final double NOISE_LIST_RANGE = 64.0;
     private static final int NAME_SYNC_INTERVAL_TICKS = 20;
     private static final float BLOCK_BREAK_RANGE = 16f;
     private static final float SPRINT_RANGE = 10f;
@@ -92,6 +95,11 @@ public final class JonaCraftWildlife implements ModInitializer {
                 Commands.literal(MOD_ID).requires(source -> source.hasPermission(2))
                         .then(Commands.literal("inspect").executes(context -> inspect(context.getSource())))
                         .then(Commands.literal("scare").executes(context -> scare(context.getSource())))
+                        .then(Commands.literal("noises").executes(context -> noises(context.getSource())))
+                        .then(Commands.literal("noise").then(Commands.argument("range",
+                                        FloatArgumentType.floatArg(1f, NoiseBuffer.MAX_RANGE))
+                                .executes(context -> noise(context.getSource(),
+                                        FloatArgumentType.getFloat(context, "range")))))
                         .then(Commands.literal("debug").then(Commands.argument("enabled", BoolArgumentType.bool())
                                 .executes(context -> debug(context.getSource(),
                                         BoolArgumentType.getBool(context, "enabled")))))));
@@ -199,6 +207,43 @@ public final class JonaCraftWildlife implements ModInitializer {
         nearest.startle(origin, source.getLevel().getGameTime());
         String id = nearest.getUUID().toString().substring(0, 8);
         source.sendSuccess(() -> Component.literal("Startled deer " + id + "."), false);
+        return 1;
+    }
+
+    /** Diagnostics: every unexpired noise within reach of the command position, newest first. */
+    private static int noises(CommandSourceStack source) {
+        Vec3 origin = source.getPosition();
+        long now = source.getLevel().getGameTime();
+        java.util.List<NoiseBuffer.Noise> all = WildlifeRuntime.noise(source.getLevel()).snapshot(now);
+        int shown = 0;
+        for (NoiseBuffer.Noise n : all) {
+            double distance = Math.sqrt(origin.distanceToSqr(n.x(), n.y(), n.z()));
+            if (distance > NOISE_LIST_RANGE) continue;
+            shown++;
+            float here = n.loudnessAt(origin.x, origin.y, origin.z);
+            String line = String.format(java.util.Locale.ROOT, "%s at %.1f %.1f %.1f range=%.1f age=%dt source=%s"
+                            + " distance=%.1f loudnessHere=%.2f%s", n.source(), n.x(), n.y(), n.z(), n.range(),
+                    now - n.time(), n.sourceId() == null ? "-" : n.sourceId().toString().substring(0, 8), distance,
+                    here, here >= MonsterLogic.HEARING_MIN_LOUDNESS ? "" : " (below monster threshold, walls not counted)");
+            source.sendSuccess(() -> Component.literal(line), false);
+        }
+        int count = shown;
+        source.sendSuccess(() -> Component.literal(String.format(java.util.Locale.ROOT, "%d noise(s) within %d blocks"
+                        + " (%d in this dimension, lifetime %dt, monsters.hearing=%s, threshold %.2f).", count,
+                (int) NOISE_LIST_RANGE, all.size(), NoiseBuffer.LIFETIME_TICKS, WildlifeRuntime.hearingEnabled(),
+                MonsterLogic.HEARING_MIN_LOUDNESS)), false);
+        return count;
+    }
+
+    /** Test aid: posts an EXTERNAL noise (the kind the voice bridge posts) at the command position. */
+    private static int noise(CommandSourceStack source, float range) {
+        Vec3 origin = source.getPosition();
+        Entity entity = source.getEntity();
+        WildlifeRuntime.postNoise(source.getLevel(), origin.x, origin.y, origin.z, range, NoiseBuffer.Source.EXTERNAL,
+                entity == null ? null : entity.getUUID());
+        source.sendSuccess(() -> Component.literal(String.format(java.util.Locale.ROOT,
+                "Posted EXTERNAL test noise at %.1f %.1f %.1f range=%.1f (monsters.hearing=%s).", origin.x, origin.y,
+                origin.z, range, WildlifeRuntime.hearingEnabled())), false);
         return 1;
     }
 

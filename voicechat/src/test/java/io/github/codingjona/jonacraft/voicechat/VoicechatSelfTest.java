@@ -88,6 +88,32 @@ public final class VoicechatSelfTest {
         check(!VoiceLogic.mayPost(true, true, true, true, false));
         check(!VoiceLogic.mayPost(true, true, false, true, true));
         check(VoiceLogic.mayPost(true, true, false, true, false));
+        // The gate names the first reason and agrees with mayPost for every combination.
+        for (int bits = 0; bits < 32; bits++) {
+            boolean enabled = (bits & 1) != 0, alive = (bits & 2) != 0, spectator = (bits & 4) != 0;
+            boolean creative = (bits & 8) != 0, ignore = (bits & 16) != 0;
+            VoiceLogic.Gate loud = VoiceLogic.gate(enabled, alive, spectator, creative, ignore, 8f);
+            check((loud == VoiceLogic.Gate.OK) == VoiceLogic.mayPost(enabled, alive, spectator, creative, ignore));
+            VoiceLogic.Gate silent = VoiceLogic.gate(enabled, alive, spectator, creative, ignore, 0f);
+            check(silent != VoiceLogic.Gate.OK && (loud != VoiceLogic.Gate.OK ? silent == loud : silent == VoiceLogic.Gate.SILENT));
+        }
+        check(VoiceLogic.gate(false, false, true, true, true, 0f) == VoiceLogic.Gate.DISABLED);
+        check(VoiceLogic.gate(true, false, true, true, true, 5f) == VoiceLogic.Gate.DEAD);
+        check(VoiceLogic.gate(true, true, true, true, true, 5f) == VoiceLogic.Gate.SPECTATOR);
+        check(VoiceLogic.gate(true, true, false, true, true, 5f) == VoiceLogic.Gate.CREATIVE);
+        check(VoiceLogic.gate(true, true, false, true, false, 5f) == VoiceLogic.Gate.OK);
+        check(VoiceLogic.gate(true, true, false, false, true, Float.NaN) == VoiceLogic.Gate.SILENT);
+        for (VoiceLogic.Gate g : VoiceLogic.Gate.values()) check(!g.reason().isEmpty());
+        // A creative player with the default config is heard (the owner tests in creative).
+        VoiceConfig def = VoiceConfig.DEFAULTS;
+        check(VoiceLogic.gate(def.enabled(), true, false, true, def.ignoreCreative(), 5f) == VoiceLogic.Gate.OK);
+        // Normal speech of about -30 dBFS RMS with the default ranges: loudness 0.571, range about 10.86 blocks.
+        float speech = VoiceLogic.level((float) Math.pow(10.0, -30.0 / 20.0));
+        check(Math.abs(speech - 20f / 35f) < 1e-3f && Math.abs(VoiceLogic.levelOfDb(-30f) - speech) < 1e-3f);
+        float speechRange = VoiceLogic.range(speech, false, def.minRange(), def.maxRange());
+        check(Math.abs(speechRange - 10.857f) < 0.01f);
+        check(VoiceLogic.levelOfDb(-60f) == 0f && VoiceLogic.levelOfDb(0f) == 1f);
+        check(VoiceLogic.SUMMARY_INTERVAL_TICKS >= 200);
         check(VoiceLogic.due(0, 10, 10) && !VoiceLogic.due(0, 9, 10) && VoiceLogic.due(100, 5, 10));
         check(VoiceLogic.due(5, 5, 0) && !VoiceLogic.due(5, 5, 1));
         check(VoiceLogic.POST_INTERVAL_TICKS == 10 && VoiceLogic.POST_INTERVAL_MILLIS == 500L);
@@ -168,7 +194,9 @@ public final class VoicechatSelfTest {
     private static void config() {
         check(VoiceConfig.RANGE_CEILING == NoiseBuffer.MAX_RANGE);
         VoiceConfig d = VoiceConfig.DEFAULTS;
-        check(d.enabled() && d.ignoreCreative() && d.minRange() == 4f && d.maxRange() == 16f);
+        check(d.enabled() && !d.ignoreCreative() && d.minRange() == 4f && d.maxRange() == 16f);
+        // An existing file keeps its value: nothing is migrated.
+        check(config("true", "4", "16", "true").ignoreCreative() && !config("true", "4", "16", "false").ignoreCreative());
         check(VoiceConfig.from(null).equals(d) && VoiceConfig.from(new Properties()).equals(d));
 
         Properties written = new Properties();
@@ -182,7 +210,7 @@ public final class VoicechatSelfTest {
         check(config("false", "2", "30", "false").equals(new VoiceConfig(false, 2f, 30f, false)));
         check(config("OFF", " 6.5 ", "9", " No ").equals(new VoiceConfig(false, 6.5f, 9f, false)));
         check(config("maybe", "abc", "", "2").equals(d));
-        check(config("true", "NaN", "Infinity", "true").equals(d));
+        check(config("true", "NaN", "Infinity", "false").equals(d));
         VoiceConfig low = config("true", "-10", "0", "true");
         check(low.minRange() == VoiceConfig.RANGE_FLOOR && low.maxRange() == VoiceConfig.RANGE_FLOOR);
         VoiceConfig high = config("true", "1000", "1e30", "true");

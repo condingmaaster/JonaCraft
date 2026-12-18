@@ -26,12 +26,14 @@ public final class WildlifeRuntime {
     private static PathBudget budget = new PathBudget(PathBudget.DEFAULT_PER_TICK);
     private static boolean zombies = true;
     private static boolean skeletons = true;
+    private static boolean hearing = true;
 
     private WildlifeRuntime() {}
 
     public static PathBudget budget() { return budget; }
     public static boolean zombiesEnabled() { return zombies; }
     public static boolean skeletonsEnabled() { return skeletons; }
+    public static boolean hearingEnabled() { return hearing; }
 
     /**
      * Public entry point for anything that wants animals and monsters to hear something: posts a noise at a
@@ -69,6 +71,8 @@ public final class WildlifeRuntime {
         }
         zombies = ConfigLogic.monster(properties, ConfigLogic.ZOMBIE);
         skeletons = ConfigLogic.monster(properties, ConfigLogic.SKELETON);
-        LOGGER.info("Wildlife config: monsters.zombie={} monsters.skeleton={}", zombies, skeletons);
+        hearing = ConfigLogic.monster(properties, ConfigLogic.HEARING);
+        LOGGER.info("Wildlife config: monsters.zombie={} monsters.skeleton={} monsters.hearing={}", zombies,
+                skeletons, hearing);
     }
 }

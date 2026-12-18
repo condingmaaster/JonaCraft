@@ -14,7 +14,7 @@ public record VoiceConfig(boolean enabled, float minRange, float maxRange, boole
     public static final float RANGE_FLOOR = 1f;
     /** Equal to the upper bound of the wildlife noise buffer (checked by the self-test). */
     public static final float RANGE_CEILING = 48f;
-    public static final VoiceConfig DEFAULTS = new VoiceConfig(true, DEFAULT_MIN_RANGE, DEFAULT_MAX_RANGE, true);
+    public static final VoiceConfig DEFAULTS = new VoiceConfig(true, DEFAULT_MIN_RANGE, DEFAULT_MAX_RANGE, false);
 
     public VoiceConfig {
         minRange = clampRange(minRange, DEFAULT_MIN_RANGE);
@@ -27,7 +27,7 @@ public record VoiceConfig(boolean enabled, float minRange, float maxRange, boole
                 flag(properties.getProperty(ENABLED), true),
                 number(properties.getProperty(MIN_RANGE), DEFAULT_MIN_RANGE),
                 number(properties.getProperty(MAX_RANGE), DEFAULT_MAX_RANGE),
-                flag(properties.getProperty(IGNORE_CREATIVE), true));
+                flag(properties.getProperty(IGNORE_CREATIVE), false));
     }
 
     public static boolean flag(String value, boolean fallback) {
@@ -61,7 +61,9 @@ public record VoiceConfig(boolean enabled, float minRange, float maxRange, boole
                 + ENABLED + "=true\n"
                 + "# Hearing range in blocks for the quietest and the loudest voice (1 to 48).\n"
                 + MIN_RANGE + "=4\n" + MAX_RANGE + "=16\n"
-                + "# Creative-mode players make no voice noise. Spectators never do.\n"
-                + IGNORE_CREATIVE + "=true\n";
+                + "# false: creative-mode players make voice noise too, so the bridge can be tested in creative\n"
+                + "# (monsters walk to the voice and search there; vanilla still never attacks a creative player).\n"
+                + "# true: creative-mode players make no voice noise. Spectators never do.\n"
+                + IGNORE_CREATIVE + "=false\n";
     }
 }

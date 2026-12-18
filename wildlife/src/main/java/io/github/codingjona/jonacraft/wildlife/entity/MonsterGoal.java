@@ -2,9 +2,18 @@ package io.github.codingjona.jonacraft.wildlife.entity;
 
 import io.github.codingjona.jonacraft.wildlife.AdapterMath;
 import io.github.codingjona.jonacraft.wildlife.Locomotion;
+import io.github.codingjona.jonacraft.wildlife.MonsterLogic;
+import io.github.codingjona.jonacraft.wildlife.NoiseBuffer;
 import io.github.codingjona.jonacraft.wildlife.PathBudget;
 import java.util.EnumSet;
+import java.util.Locale;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.ai.navigation.PathNavigation;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.pathfinder.Node;
+import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.goal.WrappedGoal;
 import net.minecraft.world.entity.monster.Monster;
@@ -14,6 +23,10 @@ import net.minecraft.world.phys.Vec3;
  * Base of the one goal added to a vanilla monster. It only ever moves the monster: targeting, attacks, damage,
  * equipment, burning and drops stay with the vanilla goals. Thinking is staggered by entity id and slowed by
  * the simulation tier; new paths go through the shared budget and a starved monster falls back to vanilla.
+ *
+ * <p>Hearing lives here because zombies and skeletons share it: {@link #listen} feeds audible noises into the
+ * pure {@link MonsterLogic.Hearing} state and {@link #actHearing} walks where that state points. Sound never
+ * sets an attack target; once the monster sees a valid target, vanilla targeting takes over.
  */
 abstract class MonsterGoal extends Goal {
     static final String DEBUG_NAME_PREFIX = "[jc-wildlife] ";
@@ -25,6 +38,17 @@ abstract class MonsterGoal extends Goal {
     private long thoughts;
     private long pathsAsked;
     private long pathsStarved;
+
+    private static final int SEARCH_PAUSE_TICKS = 25;
+    private static final int RETRY_TICKS = 10;
+    private static final int EXHAUSTED_RETRY_TICKS = 40;
+    protected final MonsterLogic.Hearing hearing = new MonsterLogic.Hearing();
+    private NoiseBuffer.Noise following;
+    private boolean hearWalking;
+    private boolean hearAside;
+    private long hearPathAt;
+    private int hearVersion = -1;
+    private long noisesHeard;
 
     MonsterGoal(Monster mob, SmoothMoveControl control) {
         this.mob = mob;
@@ -71,6 +95,7 @@ abstract class MonsterGoal extends Goal {
         if (control != null) control.setOwnMove(false);
         mob.getNavigation().stop();
         refusals = 0;
+        hearWalking = false;
     }
 
     private void consider() {
@@ -90,12 +115,184 @@ abstract class MonsterGoal extends Goal {
     protected boolean walkTo(Vec3 point, double speed, boolean urgent, long now) {
         pathsAsked++;
         if (!mob.level().isLoaded(net.minecraft.core.BlockPos.containing(point))) return false;
+        if (!acquire(now, urgent)) return false;
+        return mob.getNavigation().moveTo(point.x, point.y, point.z, speed);
+    }
+
+    private boolean acquire(long now, boolean urgent) {
         if (!WildlifeRuntime.budget().tryAcquire(now, mob.getId(), urgent)) {
             if (PathBudget.starved(++refusals)) pathsStarved++;
             return false;
         }
         refusals = 0;
-        return mob.getNavigation().moveTo(point.x, point.y, point.z, speed);
+        return true;
+    }
+
+    /**
+     * Loudness (0..1) of a noise at this monster's head. Sound passes through blocks; every solid block on the
+     * straight line costs a little range (one bounded ray sample, no collision shapes).
+     */
+    protected float loudness(NoiseBuffer.Noise noise) {
+        return MonsterLogic.heardLoudness(noise.range(), distanceTo(noise), solidBetween(noise));
+    }
+
+    private double distanceTo(NoiseBuffer.Noise noise) {
+        double dx = noise.x() - mob.getX(), dy = noise.y() + 1.0 - mob.getEyeY(), dz = noise.z() - mob.getZ();
+        return Math.sqrt(dx * dx + dy * dy + dz * dz);
+    }
+
+    private int solidBetween(NoiseBuffer.Noise noise) {
+        Level level = mob.level();
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        return MonsterLogic.solidBlocksBetween(noise.x(), noise.y() + 1.0, noise.z(), mob.getX(), mob.getEyeY(),
+                mob.getZ(), (x, y, z) -> level.isLoaded(pos.set(x, y, z)) && level.getBlockState(pos).blocksMotion());
+    }
+
+    /**
+     * Think step of hearing: takes up the loudest noise that is newer than the last one this monster reacted
+     * to (if it is audible here) and advances the investigate/search state. Returns the resulting phase.
+     */
+    protected MonsterLogic.Hearing.Phase listen(long now) {
+        if (WildlifeRuntime.hearingEnabled() && mob.level() instanceof ServerLevel level) {
+            NoiseBuffer.Noise noise = WildlifeRuntime.noise(level).loudestAt(mob.getX(), mob.getEyeY(), mob.getZ(),
+                    now, hearing.lastNoiseTime());
+            if (noise != null && MonsterLogic.audible(loudness(noise))
+                    && hearing.hear(noise.x(), noise.y(), noise.z(), noise.time(), now)) {
+                following = noise;
+                noisesHeard++;
+            }
+        }
+        MonsterLogic.Hearing.Phase phase = hearing.update(now,
+                Math.sqrt(mob.distanceToSqr(hearing.x(), hearing.y(), hearing.z())));
+        if (phase == MonsterLogic.Hearing.Phase.IDLE) following = null;
+        return phase;
+    }
+
+    /** Act step of hearing: turn, walk to the current approach point, or look around and check search points. */
+    protected void actHearing(long now, double speed) {
+        MonsterLogic.Hearing h = hearing;
+        PathNavigation nav = mob.getNavigation();
+        if (hearVersion != h.version()) {
+            hearVersion = h.version();
+            hearWalking = false;
+            if (h.phase() == MonsterLogic.Hearing.Phase.SEARCH) {
+                nav.stop();
+                hearPathAt = now + SEARCH_PAUSE_TICKS;
+            } else {
+                hearPathAt = now;
+            }
+        }
+        switch (h.phase()) {
+            case TURN -> {
+                nav.stop();
+                mob.getLookControl().setLookAt(h.x(), h.y() + 1.5, h.z(), 30f, 30f);
+            }
+            case INVESTIGATE -> {
+                if (hearWalking && nav.isDone()) {
+                    hearWalking = false;
+                    if (hearAside) h.arrivedAside();
+                    hearPathAt = now + RETRY_TICKS;
+                }
+                if (hearWalking) return;
+                mob.getLookControl().setLookAt(h.x(), h.y() + 1.5, h.z(), 30f, 30f);
+                if (now < hearPathAt) return;
+                double[] point = h.approach();
+                if (!mob.level().isLoaded(BlockPos.containing(point[0], point[1], point[2]))) {
+                    approachFailed(h, now);
+                    return;
+                }
+                pathsAsked++;
+                if (!acquire(now, false)) return;
+                Path path = nav.createPath(point[0], point[1], point[2], 1);
+                if (path != null && path.canReach() && nav.moveTo(path, speed)) {
+                    hearWalking = true;
+                    hearAside = !h.direct();
+                    h.pathStarted();
+                } else if (path != null && closer(path, h) && nav.moveTo(path, speed)) {
+                    // No complete way: walk as near as the partial path gets (up to the wall), then try around.
+                    hearWalking = true;
+                    hearAside = true;
+                } else {
+                    approachFailed(h, now);
+                }
+            }
+            case SEARCH -> {
+                if (hearWalking && nav.isDone()) {
+                    hearWalking = false;
+                    h.nextSearchPoint();
+                    hearPathAt = now + SEARCH_PAUSE_TICKS;
+                }
+                if (hearWalking) return;
+                double yaw = Math.toRadians(MonsterLogic.lookAroundDegrees(AdapterMath.seed(mob.getUUID()), now));
+                mob.getLookControl().setLookAt(mob.getX() - Math.sin(yaw) * 4.0, mob.getEyeY(),
+                        mob.getZ() + Math.cos(yaw) * 4.0, 20f, 20f);
+                if (now < hearPathAt) return;
+                double[] point = h.searchPoint(AdapterMath.seed(mob.getUUID()));
+                if (!mob.level().isLoaded(BlockPos.containing(point[0], point[1], point[2]))) {
+                    h.nextSearchPoint();
+                    hearPathAt = now + RETRY_TICKS;
+                    return;
+                }
+                pathsAsked++;
+                if (!acquire(now, false)) return;
+                Path path = nav.createPath(point[0], point[1], point[2], 1);
+                if (path != null && nav.moveTo(path, speed * 0.8)) {
+                    hearWalking = true;
+                } else {
+                    h.nextSearchPoint();
+                    hearPathAt = now + RETRY_TICKS;
+                }
+            }
+            default -> { }
+        }
+    }
+
+    private void approachFailed(MonsterLogic.Hearing h, long now) {
+        h.pathFailed();
+        if (h.exhausted()) {
+            // Every candidate failed in a row: wait longer before the next round.
+            h.pathStarted();
+            hearPathAt = now + EXHAUSTED_RETRY_TICKS;
+        } else {
+            hearPathAt = now + RETRY_TICKS;
+        }
+    }
+
+    // Whether the end of a partial path is clearly nearer to the heard place than the monster is now.
+    private boolean closer(Path path, MonsterLogic.Hearing h) {
+        Node end = path.getEndNode();
+        if (end == null) return false;
+        double dx = end.x + 0.5 - h.x(), dy = end.y - h.y(), dz = end.z + 0.5 - h.z();
+        double endDistance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        return endDistance + 1.5 < Math.sqrt(mob.distanceToSqr(h.x(), h.y(), h.z()));
+    }
+
+    /** One debug line: what the monster hears right now and what it is following. */
+    private String describeHearing(long now) {
+        StringBuilder line = new StringBuilder("hearing: enabled=").append(WildlifeRuntime.hearingEnabled());
+        NoiseBuffer.Noise loudest = mob.level() instanceof ServerLevel level
+                ? WildlifeRuntime.noise(level).loudestAt(mob.getX(), mob.getEyeY(), mob.getZ(), now) : null;
+        if (loudest == null) {
+            line.append(" hears=nothing");
+        } else {
+            float loudness = loudness(loudest);
+            line.append(String.format(Locale.ROOT, " hears=%s loudness=%.2f (%s, range %.1f, %d solid block(s) between,"
+                            + " %.1f blocks away, age %dt)", loudest.source(), loudness,
+                    MonsterLogic.audible(loudness) ? "audible" : "too quiet", loudest.range(), solidBetween(loudest),
+                    distanceTo(loudest), now - loudest.time()));
+        }
+        MonsterLogic.Hearing h = hearing;
+        line.append(" phase=").append(h.phase());
+        if (h.phase() != MonsterLogic.Hearing.Phase.IDLE) {
+            line.append(String.format(Locale.ROOT, " following=%s at %.1f,%.1f,%.1f (%.1f blocks away) interestLeft=%dt"
+                            + " approach=%s walking=%s", !h.fromNoise() ? "last-seen target"
+                            : following == null ? "noise" : following.source() + " noise", h.x(), h.y(), h.z(),
+                    Math.sqrt(mob.distanceToSqr(h.x(), h.y(), h.z())),
+                    Math.max(0, (h.phase() == MonsterLogic.Hearing.Phase.SEARCH ? h.phaseUntil() : h.interestUntil()) - now),
+                    h.phase() == MonsterLogic.Hearing.Phase.SEARCH ? "search points" : h.direct() ? "direct"
+                            : "alternative " + h.cursor(), hearWalking));
+        }
+        return line.append(" noisesHeard=").append(noisesHeard).toString();
     }
 
     protected boolean starved() { return PathBudget.starved(refusals); }
@@ -106,6 +303,7 @@ abstract class MonsterGoal extends Goal {
         return new String[] {
                 String.format(java.util.Locale.ROOT, "mode=%s target=%s %s", mode(),
                         mob.getTarget() == null ? "-" : mob.getTarget().getType().toShortString(), detail(now)),
+                describeHearing(now),
                 control == null ? "movement: vanilla control (not replaced)" : control.describe(),
                 String.format(java.util.Locale.ROOT, "goal: attachedGoals=%d thoughts=%d pathRequests=%d starved=%d"
                                 + " budget(granted=%d refused=%d perTick=%d)", attached(mob), thoughts, pathsAsked,
