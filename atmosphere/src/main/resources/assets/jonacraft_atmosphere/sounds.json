@@ -237,6 +237,11 @@
         "name": "jonacraft_atmosphere:emitter/leaf_fall3",
         "volume": 0.6,
         "attenuation_distance": 12
+      },
+      {
+        "name": "jonacraft_atmosphere:emitter/leaf_fall4",
+        "volume": 0.6,
+        "attenuation_distance": 12
       }
     ]
   },
