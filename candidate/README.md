@@ -48,9 +48,11 @@ on a headless server), sapling growth, axe stripping, leaf decay, behaviour feel
 compatibility with other mods. Wolf needs and memory are not saved and restart fresh after a reload.
 
 ## Optional companion mods
-`./gradlew :candidate:runClient -Pcompanions` also loads Sound Physics Remastered (third-party,
-GPL-3.0-only, fetched from Modrinth at run time). It is not part of JonaCraft, is not bundled in any JAR
-and is not used by CI.
+Third-party mods are not part of JonaCraft, are not bundled in any JAR and are not used by CI. To try one in
+the development client, put its JAR into `candidate/run/mods/` (git-ignored); Fabric Loader remaps it at
+start. Sound Physics Remastered 1.5.5 for Fabric 1.21.1 (GPL-3.0-only, from Modrinth) loaded this way on a
+headless development server; its client-side effect has not been verified. It cannot be added as a Gradle
+dependency here because it was built with a newer Loom than this project uses.
 
 ## Run from source
 `./gradlew :candidate:runClient` starts a development client with all modules. `:candidate:runServer` needs
