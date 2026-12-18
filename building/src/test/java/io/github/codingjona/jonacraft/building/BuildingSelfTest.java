@@ -128,6 +128,10 @@ public final class BuildingSelfTest {
         check(c.enabled(), "garbage boolean falls back");
         check(c.minTopCoverage() == 1.0, "coverage clamped high");
         check(!c.allows("torch") && c.allows("lantern") && c.allows("whatever"), "per-kind switch");
+        check(c.allows("head") && d.head(), "heads on by default");
+        p.setProperty("low_support.head", "false");
+        check(!BuildingConfig.parse(p).allows("head"), "head switch");
+        p.remove("low_support.head");
         p.setProperty("low_support.min_top_coverage", "abc");
         check(BuildingConfig.parse(p).minTopCoverage() == 0.5, "bad number falls back");
         p.setProperty("low_support.min_top_coverage", "-3");
@@ -158,18 +162,29 @@ public final class BuildingSelfTest {
         Map<String, Object> mixins = object(parse(RES.resolve("jonacraft_building.mixins.json")));
         check("JAVA_21".equals(mixins.get("compatibilityLevel")), "compatibility level");
         check("jonacraft_building.refmap.json".equals(mixins.get("refmap")), "refmap name");
-        check(list(mixins.get("client")).isEmpty() && list(mixins.get("server")).isEmpty(),
-                "placement mixins must be common, not client/server only");
+        check(list(mixins.get("server")).isEmpty(), "no server-only mixins");
         List<Object> common = list(mixins.get("mixins"));
+        List<Object> client = list(mixins.get("client"));
         check(!common.isEmpty(), "mixins listed");
         List<String> sources = new ArrayList<>();
         try (Stream<Path> files = Files.list(MIXIN_SRC)) {
-            files.forEach(f -> sources.add(f.getFileName().toString().replace(".java", "")));
+            files.filter(Files::isRegularFile)
+                    .forEach(f -> sources.add(f.getFileName().toString().replace(".java", "")));
         }
         for (Object name : common) {
-            check(sources.contains((String) name), "mixin class exists: " + name);
+            check(sources.contains((String) name), "common mixin class exists: " + name);
+            check(!((String) name).contains("client"), "no client mixin in the common list: " + name);
         }
-        check(sources.size() == common.size(), "every mixin source is listed");
+        check(sources.size() == common.size(), "every common mixin source is listed");
+        List<String> clientSources = new ArrayList<>();
+        try (Stream<Path> files = Files.list(MIXIN_SRC.resolve("client"))) {
+            files.forEach(f -> clientSources.add("client." + f.getFileName().toString().replace(".java", "")));
+        }
+        for (Object name : client) {
+            check(clientSources.contains((String) name), "client mixin class exists: " + name);
+        }
+        check(clientSources.size() == client.size(), "every client mixin source is listed");
+        check(client.contains("client.SkullBlockRendererMixin"), "head renderer mixin is client-only");
 
         Path tags = RES.resolve("data/jonacraft_building/tags/block");
         for (String tag : List.of("low_support_objects", "never_support")) {
@@ -187,6 +202,11 @@ public final class BuildingSelfTest {
                 && objects.contains("#minecraft:candles") && objects.contains("#minecraft:flower_pots"),
                 "default objects");
         check(!objects.contains("minecraft:wall_torch"), "wall torches stay vanilla");
+        check(objects.contains("minecraft:player_head") && objects.contains("minecraft:skeleton_skull"),
+                "floor heads take part");
+        for (Object o : objects) {
+            check(!((String) o).contains("wall_"), "wall variants stay vanilla: " + o);
+        }
         List<Object> never = list(object(parse(tags.resolve("never_support.json"))).get("values"));
         check(never.contains("minecraft:cake") && never.contains("#minecraft:candle_cakes"), "cake stays vanilla");
     }

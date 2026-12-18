@@ -15,6 +15,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.CandleBlock;
 import net.minecraft.world.level.block.FlowerPotBlock;
 import net.minecraft.world.level.block.LanternBlock;
+import net.minecraft.world.level.block.SkullBlock;
 import net.minecraft.world.level.block.SupportType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
@@ -50,6 +51,9 @@ public final class LowSupport {
         if (block instanceof FlowerPotBlock) {
             return "flower_pot";
         }
+        if (block instanceof SkullBlock) {
+            return "head";
+        }
         return "other";
     }
 
@@ -60,7 +64,18 @@ public final class LowSupport {
      */
     public static boolean mayBeSeated(Block block) {
         return block instanceof LanternBlock || block instanceof BaseTorchBlock || block instanceof CandleBlock
-                || block instanceof FlowerPotBlock;
+                || block instanceof FlowerPotBlock || block instanceof SkullBlock;
+    }
+
+    /**
+     * Seat offset of the flame/smoke particles of the torch or candle whose {@code animateTick} is running right now.
+     * Set at the head of {@code animateTick} (client render thread only, synchronous) and read by the particle hooks.
+     */
+    public static double flameDy;
+
+    /** Called at the head of torch/candle {@code animateTick}; cheap class check first. */
+    public static void beginFlames(BlockState state, BlockGetter level, BlockPos pos) {
+        flameDy = mayBeSeated(state.getBlock()) ? seatOffset(state, level, pos) : 0;
     }
 
     /** Whether the rule may apply to this object state at all (tag, config, standing lanterns only). */
