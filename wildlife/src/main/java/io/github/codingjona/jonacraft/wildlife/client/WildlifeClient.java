@@ -15,17 +15,20 @@ import net.minecraft.world.entity.EntityType;
 public final class WildlifeClient implements ClientModInitializer {
     public static final ModelLayerLocation SONGBIRD = layer("songbird");
     public static final ModelLayerLocation WOODPECKER = layer("woodpecker");
+    public static final ModelLayerLocation OWL = layer("owl");
     public static final ModelLayerLocation DEER = layer("deer");
 
     /** Render scale per species: model pixels are shared, the real sizes differ. */
     public static final float SONGBIRD_SCALE = 0.75f;
     public static final float WOODPECKER_SCALE = 0.85f;
+    public static final float OWL_SCALE = 1.0f;
 
     @Override
     public void onInitializeClient() {
         bird(WildlifeEntities.SONGBIRD, SONGBIRD, BirdKind.SONGBIRD, SONGBIRD_SCALE, null,
                 "songbird_robin", "songbird_tit", "songbird_sparrow");
         bird(WildlifeEntities.WOODPECKER, WOODPECKER, BirdKind.WOODPECKER, WOODPECKER_SCALE, null, "woodpecker");
+        bird(WildlifeEntities.OWL, OWL, BirdKind.OWL, OWL_SCALE, "owl_asleep", "owl");
         EntityModelLayerRegistry.registerModelLayer(DEER, DeerModel::createLayer);
         EntityRendererRegistry.register(WildlifeEntities.DEER, DeerRenderer::new);
     }
