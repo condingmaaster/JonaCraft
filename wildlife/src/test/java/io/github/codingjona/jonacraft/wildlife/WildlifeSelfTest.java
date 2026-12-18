@@ -26,6 +26,11 @@ public final class WildlifeSelfTest {
         check(!simulate(11, null).equals(simulate(12, null)));
         adapterMath();
         mind();
+        birds();
+        locomotion();
+        budgetAndNoise();
+        monsters();
+        herdAndDeer();
         System.out.println("WildlifeSelfTest passed: " + checks + " checks (pure logic, not Minecraft entities)");
     }
 
@@ -432,6 +437,396 @@ public final class WildlifeSelfTest {
         }
         if (stats != null) stats.add(new long[]{ticks, s.switches(), minDwell, (long) (maxNeed * 100)});
         return actions;
+    }
+
+    private static void birds() {
+        BirdLogic.Profile song = BirdLogic.Profile.songbird(), owl = BirdLogic.Profile.owl();
+        BirdLogic.Profile pecker = BirdLogic.Profile.woodpecker(), raven = BirdLogic.Profile.raven();
+        // Schedule: diurnal birds are up by day, owls by night, rain grounds everyone, time wraps per day.
+        check(BirdLogic.awake(song, 1000, false) && BirdLogic.awake(song, 6000, false));
+        check(BirdLogic.awake(song, 23500, false) && !BirdLogic.awake(song, 13000, false));
+        check(!BirdLogic.awake(song, 18000, false) && !BirdLogic.awake(song, 6000, true));
+        check(BirdLogic.awake(owl, 18000, false) && !BirdLogic.awake(owl, 6000, false));
+        check(!BirdLogic.awake(owl, 18000, true) && !BirdLogic.awake(owl, 12999, false));
+        check(BirdLogic.awake(song, 24000L * 7 + 1000, false) && BirdLogic.awake(song, -23000, false));
+        for (long t = 0; t < 24000; t += 250) check(!(BirdLogic.awake(song, t, false) && BirdLogic.awake(owl, t, false)));
+        // Flee thresholds: inside the distance only, never for sneaking players, roosting birds tolerate more.
+        check(BirdLogic.fleeTriggered(song, 4.9, false, BirdLogic.State.PERCHED));
+        check(!BirdLogic.fleeTriggered(song, 5.0, false, BirdLogic.State.PERCHED));
+        check(!BirdLogic.fleeTriggered(song, 1.0, true, BirdLogic.State.SINGING));
+        check(!BirdLogic.fleeTriggered(song, 3.0, false, BirdLogic.State.ROOSTING));
+        check(BirdLogic.fleeTriggered(song, 2.0, false, BirdLogic.State.ROOSTING));
+        check(!BirdLogic.fleeTriggered(song, Double.NaN, false, BirdLogic.State.PERCHED));
+        check(BirdLogic.fleeTriggered(raven, 9.0, false, BirdLogic.State.GROUND)
+                && !BirdLogic.fleeTriggered(song, 9.0, false, BirdLogic.State.GROUND));
+        // Transitions.
+        BirdLogic.State S = BirdLogic.State.SINGING, P = BirdLogic.State.PERCHED, F = BirdLogic.State.FLYING;
+        BirdLogic.State R = BirdLogic.State.ROOSTING, X = BirdLogic.State.FLEEING;
+        check(BirdLogic.next(song, P, facts(true, true, false, false, true, true, false)) == X);
+        check(BirdLogic.next(song, R, facts(false, true, false, false, true, false, false)) == X);
+        check(BirdLogic.next(song, P, facts(true, false, false, false, true, true, false)) == S);
+        check(BirdLogic.next(pecker, P, facts(true, false, false, false, true, true, false)) == BirdLogic.State.DRUMMING);
+        check(BirdLogic.next(song, P, facts(true, false, false, false, true, false, false)) == P);
+        check(BirdLogic.next(song, P, facts(true, false, false, true, true, false, false)) == F);
+        check(BirdLogic.next(song, P, facts(false, false, false, true, true, true, false)) == R);
+        check(BirdLogic.next(song, S, facts(true, false, false, false, true, false, false)) == S);
+        check(BirdLogic.next(song, S, facts(true, false, false, true, true, false, false)) == P);
+        check(BirdLogic.next(song, S, facts(false, false, false, false, true, false, false)) == R);
+        check(BirdLogic.next(song, F, facts(true, false, false, false, false, false, false)) == F);
+        check(BirdLogic.next(song, F, facts(true, false, true, false, true, false, false)) == P);
+        check(BirdLogic.next(song, F, facts(false, false, true, false, true, false, false)) == R);
+        check(BirdLogic.next(raven, F, facts(true, false, true, false, true, false, true)) == BirdLogic.State.GROUND);
+        check(BirdLogic.next(raven, BirdLogic.State.GROUND, facts(true, false, false, true, true, false, true)) == F);
+        check(BirdLogic.next(song, R, facts(true, false, false, false, true, false, false)) == P);
+        check(BirdLogic.next(song, R, facts(false, false, false, true, true, true, false)) == R);
+        check(BirdLogic.next(song, X, facts(true, false, false, false, false, false, false)) == X);
+        check(BirdLogic.next(song, X, facts(true, false, false, true, false, false, false)) == F);
+        check(BirdLogic.next(song, P, facts(true, false, false, false, false, false, false)) == F);
+        // A day in the life: never sings at night or in rain, sings by day.
+        int sungByDay = 0;
+        BirdLogic.State state = P;
+        for (long t = 0; t < 24000; t += 10) {
+            boolean awake = BirdLogic.awake(song, t, t > 3000 && t < 5000);
+            state = BirdLogic.next(song, state, facts(awake, false, false, t % 60 == 0, true, t % 200 == 0, false));
+            if (state == F) state = P;
+            if (state == S) {
+                check(awake);
+                sungByDay++;
+            }
+            if (!awake) check(state == R);
+        }
+        check(sungByDay > 20);
+        // Perch scoring.
+        float leaves = BirdLogic.perchScore(song, BirdLogic.PerchKind.LEAVES, 4, 2, false, false);
+        check(leaves > BirdLogic.perchScore(song, BirdLogic.PerchKind.LOG_TOP, 4, 2, false, false));
+        check(leaves > BirdLogic.perchScore(song, BirdLogic.PerchKind.LEAVES, 12, 2, false, false));
+        check(leaves > BirdLogic.perchScore(song, BirdLogic.PerchKind.LEAVES, 4, 9, false, false));
+        check(leaves > BirdLogic.perchScore(song, BirdLogic.PerchKind.LEAVES, 4, 2, true, false));
+        check(BirdLogic.perchScore(song, BirdLogic.PerchKind.LEAVES, 4, 2, true, false) >= 0f);
+        check(BirdLogic.perchScore(song, BirdLogic.PerchKind.LEAVES, 4, 11, false, false) < 0f);
+        check(BirdLogic.perchScore(song, BirdLogic.PerchKind.NONE, 4, 2, false, false) < 0f);
+        check(BirdLogic.perchScore(song, BirdLogic.PerchKind.LOG_SIDE, 4, 2, false, false) < 0f);
+        check(BirdLogic.perchScore(song, BirdLogic.PerchKind.LEAVES, 4, Double.NaN, false, false) < 0f);
+        check(BirdLogic.perchScore(pecker, BirdLogic.PerchKind.LOG_SIDE, 4, 2, false, false) > 0f);
+        check(BirdLogic.perchScore(pecker, BirdLogic.PerchKind.LOG_SIDE, 1, 2, false, false) < 0f);
+        check(BirdLogic.perchScore(pecker, BirdLogic.PerchKind.LEAVES, 4, 2, false, false) < 0f);
+        check(BirdLogic.perchScore(raven, BirdLogic.PerchKind.GROUND, 0, 2, false, true) > 0f);
+        check(BirdLogic.perchScore(raven, BirdLogic.PerchKind.LEAVES, 6, 2, false, true) < 0f);
+        check(BirdLogic.selectPerch(new float[]{-1f, 0.4f, 1.2f, 1.2f}, 4) == 2);
+        check(BirdLogic.selectPerch(new float[]{-1f, -1f}, 2) == -1 && BirdLogic.selectPerch(new float[]{0.5f}, 0) == -1);
+        // Timing stays inside the profile's intervals and is deterministic.
+        for (int i = 0; i < 500; i++) {
+            int delay = BirdLogic.callDelay(song, 42L + i, i);
+            check(delay >= song.callMinTicks() && delay <= song.callMaxTicks() && delay == BirdLogic.callDelay(song, 42L + i, i));
+            int stay = BirdLogic.perchDuration(song, 42L + i, i);
+            check(stay >= song.perchMinTicks() && stay <= song.perchMaxTicks());
+            float roll = BirdLogic.roll(i, i * 3L);
+            check(roll >= 0f && roll < 1f);
+        }
+        // Population cap.
+        check(BirdLogic.capAllows(song, 0) && BirdLogic.capAllows(song, song.localCap() - 1));
+        check(!BirdLogic.capAllows(song, song.localCap()) && !BirdLogic.capAllows(song, -1));
+        int cap = song.localCap(), culled = 0;
+        for (int rank = 0; rank < cap + 3; rank++) if (BirdLogic.shouldCull(song, cap + 3, rank)) culled++;
+        check(culled == 3);
+        check(!BirdLogic.shouldCull(song, cap, cap - 1) && !BirdLogic.shouldCull(song, cap, cap + 5));
+        // Profiles sanitise their input.
+        BirdLogic.Profile odd = new BirdLogic.Profile("x", false, false, Double.NaN, 1, 0, 999, 1, 0, 999, 999, 7f, -3);
+        check(odd.fleeDistance() == 0.0 && odd.callMinTicks() == 20 && odd.callMaxTicks() == 20 && odd.callPoseTicks() == 20);
+        check(odd.homeRadius() == 24 && odd.localCap() == 32 && odd.groundChance() == 1f && odd.preferredHeight() == 0);
+    }
+
+    private static BirdLogic.Facts facts(boolean awake, boolean threatened, boolean arrived, boolean timer,
+                                         boolean hasPerch, boolean callDue, boolean ground) {
+        return new BirdLogic.Facts(awake, threatened, arrived, timer, hasPerch, callDue, ground);
+    }
+
+    private static void locomotion() {
+        // Gaits follow action and urgency.
+        check(Locomotion.groundGait(WildlifeAction.REST, 1f) == Locomotion.Gait.REST);
+        check(Locomotion.groundGait(WildlifeAction.FLEE, 0.9f) == Locomotion.Gait.SPRINT);
+        check(Locomotion.groundGait(WildlifeAction.FLEE, 0.1f) == Locomotion.Gait.TROT);
+        check(Locomotion.groundGait(WildlifeAction.FORAGE, 0.3f) == Locomotion.Gait.WALK);
+        check(Locomotion.groundGait(WildlifeAction.DRINK, 0.9f) == Locomotion.Gait.TROT);
+        check(Locomotion.groundGait(WildlifeAction.IDLE, Float.NaN) == Locomotion.Gait.WALK);
+        check(Locomotion.Gait.WALK.speed() < Locomotion.Gait.TROT.speed()
+                && Locomotion.Gait.TROT.speed() < Locomotion.Gait.SPRINT.speed() && Locomotion.Gait.REST.speed() == 0.0);
+        check(Locomotion.birdGait(1.0, 0.2, false) == Locomotion.Gait.HOP);
+        check(Locomotion.birdGait(8.0, 3.0, false) == Locomotion.Gait.FLAP);
+        check(Locomotion.birdGait(8.0, -2.0, false) == Locomotion.Gait.GLIDE);
+        check(Locomotion.birdGait(1.0, 0.0, true) == Locomotion.Gait.FLAP);
+        // Speed ramps without jumps or overshoot, up and down.
+        double speed = 0.0, previous = 0.0;
+        int ticksToTrot = 0;
+        while (speed < Locomotion.Gait.TROT.speed()) {
+            speed = Locomotion.approach(speed, Locomotion.Gait.TROT.speed(), Locomotion.ACCELERATION, Locomotion.BRAKING);
+            check(speed - previous <= Locomotion.ACCELERATION + 1e-9 && speed <= Locomotion.Gait.TROT.speed());
+            previous = speed;
+            ticksToTrot++;
+        }
+        check(ticksToTrot >= 10 && ticksToTrot <= 40);
+        while (speed > 0.0) {
+            speed = Locomotion.approach(speed, 0.0, Locomotion.ACCELERATION, Locomotion.BRAKING);
+            check(previous - speed <= Locomotion.BRAKING + 1e-9 && speed >= 0.0);
+            previous = speed;
+        }
+        check(Locomotion.approach(Double.NaN, 1.0, 0.1, 0.1) == 0.1 && Locomotion.approach(1.0, 1.0, 0.1, 0.1) == 1.0);
+        check(Locomotion.approach(0.5, 1.0, -1.0, -1.0) == 0.5);
+        // Arrival eases down monotonically and never below the floor.
+        double last = Double.MAX_VALUE;
+        for (double d = 6.0; d >= 0.0; d -= 0.25) {
+            double v = Locomotion.arrivalSpeed(d, Locomotion.ARRIVAL_RADIUS, 1.0, Locomotion.MIN_ARRIVAL_FACTOR);
+            check(v <= last + 1e-9 && v >= Locomotion.MIN_ARRIVAL_FACTOR - 1e-9 && v <= 1.0);
+            last = v;
+        }
+        check(Locomotion.arrivalSpeed(10, 3, 1.2, 0.5) == 1.2 && Locomotion.arrivalSpeed(Double.NaN, 3, 1.2, 0.5) == 1.2);
+        check(Math.abs(Locomotion.arrivalSpeed(0, 3, 1.0, 0.45) - 0.45) < 1e-9);
+        // Turning: limited step, shortest way round, converges, wraps.
+        check(Locomotion.angleDifference(350f, 10f) == 20f && Locomotion.angleDifference(10f, 350f) == -20f);
+        check(Math.abs(Locomotion.angleDifference(0f, 180f)) == 180f);
+        check(Locomotion.turnToward(0f, 90f, 18f) == 18f && Locomotion.turnToward(0f, -90f, 18f) == -18f);
+        check(Locomotion.turnToward(350f, 10f, 18f) == 368f && Locomotion.turnToward(0f, 5f, 18f) == 5f);
+        Random random = new Random(3);
+        for (int i = 0; i < 500; i++) {
+            float yaw = random.nextFloat() * 720f - 360f, wanted = random.nextFloat() * 720f - 360f;
+            int steps = 0;
+            while (Math.abs(Locomotion.angleDifference(yaw, wanted)) > 0.01f && steps < 20) {
+                float next = Locomotion.turnToward(yaw, wanted, Locomotion.MAX_TURN_DEGREES);
+                check(Math.abs(next - yaw) <= Locomotion.MAX_TURN_DEGREES + 1e-3f);
+                check(Math.abs(Locomotion.angleDifference(next, wanted)) <= Math.abs(Locomotion.angleDifference(yaw, wanted)) + 1e-3f);
+                yaw = next;
+                steps++;
+            }
+            check(steps <= 11);
+        }
+        check(Locomotion.turnSlowdown(0f) == 1.0 && Math.abs(Locomotion.turnSlowdown(90f) - 0.35) < 1e-9);
+        check(Locomotion.turnSlowdown(-170f) == Locomotion.turnSlowdown(90f) && Locomotion.turnSlowdown(45f) > 0.35);
+        // Look-ahead: far away it is the next node; close by it leans toward the following node, at most half way.
+        double[] xs = {5.5, 5.5, 9.5}, zs = {0.5, 4.5, 4.5};
+        double[] far = Locomotion.lookAhead(0.5, 0.5, xs, zs, 0, 3, 1.5, true);
+        check(far[0] == 5.5 && far[1] == 0.5);
+        double[] close = Locomotion.lookAhead(5.0, 0.5, xs, zs, 0, 3, 1.5, true);
+        check(close[0] == 5.5 && close[1] > 0.5 && close[1] <= 2.5);
+        double[] at = Locomotion.lookAhead(5.5, 0.5, xs, zs, 0, 3, 1.5, true);
+        check(Math.abs(at[1] - 2.5) < 1e-9);
+        check(Locomotion.lookAhead(5.0, 0.5, xs, zs, 0, 3, 1.5, false)[1] == 0.5);
+        check(Locomotion.lookAhead(5.0, 4.0, xs, zs, 2, 3, 1.5, true)[0] == 9.5);
+        check(Locomotion.lookAhead(0, 0, xs, zs, 3, 3, 1.5, true) == null && Locomotion.lookAhead(0, 0, xs, zs, -1, 3, 1.5, true) == null);
+        // Group vector: pull when far from the herd, push when crowded, nothing when comfortable, bounded length.
+        double[] hx = {10, 12, 11, 9}, hz = {0, 1, -1, 0};
+        double[] pull = Locomotion.groupVector(-10, 0, hx, hz, 4, 6, 1.5);
+        check(pull[0] > 0.5 && Math.abs(pull[1]) < 0.1);
+        double[] calm = Locomotion.groupVector(10.5, 3.0, hx, hz, 4, 6, 1.5);
+        check(calm[0] == 0 && calm[1] == 0);
+        double[] push = Locomotion.groupVector(10.4, 0, hx, hz, 4, 6, 1.5);
+        check(push[0] > 0);
+        check(Locomotion.groupVector(0, 0, hx, hz, 0, 6, 1.5)[0] == 0);
+        for (int i = 0; i < 300; i++) {
+            double[] v = Locomotion.groupVector(random.nextDouble() * 60 - 30, random.nextDouble() * 60 - 30, hx, hz, 4, 6, 1.5);
+            check(Math.sqrt(v[0] * v[0] + v[1] * v[1]) <= 1.0 + 1e-9);
+        }
+        // Tiers with hysteresis: no flicker at a border, correct at the extremes, unknown distance is FAR.
+        check(Locomotion.tier(null, 5) == Locomotion.Tier.ACTIVE && Locomotion.tier(null, 30) == Locomotion.Tier.NEAR);
+        check(Locomotion.tier(null, 100) == Locomotion.Tier.FAR && Locomotion.tier(Locomotion.Tier.ACTIVE, Double.NaN) == Locomotion.Tier.FAR);
+        check(Locomotion.tier(Locomotion.Tier.ACTIVE, 18) == Locomotion.Tier.ACTIVE && Locomotion.tier(Locomotion.Tier.NEAR, 18) == Locomotion.Tier.NEAR);
+        check(Locomotion.tier(Locomotion.Tier.ACTIVE, 21) == Locomotion.Tier.NEAR);
+        check(Locomotion.tier(Locomotion.Tier.NEAR, 50) == Locomotion.Tier.NEAR && Locomotion.tier(Locomotion.Tier.FAR, 50) == Locomotion.Tier.FAR);
+        Locomotion.Tier tier = Locomotion.Tier.NEAR;
+        int changes = 0;
+        for (int i = 0; i < 400; i++) {
+            Locomotion.Tier next = Locomotion.tier(tier, 16.0 + (i % 2 == 0 ? 1.5 : -1.5));
+            if (next != tier) changes++;
+            tier = next;
+        }
+        check(changes <= 1);
+        check(Locomotion.Tier.ACTIVE.decisionInterval() < Locomotion.Tier.NEAR.decisionInterval()
+                && Locomotion.Tier.NEAR.decisionInterval() < Locomotion.Tier.FAR.decisionInterval());
+        check(Locomotion.Tier.ACTIVE.steeringInterval() == 1);
+        // Idle scheduler: deterministic, varied, mostly calm, never the same glance twice running.
+        int[] counts = new int[Locomotion.IdleAct.values().length];
+        for (long slot = 0; slot < 2000; slot++) {
+            Locomotion.IdleAct act = Locomotion.idleAct(77L, slot);
+            check(act == Locomotion.idleAct(77L, slot));
+            counts[act.ordinal()]++;
+        }
+        for (int c : counts) check(c > 0);
+        check(counts[Locomotion.IdleAct.STAND.ordinal()] > 700);
+        check(Locomotion.idleSlot(0, 1) != Locomotion.idleSlot(600, 1) && Locomotion.idleSlot(120, 5) == Locomotion.idleSlot(121, 5));
+        // Sway: bounded, smooth from tick to tick, individual.
+        double maxStep = 0, maxAbs = 0;
+        for (long t = 0; t < 2000; t++) {
+            double a = Locomotion.sway(9L, t, 0.25), b = Locomotion.sway(9L, t + 1, 0.25);
+            maxStep = Math.max(maxStep, Math.abs(b - a));
+            maxAbs = Math.max(maxAbs, Math.abs(a));
+        }
+        check(maxAbs <= 0.25 + 1e-9 && maxAbs > 0.2 && maxStep < 0.06);
+        check(Locomotion.sway(9L, 100, 0.25) != Locomotion.sway(10L, 100, 0.25) && Locomotion.sway(9L, 5, -1) == 0.0);
+    }
+
+    private static void budgetAndNoise() {
+        PathBudget budget = new PathBudget(3);
+        int granted = 0;
+        for (int id = 0; id < 40; id++) if (budget.tryAcquire(100, id * PathBudget.STAGGER, false)) granted++;
+        check(granted == 3 && budget.granted() == 3 && budget.refused() == 37);
+        check(budget.tryAcquire(101, 3, false) && !budget.tryAcquire(101, 4, false));
+        // Off-slot callers wait without counting as refused; urgent callers skip the stagger but not the cap.
+        PathBudget urgent = new PathBudget(2);
+        check(!urgent.tryAcquire(0, 1, false) && urgent.refused() == 0);
+        check(urgent.tryAcquire(0, 1, true) && urgent.tryAcquire(0, 2, true) && !urgent.tryAcquire(0, 3, true));
+        // Over time every caller gets its turn.
+        PathBudget fair = new PathBudget(2);
+        boolean[] served = new boolean[16];
+        for (long t = 0; t < 64; t++) for (int id = 0; id < 16; id++) if (!served[id] && fair.tryAcquire(t, id, false)) served[id] = true;
+        for (boolean b : served) check(b);
+        check(!PathBudget.starved(PathBudget.MAX_STARVED_TRIES - 1) && PathBudget.starved(PathBudget.MAX_STARVED_TRIES));
+        check(new PathBudget(-5).perTick() == 1 && new PathBudget(999).perTick() == 64);
+
+        NoiseBuffer noise = new NoiseBuffer();
+        java.util.UUID who = new java.util.UUID(1, 2);
+        check(noise.loudestAt(0, 64, 0, 0) == null);
+        noise.post(new NoiseBuffer.Noise(0, 64, 0, 16f, NoiseBuffer.Source.BLOCK_BREAK, who, 100));
+        noise.post(new NoiseBuffer.Noise(30, 64, 0, 16f, NoiseBuffer.Source.PLAYER_SPRINT, who, 100));
+        check(noise.size(100) == 2);
+        check(noise.loudestAt(4, 64, 0, 110).source() == NoiseBuffer.Source.BLOCK_BREAK);
+        check(noise.loudestAt(26, 64, 0, 110).source() == NoiseBuffer.Source.PLAYER_SPRINT);
+        check(noise.loudestAt(15, 64, 0, 110).x() == 30.0 || noise.loudestAt(15, 64, 0, 110).x() == 0.0);
+        check(noise.loudestAt(200, 64, 0, 110) == null);
+        // Merge: same kind close by refreshes one entry and keeps the larger range; another kind stays separate.
+        noise.post(new NoiseBuffer.Noise(1, 64, 1, 8f, NoiseBuffer.Source.BLOCK_BREAK, who, 150));
+        check(noise.size(150) == 2 && noise.merged() == 1);
+        NoiseBuffer.Noise merged = noise.loudestAt(1, 64, 1, 150);
+        check(merged.range() == 16f && merged.time() == 150 && merged.x() == 1.0);
+        noise.post(new NoiseBuffer.Noise(1, 64, 1, 8f, NoiseBuffer.Source.EXTERNAL, null, 150));
+        check(noise.size(150) == 3);
+        // Expiry, also when the clock runs backwards.
+        check(noise.size(150 + NoiseBuffer.LIFETIME_TICKS + 1) == 0 && noise.loudestAt(1, 64, 1, 400) == null);
+        check(noise.size(10) == 0);
+        // Capacity: never more than CAPACITY entries, the oldest make room.
+        NoiseBuffer full = new NoiseBuffer();
+        for (int i = 0; i < NoiseBuffer.CAPACITY * 3; i++) {
+            full.post(new NoiseBuffer.Noise(i * 10, 64, 0, 12f, NoiseBuffer.Source.BLOCK_BREAK, null, 1000 + i));
+            check(full.size(1000 + i) <= NoiseBuffer.CAPACITY);
+        }
+        check(full.size(1000 + NoiseBuffer.CAPACITY * 3) == NoiseBuffer.CAPACITY);
+        check(full.loudestAt((NoiseBuffer.CAPACITY * 3 - 1) * 10, 64, 0, 1100) != null && full.loudestAt(0, 64, 0, 1100) == null);
+        // Invalid input is ignored or sanitised.
+        NoiseBuffer odd = new NoiseBuffer();
+        odd.post(null);
+        odd.post(new NoiseBuffer.Noise(Double.NaN, 0, 0, 10f, NoiseBuffer.Source.BLOCK_BREAK, null, 0));
+        odd.post(new NoiseBuffer.Noise(0, 0, 0, Float.NaN, NoiseBuffer.Source.BLOCK_BREAK, null, 0));
+        odd.post(new NoiseBuffer.Noise(0, 0, 0, -4f, null, null, 0));
+        check(odd.size(0) == 0 && odd.posted() == 0);
+        check(new NoiseBuffer.Noise(0, 0, 0, 1e9f, null, null, 0).range() == NoiseBuffer.MAX_RANGE);
+        check(new NoiseBuffer.Noise(0, 0, 0, 5f, null, null, 0).source() == NoiseBuffer.Source.EXTERNAL);
+        NoiseBuffer.Noise n = new NoiseBuffer.Noise(0, 0, 0, 10f, NoiseBuffer.Source.EXTERNAL, null, 0);
+        check(n.loudnessAt(0, 0, 0) == 1f && n.loudnessAt(10, 0, 0) == 0f && Math.abs(n.loudnessAt(5, 0, 0) - 0.5f) < 1e-6f);
+        full.clear();
+        check(full.size(1100) == 0);
+
+        java.util.Properties props = new java.util.Properties();
+        check(ConfigLogic.monster(props, ConfigLogic.ZOMBIE) && ConfigLogic.monster(null, ConfigLogic.SKELETON));
+        props.setProperty(ConfigLogic.ZOMBIE, " OFF ");
+        check(!ConfigLogic.monster(props, ConfigLogic.ZOMBIE) && ConfigLogic.monster(props, ConfigLogic.SKELETON));
+        props.setProperty(ConfigLogic.MONSTERS, "false");
+        check(!ConfigLogic.monster(props, ConfigLogic.SKELETON));
+        props.setProperty(ConfigLogic.MONSTERS, "banana");
+        props.setProperty(ConfigLogic.SKELETON, "");
+        check(ConfigLogic.monster(props, ConfigLogic.SKELETON) && !ConfigLogic.monster(props, ConfigLogic.ZOMBIE));
+        check(ConfigLogic.flag("1", false) && !ConfigLogic.flag("no", true) && ConfigLogic.flag(null, true));
+        java.util.Properties written = new java.util.Properties();
+        try {
+            written.load(new java.io.StringReader(ConfigLogic.defaults()));
+        } catch (java.io.IOException e) {
+            throw new AssertionError(e);
+        }
+        check(written.size() == 3 && ConfigLogic.monster(written, ConfigLogic.ZOMBIE) && ConfigLogic.monster(written, ConfigLogic.SKELETON));
+    }
+
+    private static void monsters() {
+        // Spread slots: alone straight on; a group fans out symmetrically with distinct angles.
+        check(MonsterLogic.spreadAngle(0, 1) == 0f && MonsterLogic.spreadAngle(5, 1) == 0f);
+        for (int count = 2; count <= MonsterLogic.MAX_SLOTS; count++) {
+            java.util.Set<Float> angles = new java.util.HashSet<>();
+            float sum = 0f;
+            for (int rank = 0; rank < count; rank++) {
+                float a = MonsterLogic.spreadAngle(rank, count);
+                check(a >= -180f && a <= 180f && a == MonsterLogic.spreadAngle(rank, count));
+                angles.add(a);
+                sum += a;
+            }
+            check(angles.size() == count);
+            if (count % 2 == 1) check(Math.abs(sum) < 1e-3f);
+        }
+        check(MonsterLogic.spreadAngle(0, 4) == 0f && MonsterLogic.spreadAngle(1, 4) == -MonsterLogic.spreadAngle(2, 4));
+        check(MonsterLogic.spreadAngle(40, 99) == MonsterLogic.spreadAngle(40 % MonsterLogic.MAX_SLOTS, MonsterLogic.MAX_SLOTS));
+        // Approach point: the target itself when far or for slot 0; near, a point close to the target, never
+        // farther from it than the pursuer already is.
+        double[] straight = MonsterLogic.approachPoint(20, 0, 0, 0, 120f);
+        check(straight[0] == 0 && straight[1] == 0);
+        check(MonsterLogic.approachPoint(5, 0, 0, 0, 0f)[0] == 0);
+        Random random = new Random(11);
+        for (int i = 0; i < 2000; i++) {
+            double px = random.nextDouble() * 24 - 12, pz = random.nextDouble() * 24 - 12;
+            float slot = MonsterLogic.spreadAngle(random.nextInt(6), 2 + random.nextInt(5));
+            double[] point = MonsterLogic.approachPoint(px, pz, 1, -2, slot);
+            double fromTarget = Math.hypot(point[0] - 1, point[1] + 2), pursuer = Math.hypot(px - 1, pz + 2);
+            check(fromTarget <= MonsterLogic.SPREAD_RADIUS + 1e-9 && fromTarget <= pursuer + 1e-9);
+        }
+        double[] left = MonsterLogic.approachPoint(4, 0, 0, 0, 60f), right = MonsterLogic.approachPoint(4, 0, 0, 0, -60f);
+        check(Math.abs(left[0] - right[0]) < 1e-9 && Math.abs(left[1] + right[1]) < 1e-9 && Math.abs(left[1]) > 0.5);
+        // Interest.
+        check(!MonsterLogic.lostInterest(100, 100) && !MonsterLogic.lostInterest(100 + MonsterLogic.INTEREST_TICKS, 100));
+        check(MonsterLogic.lostInterest(101 + MonsterLogic.INTEREST_TICKS, 100) && MonsterLogic.lostInterest(50, 100));
+        // Distance band with a dead zone.
+        MonsterLogic.BandMove H = MonsterLogic.BandMove.HOLD, A = MonsterLogic.BandMove.ADVANCE, B = MonsterLogic.BandMove.RETREAT;
+        check(MonsterLogic.band(H, 3, 7, 12) == B && MonsterLogic.band(H, 20, 7, 12) == A && MonsterLogic.band(H, 9, 7, 12) == H);
+        check(MonsterLogic.band(B, 7.5, 7, 12) == B && MonsterLogic.band(H, 7.5, 7, 12) == H && MonsterLogic.band(B, 8.5, 7, 12) == H);
+        check(MonsterLogic.band(A, 11.5, 7, 12) == A && MonsterLogic.band(A, 10.5, 7, 12) == H);
+        check(MonsterLogic.band(A, Double.NaN, 7, 12) == H);
+        MonsterLogic.BandMove move = H;
+        int flips = 0;
+        for (int i = 0; i < 200; i++) {
+            MonsterLogic.BandMove next = MonsterLogic.band(move, 7.0 + (i % 2 == 0 ? 0.3 : -0.3), 7, 12);
+            if (next != move) flips++;
+            move = next;
+        }
+        check(flips <= 1);
+        // Strafe side: only +1/-1, both occur, stable for a while.
+        int plus = 0, changes = 0, lastSide = 0;
+        for (long t = 0; t < 4000; t++) {
+            int side = MonsterLogic.strafeSide(1234L, t);
+            check(side == 1 || side == -1);
+            if (side == 1) plus++;
+            if (lastSide != 0 && side != lastSide) changes++;
+            lastSide = side;
+        }
+        check(plus > 1000 && plus < 3000 && changes >= 20 && changes <= 4000 / 60 + 1);
+    }
+
+    private static void herdAndDeer() {
+        check(HerdLogic.centroid(new double[0], new double[0], 0) == null);
+        double[] c = HerdLogic.centroid(new double[]{0, 4, 2, 2, 100}, new double[]{0, 0, 2, -2, 100}, 5);
+        check(c[0] == 2.0 && c[1] == 0.0);
+        check(HerdLogic.shouldRegroup(10, 0, 7, 0.5f, 3) && !HerdLogic.shouldRegroup(3, 0, 7, 0.5f, 3));
+        check(!HerdLogic.shouldRegroup(100, 0, 7, 0.5f, 0) && !HerdLogic.shouldRegroup(100, 0, 0, 0.5f, 2));
+        check(HerdLogic.shouldRegroup(5, 0, 7, 1f, 2) && !HerdLogic.shouldRegroup(5, 0, 7, 0f, 2));
+        // The deer profile through the unchanged selector: grazes when hungry, flees when threatened, rests when tired.
+        SpeciesProfile deer = SpeciesProfile.deer();
+        MemoryStore memory = new MemoryStore();
+        Spot grass = new Spot(3, 64, 0);
+        PerceptionSnapshot meadow = new PerceptionSnapshot(0, 64, 0, 0f, grass, WATER, true);
+        Decision graze = new UtilitySelector(deer, Personality.NEUTRAL).decide(0, new Needs(0.8f, 0.1f, 0.1f, 0f), meadow, memory, Status.RUNNING);
+        check(graze.action() == WildlifeAction.FORAGE && grass.equals(graze.target()));
+        PerceptionSnapshot stalked = new PerceptionSnapshot(0, 64, 0, 0.8f, grass, WATER, true);
+        check(new UtilitySelector(deer, Personality.NEUTRAL).decide(0, new Needs(0.8f, 0.1f, 0.1f, 0f), stalked, memory, Status.RUNNING).action() == WildlifeAction.FLEE);
+        check(new UtilitySelector(deer, Personality.NEUTRAL).decide(0, new Needs(0.05f, 0.05f, 0.8f, 0f), meadow, memory, Status.RUNNING).action() == WildlifeAction.REST);
+        check(new UtilitySelector(deer, Personality.NEUTRAL).decide(0, new Needs(0.1f, 0.9f, 0.1f, 0f), meadow, memory, Status.RUNNING).action() == WildlifeAction.DRINK);
+        check(new UtilitySelector(deer, Personality.NEUTRAL).decide(0, Needs.CALM, meadow, memory, Status.RUNNING).action() == WildlifeAction.IDLE);
+        // A deer startles at a milder threat than a wolf of the same character.
+        PerceptionSnapshot uneasy = new PerceptionSnapshot(0, 64, 0, 0.3f, null, null, true);
+        Needs fed = new Needs(0.05f, 0.05f, 0.05f, 0f);
+        check(new UtilitySelector(deer, Personality.NEUTRAL).decide(0, fed, uneasy, memory, Status.RUNNING).action() == WildlifeAction.FLEE);
+        check(deer.fleePreference() > WOLF.fleePreference() && deer.hungerRate() > WOLF.hungerRate());
     }
 
     private static UtilitySelector selector() {
