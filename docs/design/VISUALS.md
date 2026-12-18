@@ -1,8 +1,8 @@
 # JonaCraft Visuals
 
-Status: development prototype `0.1.0-alpha.1`. **Not yet seen in a running client by its author.**
-Everything below was verified statically (bytecode, annotation processor, self-test); how it looks
-in game still has to be judged by a person.
+Status: development prototype `0.1.0-alpha.1`. The owner ran it in a dev client and reported no
+visible change; the analysis is in "First client report" below. Since then every hook logs one INFO
+line the first time it really changes a frame, so the next client log proves whether it ran.
 
 Module `visuals/`, mod id `jonacraft_visuals`, jar `jonacraft-visuals`, MIT. Client-only
 (Fabric, Minecraft 1.21.1, Java 21, official Mojang mappings). It adds no content, no packets and
@@ -64,6 +64,67 @@ Why these points:
   doing nothing.
 - The self-test checks that the mixin class files name exactly these targets.
 
+## First client report: "shield, totem and fire look unchanged"
+
+Evidence collected without starting Minecraft (bytecode of the Loom-mapped 1.21.1 jar, the owner's
+`candidate/run/logs`, read only):
+
+1. **The long play session did not contain the module.** `2026-12-18-5.log.gz` (21:53–22:36,
+   the long session) and `2026-12-18-4.log.gz` list 63 mods without `jonacraft_visuals` and have no
+   Visuals config line. Only the two short sessions after it (`-6`, 22:37–22:49, and `latest.log`,
+   from 22:50) load the module. Anything observed in session 5 was plain vanilla.
+2. **When loaded, both mixins were applied.** `debug.log` / `debug-1.log.gz`: "Mixing
+   ItemInHandRendererMixin … into ItemInHandRenderer", the handler applied at both `renderItem`
+   call sites, and at 22:51:14 "Mixing ScreenEffectRendererMixin" with both handlers; no
+   `tweak disabled` warning (the hooks' failure path) in any log.
+3. **The injection points are correct (bytecode).** In `renderArmWithItem` the PoseStack is local 8;
+   `pushPose` at offset 46, `popPose` at 1482. All shield/totem cases end in the generic branch: the
+   use-animation `tableswitch` (BLOCK case = `applyItemArmTransform` only) jumps to 1443, the idle
+   case runs `applyItemArmTransform` (1430) and `applyItemArmAttackTransform` (1440), then
+   `renderItem(…, aload 8, …)` at 1477. The hook sits directly before that INVOKE, so it mutates
+   `poseStack.last()` of the very stack that is passed on. `renderItem` → `ItemRenderer.render`
+   applies the display transform on that pose; the shield's `BlockEntityWithoutLevelRenderer` path
+   only does `pushPose` + `scale(1,-1,-1)` on it — nothing resets the pose.
+4. **The id check is right.** It reads the `ItemStack` method parameter (not the cached
+   `mainHandItem`/`offHandItem` fields) and compares `BuiltInRegistries.ITEM.getKey(item).toString()`
+   (`minecraft:shield`) with the parsed ids.
+5. **The fire hook reaches the vertices.** `renderFire` builds its quads with
+   `poseStack.last().pose()` (offset 205) on the PoseStack it is given — in
+   `GameRenderer.renderItemInHand` an identity stack after `popPose` (offset 258) with the
+   model-view stack popped, i.e. view space — sets `enableBlend` itself and draws with
+   `BufferUploader.drawWithShader`; `ShaderInstance.setDefaultUniforms` copies
+   `RenderSystem.getShaderColor()` into `ColorModulator`, and `position_tex_color.fsh` multiplies
+   by it after the `alpha < 0.1` discard. The translate and the alpha both apply.
+6. **The values were not too subtle.** Projected (see "On-screen effect"), the defaults
+   0.7 / -0.12 left the idle shield at ~31 % of its vanilla screen area (top edge 16 %
+   instead of 36 % of the screen height) and moved the fire's top edge from 79 % to 33 %.
+
+Conclusion: no defect was found in the code path. The most likely cause is (1): the observation was
+made in a session where the module was not loaded. What was missing in the module was proof at
+runtime — now added (see "Log lines"). Not covered by design and easy to confuse: the totem "pop"
+animation (`GameRenderer.renderItemActivationAnimation`) and anything in third person.
+
+## On-screen effect
+
+`visuals/tools/first_person_coverage.py` (numpy, not part of the build) projects the shield model
+(`ShieldModel` boxes, `shield.json` first-person display transforms, `ItemRenderer`'s
+`translate(-0.5)`, the BEWLR `scale(1,-1,-1)`) and the totem sprite (`totem_of_undying.json`)
+through `applyItemArmTransform` (idle, no swing) and the 70° hand projection at 16:9, with the
+Visuals transform inserted where the hook is. Share of the screen covered / top edge as share of
+the screen height (right hand; left within ±0.02):
+
+| Transform | Shield area | Shield top | Totem area | Totem top |
+| --- | --- | --- | --- | --- |
+| vanilla | 14.8 % | 36 % | 14.0 % | 69 % |
+| **0.7 / -0.12 (default)** | 4.5 % (**0.31×**) | 16 % | 5.6 % (**0.40×**) | 26 % |
+| 0.8 / -0.10 | 7.0 % (0.48×) | 21 % | 8.1 % (0.58×) | 37 % |
+| 0.9 / -0.05 | 10.9 % (0.74×) | 28 % | 11.2 % (0.79×) | 52 % |
+
+0.8 / -0.10 would meet a "half the area" target, but the owner asked for clearly smaller items, so
+the coordinator kept 0.7 / -0.12 (shield at about a third of its vanilla area) as the default.
+Stronger values fall off quickly (0.6 / -0.2 leaves 6 %, the shield is practically gone). The
+blocking pose uses a different vanilla transform, so it is not tabulated.
+
 ## Arithmetic
 
 All numbers come from the pure classes `logic.VisualsConfig` and `logic.VisualsMath` (no Minecraft
@@ -88,10 +149,11 @@ are clamped, nothing in the file can crash the game.
 
 | Key | Default | Range / meaning |
 | --- | --- | --- |
+| `format` | `2` | File format, written by the mod; do not edit. |
 | `enabled` | `true` | Master switch; `false` renders everything like vanilla. |
 | `held_items.enabled` | `true` | Switch for the held-item tweak. |
 | `held_items.scale` | `0.7` | 0.3 … 1.0, 1.0 = vanilla size. |
-| `held_items.offset_y` | `-0.12` | -0.5 … 0.25, negative = lower, 0 = vanilla. |
+| `held_items.offset_y` | `-0.12` | -0.5 … 0.25, negative = lower, 0 = vanilla (roughly view-space units). |
 | `held_items.ids` | `minecraft:shield,minecraft:totem_of_undying` | Comma separated item ids, at most 64; ids without namespace get `minecraft:`; invalid entries are dropped; empty = no item changed. |
 | `fire_overlay.enabled` | `true` | Switch for the fire overlay tweak. |
 | `fire_overlay.height` | `0.33` | 0 … 1, approximate share of the screen height the flame quads reach. |
@@ -99,6 +161,26 @@ are clamped, nothing in the file can crash the game.
 | `fire_overlay.hide_with_fire_resistance` | `false` | `true` hides the overlay while the player has Fire Resistance. |
 
 Booleans accept `true/false`, `yes/no`, `on/off`, `1/0`. Decimal commas are accepted.
+
+**Upgrade of older files.** A file without `format` (written by the first version) or with a
+`format` below 2 is rewritten once at client start with `format=2` and its raw values unchanged
+(unknown keys and comments are dropped). No value is migrated: the defaults are the same as in
+format 1. The version line exists so later default changes can upgrade untouched values.
+
+## Log lines
+
+At client start (as before): `JonaCraft Visuals: enabled=…, held items active=… (scale …, offset …,
+ids […]), fire overlay active=… (height …, opacity …)`. After an upgrade additionally
+`JonaCraft Visuals: config upgraded to format 2 (values unchanged, file rewritten)`.
+
+During play, once per session (per item for held items):
+
+- `JonaCraft Visuals: first-person item transform applied to minecraft:shield (off hand, scale 0.7, offset -0.12, blocking false)`
+- `JonaCraft Visuals: fire overlay transformed (shift -0.319… view units, opacity factor 0.6, fire resistance false)`
+  (or `fire overlay hidden (…)` when the configuration hides it)
+
+If the startup line is present but these lines never appear while holding a shield in first person
+or burning, the hook did not run; if they appear, the transform was applied to that frame.
 
 ## Dedicated server
 
@@ -115,13 +197,13 @@ Verified statically, not by running a server:
 
 `./gradlew :visuals:check` runs `VisualsSelfTest` (plain main class, no JUnit, never starts
 Minecraft): defaults, lenient parsing, clamping, id list handling, file handling with broken
-files, held-item and fire arithmetic over the whole range, mod metadata (client-only, mixin classes
+files, the format-2 upgrade (values kept, format line added, rewritten exactly once), held-item and fire arithmetic over the whole range, mod metadata (client-only, mixin classes
 exist and name the documented targets) and purity of the logic package.
 
 ## Limits
 
-- Not seen in a client by the author. Default scale, offset, height and opacity are reasoned from
-  the vanilla geometry and need a visual check and probably tuning.
+- Defaults are derived from the projected vanilla geometry (idle pose); the owner's visual check
+  is still pending.
 - The vertical offset is applied in the item's local frame after the swing transform, so during an
   attack swing "down" is slightly tilted.
 - `fire_overlay.height` is the top edge of the flame quads. The flame texture is partly

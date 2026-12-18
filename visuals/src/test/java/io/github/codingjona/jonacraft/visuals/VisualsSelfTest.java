@@ -36,6 +36,7 @@ public final class VisualsSelfTest {
         clamping();
         ids();
         fileHandling();
+        migration();
         heldTransform();
         fireTransform();
         metadata();
@@ -60,12 +61,13 @@ public final class VisualsSelfTest {
         equal(d, VisualsConfig.parse(new Properties()));
         // The generated default file must describe exactly the defaults.
         equal(d, VisualsConfig.parse(props(VisualsConfig.defaultFileText())));
-        for (String key : List.of(VisualsConfig.KEY_ENABLED, VisualsConfig.KEY_HELD_ENABLED, VisualsConfig.KEY_HELD_SCALE,
+        for (String key : List.of(VisualsConfig.KEY_FORMAT, VisualsConfig.KEY_ENABLED, VisualsConfig.KEY_HELD_ENABLED, VisualsConfig.KEY_HELD_SCALE,
                 VisualsConfig.KEY_HELD_OFFSET_Y, VisualsConfig.KEY_HELD_IDS, VisualsConfig.KEY_FIRE_ENABLED,
                 VisualsConfig.KEY_FIRE_HEIGHT, VisualsConfig.KEY_FIRE_OPACITY, VisualsConfig.KEY_FIRE_HIDE_WITH_RESISTANCE)) {
             check(props(VisualsConfig.defaultFileText()).containsKey(key));
         }
         equal("jonacraft_visuals.properties", VisualsConfig.FILE_NAME);
+        equal("2", props(VisualsConfig.defaultFileText()).getProperty(VisualsConfig.KEY_FORMAT));
 
         VisualsConfig off = VisualsConfig.DISABLED;
         check(!off.enabled() && !off.heldItemsActive() && !off.fireOverlayActive());
@@ -187,6 +189,75 @@ public final class VisualsSelfTest {
         } finally {
             try (var paths = Files.walk(dir)) {
                 paths.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+            }
+        }
+    }
+
+    private static void migration() throws IOException {
+        // Format-1 file exactly as the previous version wrote it: only the format line is added.
+        String legacy = String.join("\n",
+                "enabled=true",
+                "held_items.enabled=true",
+                "held_items.scale=0.7",
+                "held_items.offset_y=-0.12",
+                "held_items.ids=minecraft:shield,minecraft:totem_of_undying",
+                "fire_overlay.enabled=true",
+                "fire_overlay.height=0.33",
+                "fire_overlay.opacity=0.6",
+                "fire_overlay.hide_with_fire_resistance=false");
+        Properties p = props(legacy);
+        check(VisualsConfig.migrate(p));
+        equal("2", p.getProperty(VisualsConfig.KEY_FORMAT));
+        equal("0.7", p.getProperty(VisualsConfig.KEY_HELD_SCALE));
+        equal("-0.12", p.getProperty(VisualsConfig.KEY_HELD_OFFSET_Y));
+        equal(VisualsConfig.DEFAULTS, VisualsConfig.parse(p));
+        // Second run: already format 2, nothing changes.
+        check(!VisualsConfig.migrate(p));
+        check(!VisualsConfig.migrate(null));
+
+        // Hand-edited values are never touched.
+        Properties edited = props("held_items.scale=0.5\nheld_items.offset_y=-0,3\nfire_overlay.height=0.2");
+        check(VisualsConfig.migrate(edited));
+        VisualsConfig e = VisualsConfig.parse(edited);
+        near(0.5f, e.heldItemsScale());
+        near(-0.3f, e.heldItemsOffsetY());
+        near(0.2f, e.fireOverlayHeight());
+        // Malformed format numbers count as format 1; newer formats are left alone.
+        Properties weird = props("format=abc\nheld_items.scale=0.6");
+        check(VisualsConfig.migrate(weird));
+        equal("2", weird.getProperty(VisualsConfig.KEY_FORMAT));
+        near(0.6f, VisualsConfig.parse(weird).heldItemsScale());
+        Properties newer = props("format=3\nheld_items.scale=0.6");
+        check(!VisualsConfig.migrate(newer));
+        equal("3", newer.getProperty(VisualsConfig.KEY_FORMAT));
+
+        Path dir = Files.createTempDirectory("jonacraft-visuals-migration");
+        try {
+            Path file = dir.resolve(VisualsConfig.FILE_NAME);
+            Files.writeString(file, legacy + "\nheld_items.ids=minecraft:shield , bow\n", StandardCharsets.UTF_8);
+            VisualsConfig.Loaded first = VisualsConfig.loadReport(file);
+            check(first.migrated());
+            near(0.7f, first.config().heldItemsScale());
+            near(-0.12f, first.config().heldItemsOffsetY());
+            equal(Set.of("minecraft:shield", "minecraft:bow"), first.config().heldItemIds());
+            // Rewritten once: format line present, hand-edited raw id text kept verbatim.
+            Properties written = props(Files.readString(file, StandardCharsets.UTF_8));
+            equal("2", written.getProperty(VisualsConfig.KEY_FORMAT));
+            equal("minecraft:shield , bow", written.getProperty(VisualsConfig.KEY_HELD_IDS));
+            equal("0.7", written.getProperty(VisualsConfig.KEY_HELD_SCALE));
+            equal("-0.12", written.getProperty(VisualsConfig.KEY_HELD_OFFSET_Y));
+            String afterFirst = Files.readString(file, StandardCharsets.UTF_8);
+            VisualsConfig.Loaded second = VisualsConfig.loadReport(file);
+            check(!second.migrated());
+            equal(first.config(), second.config());
+            equal(afterFirst, Files.readString(file, StandardCharsets.UTF_8));
+            // Backslashes survive the rewrite.
+            Files.writeString(file, "held_items.ids=minecraft:shield\\\\x\n", StandardCharsets.UTF_8);
+            check(VisualsConfig.loadReport(file).migrated());
+            equal("minecraft:shield\\x", props(Files.readString(file, StandardCharsets.UTF_8)).getProperty(VisualsConfig.KEY_HELD_IDS));
+        } finally {
+            try (var paths = Files.walk(dir)) {
+                paths.sorted(java.util.Comparator.reverseOrder()).forEach(path -> path.toFile().delete());
             }
         }
     }

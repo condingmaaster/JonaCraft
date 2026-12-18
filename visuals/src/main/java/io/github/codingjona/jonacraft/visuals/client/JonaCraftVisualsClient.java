@@ -12,7 +12,12 @@ public final class JonaCraftVisualsClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
-        VisualsConfig config = VisualsConfig.load(FabricLoader.getInstance().getConfigDir().resolve(VisualsConfig.FILE_NAME));
+        VisualsConfig.Loaded loaded = VisualsConfig.loadReport(FabricLoader.getInstance().getConfigDir().resolve(VisualsConfig.FILE_NAME));
+        VisualsConfig config = loaded.config();
+        if (loaded.migrated()) {
+            LOGGER.info("JonaCraft Visuals: config upgraded to format {} (values unchanged, file rewritten)",
+                    VisualsConfig.FORMAT);
+        }
         VisualsHooks.configure(config);
         LOGGER.info("JonaCraft Visuals: enabled={}, held items active={} (scale {}, offset {}, ids {}), fire overlay active={} (height {}, opacity {})",
                 config.enabled(), config.heldItemsActive(), config.heldItemsScale(), config.heldItemsOffsetY(), config.heldItemIds(),
