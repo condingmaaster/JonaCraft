@@ -56,6 +56,15 @@ public final class JonaCraftIndustry implements ModInitializer {
     public static final Item SHAFT_ITEM = new BlockItem(SHAFT, new Item.Properties());
     public static final BlockEntityType<ShaftBlockEntity> SHAFT_ENTITY =
             BlockEntityType.Builder.of(ShaftBlockEntity::new, SHAFT).build(null);
+    public static final Block WATER_WHEEL = new WaterWheelBlock(BlockBehaviour.Properties.of()
+            .mapColor(MapColor.WOOD)
+            .strength(2.0f, 3.0f)
+            .sound(SoundType.WOOD)
+            .ignitedByLava()
+            .noOcclusion());
+    public static final Item WATER_WHEEL_ITEM = new BlockItem(WATER_WHEEL, new Item.Properties());
+    public static final BlockEntityType<WaterWheelBlockEntity> WATER_WHEEL_ENTITY =
+            BlockEntityType.Builder.of(WaterWheelBlockEntity::new, WATER_WHEEL).build(null);
     /** Plain menu type: the screen needs no block position, all values arrive through the menu sync. */
     public static final MenuType<HandMillMenu> HAND_MILL_MENU =
             new MenuType<>(HandMillMenu::new, FeatureFlags.VANILLA_SET);
@@ -78,11 +87,15 @@ public final class JonaCraftIndustry implements ModInitializer {
         Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.SHAFT), SHAFT);
         Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.SHAFT), SHAFT_ITEM);
         Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id(IndustryIds.SHAFT), SHAFT_ENTITY);
+        Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.WATER_WHEEL), WATER_WHEEL);
+        Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.WATER_WHEEL), WATER_WHEEL_ITEM);
+        Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id(IndustryIds.WATER_WHEEL), WATER_WHEEL_ENTITY);
 
         ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.FUNCTIONAL_BLOCKS)
                 .register(entries -> {
                     entries.accept(HAND_MILL_ITEM);
                     entries.accept(SHAFT_ITEM);
+                    entries.accept(WATER_WHEEL_ITEM);
                 });
         ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.INGREDIENTS)
                 .register(entries -> {
@@ -93,6 +106,6 @@ public final class JonaCraftIndustry implements ModInitializer {
                 });
 
         JonaCraftCore.capabilities().register(MILL_RECIPES_CAPABILITY, MILL_RECIPES);
-        JonaCraftCore.LOGGER.info("JonaCraft Industry initialized (hand mill prototype)");
+        JonaCraftCore.LOGGER.info("JonaCraft Industry initialized (hand mill, shaft, water wheel)");
     }
 }

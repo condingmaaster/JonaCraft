@@ -19,5 +19,8 @@
   "item.jonacraft_industry.gold_concentrate": "Goldkonzentrat",
   "item.jonacraft_industry.flour": "Mehl",
   "tooltip.jonacraft_industry.hand_mill.sides": "Trichter: oben und seitlich befüllen, unten entleeren",
-  "gui.jonacraft_industry.hand_mill.power": "Wellenleistung: %s, mahlt mit %s-facher Geschwindigkeit"
+  "gui.jonacraft_industry.hand_mill.power": "Wellenleistung: %s, mahlt mit %s-facher Geschwindigkeit",
+  "block.jonacraft_industry.water_wheel": "Wasserrad",
+  "tooltip.jonacraft_industry.water_wheel": "Fließendes Wasser am Rand dreht es; Wellen an der Achse leiten die Drehung weiter",
+  "tooltip.jonacraft_industry.water_wheel.space": "Braucht die acht Blöcke um sich herum frei von festen Blöcken"
 }

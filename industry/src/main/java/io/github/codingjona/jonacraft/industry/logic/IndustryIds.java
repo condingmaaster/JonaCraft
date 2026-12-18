@@ -8,13 +8,14 @@ public final class IndustryIds {
     public static final String HAND_MILL = "hand_mill";
     public static final String IRON_CONCENTRATE = "iron_concentrate";
     public static final String SHAFT = "shaft";
+    public static final String WATER_WHEEL = "water_wheel";
 
     /** Paths registered as blocks (each also has a block item and a block entity of the same path). */
-    public static final List<String> BLOCKS = List.of(HAND_MILL, SHAFT);
+    public static final List<String> BLOCKS = List.of(HAND_MILL, SHAFT, WATER_WHEEL);
     /** Wooden blocks: mined with an axe; all others in {@link #BLOCKS} need a pickaxe. */
-    public static final List<String> AXE_BLOCKS = List.of(SHAFT);
+    public static final List<String> AXE_BLOCKS = List.of(SHAFT, WATER_WHEEL);
     /** Blocks whose model is split into a static part and a "_rotor" model turned by the renderer. */
-    public static final List<String> ROTOR_BLOCKS = List.of(HAND_MILL, SHAFT);
+    public static final List<String> ROTOR_BLOCKS = List.of(HAND_MILL, SHAFT, WATER_WHEEL);
     /** Paths registered as plain items. */
     public static final String COPPER_CONCENTRATE = "copper_concentrate";
     public static final String GOLD_CONCENTRATE = "gold_concentrate";

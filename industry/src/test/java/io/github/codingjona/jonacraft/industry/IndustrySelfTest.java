@@ -8,6 +8,7 @@ import io.github.codingjona.jonacraft.industry.logic.MillState;
 import io.github.codingjona.jonacraft.industry.logic.RotationIntake;
 import io.github.codingjona.jonacraft.industry.logic.RotationNetwork;
 import io.github.codingjona.jonacraft.industry.logic.SpinMotion;
+import io.github.codingjona.jonacraft.industry.logic.WaterWheelRule;
 
 import java.io.DataInputStream;
 import java.io.IOException;
@@ -62,6 +63,7 @@ public final class IndustrySelfTest {
         resources();
         splitModels();
         rotorModels();
+        waterWheelRule();
         schemaMigration();
         byProducts();
         giveBackAndFaces();
@@ -466,6 +468,37 @@ public final class IndustrySelfTest {
         }
         for (String key : new String[]{"tooltip.%s.hand_mill.shaft", "tooltip.%s.hand_mill.sides", "gui.%s.hand_mill.power"}) {
             check(object(json(ASSETS + "lang/en_us.json")).containsKey(String.format(key, IndustryIds.MOD_ID)));
+        }
+    }
+
+    private static void waterWheelRule() {
+        // Still water, no water and a jammed wheel give nothing.
+        equal(0, WaterWheelRule.power(0, false));
+        equal(0, WaterWheelRule.power(-3, false));
+        for (int sides = 0; sides <= WaterWheelRule.POSITIONS; sides++) equal(0, WaterWheelRule.power(sides, true));
+        // One flowing side runs one machine at normal speed; more sides give more, up to a cap.
+        equal(RotationIntake.POWER_PER_ROTATION, WaterWheelRule.power(1, false));
+        equal(1, MillState.speedFor(WaterWheelRule.power(1, false)));
+        int last = 0;
+        for (int sides = 1; sides <= WaterWheelRule.POSITIONS; sides++) {
+            int power = WaterWheelRule.power(sides, false);
+            check(power >= last && power <= WaterWheelRule.MAX_POWER && power <= RotationNetwork.MAX_POWER);
+            if (sides <= WaterWheelRule.MAX_SIDES) check(power > last);
+            last = power;
+        }
+        equal(WaterWheelRule.MAX_POWER, WaterWheelRule.power(WaterWheelRule.MAX_SIDES, false));
+        equal(WaterWheelRule.MAX_POWER, WaterWheelRule.power(1_000, false));
+        equal(2, MillState.speedFor(WaterWheelRule.MAX_POWER));
+        // A geared-down motion (the wheel) turns slower than a shaft at the same power, and bad gears fall back.
+        SpinMotion wheel = new SpinMotion(0.4f);
+        SpinMotion shaft = new SpinMotion();
+        wheel.setPower(8);
+        shaft.setPower(8);
+        check(wheel.target() > 0.0f && wheel.target() < shaft.target());
+        for (float bad : new float[]{0.0f, -1.0f, 5.0f, Float.NaN}) {
+            SpinMotion fallback = new SpinMotion(bad);
+            fallback.setPower(8);
+            check(fallback.target() == shaft.target());
         }
     }
 

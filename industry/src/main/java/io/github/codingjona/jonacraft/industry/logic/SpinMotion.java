@@ -23,11 +23,19 @@ public final class SpinMotion {
 
     private static final long UNSET = Long.MIN_VALUE;
 
+    /** Factor on the speed: below 1 for large parts that turn slower than the shaft driving them. */
+    private final float gear;
     private float target;
     private float speed;
     private float angle;
     private float delta;
     private long tick = UNSET;
+
+    public SpinMotion() { this(1.0f); }
+
+    public SpinMotion(float gear) {
+        this.gear = gear > 0.0f && gear <= 1.0f ? gear : 1.0f;   // also catches NaN
+    }
 
     /** Degrees per tick for a power level: 0 at rest, rising with the power up to {@link #MAX_SPEED}. */
     public static float speedFor(int power) {
@@ -35,7 +43,7 @@ public final class SpinMotion {
         return Math.min(MAX_SPEED, BASE_SPEED + 0.5f * power);
     }
 
-    public void setPower(int power) { target = speedFor(power); }
+    public void setPower(int power) { target = speedFor(power) * gear; }
 
     public float target() { return target; }
     public float speed() { return speed; }

@@ -5,6 +5,8 @@ import io.github.codingjona.jonacraft.industry.HandMillBlockEntity;
 import io.github.codingjona.jonacraft.industry.JonaCraftIndustry;
 import io.github.codingjona.jonacraft.industry.ShaftBlock;
 import io.github.codingjona.jonacraft.industry.ShaftBlockEntity;
+import io.github.codingjona.jonacraft.industry.WaterWheelBlock;
+import io.github.codingjona.jonacraft.industry.WaterWheelBlockEntity;
 import io.github.codingjona.jonacraft.industry.logic.IndustryIds;
 import io.github.codingjona.jonacraft.industry.logic.MillMotion;
 import io.github.codingjona.jonacraft.industry.logic.SpinMotion;
@@ -32,6 +34,9 @@ public final class JonaCraftIndustryClient implements ClientModInitializer {
                 new RotatingPartRenderer<>(rotorModel(IndustryIds.HAND_MILL), JonaCraftIndustryClient::aimMill));
         BlockEntityRenderers.register(JonaCraftIndustry.SHAFT_ENTITY, context ->
                 new RotatingPartRenderer<>(rotorModel(IndustryIds.SHAFT), JonaCraftIndustryClient::aimShaft));
+        // The wheel is three blocks across; it stays visible from further away than small parts.
+        BlockEntityRenderers.register(JonaCraftIndustry.WATER_WHEEL_ENTITY, context ->
+                new RotatingPartRenderer<>(rotorModel(IndustryIds.WATER_WHEEL), JonaCraftIndustryClient::aimWheel, 128));
     }
 
     /** Runner stone and crank: clockwise seen from above, around the vertical axis through the block centre. */
@@ -55,6 +60,18 @@ public final class JonaCraftIndustryClient implements ClientModInitializer {
         Direction.Axis axis = state.getValue(ShaftBlock.AXIS);
         turn.stateX = axis == Direction.Axis.Y ? 0.0f : 90.0f;
         turn.stateY = axis == Direction.Axis.X ? 90.0f : 0.0f;
+        return true;
+    }
+
+    /** The wheel model has its axle along Z; the blockstate turns it by 90 degrees for an X axle. */
+    private static boolean aimWheel(WaterWheelBlockEntity wheel, float partialTick, RotatingPartRenderer.Turn turn) {
+        BlockState state = wheel.getBlockState();
+        if (!state.hasProperty(WaterWheelBlock.AXIS) || wheel.getLevel() == null) return false;
+        SpinMotion motion = wheel.motion();
+        motion.advance(wheel.getLevel().getGameTime());
+        turn.axis = Direction.Axis.Z;
+        turn.degrees = motion.angle(partialTick);
+        turn.stateY = state.getValue(WaterWheelBlock.AXIS) == Direction.Axis.X ? 90.0f : 0.0f;
         return true;
     }
 
