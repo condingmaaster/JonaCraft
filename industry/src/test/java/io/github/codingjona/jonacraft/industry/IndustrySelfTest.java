@@ -66,6 +66,7 @@ public final class IndustrySelfTest {
         waterWheelRule();
         machines();
         sawing();
+        stackLimits();
         schemaMigration();
         byProducts();
         giveBackAndFaces();
@@ -604,6 +605,164 @@ public final class IndustrySelfTest {
         equal(64, bench.rolls());
         check(sawdust > 16 && sawdust < 48);
         equal("minecraft:oak_planks", new MillRecipes(table).find("minecraft:stripped_oak_wood").orElseThrow().output());
+    }
+
+    /**
+     * Items that stack to 16 or not at all: no slot may ever hold more than a legal stack, the machine pauses
+     * instead, and nothing is lost on the way, also with a hopper taking items out and putting some back.
+     */
+    private static void stackLimits() {
+        final String snowBlock = "minecraft:snow_block";
+        final String snowball = "minecraft:snowball";
+        final String pearl = "minecraft:ender_pearl";       // stands for any 16-stack input
+        final String bucket = "minecraft:water_bucket";     // unstackable
+        final String sword = "minecraft:iron_sword";        // unstackable by-product
+        java.util.function.ToIntFunction<String> limits = id ->
+                id.equals(snowball) || id.equals(pearl) ? 16 : id.equals(bucket) || id.equals(sword) ? 1 : 64;
+        List<MillRecipes.Recipe> list = List.of(
+                new MillRecipes.Recipe(snowBlock, snowball, 4, 3),
+                new MillRecipes.Recipe(pearl, SAND, 1, 3),
+                new MillRecipes.Recipe(GRAVEL, bucket, 1, 3, sword, 1, MillRecipes.ALWAYS),
+                new MillRecipes.Recipe(RAW_IRON, CONCENTRATE, 2, 3));
+        MillRecipes recipes = new MillRecipes(list, limits);
+        equal(16, recipes.maxStack(snowball));
+        equal(1, recipes.maxStack(bucket));
+        equal(64, recipes.maxStack(SAND));
+        // Lookups that answer nonsense are forced into 1..64.
+        equal(1, MillState.stackLimit(id -> 0, SAND));
+        equal(1, MillState.stackLimit(id -> -9, SAND));
+        equal(64, MillState.stackLimit(id -> 1_000, SAND));
+        equal(64, new MillRecipes(list).maxStack(bucket));           // the plain table knows no limits
+
+        // A batch that could never be stored is refused when the table is built, with a reason.
+        MillRecipes.Recipe tooMany = new MillRecipes.Recipe(GRAVEL, bucket, 2, 3);
+        check(MillRecipes.oversized(tooMany, limits).contains(bucket));
+        check(MillRecipes.oversized(new MillRecipes.Recipe(GRAVEL, SAND, 1, 3, sword, 2, 500), limits).contains(sword));
+        check(MillRecipes.oversized(new MillRecipes.Recipe(snowBlock, snowball, 17, 3), limits) != null);
+        check(MillRecipes.oversized(new MillRecipes.Recipe(snowBlock, snowball, 16, 3), limits) == null);
+        for (MillRecipes.Recipe recipe : list) check(MillRecipes.oversized(recipe, limits) == null);
+        try {
+            new MillRecipes(List.of(tooMany), limits);
+            throw new AssertionError("oversized batch accepted");
+        } catch (IllegalArgumentException expected) {
+            checks++;
+        }
+
+        // Input slot: a 16-stack item fills to 16, also through the slot view.
+        MillState mill = new MillState();
+        equal(16, MillSlots.capacity(mill, MillSlots.INPUT, pearl, true, recipes));
+        equal(16, mill.insert(pearl, 40, recipes));
+        equal(0, mill.insert(pearl, 1, recipes));
+        equal(0, MillSlots.capacity(mill, MillSlots.INPUT, pearl, true, recipes));
+        MillSlots.Result over = MillSlots.replace(mill, MillSlots.INPUT, stack(pearl, 16), stack(pearl, 20), true, recipes);
+        equal(stack(pearl, 4), over.rejected());
+        equal(16, mill.inputCount());
+
+        // 16-stack output: four batches fill the slot, then the machine pauses with everything intact.
+        mill = new MillState();
+        equal(10, mill.insert(snowBlock, 10, recipes));
+        for (int tick = 0; tick < 500; tick++) {
+            mill.addRotation(4);
+            mill.advance(recipes, MillState.MAX_SPEED);
+            check(mill.outputCount() <= 16);
+        }
+        equal(16, mill.outputCount());
+        equal(6, mill.inputCount());
+        check(!mill.canWork(recipes));
+        equal(0, mill.progress());
+        // Taking fewer than a batch out is not enough; a whole batch of room is.
+        equal(stack(snowball, 3), MillSlots.remove(mill, MillSlots.OUTPUT, 3));
+        check(!mill.canWork(recipes));
+        equal(stack(snowball, 1), MillSlots.remove(mill, MillSlots.OUTPUT, 1));
+        check(mill.canWork(recipes));
+        // A hopper below (one item per step, some put back): exactly 4 snowballs per block arrive.
+        int out = 4;
+        for (int tick = 0; tick < 2_000; tick++) {
+            mill.addRotation(4);
+            mill.advance(recipes, MillState.MAX_SPEED);
+            MillState.Stack taken = MillSlots.remove(mill, MillSlots.OUTPUT, 1);
+            if (!taken.isEmpty()) {
+                if (tick % 5 == 0) equal(1, MillSlots.giveBack(mill, MillSlots.OUTPUT, snowball, 1, recipes.maxStack(snowball)));
+                else out++;
+            }
+            check(mill.outputCount() <= 16);
+            equal(10 * 4, mill.inputCount() * 4 + mill.outputCount() + out);
+        }
+        equal(40, out);
+        equal(0, mill.inputCount());
+        // Giving back respects the item's limit too.
+        MillState full = new MillState();
+        equal(16, MillSlots.giveBack(full, MillSlots.OUTPUT, snowball, 30, 16));
+        equal(0, MillSlots.giveBack(full, MillSlots.OUTPUT, snowball, 1, 16));
+        equal(16, full.outputCount());
+
+        // Unstackable output and by-product: one at a time, pausing until both slots are emptied.
+        mill = new MillState();
+        mill.setSeed(5);
+        equal(8, mill.insert(GRAVEL, 8, recipes));
+        for (int tick = 0; tick < 200; tick++) {
+            mill.addRotation(4);
+            mill.advance(recipes, MillState.MAX_SPEED);
+        }
+        equal(1, mill.outputCount());
+        equal(1, mill.extraCount());
+        equal(7, mill.inputCount());
+        check(!mill.canWork(recipes));
+        equal(stack(bucket, 1), MillSlots.remove(mill, MillSlots.OUTPUT, 64));
+        check(!mill.canWork(recipes));                                // the by-product slot is still full
+        equal(0, MillSlots.giveBack(mill, MillSlots.EXTRA, sword, 1, 1));
+        equal(1, MillSlots.giveBack(mill, MillSlots.OUTPUT, bucket, 5, 1));
+        equal(stack(bucket, 1), MillSlots.remove(mill, MillSlots.OUTPUT, 1));
+        equal(stack(sword, 1), MillSlots.remove(mill, MillSlots.EXTRA, 1));
+        check(mill.canWork(recipes));
+        int buckets = 1;
+        int swords = 1;
+        Random random = new Random(11);
+        for (int tick = 0; tick < 3_000; tick++) {
+            mill.addRotation(4);
+            mill.advance(recipes, MillState.MAX_SPEED);
+            if (random.nextInt(3) == 0) {
+                int slot = random.nextBoolean() ? MillSlots.OUTPUT : MillSlots.EXTRA;
+                MillState.Stack taken = MillSlots.remove(mill, slot, 1 + random.nextInt(3));
+                if (!taken.isEmpty()) {
+                    equal(1, taken.count());
+                    if (random.nextInt(4) == 0) equal(1, MillSlots.giveBack(mill, slot, taken.id(), 1, recipes.maxStack(taken.id())));
+                    else if (slot == MillSlots.OUTPUT) buckets++;
+                    else swords++;
+                }
+            }
+            check(mill.outputCount() <= 1 && mill.extraCount() <= 1);
+            equal(8, mill.inputCount() + mill.outputCount() + buckets);
+            equal(mill.rolls(), mill.extraCount() + swords);
+        }
+        equal(8, buckets);
+        equal(8, swords);
+
+        // Loading: slots are clamped to the item's stack and the excess of older data is reported, not lost.
+        Map<String, Object> old = new LinkedHashMap<>();
+        old.put("schema", 2);
+        old.put("inputId", snowBlock);
+        old.put("inputCount", 9);
+        old.put("outputId", snowball);
+        old.put("outputCount", 64);
+        old.put("extraId", sword);
+        old.put("extraCount", 3);
+        MillState loaded = MillState.load(old, recipes, ANY, limits);
+        equal(9, loaded.inputCount());
+        equal(16, loaded.outputCount());
+        equal(1, loaded.extraCount());
+        List<MillState.Stack> spill = MillState.overflow(old, ANY, limits);
+        equal(List.of(stack(snowball, 48), stack(sword, 2)), spill);
+        // The same data without limits loads as before, and well-formed data has no overflow.
+        equal(64, MillState.load(old, recipes, ANY).outputCount());
+        check(MillState.overflow(loaded.save(), ANY, limits).isEmpty());
+        check(MillState.overflow(null, ANY, limits).isEmpty());
+        // Overflow is bounded and ignores what load ignores.
+        old.put("outputCount", 1.0e12);
+        equal(stack(snowball, 48), MillState.overflow(old, ANY, limits).get(0));
+        check(MillState.overflow(old, id -> false, limits).isEmpty());
+        old.put("outputId", "Not An Id");
+        equal(List.of(stack(sword, 2)), MillState.overflow(old, ANY, limits));
     }
 
     private static void waterWheelRule() {

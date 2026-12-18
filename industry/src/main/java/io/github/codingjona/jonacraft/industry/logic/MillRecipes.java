@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.ToIntFunction;
 
 /**
  * Immutable recipe table of a one-input machine: one input item id maps to one output batch and,
@@ -52,8 +53,22 @@ public final class MillRecipes {
     }
 
     private final Map<String, Recipe> byInput;
+    private final ToIntFunction<String> stackLimits;
 
-    public MillRecipes(List<Recipe> recipes) {
+    /** A table for items that all stack to {@link MillState#MAX_STACK}. */
+    public MillRecipes(List<Recipe> recipes) { this(recipes, id -> MillState.MAX_STACK); }
+
+    /**
+     * A table that knows how far each item stacks ({@code stackLimits}: item id to its largest stack; the
+     * answer is clamped to 1..{@link MillState#MAX_STACK}). A recipe whose single output or by-product
+     * batch is larger than that item's stack could never complete and is rejected here.
+     */
+    public MillRecipes(List<Recipe> recipes, ToIntFunction<String> stackLimits) {
+        this.stackLimits = stackLimits;
+        for (Recipe recipe : recipes) {
+            String problem = oversized(recipe, stackLimits);
+            if (problem != null) throw new IllegalArgumentException(problem);
+        }
         Map<String, Recipe> map = new LinkedHashMap<>();
         for (Recipe recipe : recipes) {
             if (map.putIfAbsent(recipe.input(), recipe) != null) {
@@ -69,6 +84,24 @@ public final class MillRecipes {
                 new Recipe("minecraft:raw_iron", IndustryIds.id(IndustryIds.IRON_CONCENTRATE), 2, 40),
                 new Recipe("minecraft:bone", "minecraft:bone_meal", 4, 20)));
     }
+
+    /** Why a recipe cannot be used with these stack limits, or null when it fits. */
+    public static String oversized(Recipe recipe, ToIntFunction<String> stackLimits) {
+        int output = MillState.stackLimit(stackLimits, recipe.output());
+        if (recipe.outputCount() > output) {
+            return "a batch of " + recipe.outputCount() + " " + recipe.output() + " exceeds its stack size of " + output;
+        }
+        if (recipe.hasExtra()) {
+            int extra = MillState.stackLimit(stackLimits, recipe.extra());
+            if (recipe.extraCount() > extra) {
+                return "a batch of " + recipe.extraCount() + " " + recipe.extra() + " exceeds its stack size of " + extra;
+            }
+        }
+        return null;
+    }
+
+    /** Largest stack of an item in a slot of the machine, within 1..{@link MillState#MAX_STACK}. */
+    public int maxStack(String id) { return MillState.stackLimit(stackLimits, id); }
 
     public Optional<Recipe> find(String inputId) {
         return inputId == null ? Optional.empty() : Optional.ofNullable(byInput.get(inputId));

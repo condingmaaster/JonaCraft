@@ -121,15 +121,19 @@ public final class MachineRecipe implements Recipe<SingleRecipeInput> {
                     String input = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
                     if (!inputs.add(input)) continue;
                     try {
-                        recipes.add(new MillRecipes.Recipe(input, output, recipe.result.getCount(), recipe.work,
-                                extra, recipe.secondary.getCount(), Math.round(recipe.chance * MillRecipes.ALWAYS)));
+                        MillRecipes.Recipe entry = new MillRecipes.Recipe(input, output, recipe.result.getCount(), recipe.work,
+                                extra, recipe.secondary.getCount(), Math.round(recipe.chance * MillRecipes.ALWAYS));
+                        // A batch larger than the result's stack size could never be stored legally.
+                        String problem = MillRecipes.oversized(entry, Machine::maxStack);
+                        if (problem != null) throw new IllegalArgumentException(problem);
+                        recipes.add(entry);
                     } catch (IllegalArgumentException exception) {
                         inputs.remove(input);
                         JonaCraftCore.LOGGER.warn("Ignoring {} recipe {}: {}", name, holder.id(), exception.getMessage());
                     }
                 }
             }
-            return new MillRecipes(recipes);
+            return new MillRecipes(recipes, Machine::maxStack);
         }
     }
 

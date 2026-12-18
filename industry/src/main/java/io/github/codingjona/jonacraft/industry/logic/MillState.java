@@ -3,6 +3,9 @@ package io.github.codingjona.jonacraft.industry.logic;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Predicate;
+import java.util.function.ToIntFunction;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Authoritative state of one hand mill. Pure integer arithmetic, no Minecraft types, single-threaded:
@@ -102,7 +105,7 @@ public final class MillState {
     public int insert(String id, int count, MillRecipes recipes) {
         if (count <= 0 || recipes.find(id).isEmpty()) return 0;
         if (inputCount > 0 && !inputId.equals(id)) return 0;
-        int accepted = Math.min(count, MAX_STACK - inputCount);
+        int accepted = Math.min(count, recipes.maxStack(id) - inputCount);
         if (accepted <= 0) return 0;
         inputId = id;
         inputCount += accepted;
@@ -127,18 +130,23 @@ public final class MillState {
         return accepted;
     }
 
-    /** True when the current input has a recipe whose whole output batch fits the output slot. */
+    /**
+     * True when the current input has a recipe whose whole output batch fits the output slot. "Fits" means
+     * within the output item's own stack size (16 for snowballs, 1 for unstackable items), so no slot ever
+     * holds more than a legal stack; the machine pauses until something is taken out.
+     */
     public boolean canWork(MillRecipes recipes) {
         if (inputCount <= 0) return false;
         MillRecipes.Recipe recipe = recipes.find(inputId).orElse(null);
         if (recipe == null) return false;
         if (outputCount > 0
-                && !(outputId.equals(recipe.output()) && outputCount + recipe.outputCount() <= MAX_STACK)) {
+                && !(outputId.equals(recipe.output())
+                && outputCount + recipe.outputCount() <= recipes.maxStack(recipe.output()))) {
             return false;
         }
         // A by-product may or may not appear; the mill only starts when it would fit.
         return !recipe.hasExtra() || extraCount == 0
-                || (extraId.equals(recipe.extra()) && extraCount + recipe.extraCount() <= MAX_STACK);
+                || (extraId.equals(recipe.extra()) && extraCount + recipe.extraCount() <= recipes.maxStack(recipe.extra()));
     }
 
     /**
@@ -203,12 +211,15 @@ public final class MillState {
      * Accepts only into an empty slot or onto the same item, up to the stack limit. Returns the count
      * accepted; the caller keeps the rest.
      */
-    public int giveBack(boolean extra, String id, int count) {
+    public int giveBack(boolean extra, String id, int count) { return giveBack(extra, id, count, MAX_STACK); }
+
+    /** As {@link #giveBack(boolean, String, int)}, up to the item's own stack size {@code limit}. */
+    public int giveBack(boolean extra, String id, int count, int limit) {
         if (count <= 0 || !isValidId(id)) return 0;
         int held = extra ? extraCount : outputCount;
         String heldId = extra ? extraId : outputId;
         if (held > 0 && !heldId.equals(id)) return 0;
-        int accepted = Math.min(count, MAX_STACK - held);
+        int accepted = Math.min(count, Math.max(1, Math.min(MAX_STACK, limit)) - held);
         if (accepted <= 0) return 0;
         if (extra) {
             extraId = id;
@@ -283,25 +294,35 @@ public final class MillState {
      * malformed ids or ids rejected by {@code knownItem} empty the slot, rotation and progress are clamped.
      */
     public static MillState load(Map<String, ?> data, MillRecipes recipes, Predicate<String> knownItem) {
+        return load(data, recipes, knownItem, id -> MAX_STACK);
+    }
+
+    /**
+     * As {@link #load(Map, MillRecipes, Predicate)}, with every slot also clamped to its item's own stack
+     * size. What a slot held beyond that (possible in data saved before the limit existed) is not kept in
+     * the state; {@link #overflow} reports it so the holder can hand it out instead of losing it.
+     */
+    public static MillState load(Map<String, ?> data, MillRecipes recipes, Predicate<String> knownItem,
+                                 ToIntFunction<String> stackLimits) {
         MillState state = new MillState();
         if (data == null) return state;
         String in = string(data.get("inputId"));
         int inCount = clamp(data.get("inputCount"), MAX_STACK);
         if (inCount > 0 && isValidId(in) && knownItem.test(in)) {
             state.inputId = in;
-            state.inputCount = inCount;
+            state.inputCount = Math.min(inCount, stackLimit(stackLimits, in));
         }
         String out = string(data.get("outputId"));
         int outCount = clamp(data.get("outputCount"), MAX_STACK);
         if (outCount > 0 && isValidId(out) && knownItem.test(out)) {
             state.outputId = out;
-            state.outputCount = outCount;
+            state.outputCount = Math.min(outCount, stackLimit(stackLimits, out));
         }
         String extra = string(data.get("extraId"));
         int extraCount = clamp(data.get("extraCount"), MAX_STACK);
         if (extraCount > 0 && isValidId(extra) && knownItem.test(extra)) {
             state.extraId = extra;
-            state.extraCount = extraCount;
+            state.extraCount = Math.min(extraCount, stackLimit(stackLimits, extra));
         }
         state.seed = whole(data.get("seed"));
         state.rolls = whole(data.get("rolls")) & Integer.MAX_VALUE;
@@ -314,6 +335,29 @@ public final class MillState {
             state.progress = recipe == null ? 0 : clamp(data.get("progress"), recipe.workRequired() - 1);
         }
         return state;
+    }
+
+    /**
+     * The items of valid, known slots in {@code data} that exceed their item's stack size and are therefore
+     * left out by {@link #load(Map, MillRecipes, Predicate, ToIntFunction)}. Bounded like everything else:
+     * a slot never counts for more than {@link #MAX_STACK}. Empty for data written with the limits.
+     */
+    public static List<Stack> overflow(Map<String, ?> data, Predicate<String> knownItem, ToIntFunction<String> stackLimits) {
+        List<Stack> result = new ArrayList<>();
+        if (data == null) return result;
+        for (String slot : new String[]{"input", "output", "extra"}) {
+            String id = string(data.get(slot + "Id"));
+            int count = clamp(data.get(slot + "Count"), MAX_STACK);
+            if (count <= 0 || !isValidId(id) || !knownItem.test(id)) continue;
+            int over = count - stackLimit(stackLimits, id);
+            if (over > 0) result.add(new Stack(id, over));
+        }
+        return result;
+    }
+
+    /** An item's stack size from a lookup, forced into 1..{@link #MAX_STACK}. */
+    public static int stackLimit(ToIntFunction<String> stackLimits, String id) {
+        return Math.max(1, Math.min(MAX_STACK, stackLimits.applyAsInt(id)));
     }
 
     /**

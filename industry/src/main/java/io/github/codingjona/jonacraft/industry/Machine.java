@@ -3,6 +3,7 @@ package io.github.codingjona.jonacraft.industry;
 import io.github.codingjona.jonacraft.industry.logic.IndustryIds;
 import io.github.codingjona.jonacraft.industry.logic.MillRecipes;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.item.ItemStack;
@@ -49,6 +50,13 @@ public final class Machine {
     public SoundEvent workSound() { return workSound; }
     public float workVolume() { return workVolume; }
     public float workPitch() { return workPitch; }
+
+    /** Largest stack of an item by id; 64 for ids that are not registered (they never reach a slot). */
+    public static int maxStack(String id) {
+        ResourceLocation location = ResourceLocation.tryParse(id);
+        return location == null ? 64 : BuiltInRegistries.ITEM.getOptional(location)
+                .map(item -> item.getDefaultMaxStackSize()).orElse(64);
+    }
 
     public String key(String category, String suffix) {
         return category + "." + IndustryIds.MOD_ID + "." + name + (suffix.isEmpty() ? "" : "." + suffix);
