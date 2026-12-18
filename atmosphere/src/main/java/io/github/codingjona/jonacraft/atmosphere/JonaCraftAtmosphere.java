@@ -77,11 +77,9 @@ public final class JonaCraftAtmosphere implements ModInitializer {
         BiomeModifications.create(id("biome_soundscapes"))
                 .add(ModificationPhase.REPLACEMENTS, BiomeSelectors.includeByKey(MAPLE_WOOD), context -> {
                     context.getEffects().setAmbientSound(holder(AtmosphereIds.MAPLE_LOOP));
-                    context.getEffects().setMoodSound(mood(AtmosphereIds.MAPLE_MOOD));
                 })
                 .add(ModificationPhase.REPLACEMENTS, BiomeSelectors.includeByKey(OLD_GROWTH_REDWOOD), context -> {
                     context.getEffects().setAmbientSound(holder(AtmosphereIds.REDWOOD_LOOP));
-                    context.getEffects().setMoodSound(mood(AtmosphereIds.REDWOOD_MOOD));
                 });
     }
 

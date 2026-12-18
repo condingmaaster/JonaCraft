@@ -5,8 +5,8 @@ content is small, balance is untuned and nothing here has been seen in a game wi
 
 ## Install
 Minecraft Java 1.21.1 with Fabric Loader 0.16.14 or newer, Java 21 and Fabric API for 1.21.1 (built against
-0.116.7+1.21.1). Put Fabric API and these four JARs into `mods/`:
-`jonacraft-core`, `jonacraft-terra`, `jonacraft-industry`, `jonacraft-wildlife`.
+0.116.7+1.21.1). Put Fabric API and these five JARs into `mods/`:
+`jonacraft-core`, `jonacraft-terra`, `jonacraft-industry`, `jonacraft-wildlife`, `jonacraft-atmosphere`.
 Use a new, disposable world. Worlds made with this candidate are not guaranteed to load in later builds.
 
 ## What to look at
@@ -17,6 +17,13 @@ Use a new, disposable world. Worlds made with this candidate are not guaranteed 
   leaves and sapling (maple leaves in red, orange and gold, and fallen leaves on the forest floor). Maple
   trees come in three sizes; redwoods grow tall, and four saplings in a 2x2 square grow a giant redwood.
   No signs and no boats yet.
+- **Soundscape** (in the two JonaCraft biomes): a quiet wind bed per biome, and sounds that come from real
+  blocks around you: leaves rustle (more in rain), drips fall from leaves after rain, old redwood trunks
+  creak, flowing water trickles, leaf litter scuttles. Birds are sparse and distant until real bird
+  animals exist: songbirds by day, woodpecker tapping on a trunk, raven, and an owl at night in the
+  redwoods. Bird, owl, raven and woodpecker-tapping sounds are public-domain or CC0 field recordings
+  (sources in `atmosphere/SOUND_SOURCES.md`); wind, rustle, drips, creaks and water are synthesized.
+  Switches: `config/jonacraft_atmosphere.properties`. Nobody has listened to these in game yet.
 - **Hand mill**: craft it (planks, stick, planks / three cobblestone / three stone) or take it from the
   Functional Blocks creative tab. Right-click with an empty hand to crank. Sneak + right-click with empty
   hands (or right-click holding any non-millable item) opens its screen with input slot, output slot,

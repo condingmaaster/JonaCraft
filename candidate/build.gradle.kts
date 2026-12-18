@@ -5,7 +5,7 @@ plugins {
 }
 version = "0.1.0-dev.3"
 base.archivesName.set("jonacraft-dev-candidate")
-val jonaCraftModules = listOf(":core", ":terra", ":industry", ":wildlife")
+val jonaCraftModules = listOf(":core", ":terra", ":industry", ":wildlife", ":atmosphere")
 // Optional third-party companion mods for the local development client only (never bundled, never in CI):
 // enable with -Pcompanions. Sound Physics Remastered is GPL-3.0-only and is fetched from Modrinth.
 val companions = providers.gradleProperty("companions").isPresent
