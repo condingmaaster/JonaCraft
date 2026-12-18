@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:block/cube_all",
+  "textures": {
+    "all": "jonacraft_terra:block/lichen_stone_crusted"
+  }
+}

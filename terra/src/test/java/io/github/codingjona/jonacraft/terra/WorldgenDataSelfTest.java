@@ -30,6 +30,7 @@ public final class WorldgenDataSelfTest {
     private static final List<String> MAPLE_FEATURES = List.of(TREES, LITTER);
     private static final List<String> MAPLE_TREES = List.of("maple_small_red", "maple_small_orange",
             "maple_small_golden", "maple_medium_red", "maple_medium_orange", "maple_medium_golden", "maple_large");
+    private static final List<String> CAVE = TerraIds.CAVE_FEATURES.stream().map(TerraIds::id).toList();
     private static int checks;
 
     public static void main(String[] args) throws IOException {
@@ -49,6 +50,7 @@ public final class WorldgenDataSelfTest {
         larchWorldgen();
         plantAssetsAndData();
         alpineBiome();
+        caveLife();
         worldgenReferences();
         featureOrder();
         System.out.println("WorldgenDataSelfTest passed: " + checks
@@ -101,6 +103,7 @@ public final class WorldgenDataSelfTest {
         for (int step = 0; step < steps.size(); step++) {
             for (Object feature : list(steps.get(step))) {
                 if (step == 9 && MAPLE_FEATURES.contains(feature)) placedFeature((String) feature);
+                else if (step == 7 && CAVE.contains(feature)) placedFeature((String) feature);
                 else vanillaId(feature);
                 if (step == 9) vegetation.add((String) feature);
                 features++;
@@ -180,6 +183,7 @@ public final class WorldgenDataSelfTest {
             keys.add(TerraIds.SIGN_PACK_LIGHT_NAME_KEY + ".description");
             for (TerraIds.Wood wood : TerraIds.WOODS) keys.add("tag.item.jonacraft_terra." + wood.logsTag());
             for (String block : TerraIds.BLOCKS) keys.add("block.jonacraft_terra." + block);
+            for (String item : TerraIds.ITEMS) keys.add("item.jonacraft_terra." + item);
             // Wall signs have no item, but vanilla names them too (shown by /setblock feedback and debug tools).
             for (String block : TerraIds.SIGN_BLOCKS) keys.add("block.jonacraft_terra." + block);
             for (String key : keys) {
@@ -241,6 +245,8 @@ public final class WorldgenDataSelfTest {
                     "facing", facing, "powered", bool);
         }
         if (TerraIds.DOUBLE_PLANTS.contains(block)) return Map.of("half", List.of("lower", "upper"));
+        if (TerraIds.CLUSTERS.contains(block)) return Map.of("facing", List.of("down", "east", "north", "south",
+                "up", "west"));
         return Map.of();
     }
 
@@ -267,7 +273,8 @@ public final class WorldgenDataSelfTest {
             expected += wood.blocks().size();
         }
         check(TerraIds.WOOD_BLOCKS.size() == expected && TerraIds.BLOCKS.size() == expected
-                + TerraIds.PLANTS.size() + TerraIds.STONES.size()
+                + TerraIds.PLANTS.size() + TerraIds.STONES.size() + TerraIds.CAVE_PLANTS.size()
+                + TerraIds.CLUSTERS.size()
                 && Set.copyOf(TerraIds.BLOCKS).size() == TerraIds.BLOCKS.size(), "distinct block ids");
         check(TerraIds.MAPLE.blocks().size() == 18, "eighteen maple blocks");
         check(TerraIds.REDWOOD.blocks().size() == 15 && TerraIds.LARCH.blocks().size() == 15
@@ -280,12 +287,15 @@ public final class WorldgenDataSelfTest {
         allBlocks.addAll(TerraIds.SIGN_BLOCKS);
         List<String> allItems = new ArrayList<>(TerraIds.BLOCKS);
         allItems.addAll(TerraIds.SIGN_ITEMS);
+        List<String> itemModels = new ArrayList<>(allItems);
+        itemModels.addAll(TerraIds.ITEMS);
+        check(Set.copyOf(itemModels).size() == allItems.size() + TerraIds.ITEMS.size(), "plain items are no blocks");
         check(Set.copyOf(allBlocks).size() == TerraIds.BLOCKS.size() + 4 * TerraIds.WOODS.size()
                 && Set.copyOf(allItems).size() == TerraIds.BLOCKS.size() + 2 * TerraIds.WOODS.size()
                 && allBlocks.containsAll(allItems), "four sign blocks and two sign items per family");
         check(files(ASSETS + "blockstates/").equals(suffixed(allBlocks, ".json")),
                 "one block state file per block, no stray file");
-        check(files(ASSETS + "models/item/").equals(suffixed(allItems, ".json")),
+        check(files(ASSETS + "models/item/").equals(suffixed(itemModels, ".json")),
                 "one item model per item, no stray file");
 
         Set<String> textures = new TreeSet<>();
@@ -338,6 +348,12 @@ public final class WorldgenDataSelfTest {
             }
         }
         signAssets(textures, usedModels);
+        for (String item : TerraIds.ITEMS) {
+            check(object(load(ASSETS + "models/item/" + item + ".json")).equals(Map.of("parent",
+                    "minecraft:item/generated", "textures", Map.of("layer0", TerraIds.id("item/" + item)))),
+                    "flat item model of " + item);
+            textures.add(texture(TerraIds.id("item/" + item)));
+        }
         for (TerraIds.Wood wood : TerraIds.WOODS) {
             check("minecraft:item/generated".equals(object(load(ASSETS + "models/item/" + wood.door() + ".json"))
                     .get("parent")), "door item is a flat icon: " + wood.door());
@@ -357,8 +373,10 @@ public final class WorldgenDataSelfTest {
         check(textures.equals(textureFiles), "every texture file is used and every reference exists: "
                 + textureFiles + " vs " + textures);
         // One texture per plant and stone, a second one for the upper half of a double plant.
+        // Lichen stone has three textures; cave plants, clusters and plain items one each.
         check(textures.size() == 14 + 11 + 11 + 2 * TerraIds.WOODS.size() + TerraIds.PLANTS.size()
-                + TerraIds.DOUBLE_PLANTS.size() + TerraIds.STONES.size(),
+                + TerraIds.DOUBLE_PLANTS.size() + TerraIds.STONES.size() + TerraIds.LICHEN_STONE_MODELS.size() - 1
+                + TerraIds.CAVE_PLANTS.size() + TerraIds.CLUSTERS.size() + TerraIds.ITEMS.size(),
                 "14 maple, 11 redwood and 11 larch textures, two sign icons per family, plants and stones: "
                         + textures.size());
         for (String texture : textures) png(texture, 16, 16);
@@ -673,6 +691,7 @@ public final class WorldgenDataSelfTest {
                     "dye recipe " + name);
             recipes.add(name + ".json");
         }
+        recipes.addAll(List.of("crystal_block.json", "crystal_lamp.json", "glowcap_stew.json"));
         check(files("data/jonacraft_terra/recipe/").equals(recipes), "no stray recipe file");
         check(files("data/jonacraft_terra/tags/block/").equals(files("data/jonacraft_terra/tags/item/"))
                 && files("data/jonacraft_terra/tags/item/").size() == TerraIds.WOODS.size(), "one log tag per family");
@@ -739,8 +758,10 @@ public final class WorldgenDataSelfTest {
 
     /** Alpine plants and stones: models, loot and the vanilla tags that give them their behaviour. */
     private static void plantAssetsAndData() throws IOException {
-        check(TerraIds.PLANTS.containsAll(TerraIds.FLOWERS) && TerraIds.PLANTS.containsAll(TerraIds.DOUBLE_PLANTS)
-                && TerraIds.FLOWERS.size() >= 3 && TerraIds.PLANTS.containsAll(TerraIds.DYES.keySet()),
+        List<String> allPlants = new ArrayList<>(TerraIds.PLANTS);
+        allPlants.addAll(TerraIds.CAVE_PLANTS);
+        check(TerraIds.PLANTS.containsAll(TerraIds.FLOWERS) && allPlants.containsAll(TerraIds.DOUBLE_PLANTS)
+                && TerraIds.FLOWERS.size() >= 3 && allPlants.containsAll(TerraIds.DYES.keySet()),
                 "plant id lists");
         String loot = "data/jonacraft_terra/loot_table/blocks/";
         Map<String, Object> shears = Map.of("condition", "minecraft:match_tool", "predicate",
@@ -779,19 +800,152 @@ public final class WorldgenDataSelfTest {
             strings(object(load(loot + stone + ".json")).get("pools"), "name", drops);
             check(drops.equals(List.of(TerraIds.id(stone))), "stone drops itself: " + stone);
         }
-        check(object(load(ASSETS + "models/block/lichen_stone.json")).equals(Map.of("parent",
-                "minecraft:block/cube_all", "textures", Map.of("all", TerraIds.id("block/lichen_stone")))),
-                "cube model of lichen stone");
+        List<String> cubes = new ArrayList<>(TerraIds.STONES);
+        cubes.addAll(TerraIds.LICHEN_STONE_MODELS);
+        for (String cube : cubes) {
+            check(object(load(ASSETS + "models/block/" + cube + ".json")).equals(Map.of("parent",
+                    "minecraft:block/cube_all", "textures", Map.of("all", TerraIds.id("block/" + cube)))),
+                    "cube model of " + cube);
+        }
+        // Lichen stone: every model with all four rotations of the top face, chosen by weight.
+        List<Object> lichen = list(object(object(load(ASSETS + "blockstates/lichen_stone.json")).get("variants")).get(""));
+        Set<String> lichenModels = new TreeSet<>();
+        for (Object variant : lichen) {
+            Map<String, Object> entry = object(variant);
+            lichenModels.add((String) entry.get("model"));
+            check(number(entry, "weight") >= 1 && (!entry.containsKey("y") || List.of(90.0, 180.0, 270.0)
+                    .contains(entry.get("y"))), "lichen stone variant");
+        }
+        check(lichen.size() == 4 * TerraIds.LICHEN_STONE_MODELS.size() && lichenModels.equals(Set.copyOf(
+                TerraIds.LICHEN_STONE_MODELS.stream().map(name -> TerraIds.id("block/" + name)).toList())),
+                "lichen stone variants");
         List<String> flowers = TerraIds.FLOWERS.stream().map(TerraIds::id).toList();
         // small_flowers is part of vanilla flowers (bees, enderman_holdable) and of the suspicious stew recipe.
         check(tag("minecraft", "block", "small_flowers").equals(flowers), "block tag small_flowers");
         check(tag("minecraft", "item", "small_flowers").equals(flowers), "item tag small_flowers");
         check(tag("minecraft", "block", "replaceable").equals(List.of(TerraIds.id(TerraIds.ALPINE_GRASS),
                 TerraIds.id(TerraIds.TALL_ALPINE_GRASS))), "replaceable grasses");
-        check(tag("minecraft", "block", "mineable/pickaxe").equals(TerraIds.STONES.stream().map(TerraIds::id)
-                .toList()), "pickaxe tag");
+        List<String> pickaxe = new ArrayList<>(TerraIds.STONES);
+        pickaxe.addAll(TerraIds.CLUSTERS);
+        check(tag("minecraft", "block", "mineable/pickaxe").equals(pickaxe.stream().map(TerraIds::id).toList()),
+                "pickaxe tag");
         check(TerraIds.BLOCKS.containsAll(TerraIds.PLANTS) && TerraIds.BLOCKS.containsAll(TerraIds.STONES),
                 "plants and stones are registered blocks");
+    }
+
+    /** Glowcaps, crystals and the lamp: assets, loot, uses and the bounded underground features of every biome. */
+    private static void caveLife() throws IOException {
+        String loot = "data/jonacraft_terra/loot_table/blocks/";
+        String recipe = "data/jonacraft_terra/recipe/";
+        String glowcap = TerraIds.id(TerraIds.GLOWCAP_MUSHROOM);
+        String shard = TerraIds.id(TerraIds.CRYSTAL_SHARD);
+        check(TerraIds.CAVE_PLANTS.equals(List.of(TerraIds.GLOWCAP_MUSHROOM, TerraIds.TALL_GLOWCAP))
+                && TerraIds.DOUBLE_PLANTS.contains(TerraIds.TALL_GLOWCAP) && TerraIds.CLUSTERS.size() == 2
+                && TerraIds.STONES.containsAll(List.of(TerraIds.CRYSTAL_BLOCK, TerraIds.CRYSTAL_LAMP))
+                && TerraIds.ITEMS.equals(List.of(TerraIds.CRYSTAL_SHARD, TerraIds.GLOWCAP_STEW)), "cave id lists");
+        for (String model : List.of("glowcap_mushroom", "tall_glowcap_bottom", "tall_glowcap_top",
+                "blue_crystal_cluster", "violet_crystal_cluster")) {
+            check(object(load(ASSETS + "models/block/" + model + ".json")).equals(Map.of("parent",
+                    "minecraft:block/cross", "textures", Map.of("cross", TerraIds.id("block/" + model)))),
+                    "cross model " + model);
+        }
+        for (String cluster : TerraIds.CLUSTERS) {
+            // The vanilla amethyst cluster rotations: the model points up.
+            Map<String, Object> variants = object(object(load(ASSETS + "blockstates/" + cluster + ".json")).get("variants"));
+            String model = TerraIds.id("block/" + cluster);
+            check(variants.get("facing=up").equals(Map.of("model", model))
+                    && variants.get("facing=down").equals(Map.of("model", model, "x", 180.0))
+                    && variants.get("facing=north").equals(Map.of("model", model, "x", 90.0))
+                    && variants.get("facing=east").equals(Map.of("model", model, "x", 90.0, "y", 90.0))
+                    && variants.get("facing=south").equals(Map.of("model", model, "x", 90.0, "y", 180.0))
+                    && variants.get("facing=west").equals(Map.of("model", model, "x", 90.0, "y", 270.0)),
+                    "cluster rotations of " + cluster);
+            // Silk touch keeps the cluster, anything else breaks it into two to four shards.
+            Map<String, Object> table = object(load(loot + cluster + ".json"));
+            List<Object> children = list(object(list(object(list(table.get("pools")).get(0)).get("entries")).get(0))
+                    .get("children"));
+            Map<String, Object> whole = object(children.get(0));
+            Map<String, Object> broken = object(children.get(1));
+            List<String> enchantments = new ArrayList<>();
+            strings(whole.get("conditions"), "enchantments", enchantments);
+            check(children.size() == 2 && TerraIds.id(cluster).equals(whole.get("name"))
+                    && enchantments.equals(List.of("minecraft:silk_touch")), "silk touch drop of " + cluster);
+            Map<String, Object> count = object(object(list(broken.get("functions")).get(0)).get("count"));
+            check(shard.equals(broken.get("name")) && !broken.containsKey("conditions")
+                    && number(count, "min") == 2 && number(count, "max") == 4, "shard drop of " + cluster);
+            check(TerraIds.id("blocks/" + cluster).equals(table.get("random_sequence")), "loot sequence " + cluster);
+        }
+        List<String> drops = new ArrayList<>();
+        strings(object(load(loot + "glowcap_mushroom.json")).get("pools"), "name", drops);
+        Map<String, Object> tall = object(load(loot + "tall_glowcap.json"));
+        strings(tall.get("pools"), "name", drops);
+        List<String> halves = new ArrayList<>();
+        strings(tall.get("pools"), "half", halves);
+        check(drops.equals(List.of(glowcap, TerraIds.id(TerraIds.TALL_GLOWCAP))) && halves.equals(List.of("lower")),
+                "glowcaps drop themselves, the tall one once");
+
+        // Uses: shards make the block and, around a glowcap, the lamp; glowcaps make stew and cyan dye.
+        check(object(load(recipe + "crystal_block.json")).equals(Map.of("type", "minecraft:crafting_shaped",
+                "category", "building", "key", Map.of("#", Map.of("item", shard)), "pattern", List.of("##", "##"),
+                "result", Map.of("count", 1.0, "id", TerraIds.id(TerraIds.CRYSTAL_BLOCK)))), "crystal block recipe");
+        check(object(load(recipe + "crystal_lamp.json")).equals(Map.of("type", "minecraft:crafting_shaped",
+                "category", "building", "key", Map.of("#", Map.of("item", shard), "G", Map.of("item", glowcap)),
+                "pattern", List.of(" # ", "#G#", " # "),
+                "result", Map.of("count", 1.0, "id", TerraIds.id(TerraIds.CRYSTAL_LAMP)))), "crystal lamp recipe");
+        check(object(load(recipe + "glowcap_stew.json")).equals(Map.of("type", "minecraft:crafting_shapeless",
+                "category", "misc", "ingredients", List.of(Map.of("item", glowcap), Map.of("item", glowcap),
+                        Map.of("item", "minecraft:bowl")),
+                "result", Map.of("count", 1.0, "id", TerraIds.id(TerraIds.GLOWCAP_STEW)))), "glowcap stew recipe");
+        check("cyan".equals(TerraIds.DYES.get(TerraIds.GLOWCAP_MUSHROOM)), "glowcap dye");
+
+        // Underground decoration: the same three features at the end of step 7 of every biome.
+        check(CAVE.size() == 3, "three cave features");
+        for (String biome : BIOMES) {
+            List<Object> step = list(list(object(load(DATA + "biome/" + biome + ".json")).get("features")).get(7));
+            check(step.size() >= CAVE.size() && step.subList(step.size() - CAVE.size(), step.size()).equals(CAVE),
+                    "cave features close the underground decoration step of " + biome);
+        }
+        Set<String> placedStates = new TreeSet<>();
+        for (String name : TerraIds.CAVE_FEATURES) {
+            Map<String, Object> patch = object(load(DATA + "configured_feature/" + name + ".json"));
+            Map<String, Object> config = object(patch.get("config"));
+            check("minecraft:random_patch".equals(patch.get("type")) && number(config, "tries") <= 24
+                    && number(config, "xz_spread") <= 3 && number(config, "y_spread") <= 1, "small bounded patch " + name);
+            List<String> filters = new ArrayList<>();
+            strings(object(config.get("feature")).get("placement"), "blocks", filters);
+            check(filters.equals(List.of("minecraft:air")), "patch only replaces air: " + name);
+            List<String> states = new ArrayList<>();
+            strings(config, "Name", states);
+            placedStates.addAll(states);
+            List<String> facings = new ArrayList<>();
+            strings(config, "facing", facings);
+            Map<String, Object> placed = placedFeature(TerraIds.id(name));
+            check(placementTypes(placed).equals(List.of("minecraft:count", "minecraft:in_square",
+                    "minecraft:height_range", "minecraft:environment_scan", "minecraft:random_offset",
+                    "minecraft:biome")), "cave placement of " + name);
+            List<Object> placement = list(placed.get("placement"));
+            check(number(object(placement.get(0)), "count") <= 8, "few attempts per chunk: " + name);
+            Map<String, Object> height = object(object(placement.get(1 + 1)).get("height"));
+            double low = number(object(height.get("min_inclusive")), "absolute");
+            double high = number(object(height.get("max_inclusive")), "absolute");
+            Map<String, Object> scan = object(placement.get(3));
+            boolean down = "down".equals(scan.get("direction_of_search"));
+            check(number(scan, "max_steps") <= 12 && (down || "up".equals(scan.get("direction_of_search")))
+                    && number(object(placement.get(4)), "y_spread") == (down ? 1 : -1)
+                    && number(object(placement.get(4)), "xz_spread") == 0, "floor or ceiling scan of " + name);
+            if (name.startsWith("crystal")) {
+                // Deepslate range; a cluster on a floor points up, one under a ceiling points down.
+                check(low >= -64 && high <= 0, "crystals in the deepslate range: " + name);
+                check(states.size() == 2 && facings.equals(List.of(down ? "up" : "down", down ? "up" : "down")),
+                        "cluster facing of " + name);
+            } else {
+                check(low >= -64 && high <= 48 && down, "glowcaps on cave floors below the surface");
+            }
+        }
+        List<String> expected = new ArrayList<>(TerraIds.CAVE_PLANTS);
+        expected.addAll(TerraIds.CLUSTERS);
+        check(placedStates.equals(Set.copyOf(expected.stream().map(TerraIds::id).toList())),
+                "cave features place every cave plant and cluster: " + placedStates);
     }
 
     /** The alpine meadow: vanilla meadow lists with our own vegetation and boulders. */
@@ -850,7 +1004,8 @@ public final class WorldgenDataSelfTest {
         List<Object> vegetation = list(steps.get(9));
         check(vegetation.containsAll(List.of("minecraft:glow_lichen", "jonacraft_terra:patch_tall_alpine_grass",
                 "jonacraft_terra:patch_alpine_grass", "jonacraft_terra:alpine_flowers",
-                "jonacraft_terra:patch_mountain_heather", "jonacraft_terra:patch_edelweiss"))
+                "jonacraft_terra:patch_mountain_heather", "jonacraft_terra:patch_edelweiss",
+                "jonacraft_terra:patch_alpine_aster"))
                 && vegetation.indexOf("minecraft:glow_lichen") == 0,
                 "alpine vegetation");
         // Larches take the slot of the vanilla meadow trees: last in the step, after the flowers.
@@ -866,7 +1021,7 @@ public final class WorldgenDataSelfTest {
         check(Set.copyOf(states).equals(Set.copyOf(TerraIds.PLANTS.stream().map(TerraIds::id).toList())),
                 "flower feature offers every plant: " + states);
         for (String name : List.of("alpine_flowers", "patch_alpine_grass", "patch_tall_alpine_grass",
-                "patch_mountain_heather", "patch_edelweiss")) {
+                "patch_mountain_heather", "patch_edelweiss", "patch_alpine_aster")) {
             Map<String, Object> patch = object(load(DATA + "configured_feature/" + name + ".json"));
             Map<String, Object> config = object(patch.get("config"));
             check(List.of("minecraft:flower", "minecraft:random_patch").contains(patch.get("type"))
@@ -879,6 +1034,10 @@ public final class WorldgenDataSelfTest {
             check(types.contains("minecraft:in_square") && types.contains("minecraft:heightmap")
                     && "minecraft:biome".equals(types.get(types.size() - 1)), "surface placement of " + name);
         }
+        // Flower-rich: several drifts per chunk, each still one bounded patch.
+        Map<String, Object> drifts = object(list(placedFeature("jonacraft_terra:alpine_flowers").get("placement")).get(0));
+        check("minecraft:count".equals(drifts.get("type")) && number(drifts, "count") >= 2
+                && number(drifts, "count") <= 4, "two to four flower drifts per chunk");
         // Double plants are placed by their lower half; simple_block adds the upper one.
         List<String> halves = new ArrayList<>();
         for (String name : List.of("alpine_flowers", "patch_tall_alpine_grass")) {
@@ -1087,6 +1246,7 @@ public final class WorldgenDataSelfTest {
         for (int step = 0; step < steps.size(); step++) {
             for (Object feature : list(steps.get(step))) {
                 if (REDWOOD_TREES.equals(feature)) check(step == 9, "trees in the vegetal decoration step");
+                else if (step == 7 && CAVE.contains(feature)) placedFeature((String) feature);
                 else vanillaId(feature);
                 features++;
             }

@@ -76,7 +76,10 @@
       "minecraft:ore_emerald"
     ],
     [
-      "minecraft:ore_infested"
+      "minecraft:ore_infested",
+      "jonacraft_terra:glowcap_patch",
+      "jonacraft_terra:crystal_patch_floor",
+      "jonacraft_terra:crystal_patch_ceiling"
     ],
     [
       "minecraft:spring_water",
@@ -89,6 +92,7 @@
       "jonacraft_terra:alpine_flowers",
       "jonacraft_terra:patch_mountain_heather",
       "jonacraft_terra:patch_edelweiss",
+      "jonacraft_terra:patch_alpine_aster",
       "jonacraft_terra:trees_alpine_larch"
     ],
     [

@@ -1,6 +1,10 @@
 {
   "replace": false,
   "values": [
-    "jonacraft_terra:lichen_stone"
+    "jonacraft_terra:lichen_stone",
+    "jonacraft_terra:crystal_block",
+    "jonacraft_terra:crystal_lamp",
+    "jonacraft_terra:blue_crystal_cluster",
+    "jonacraft_terra:violet_crystal_cluster"
   ]
 }

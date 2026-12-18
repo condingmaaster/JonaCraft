@@ -1,7 +1,63 @@
 {
   "variants": {
-    "": {
-      "model": "jonacraft_terra:block/lichen_stone"
-    }
+    "": [
+      {
+        "model": "jonacraft_terra:block/lichen_stone",
+        "weight": 2
+      },
+      {
+        "model": "jonacraft_terra:block/lichen_stone",
+        "y": 90,
+        "weight": 2
+      },
+      {
+        "model": "jonacraft_terra:block/lichen_stone",
+        "y": 180,
+        "weight": 2
+      },
+      {
+        "model": "jonacraft_terra:block/lichen_stone",
+        "y": 270,
+        "weight": 2
+      },
+      {
+        "model": "jonacraft_terra:block/lichen_stone_pale",
+        "weight": 3
+      },
+      {
+        "model": "jonacraft_terra:block/lichen_stone_pale",
+        "y": 90,
+        "weight": 3
+      },
+      {
+        "model": "jonacraft_terra:block/lichen_stone_pale",
+        "y": 180,
+        "weight": 3
+      },
+      {
+        "model": "jonacraft_terra:block/lichen_stone_pale",
+        "y": 270,
+        "weight": 3
+      },
+      {
+        "model": "jonacraft_terra:block/lichen_stone_crusted",
+        "weight": 2
+      },
+      {
+        "model": "jonacraft_terra:block/lichen_stone_crusted",
+        "y": 90,
+        "weight": 2
+      },
+      {
+        "model": "jonacraft_terra:block/lichen_stone_crusted",
+        "y": 180,
+        "weight": 2
+      },
+      {
+        "model": "jonacraft_terra:block/lichen_stone_crusted",
+        "y": 270,
+        "weight": 2
+      }
+    ]
   }
 }
