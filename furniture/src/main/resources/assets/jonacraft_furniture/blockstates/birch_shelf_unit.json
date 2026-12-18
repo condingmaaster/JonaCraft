@@ -1,19 +1,281 @@
 {
-  "variants": {
-    "facing=north": {
-      "model": "jonacraft_furniture:block/birch_shelf_unit"
+  "multipart": [
+    {
+      "when": {
+        "facing": "north"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/birch_shelf_unit_core"
+      }
     },
-    "facing=east": {
-      "model": "jonacraft_furniture:block/birch_shelf_unit",
-      "y": 90
+    {
+      "when": {
+        "facing": "north",
+        "right": "false"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/birch_shelf_unit_side"
+      }
     },
-    "facing=south": {
-      "model": "jonacraft_furniture:block/birch_shelf_unit",
-      "y": 180
+    {
+      "when": {
+        "facing": "north",
+        "down": "false"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/birch_shelf_unit_base"
+      }
     },
-    "facing=west": {
-      "model": "jonacraft_furniture:block/birch_shelf_unit",
-      "y": 270
+    {
+      "when": {
+        "facing": "north",
+        "down": "true"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/birch_shelf_unit_base_open"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "right": "true"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/birch_shelf_unit_joint"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "right": "true",
+        "down": "false"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/birch_shelf_unit_joint_base"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "right": "true",
+        "down": "true"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/birch_shelf_unit_joint_base_open"
+      }
+    },
+    {
+      "when": {
+        "facing": "east"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/birch_shelf_unit_core",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "right": "false"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/birch_shelf_unit_side",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "down": "false"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/birch_shelf_unit_base",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "down": "true"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/birch_shelf_unit_base_open",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "right": "true"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/birch_shelf_unit_joint",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "right": "true",
+        "down": "false"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/birch_shelf_unit_joint_base",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "right": "true",
+        "down": "true"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/birch_shelf_unit_joint_base_open",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/birch_shelf_unit_core",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "right": "false"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/birch_shelf_unit_side",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "down": "false"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/birch_shelf_unit_base",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "down": "true"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/birch_shelf_unit_base_open",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "right": "true"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/birch_shelf_unit_joint",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "right": "true",
+        "down": "false"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/birch_shelf_unit_joint_base",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "right": "true",
+        "down": "true"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/birch_shelf_unit_joint_base_open",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/birch_shelf_unit_core",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "right": "false"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/birch_shelf_unit_side",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "down": "false"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/birch_shelf_unit_base",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "down": "true"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/birch_shelf_unit_base_open",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "right": "true"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/birch_shelf_unit_joint",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "right": "true",
+        "down": "false"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/birch_shelf_unit_joint_base",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "right": "true",
+        "down": "true"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/birch_shelf_unit_joint_base_open",
+        "y": 270
+      }
     }
-  }
+  ]
 }

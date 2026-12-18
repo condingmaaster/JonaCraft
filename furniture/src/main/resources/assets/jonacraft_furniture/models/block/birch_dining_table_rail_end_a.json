@@ -1,5 +1,5 @@
 {
-  "parent": "jonacraft_furniture:block/template_dining_table_legs_pos",
+  "parent": "jonacraft_furniture:block/template_dining_table_rail_end_a",
   "textures": {
     "surface": "jonacraft_furniture:block/birch_laminate",
     "edge": "jonacraft_furniture:block/birch_laminate_edge",

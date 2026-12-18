@@ -21,15 +21,33 @@ Also registered: the entity type `jonacraft_furniture:seat` (invisible helper fo
 Behaviour:
 
 - Panel: a 2 pixel thin board lying against the surface it was placed on (six directions). It does not open, needs no support and is not waterloggable.
-- Shelf unit: open shelving with 9 slots (vanilla one-row chest screen). Stored items are not drawn on the shelves.
+- Shelf unit: open shelving with 9 slots. Stored items are drawn in the two compartments (see "Shelf units" below). Shelf units of the same finish and facing that touch side by side or on top of each other connect into one shelf and share one screen.
 - Chest of drawers: 27 slots (vanilla three-row chest screen).
 - Both storage pieces drop their contents when broken. No comparator output, no redstone, no hopper side rules beyond what any vanilla container gives.
 - Side table: single block.
-- Dining table: tables of the same finish join along one horizontal axis; a joined end has no legs. A new table is laid across the player's view, or continues the line of a neighbouring table of the same finish.
+- Dining table: tables of the same finish join with every horizontal neighbour of the same finish, so rows of any length (there is no maximum; each block only looks at its four neighbours) and large surfaces (L shapes, 3x3, ...) form. Legs stand only in corners where both adjacent sides are open; the 2 pixel rail under an open edge continues without gaps across joined blocks.
 - Chair: right-click with an empty main hand (not sneaking) to sit; sneak to stand up. One sitter per chair.
 - Wall shelf: board on two steel brackets against the wall it was placed on. It has collision, so items and players can rest on it. It does not need the wall to stay.
 - All blocks: axe-mineable, wood sound, flammable (burn 5, spread 20), drop themselves. Stairs and slabs are in the vanilla `stairs` and `slabs` tags (not the wooden ones, so they are neither plank substitutes nor fuel).
 - Sawdust burns for 100 ticks in a furnace (half an item per sawdust). This is done through the tag `jonacraft_furniture:sawdust_fuel`, which lists `jonacraft_industry:sawdust` as an optional entry, and `FuelRegistry.INSTANCE.add(tag, 100)`. The brief suggested looking the item up by id at init; the tag was chosen because it does not depend on mod load order and is simply empty without Industry.
+
+## Shelf units
+
+Item display (client, `client/ShelfUnitRenderer`, a block entity renderer registered from the client entrypoint with Fabric's `BlockEntityRendererRegistry`, which is marked deprecated in this Fabric API version but is the available registration path):
+
+- Slots 0-3 stand on the middle shelf, slots 4-8 on the bottom board, each row from left to right as seen from the front (positions in `logic/ShelfLayout`, authored for a north-facing shelf and turned with `facing`). A shelf connected to one below has no base of its own; its lower row stands on the lower shelf's top board.
+- Block items are 3.5 pixel cubes in the middle of the board; flat items stand upright, 5 pixels high, leaning 8 degrees against the back, staggered in depth (neighbouring flat items overlap by about 1.5 pixels). Each slot has a small fixed turn (up to 14 degrees for blocks, 7 for flat items) derived from position and slot, so a shelf always looks the same. Display context `FIXED`; block or flat is the item model's `isGui3d()`.
+- Light is the packed light the dispatcher passes for the shelf's position; default block entity view distance; empty shelves and chests of drawers return at once; the renderer allocates nothing per frame itself (one reused quaternion).
+- Sync: shelf units send a block entity data packet whose tag holds only `Items` (empty slots omitted, an emptied shelf sends `Items: []`). It goes out from `setChanged()` (slot changes, not every tick) through `sendBlockUpdated`; the chunk holder sends at most one per position and tick. Chests of drawers still send nothing.
+- The wall shelf was left as it is: it has no block entity, and giving it an inventory, interaction and drops is not a small change.
+
+Connections: properties `left`, `right`, `up`, `down` (as seen from the front; right = `facing` turned counter-clockwise), true when the neighbour is a shelf unit of the same block (finish) and facing. They are recomputed in `updateShape` on every neighbour change. The model is multipart (7 parts per facing): a shelf connected to the right drops its right wall and extends its boards by one pixel, so the neighbour's left wall is the single divider; a shelf connected below drops its plinth and bottom board, so the lower shelf's top board is the single divider. `left` and `up` do not change the model. Different finishes and different facings never connect. The outline and collision stay the full single-shelf shape.
+
+Shared screen: opening a shelf opens a `ShelfGroupContainer`, a view over the member block entities like vanilla's double chest view: every slot reads and writes its member, each block keeps its own 9 slots as the only copy, and breaking one drops only its own 9 slots. The view is valid only while every member is still the block entity at its position (`isRemoved` and the vanilla distance check), so the screen closes and clicks are refused as soon as a member is removed. Vanilla menu types `generic_9x1` ... `generic_9x6`, one shelf per screen row; a single shelf opens its own one-row screen as before.
+
+Group and window rule (`logic/ShelfGroups`, pure and tested): the group is found breadth first from the clicked shelf, without recursion, only in loaded chunks, and stops at 64 members. Its bounding box (as seen from the front) is cut into tiles aligned to the top-left corner; a tile is `min(height, 6)` shelves high and `max(1, 6 / tileHeight)` wide: a row opens 6 at a time, two rows 3x2, three rows 2x3, four to six rows one column, taller stacks 6 at a time from the top. The clicked shelf opens the members of its tile, top row first, left to right. Every member of a tile opens the same screen; a group of up to six that fits one tile is one screen (2x3, 3x2, 6x1, ...). For groups over 64 members the tiles depend on which 64 were found from the clicked shelf.
+
+Saved worlds: shelves saved before this change load with the four properties false (their default); a one-shot server tick per loaded shelf block entity (an unsaved flag) recomputes the connections, so already placed shelves connect without being touched. Contents are unchanged (same block entity type and `Items` format).
 
 ## Recipes and yields
 
@@ -64,13 +82,15 @@ Not included: recipe-book unlock advancements, stonecutter recipes.
 - Models are templates (`models/block/template_*.json`) with texture variables; each finish only supplies textures. Faces use the automatic UV of their position, so a board's broad faces show the surface and its narrow faces the edge band.
 - Outline and collision come from box lists in `logic/Boxes` that mirror the models (the self-test compares their bounds); the chair is 20 pixels high.
 - Flat-pack box item: **not built**. A box item per piece would have meant 18 more items or a component-carrying item with its own placement code; recipes give the furniture directly.
-- Seat entity: registered with `noSave`, so it is never written to disk. It removes itself when nobody rides it (after its first tick) or when the block at its position is no longer a chair; the chair also removes its seat when it is replaced. The client registers vanilla's `NoopRenderer` for it; that is the module's only client class and it lives in the `client` package behind the client entrypoint.
+- Seat entity: registered with `noSave`, so it is never written to disk. It removes itself when nobody rides it (after its first tick) or when the block at its position is no longer a chair; the chair also removes its seat when it is replaced. The client registers vanilla's `NoopRenderer` for it. Client classes (entrypoint and `ShelfUnitRenderer`) live only in the `client` package behind the client entrypoint.
+- Dining table state: `axis`, `neg`, `pos` are kept from the first version and `left`, `right` were added (default false), all relative to `axis` (axis x: neg west, pos east, left north, right south; axis z: neg north, pos south, left east, right west). A table saved before loads with exactly its old meaning (joined along its axis only); a sideways join to a parallel table appears with the next neighbour change there. Model parts (`_top`, `_rail`, `_rail_end_a`, `_rail_end_b`, `_leg`) are authored for the north side and turned per side in the multipart blockstate (33 entries); the outline uses the same rules (`Boxes.table`). A free-standing table now has four equal rails between its legs instead of long-side aprons and short end rails.
 - Saved data: the storage block entity takes its size from the block (9 or 27), never from the save; stacks saved for slots the block does not have are ignored on load.
 
 ## Limits
 
-- No waterlogging on any piece. No redstone interaction. No item display on shelves.
-- The dining table joins along one axis only; there are no corner or T pieces. `setblock`-placed tables default to the x axis.
+- No waterlogging on any piece. No redstone interaction. The wall shelf holds no items.
+- Shelf screens show at most six connected shelves (see the window rule). Hoppers still see each shelf's own 9 slots only.
+- `setblock`-placed tables default to the x axis (this only changes how the properties are named, not the look).
 - A sitter who leaves the chair is put on top of it (vanilla default dismount position).
 - A mob that a command put on a seat is not saved with the chunk, because its vehicle is not saved (observed: a pig riding a seat was gone after a restart). Normal play cannot put mobs on chairs; players are saved separately and are not affected.
 - Fire can burn the furniture, including stored items' container (contents drop).
@@ -90,8 +110,23 @@ Killed rider: in the first run the count was taken one second after `kill`, whil
 
 Not shown by these runs: the saw bench recipes were verified as loaded (recipe count), not by actually sawing a board in a powered bench. Sitting as a player, the storage screens and placement by hand need a client.
 
+### Shelves and tables update (branch `agent/furniture-shelves`)
+
+`./gradlew --no-daemon :furniture:check :furniture:build`: build successful, `FurnitureSelfTest passed: 11750 checks` (new: shelf layout inside the compartments, group discovery bounded, window rule for 2x3, a row of 10 and a 4x4 block partitioned into tiles, slot mapping bijective, item conservation over 20000 random moves through the compound slot mapping on integer counts (not on real `ItemStack`s, which need a bootstrapped game), free-standing shelf parts equal the old single model, table legs and rails for a row of 12 and a 3x3 surface, all new models and blockstates).
+
+Headless dedicated server (`:candidate:runServer`, flat world, forceloaded, no player), two runs on one world:
+
+1. Old code (commit `0f60e84`): a 2 wide x 3 high wall of white shelf units at x 0..1, y -60..-58 facing north, a birch shelf unit at x 5, items put in with `item replace`, two parallel rows of three white dining tables (z 5 and z 6). The middle old table reported `axis=x,neg=true,pos=true` (`Test passed`).
+2. New code on the same world: the old shelves had connected on their own (`execute if block` with `[left=true,right=false,up=true,down=false]` for (0,-60,0), `[left=false,right=true,up=true,down=true]` for (1,-59,0), `[left=true,right=false,up=false,down=true]` for (0,-58,0): all `Test passed`); the lone birch shelf all false. Contents unchanged per member, e.g. `0, -60, 0 has the following block data: [{count: 5, Slot: 0b, id: "minecraft:diamond"}]`, `0, -59, 0 ... [{count: 3, Slot: 0b, id: "minecraft:stick"}, {count: 9, Slot: 8b, id: "minecraft:oak_planks"}]`, `5, -60, 0 ... [{count: 1, Slot: 0b, id: "minecraft:stone"}, {count: 16, Slot: 5b, id: "minecraft:paper"}]`. Old tables loaded as `[axis=x,neg=true,pos=true,left=false,right=false]`; placing a table at (3,-60,6) gave its neighbour (2,-60,6) `left=true` (joined sideways to the row in front). A 12-long charcoal row (`fill`) reported `neg=false,pos=true` at x 0, `neg=true,pos=false` at x 11 and `neg=true,pos=true` at x 1, 5, 10, all with `left=false,right=false`, i.e. legs only at the two ends. A white shelf next to the birch one, and a south-facing one next to that, stayed unconnected. Breaking the shelf at (0,-59,0) with `setblock ... destroy` produced exactly three item entities: the shelf, `{count: 3, id: "minecraft:stick"}` and `{count: 9, id: "minecraft:oak_planks"}`; afterwards (0,-60,0) reported `up=false`, (0,-58,0) `down=false`, (1,-59,0) `right=false` and still held its apple. 18 tests, none failed.
+
+Not shown by the server: the update tag going to a client (no client; the code sends only `Items`) and the shared screen, which needs a player to open a menu.
+
 ## To check in a client
+
+Shelf and table update: item positions and sizes in the compartments (blocks as small cubes, flat items upright, the lower row in a stacked shelf), that items appear and disappear right after adding or taking them, the connected look of side-by-side and stacked shelves (one divider, no doubled boards), the shared screen of 2 to 6 connected shelves and its row order (top row first, left to right), the screen closing when a member is broken, long and large tables (legs only at outer corners, rails without gaps), and the already placed shelves and tables in the existing world.
+
+
 
 No client was started. Everything visual is unverified in game: models, textures, the automatic UVs on thin faces, item icons (the chair has its own GUI transform), the stairs blockstate rotations (taken from the Terra wood family), and how the laminate reads next to vanilla blocks. Gameplay points to try: sitting height and camera on the chair, dismounting, sitting while another player sits, the two chest screens and their titles, table joining when placed by hand in both orientations, wall shelf placement on all four walls, panel placement on floors, ceilings and walls.
 
-An offline preview (not in the repository) was rendered from the JSON models with a small software rasteriser: all textures at 10x and every furniture model in each finish, three joined tables, and the building set.
+An offline preview (not in the repository; updated for the shelf and table changes with connected shelf groups, a 2x2 group filled with mock-up item boxes, an 8-long table, a 3x3 table and an L-shaped table) was rendered from the JSON models with a small software rasteriser: all textures at 10x and every furniture model in each finish, three joined tables, and the building set.

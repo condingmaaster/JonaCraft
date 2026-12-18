@@ -60,7 +60,7 @@ public final class JonaCraftFurniture implements ModInitializer {
         List<Block> storage = new ArrayList<>();
         for (String finish : FurnitureIds.FINISHES) {
             MapColor color = color(finish);
-            storage.add(block(finish + "_shelf_unit", new StorageBlock(piece(color), Boxes.SHELF_UNIT, 1)));
+            storage.add(block(finish + "_shelf_unit", new ShelfUnitBlock(piece(color), Boxes.SHELF_UNIT)));
             block(finish + "_side_table", new FurnitureBlock(piece(color), Boxes.SIDE_TABLE, false));
             block(finish + "_dining_table", new TableBlock(piece(color)));
             block(finish + "_chair", new ChairBlock(piece(color)));

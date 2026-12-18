@@ -7,8 +7,8 @@ import net.minecraft.core.Direction;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.LevelAccessor;
-import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
@@ -20,31 +20,37 @@ import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 /**
- * Dining table. Tables of the same finish join along one horizontal axis: a joined end has no legs.
- * {@code neg} and {@code pos} say whether the end towards the negative or positive direction of the axis is joined.
+ * Dining table. Tables of the same finish join with every horizontal neighbour of the same finish, so rows of any
+ * length and large surfaces form; legs stand only in corners where both sides are open. There is no length limit:
+ * each block only looks at its four direct neighbours.
+ *
+ * <p>The properties are relative to {@code axis} (kept from the first version, so tables saved before keep their
+ * meaning): {@code neg}/{@code pos} are the joined ends towards the negative/positive direction of the axis,
+ * {@code left}/{@code right} the joined sides as seen looking along the axis towards positive (axis x: north/south,
+ * axis z: east/west). {@code left} and {@code right} were added later and default to false.
  */
 public class TableBlock extends Block {
     public static final MapCodec<TableBlock> CODEC = simpleCodec(TableBlock::new);
     public static final EnumProperty<Direction.Axis> AXIS = BlockStateProperties.HORIZONTAL_AXIS;
     public static final BooleanProperty NEG = BooleanProperty.create("neg");
     public static final BooleanProperty POS = BooleanProperty.create("pos");
-    private final VoxelShape[] shapes = new VoxelShape[8];
+    public static final BooleanProperty LEFT = BooleanProperty.create("left");
+    public static final BooleanProperty RIGHT = BooleanProperty.create("right");
+    /** North, east, south, west: the order of quarter turns from north. */
+    private static final Direction[] SIDES = {Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST};
+    private final VoxelShape[] shapes = new VoxelShape[16];
 
     public TableBlock(Properties properties) {
         super(properties);
-        for (int i = 0; i < 8; i++) {
-            boolean z = (i & 1) != 0;
-            boolean neg = (i & 2) != 0;
-            boolean pos = (i & 4) != 0;
-            double[][] boxes = Boxes.concat(
-                    Boxes.TABLE_TOP,
-                    neg ? new double[0][] : Boxes.TABLE_LEGS_NEG,
-                    pos ? new double[0][] : Boxes.TABLE_LEGS_POS);
-            // A quarter turn maps the low-x end to the low-z end, so "neg" keeps its meaning on both axes.
-            shapes[i] = FurnitureBlock.shapeOf(Boxes.rotate(boxes, z ? 1 : 0));
+        for (int mask = 0; mask < 16; mask++) {
+            boolean[] joined = new boolean[4];
+            for (int side = 0; side < 4; side++) {
+                joined[side] = (mask & (1 << side)) != 0;
+            }
+            shapes[mask] = FurnitureBlock.shapeOf(Boxes.table(joined));
         }
-        registerDefaultState(stateDefinition.any()
-                .setValue(AXIS, Direction.Axis.X).setValue(NEG, false).setValue(POS, false));
+        registerDefaultState(stateDefinition.any().setValue(AXIS, Direction.Axis.X)
+                .setValue(NEG, false).setValue(POS, false).setValue(LEFT, false).setValue(RIGHT, false));
     }
 
     @Override
@@ -54,12 +60,49 @@ public class TableBlock extends Block {
 
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
-        builder.add(AXIS, NEG, POS);
+        builder.add(AXIS, NEG, POS, LEFT, RIGHT);
+    }
+
+    /** The property that says whether the neighbour in world direction {@code side} is joined. */
+    static BooleanProperty property(Direction.Axis axis, Direction side) {
+        if (axis == Direction.Axis.X) {
+            return switch (side) {
+                case WEST -> NEG;
+                case EAST -> POS;
+                case NORTH -> LEFT;
+                default -> RIGHT;
+            };
+        }
+        return switch (side) {
+            case NORTH -> NEG;
+            case SOUTH -> POS;
+            case EAST -> LEFT;
+            default -> RIGHT;
+        };
+    }
+
+    private static int mask(BlockState state) {
+        Direction.Axis axis = state.getValue(AXIS);
+        int mask = 0;
+        for (int side = 0; side < 4; side++) {
+            if (state.getValue(property(axis, SIDES[side]))) {
+                mask |= 1 << side;
+            }
+        }
+        return mask;
+    }
+
+    private static BlockState withMask(BlockState state, Direction.Axis axis, int mask) {
+        BlockState out = state.setValue(AXIS, axis);
+        for (int side = 0; side < 4; side++) {
+            out = out.setValue(property(axis, SIDES[side]), (mask & (1 << side)) != 0);
+        }
+        return out;
     }
 
     @Override
     public BlockState getStateForPlacement(BlockPlaceContext context) {
-        LevelReader level = context.getLevel();
+        BlockGetter level = context.getLevel();
         BlockPos pos = context.getClickedPos();
         // Across the player's view by default; next to an existing table of this kind, continue its line.
         Direction.Axis axis = context.getHorizontalDirection().getClockWise().getAxis();
@@ -73,41 +116,60 @@ public class TableBlock extends Block {
         return connect(defaultBlockState().setValue(AXIS, axis), level, pos);
     }
 
-    private BlockState connect(BlockState state, LevelReader level, BlockPos pos) {
-        Direction.Axis axis = state.getValue(AXIS);
-        Direction negative = Direction.fromAxisAndDirection(axis, Direction.AxisDirection.NEGATIVE);
-        return state
-                .setValue(NEG, joins(level.getBlockState(pos.relative(negative)), axis))
-                .setValue(POS, joins(level.getBlockState(pos.relative(negative.getOpposite())), axis));
-    }
-
-    private boolean joins(BlockState neighbour, Direction.Axis axis) {
-        return neighbour.is(this) && neighbour.getValue(AXIS) == axis;
+    private BlockState connect(BlockState state, BlockGetter level, BlockPos pos) {
+        int mask = 0;
+        for (int side = 0; side < 4; side++) {
+            if (level.getBlockState(pos.relative(SIDES[side])).is(this)) {
+                mask |= 1 << side;
+            }
+        }
+        return withMask(state, state.getValue(AXIS), mask);
     }
 
     @Override
     protected BlockState updateShape(BlockState state, Direction direction, BlockState neighbour, LevelAccessor level,
             BlockPos pos, BlockPos neighbourPos) {
-        return direction.getAxis() == state.getValue(AXIS) ? connect(state, level, pos) : state;
+        return direction.getAxis().isHorizontal() ? connect(state, level, pos) : state;
     }
 
     @Override
     protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
-        return shapes[(state.getValue(AXIS) == Direction.Axis.Z ? 1 : 0)
-                | (state.getValue(NEG) ? 2 : 0) | (state.getValue(POS) ? 4 : 0)];
+        return shapes[mask(state)];
     }
 
     @Override
     protected BlockState rotate(BlockState state, Rotation rotation) {
-        if (rotation == Rotation.NONE) {
-            return state;
+        int mask = mask(state);
+        int turned = 0;
+        for (int side = 0; side < 4; side++) {
+            if ((mask & (1 << side)) != 0) {
+                turned |= 1 << indexOf(rotation.rotate(SIDES[side]));
+            }
         }
-        Direction.Axis axis = state.getValue(AXIS);
-        boolean neg = state.getValue(NEG);
-        boolean pos = state.getValue(POS);
-        Direction negative = rotation.rotate(Direction.fromAxisAndDirection(axis, Direction.AxisDirection.NEGATIVE));
-        boolean swap = negative.getAxisDirection() == Direction.AxisDirection.POSITIVE;
-        return state.setValue(AXIS, negative.getAxis()).setValue(NEG, swap ? pos : neg).setValue(POS, swap ? neg : pos);
+        Direction.Axis axis = rotation.rotate(Direction.fromAxisAndDirection(state.getValue(AXIS),
+                Direction.AxisDirection.POSITIVE)).getAxis();
+        return withMask(state, axis, turned);
+    }
+
+    @Override
+    protected BlockState mirror(BlockState state, Mirror mirror) {
+        int mask = mask(state);
+        int mirrored = 0;
+        for (int side = 0; side < 4; side++) {
+            if ((mask & (1 << side)) != 0) {
+                mirrored |= 1 << indexOf(mirror.mirror(SIDES[side]));
+            }
+        }
+        return withMask(state, state.getValue(AXIS), mirrored);
+    }
+
+    private static int indexOf(Direction side) {
+        for (int i = 0; i < 4; i++) {
+            if (SIDES[i] == side) {
+                return i;
+            }
+        }
+        throw new IllegalArgumentException(side.toString());
     }
 
     @Override

@@ -6,78 +6,78 @@
   "elements": [
     {
       "from": [
-        1,
         0,
-        1
+        15,
+        2
       ],
       "to": [
-        3,
-        14,
-        3
+        1,
+        16,
+        16
       ],
       "faces": {
         "down": {
-          "texture": "#leg"
+          "texture": "#surface"
         },
         "up": {
-          "texture": "#leg"
+          "texture": "#surface"
         },
         "north": {
-          "texture": "#leg"
+          "texture": "#edge"
         },
         "south": {
-          "texture": "#leg"
+          "texture": "#edge"
         },
         "west": {
-          "texture": "#leg"
+          "texture": "#edge"
         },
         "east": {
-          "texture": "#leg"
+          "texture": "#edge"
         }
       }
     },
     {
       "from": [
-        1,
         0,
-        13
+        8,
+        3
       ],
       "to": [
-        3,
-        14,
+        1,
+        9,
         15
       ],
       "faces": {
         "down": {
-          "texture": "#leg"
+          "texture": "#surface"
         },
         "up": {
-          "texture": "#leg"
+          "texture": "#surface"
         },
         "north": {
-          "texture": "#leg"
+          "texture": "#edge"
         },
         "south": {
-          "texture": "#leg"
+          "texture": "#edge"
         },
         "west": {
-          "texture": "#leg"
+          "texture": "#edge"
         },
         "east": {
-          "texture": "#leg"
+          "texture": "#edge"
         }
       }
     },
     {
       "from": [
-        1,
-        12,
-        3
+        0,
+        2,
+        15
       ],
       "to": [
-        2,
-        14,
-        13
+        1,
+        15,
+        16
       ],
       "faces": {
         "down": {
@@ -87,16 +87,16 @@
           "texture": "#edge"
         },
         "north": {
-          "texture": "#edge"
+          "texture": "#surface"
         },
         "south": {
-          "texture": "#edge"
+          "texture": "#surface"
         },
         "west": {
-          "texture": "#surface"
+          "texture": "#edge"
         },
         "east": {
-          "texture": "#surface"
+          "texture": "#edge"
         }
       }
     }

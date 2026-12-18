@@ -2,6 +2,8 @@ package io.github.codingjona.jonacraft.furniture;
 
 import io.github.codingjona.jonacraft.furniture.logic.Boxes;
 import io.github.codingjona.jonacraft.furniture.logic.FurnitureIds;
+import io.github.codingjona.jonacraft.furniture.logic.ShelfGroups;
+import io.github.codingjona.jonacraft.furniture.logic.ShelfLayout;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -14,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Random;
 import java.util.Set;
 import java.util.stream.Stream;
 
@@ -31,7 +34,9 @@ public final class FurnitureSelfTest {
 
     public static void main(String[] args) throws IOException {
         boxes();
+        shelfLogic();
         resources();
+        shelfModels();
         System.out.println("FurnitureSelfTest passed: " + checks + " checks");
     }
 
@@ -45,7 +50,8 @@ public final class FurnitureSelfTest {
     // ------------------------------------------------------------------ logic
     private static void boxes() {
         double[][] all = Boxes.concat(Boxes.SHELF_UNIT, Boxes.DRAWER_CHEST, Boxes.SIDE_TABLE, Boxes.CHAIR,
-                Boxes.WALL_SHELF, Boxes.TABLE_TOP, Boxes.TABLE_LEGS_NEG, Boxes.TABLE_LEGS_POS);
+                Boxes.WALL_SHELF, Boxes.TABLE_TOP, Boxes.TABLE_RAIL, Boxes.TABLE_RAIL_END_A, Boxes.TABLE_RAIL_END_B,
+                Boxes.TABLE_LEG);
         for (double[] b : all) {
             check(b.length == 6 && b[0] < b[3] && b[1] < b[4] && b[2] < b[5], "box is empty: " + Arrays.toString(b));
             check(b[0] >= 0 && b[3] <= 16 && b[2] >= 0 && b[5] <= 16 && b[1] >= 0 && b[4] <= 24,
@@ -67,14 +73,193 @@ public final class FurnitureSelfTest {
         check(south[2] == 0 && south[5] == 7, "south-facing wall shelf must sit at the north side");
         double[] west = bounds(Boxes.rotate(Boxes.WALL_SHELF, Boxes.turns("west")));
         check(west[0] == 9 && west[3] == 16, "west-facing wall shelf must sit at the east side");
-        // Table ends: the low-x legs become the low-z legs after the quarter turn the z axis uses.
-        check(bounds(Boxes.TABLE_LEGS_NEG)[3] <= 3 && bounds(Boxes.TABLE_LEGS_POS)[0] >= 13, "table leg ends");
-        check(bounds(Boxes.rotate(Boxes.TABLE_LEGS_NEG, 1))[5] <= 3, "negative end must map to low z");
-        check(bounds(Boxes.rotate(Boxes.TABLE_LEGS_POS, 1))[2] >= 13, "positive end must map to high z");
+        // Tables: legs only in corners where both sides are open; any length and any 2D surface.
+        check(Boxes.table(new boolean[4]).length == 1 + 4 + 4, "free-standing table: top, 4 rails, 4 legs");
+        boolean[] middle = {false, true, false, true};
+        check(count(Boxes.table(middle), Boxes.TABLE_LEG) == 0, "the middle of a row has no legs");
+        check(count(Boxes.table(new boolean[] {false, true, false, false}), Boxes.TABLE_LEG) == 2, "end of a row");
+        check(count(Boxes.table(new boolean[] {true, true, true, true}), Boxes.TABLE_LEG) == 0
+                && Boxes.table(new boolean[] {true, true, true, true}).length == 1, "inside of a surface");
+        check(count(Boxes.table(new boolean[] {false, true, true, false}), Boxes.TABLE_LEG) == 1, "outer corner");
+        // A 12-long row along x: legs only at the two ends, and rails without gaps along both sides.
+        int legs = 0;
+        for (int i = 0; i < 12; i++) {
+            boolean[] joined = {false, i < 11, false, i > 0};
+            double[][] t = Boxes.table(joined);
+            legs += count(t, Boxes.TABLE_LEG);
+            double northRail = 0;
+            for (double[] b : t) {
+                if (b[1] == 12 && b[2] == 2 && b[5] == 3) {
+                    northRail += b[3] - b[0];
+                }
+            }
+            check(northRail == 16 - (i == 0 ? 3 : 0) - (i == 11 ? 3 : 0), "rail along a long table, block " + i);
+        }
+        check(legs == 4, "12-long table has exactly 4 legs");
+        // 3 x 3 surface: four legs, all at outer corners.
+        legs = 0;
+        for (int x = 0; x < 3; x++) {
+            for (int z = 0; z < 3; z++) {
+                legs += count(Boxes.table(new boolean[] {z > 0, x < 2, z < 2, x > 0}), Boxes.TABLE_LEG);
+            }
+        }
+        check(legs == 4, "3x3 table has 4 legs");
         check(Arrays.deepEquals(Boxes.mirrorX(Boxes.mirrorX(all)), all), "mirror twice");
         check(Boxes.CHAIR_SEAT_HEIGHT == bounds(new double[][] {Boxes.CHAIR[0]})[4], "seat height is the seat top");
         check(FurnitureIds.allBlocks().size() == 1 + 3 * 4 + 3 * 6, "block count");
         check(new HashSet<>(FurnitureIds.allBlocks()).size() == FurnitureIds.allBlocks().size(), "duplicate ids");
+    }
+
+    // ------------------------------------------------------------------ shelf groups
+    private static void shelfLogic() {
+        // Layout: every slot stands inside its compartment, clear of walls and boards.
+        for (int slot = 0; slot < ShelfLayout.SLOTS; slot++) {
+            for (boolean block : new boolean[] {true, false}) {
+                float half = (block ? ShelfLayout.BLOCK_SIZE : 3f) / 2f;
+                check(ShelfLayout.x(slot) - half >= 1f && ShelfLayout.x(slot) + half <= 15f, "slot x " + slot);
+                check(ShelfLayout.z(slot, block) - half >= 0f && ShelfLayout.z(slot, block) + (block ? half : 0f) <= 15f,
+                        "slot z " + slot);
+                float yaw = ShelfLayout.yawDegrees(12345L, slot, block);
+                check(Math.abs(yaw) <= 15f && yaw == ShelfLayout.yawDegrees(12345L, slot, block), "slot yaw " + slot);
+            }
+            float top = slot < 4 ? 15f : 8f;
+            check(ShelfLayout.y(slot, false) + ShelfLayout.FLAT_SIZE * Math.cos(Math.toRadians(ShelfLayout.LEAN_DEGREES))
+                    <= top + 0.01f, "flat item fits under the board above, slot " + slot);
+            check(ShelfLayout.y(slot, true) <= ShelfLayout.y(slot, false), "connected below lowers the bottom row");
+        }
+        // Discovery: a 2 x 3 wall, a gap, a stray far shelf; bounded; no recursion needed for a long line.
+        Set<String> wall = new HashSet<>();
+        for (int c = 0; c < 2; c++) {
+            for (int r = 0; r < 3; r++) {
+                wall.add(c + "," + r);
+            }
+        }
+        wall.add("5,0");
+        List<int[]> group = ShelfGroups.discover((c, r) -> wall.contains(c + "," + r), ShelfGroups.MAX_GROUP);
+        check(group.size() == 6 && group.get(0)[0] == 0 && group.get(0)[1] == 0, "2x3 group");
+        List<int[]> line = ShelfGroups.discover((c, r) -> r == 0 && c >= 0, ShelfGroups.MAX_GROUP);
+        check(line.size() == ShelfGroups.MAX_GROUP, "discovery is bounded");
+        List<int[]> lone = ShelfGroups.discover((c, r) -> false, ShelfGroups.MAX_GROUP);
+        check(lone.size() == 1, "lone shelf");
+        // Window: the 2 x 3 wall (2 wide, 3 high) fits one screen, top row first, left to right.
+        for (int[] clicked : group) {
+            List<int[]> w = ShelfGroups.window(group, clicked[0], clicked[1]);
+            check(w.size() == 6, "2x3 opens as one screen");
+            check(w.get(0)[0] == 0 && w.get(0)[1] == 2 && w.get(1)[0] == 1 && w.get(5)[0] == 1 && w.get(5)[1] == 0,
+                    "screen order");
+        }
+        // Window: a row of 10 opens as 6 + 4, the same tile for every member of it.
+        List<int[]> row10 = new ArrayList<>();
+        for (int c = 0; c < 10; c++) {
+            row10.add(new int[] {c, 0});
+        }
+        for (int[] clicked : row10) {
+            List<int[]> w = ShelfGroups.window(row10, clicked[0], clicked[1]);
+            check(w.size() == (clicked[0] < 6 ? 6 : 4) && w.get(0)[0] == (clicked[0] < 6 ? 0 : 6), "row window");
+            check(w.stream().anyMatch(cell -> cell[0] == clicked[0]), "window holds the clicked shelf");
+        }
+        // Window: every member of a 4 x 4 block lands in exactly one tile of at most six, tiles never overlap.
+        List<int[]> square = new ArrayList<>();
+        for (int c = -2; c < 2; c++) {
+            for (int r = -1; r < 3; r++) {
+                square.add(new int[] {c, r});
+            }
+        }
+        int covered = 0;
+        Set<String> seenTiles = new HashSet<>();
+        for (int[] clicked : square) {
+            List<int[]> w = ShelfGroups.window(square, clicked[0], clicked[1]);
+            check(w.size() <= ShelfGroups.MAX_WINDOW && !w.isEmpty(), "window size");
+            StringBuilder key = new StringBuilder();
+            for (int[] cell : w) {
+                key.append(cell[0]).append(',').append(cell[1]).append(';');
+            }
+            if (seenTiles.add(key.toString())) {
+                covered += w.size();
+            }
+        }
+        check(covered == square.size(), "tiles partition the group");
+        // Slot mapping is a bijection onto (member, local).
+        Set<Integer> pairs = new HashSet<>();
+        for (int slot = 0; slot < ShelfGroups.MAX_WINDOW * 9; slot++) {
+            check(ShelfGroups.local(slot) >= 0 && ShelfGroups.local(slot) < 9, "local slot");
+            check(pairs.add(ShelfGroups.member(slot) * 100 + ShelfGroups.local(slot)), "slot mapping collides");
+        }
+        // Conservation: random moves through the compound slot mapping never create or lose items, and removing a
+        // member takes away exactly its own nine slots.
+        Random random = new Random(42);
+        int[][] members = new int[6][9];
+        int total = 0;
+        for (int[] m : members) {
+            for (int i = 0; i < 9; i++) {
+                m[i] = random.nextInt(65);
+                total += m[i];
+            }
+        }
+        for (int step = 0; step < 20000; step++) {
+            int from = random.nextInt(54);
+            int to = random.nextInt(54);
+            int[] a = members[ShelfGroups.member(from)];
+            int[] b = members[ShelfGroups.member(to)];
+            int move = Math.min(a[ShelfGroups.local(from)], Math.min(random.nextInt(65), 64 - b[ShelfGroups.local(to)]));
+            if (from != to && move > 0) {
+                a[ShelfGroups.local(from)] -= move;
+                b[ShelfGroups.local(to)] += move;
+            }
+        }
+        int after = 0;
+        for (int[] m : members) {
+            for (int v : m) {
+                check(v >= 0 && v <= 64, "stack size");
+                after += v;
+            }
+        }
+        check(after == total, "compound view conserves items");
+        int own = Arrays.stream(members[2]).sum();
+        int rest = 0;
+        for (int slot = 0; slot < 54; slot++) {
+            if (ShelfGroups.member(slot) != 2) {
+                rest += members[ShelfGroups.member(slot)][ShelfGroups.local(slot)];
+            }
+        }
+        check(own + rest == total, "removing a member drops exactly its own slots");
+    }
+
+    /** A free-standing shelf (no connection) is made of exactly the elements of the old single model. */
+    private static void shelfModels() {
+        List<String> parts = List.of("core", "side", "base", "base_open", "joint", "joint_base", "joint_base_open");
+        Set<String> standalone = new HashSet<>();
+        for (String part : List.of("core", "side", "base")) {
+            standalone.addAll(elementBoxes("template_shelf_unit_" + part));
+        }
+        check(standalone.equals(new HashSet<>(elementBoxes("template_shelf_unit"))), "standalone shelf parts");
+        for (String finish : FurnitureIds.FINISHES) {
+            for (String part : parts) {
+                check(MODELS.containsKey(NS + ":block/" + finish + "_shelf_unit_" + part), "shelf part " + part);
+            }
+        }
+    }
+
+    private static List<String> elementBoxes(String model) {
+        List<String> out = new ArrayList<>();
+        for (Object element : (List<?>) MODELS.get(NS + ":block/" + model).get("elements")) {
+            out.add(Arrays.toString(vector(object(element).get("from"))) + Arrays.toString(vector(object(element).get("to"))));
+        }
+        return out;
+    }
+
+    /** How many boxes of {@code boxes} are some quarter turn of the single box in {@code part}. */
+    private static int count(double[][] boxes, double[][] part) {
+        int n = 0;
+        for (double[] b : boxes) {
+            for (int turns = 0; turns < 4; turns++) {
+                if (Arrays.equals(b, Boxes.rotate(part, turns)[0])) {
+                    n++;
+                    break;
+                }
+            }
+        }
+        return n;
     }
 
     private static double[] bounds(double[][] boxes) {
@@ -227,8 +412,11 @@ public final class FurnitureSelfTest {
                 } else if (id.endsWith("_stairs")) {
                     check(variants.size() == 40, "stairs variants");
                 }
+            } else if (id.endsWith("_shelf_unit")) {
+                check(((List<?>) state.get("multipart")).size() == 4 * 7, "multipart " + id);
             } else {
-                check(id.endsWith("_dining_table") && ((List<?>) state.get("multipart")).size() == 6, "multipart " + id);
+                check(id.endsWith("_dining_table") && ((List<?>) state.get("multipart")).size() == 1 + 2 * 4 * 4,
+                        "multipart " + id);
             }
         }
         try (Stream<Path> files = Files.list(ASSETS.resolve("blockstates"))) {
@@ -248,11 +436,12 @@ public final class FurnitureSelfTest {
             modelBounds(finish + "_side_table", Boxes.SIDE_TABLE);
             modelBounds(finish + "_chair", Boxes.CHAIR);
             modelBounds(finish + "_wall_shelf", Boxes.WALL_SHELF);
-            modelBounds(finish + "_dining_table",
-                    Boxes.concat(Boxes.TABLE_TOP, Boxes.TABLE_LEGS_NEG, Boxes.TABLE_LEGS_POS));
+            modelBounds(finish + "_dining_table", Boxes.table(new boolean[4]));
             modelBounds(finish + "_dining_table_top", Boxes.TABLE_TOP);
-            modelBounds(finish + "_dining_table_legs_neg", Boxes.TABLE_LEGS_NEG);
-            modelBounds(finish + "_dining_table_legs_pos", Boxes.TABLE_LEGS_POS);
+            modelBounds(finish + "_dining_table_rail", Boxes.TABLE_RAIL);
+            modelBounds(finish + "_dining_table_rail_end_a", Boxes.TABLE_RAIL_END_A);
+            modelBounds(finish + "_dining_table_rail_end_b", Boxes.TABLE_RAIL_END_B);
+            modelBounds(finish + "_dining_table_leg", Boxes.TABLE_LEG);
         }
 
         // Textures: 16x16 RGBA PNGs, each one used.
