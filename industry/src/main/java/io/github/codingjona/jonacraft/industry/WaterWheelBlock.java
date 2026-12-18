@@ -41,7 +41,8 @@ import java.util.List;
  * invisible {@link WaterWheelPartBlock}s that give the wheel its outline and collision there. A wheel can
  * only be placed where all eight are free, and it forms and dissolves its body itself. A hub without a
  * body (from a world saved before the body existed, or set by a command into a blocked place) keeps
- * working by the old rule and forms its body as soon as the eight positions are free.
+ * working by the old rule and forms its body as soon as the eight positions are free and dry; it never
+ * displaces the water that drives it.
  */
 public final class WaterWheelBlock extends Block implements EntityBlock, RotationPart {
     public static final MapCodec<WaterWheelBlock> CODEC = simpleCodec(WaterWheelBlock::new);
@@ -97,11 +98,12 @@ public final class WaterWheelBlock extends Block implements EntityBlock, Rotatio
 
     /**
      * Whether the body could be formed around {@code hub}: all eight positions loaded, inside the world and
-     * holding nothing but air, replaceable plants and the like, water, or parts of this very hub. Still
-     * water (source blocks) only counts as free when {@code sources} is set: a player placing a wheel may
-     * displace it, a hub forming its body by itself never does. Never loads a chunk.
+     * holding nothing but air, replaceable plants and the like, water, or parts of this very hub. Water
+     * only counts as free when {@code water} is set: someone placing a wheel may displace it, but a hub
+     * forming its body by itself never does, because the water in those positions is what drives a hub
+     * without a body. Never loads a chunk.
      */
-    static boolean bodyFree(Level level, BlockPos hub, Direction.Axis axis, boolean sources) {
+    static boolean bodyFree(Level level, BlockPos hub, Direction.Axis axis, boolean water) {
         BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
         for (int[] at : WheelGeometry.spots()) {
             spot(cursor, hub, axis, at[0], at[1]);
@@ -109,7 +111,7 @@ public final class WaterWheelBlock extends Block implements EntityBlock, Rotatio
             BlockState state = level.getBlockState(cursor);
             if (isPart(state, axis, at[0], at[1])) continue;
             FluidState fluid = state.getFluidState();
-            if (!fluid.isEmpty() && (!fluid.is(FluidTags.WATER) || (fluid.isSource() && !sources))) return false;
+            if (!fluid.isEmpty() && (!water || !fluid.is(FluidTags.WATER))) return false;
             if (!state.isAir() && !state.canBeReplaced()) return false;
         }
         return true;
@@ -126,8 +128,8 @@ public final class WaterWheelBlock extends Block implements EntityBlock, Rotatio
     }
 
     /** Puts the eight parts in place if {@link #bodyFree} allows; returns whether the body now exists. */
-    static boolean formBody(Level level, BlockPos hub, Direction.Axis axis, boolean sources) {
-        if (!bodyFree(level, hub, axis, sources)) return false;
+    static boolean formBody(Level level, BlockPos hub, Direction.Axis axis, boolean water) {
+        if (!bodyFree(level, hub, axis, water)) return false;
         BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
         for (int[] at : WheelGeometry.spots()) {
             spot(cursor, hub, axis, at[0], at[1]);

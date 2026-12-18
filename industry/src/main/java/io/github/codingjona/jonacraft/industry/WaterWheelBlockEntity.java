@@ -50,8 +50,9 @@ public final class WaterWheelBlockEntity extends BlockEntity {
      * Works out the power; never loads a chunk and looks at no more than twenty-eight positions.
      *
      * <p>With its body in place the wheel is driven by flowing water in the twelve positions straight out
-     * from the body (below, above and beside it). A hub without a body first tries to form it; where that
-     * is not possible it keeps the rule it had before bodies existed: flowing water in the eight positions
+     * from the body (below, above and beside it). A hub without a body first tries to form it, which
+     * needs the eight positions free and dry; where that is not so it keeps the rule it had before bodies
+     * existed: flowing water in the eight positions
      * around the hub drives it and anything solid there jams it.
      */
     private int measure(Level level, BlockPos pos, BlockState state) {
