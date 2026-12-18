@@ -107,11 +107,16 @@ public final class VoicechatSelfTest {
         // A creative player with the default config is heard (the owner tests in creative).
         VoiceConfig def = VoiceConfig.DEFAULTS;
         check(VoiceLogic.gate(def.enabled(), true, false, true, def.ignoreCreative(), 5f) == VoiceLogic.Gate.OK);
-        // Normal speech of about -30 dBFS RMS with the default ranges: loudness 0.571, range about 10.86 blocks.
+        // Normal speech of about -30 dBFS RMS: loudness 0.571. With the old max_range 16 that was 10.86 blocks
+        // (a monster reacts from 0.15 loudness, i.e. only within 9.2 blocks); with the default 24 it is 15.43.
+        check(Math.abs(VoiceLogic.range(VoiceLogic.levelOfDb(-30f), false, 4f, 16f) - 10.857f) < 0.01f);
+        // Quiet speech of -40 dBFS: 7.43 blocks with the old default, 9.71 with the new one.
+        check(Math.abs(VoiceLogic.range(VoiceLogic.levelOfDb(-40f), false, 4f, 16f) - 7.429f) < 0.01f);
+        check(Math.abs(VoiceLogic.range(VoiceLogic.levelOfDb(-40f), false, def.minRange(), def.maxRange()) - 9.714f) < 0.01f);
         float speech = VoiceLogic.level((float) Math.pow(10.0, -30.0 / 20.0));
         check(Math.abs(speech - 20f / 35f) < 1e-3f && Math.abs(VoiceLogic.levelOfDb(-30f) - speech) < 1e-3f);
         float speechRange = VoiceLogic.range(speech, false, def.minRange(), def.maxRange());
-        check(Math.abs(speechRange - 10.857f) < 0.01f);
+        check(Math.abs(speechRange - 15.429f) < 0.01f);
         check(VoiceLogic.levelOfDb(-60f) == 0f && VoiceLogic.levelOfDb(0f) == 1f);
         check(VoiceLogic.SUMMARY_INTERVAL_TICKS >= 200);
         check(VoiceLogic.due(0, 10, 10) && !VoiceLogic.due(0, 9, 10) && VoiceLogic.due(100, 5, 10));
@@ -194,7 +199,7 @@ public final class VoicechatSelfTest {
     private static void config() {
         check(VoiceConfig.RANGE_CEILING == NoiseBuffer.MAX_RANGE);
         VoiceConfig d = VoiceConfig.DEFAULTS;
-        check(d.enabled() && !d.ignoreCreative() && d.minRange() == 4f && d.maxRange() == 16f);
+        check(d.enabled() && !d.ignoreCreative() && d.minRange() == 4f && d.maxRange() == 24f);
         // An existing file keeps its value: nothing is migrated.
         check(config("true", "4", "16", "true").ignoreCreative() && !config("true", "4", "16", "false").ignoreCreative());
         check(VoiceConfig.from(null).equals(d) && VoiceConfig.from(new Properties()).equals(d));
@@ -218,7 +223,7 @@ public final class VoicechatSelfTest {
         VoiceConfig inverted = config("true", "20", "8", "true");
         check(inverted.minRange() == 20f && inverted.maxRange() == 20f);
         VoiceConfig direct = new VoiceConfig(true, Float.NaN, Float.NEGATIVE_INFINITY, true);
-        check(direct.minRange() == 4f && direct.maxRange() == 16f);
+        check(direct.minRange() == 4f && direct.maxRange() == 24f);
 
         Random random = new Random(9);
         String[] junk = {"", " ", "x", "1e99", "-1e99", "NaN", "0x10", "12,5", "٣", "true", "-0", "1e-40"};

@@ -112,10 +112,60 @@ no reference to API classes or to the plugin class (checked with `javap -c`: zer
 |---|---|---|
 | `enabled` | `true` | Master switch. |
 | `min_range` | `4` | Hearing range in blocks of the quietest counted voice. Clamped to 1..48. |
-| `max_range` | `16` | Hearing range of the loudest voice. Clamped to 1..48 and never below `min_range`. |
-| `ignore_creative` | `true` | Creative-mode players post nothing. Spectators never post. |
+| `max_range` | `24` | Hearing range of the loudest voice. Clamped to 1..48 and never below `min_range`. |
+| `ignore_creative` | `false` | `true`: creative-mode players post nothing. Spectators never post. |
 
 Unreadable values fall back to the defaults; an unreadable file logs a warning and uses the defaults.
+
+**Changed defaults are not migrated.** A `config/jonacraft_voicechat.properties` written by an earlier build still
+contains `ignore_creative=true` and `max_range=16` and keeps them. To get the new behaviour, edit those two lines
+(`ignore_creative=false`, `max_range=24`) or delete the file, then restart the game. The start-up log line
+`Simple Voice Chat found: ... (enabled=... min_range=... max_range=... ignore_creative=...)` shows the values in use.
+
+`ignore_creative` is now off by default because the bridge is tested in creative mode: monsters walk to a creative
+player's voice and search there, and vanilla still never attacks a creative player.
+
+### Numbers
+
+Loudness is `(dBFS + 50) / 35` clamped to 0..1, range is `min_range + (max_range - min_range) * loudness`, and a
+zombie or skeleton reacts when `1 - distance / (range - 1 per solid block in between)` is at least 0.15.
+
+| Voice (RMS of the loudest measured packet in 0.5 s) | Loudness | Range, old default 16 | Reacts within (open / one-block wall) | Range, default 24 | Reacts within (open / one-block wall) |
+|---|---|---|---|---|---|
+| quiet, -40 dBFS | 0.29 | 7.4 | 6.3 / 5.5 | 9.7 | 8.3 / 7.4 |
+| normal, -30 dBFS | 0.57 | 10.9 | 9.2 / 8.4 | 15.4 | 13.1 / 12.3 |
+| loud, -15 dBFS or more | 1.00 | 16.0 | 13.6 / 12.8 | 24.0 | 20.4 / 19.6 |
+
+With the old default a normal voice was only heard within about 9 blocks, while the test instructions said to stand
+8 to 12 blocks away; that is why `max_range` was raised. Whispering halves the range.
+
+## Diagnostics in the log
+
+All lines come from the logger `jonacraft_voicechat`:
+
+- `First microphone packet of speaker <uuid> received from Simple Voice Chat (whispering=...)` — once per speaker:
+  proves that Simple Voice Chat fires the microphone event for this player.
+- `First voice noise of <name> posted to wildlife: loudness ..., range ... blocks, whisper=..., at x y z in <dimension> (creative=...)`
+  — once per player and session.
+- `Voice of <name> is NOT posted as wildlife noise: <reason> (...)` — once per reason, player and session. Reasons:
+  `enabled=false`, `the player is dead`, `spectators never make voice noise`,
+  `creative mode and ignore_creative=true`, `the measured loudness is silence`.
+- `Voice bridge summary for <name> (last N ticks): posted=... suppressed=... last: loudness ..., range ... blocks, posted | gated by: <reason>`
+  — at most every 200 ticks per speaker, only while voice samples keep arriving.
+- `Microphone packets arrive, but the voice bridge is disabled (enabled=false)` — once.
+- `Voice bridge could not decode a microphone packet; ... fixed normal speaking level 0.5 (logged once)` — once.
+
+On the wildlife side `/jonacraft_wildlife noises` lists the posted noises (voice is `EXTERNAL` with the player's id)
+and `/jonacraft_wildlife inspect` shows what the nearest monster hears.
+
+## What the upstream code says about the event (read, not run)
+
+`Server.onMicPacket` in the upstream 1.21.1 branch looks up the player, returns when the player state is missing,
+force-muted or force-disabled, and then calls `PluginManager.instance().onMicPacket(...)` **before** any group
+handling and before the lookup of listeners in range. So the event does not depend on somebody being in range;
+a lone player is enough as long as the client sends microphone packets at all. It runs on the
+`VoiceChatPacketProcessingThread`, which is why the bridge only measures there and hands a number to the server
+thread with `server.execute` (the same call on an integrated server; tasks wait while a single-player game is paused).
 
 ## How to test in a client (by the owner / coordinator)
 
@@ -124,10 +174,16 @@ Unreadable values fall back to the defaults; an unreadable file logs a warning a
    Simple Voice Chat Fabric build for 1.21.1 (2.5.27 or newer), downloaded by yourself from Modrinth/CurseForge.
 2. Start a world. Expected log lines: `Simple Voice Chat found: ...` and
    `Voice bridge registered with Simple Voice Chat (measuring every 5th packet)`.
-3. In survival, at night or in a dark room, stand out of sight of a zombie about 8 to 12 blocks away, behind a
-   wall, and talk. The zombie should walk to where you talked. Stay silent as a control.
-4. Whisper (Simple Voice Chat whisper key): the zombie should only react from about half the distance.
-5. Switch to creative or spectator: no reaction. Set `ignore_creative=false` and restart: creative reacts.
+3. At night or in a dark room, stand out of sight of a zombie or skeleton about 5 to 8 blocks away, behind a
+   wall, and talk for a few seconds. Expected in the log: `First microphone packet of speaker ...`, then
+   `First voice noise of ... posted to wildlife: loudness ..., range ...`. `/jonacraft_wildlife noises` lists an
+   `EXTERNAL` noise at your position, `/jonacraft_wildlife inspect` (looking for the nearest monster) shows
+   `hearing: ... hears=EXTERNAL loudness=... phase=TURN/INVESTIGATE`, and the monster walks around the wall to
+   where you talked and searches there. Stay silent as a control. Without a microphone, `/jonacraft_wildlife noise 12`
+   posts the same kind of noise at your position.
+4. Whisper (Simple Voice Chat whisper key): the monster should only react from about half the distance.
+5. Creative reacts too with the default config (the monster comes and searches but does not attack); spectator
+   never does. With `ignore_creative=true` the log says `Voice of ... is NOT posted ...: creative mode and ignore_creative=true`.
 6. Set `enabled=false` and restart: no reaction.
 
 ## Not verified
