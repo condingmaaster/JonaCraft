@@ -4,7 +4,8 @@ Module `combat/`, mod id `jonacraft_combat`, jar `jonacraft-combat-0.1.0-alpha.1
 client, strict split: everything under `client/` is client-only). Depends on Fabric API, Minecraft 1.21.1,
 Java ≥ 21. No compile dependency on other JonaCraft modules (wildlife integration is optional and later).
 
-Status: **design draft** (stage 1). Sections marked *(next step)* are designed only.
+Status: **prototype implemented** (0.1.0-alpha.1): server core, client input/HUD, first animations. Sections marked
+*(next step)* are designed only. See §13 for what was built, deviations and the owner test checklist.
 
 ## 1. Goals and non-goals
 
@@ -58,10 +59,10 @@ phase `IDLE` (or, for combo steps and throw, in the move's chaining window). Coo
 
 | Move | Wind-up | Active | Recovery | Cooldown | Stamina | Damage | Knockback | Effect on mob |
 |---|---|---|---|---|---|---|---|---|
-| Dodge | 1 | 5 (i-frames) | 6 | 8 | 25 | – | – | – |
-| Kick (shove) | 4 | 3 | 8 | 16 | 20 | 2.0 flat | 1.5 | stagger 20 |
-| Roundhouse (unarmed kick) | 6 | 3 | 10 | 20 | 30 | 3.0 flat | 1.8 | stagger 30 |
-| Heavy (charge 10–30) | charge | 3 | 14 | 10 | 30 | AD × (1.0 … 1.75 by charge) | +1.0 | stagger 20 at full charge |
+| Dodge | 0 | 5 (i-frames) | 6 | 8 | 25 | – | – | – |
+| Kick (shove) | 4 | 3 | 8 | 16 | 20 | 2.0 flat | 0.8 (+0.4 vanilla) | stagger 20 |
+| Roundhouse (unarmed kick) | 6 | 3 | 10 | 20 | 30 | 3.0 flat | 1.0 (+0.4 vanilla) | stagger 30 |
+| Heavy (charge 10–30) | charge | 3 | 14 | 10 | 30 | AD × (1.0 … 1.75 by charge) | 0.6 (+0.4 vanilla) | stagger 20 at full charge |
 | Heavy – sword: sweep | charge | 3 | 14 | 10 | 35 | main ×1.0…1.75, others in 100° arc 50 % | +0.6 | – |
 | Heavy – axe: guard breaker | charge | 3 | 16 | 10 | 35 | ×1.0…1.6 | +0.8 | shield disabled 100 t (players, PvP only) / guard break (blocking mobs, later) |
 | Heavy – unarmed: hook | charge | 3 | 12 | 10 | 25 | AD × (1.0 … 2.0) | +1.2 | stagger 30 |
@@ -70,7 +71,7 @@ phase `IDLE` (or, for combo steps and throw, in the move's chaining window). Coo
 | Unarmed jab / cross / hook | vanilla | – | – | – | 0 / 4 / 8 | ×1.0 / 1.15 / 1.35 | hook +0.8 | hook: stagger 20 |
 | Parry | – | window 6 | – | lockout 10 | 0 (10 on whiff) | negates the hit | attacker 0.6 | attacker stagger 30, counter window 30 (+50 % on next hit) |
 | Grab | 3 | hold ≤ 30 | 6 | 30 | 15 | – | – | target pinned in front of the player, slowed |
-| Throw | 3 | 2 | 10 | 30 | 15 | 4.0 impact on landing | velocity 1.1 look + 0.45 up | knockdown: stagger 40 |
+| Throw | 3 | 2 | 10 | 30 | 15 | 4.0 impact on landing | velocity 0.8 horizontal + 0.45 up | knockdown: stagger 40 |
 | Takedown (kick while holding) | 3 | 2 | 12 | 30 | 20 | 3.0 | – | knockdown: stagger 60 |
 
 Reach (eye to target bounding box): kick 2.5, roundhouse 2.8, heavy 3.0 (vanilla reach), grab 2.0. Cone: target
@@ -261,3 +262,72 @@ works against players, axe heavy disables shields (vanilla `Player.disableShield
 - Open: should stamina replace part of the sprint mechanic? (V1: no.) Should parry also deflect arrows? (V1: no.)
 - Open: knockdown render pose for mobs (needs a renderer hook) and break-fall for players.
 - Open: owner decision on default keys (Left Alt may be used by OS window managers on Linux).
+
+## 13. Implementation status (0.1.0-alpha.1)
+
+### Built
+- `logic/` (pure, no Minecraft imports): `CombatState` (stamina, phases, cooldown groups, combo, parry/lockout,
+  counter window, dodge i-frames, grab→throw/takedown chaining with auto-throw at the end of the hold),
+  `MoveCatalog` (data file `jonacraft_combat/moves.properties` + `move.<id>.<field>` overrides), `CombatConfig`,
+  `CombatMath` (dodge vector, cone, reach), `PoseLibrary` (keyframes).
+- Server (`CombatServer`): request handling with rate limit (4/tick), re-validated targets (reach to bounding box,
+  60° cone, line of sight, PvP and grab rules), dodge impulse, kick/roundhouse, heavy (incl. sword sweep, axe shield
+  disable in PvP only, unarmed hook ×2.0), light combo via `AttackEntityCallback` + transient `ATTACK_DAMAGE`
+  modifier removed at end of tick, perfect parry and dodge i-frames in `ServerLivingEntityEvents.ALLOW_DAMAGE`,
+  stagger (slowness + attacks of the staggered mob cancelled in `ALLOW_DAMAGE`), grab hold / throw with landing impact
+  / takedown, reset on respawn and dimension change, stamina sync.
+- Client: 4 key mappings (Left Alt dodge, V kick, R heavy hold, G grab/throw), request sending, stamina bar under the
+  crosshair (only when not full or after a refusal), move playback for every tracked player.
+- Mixins (client only, `jonacraft_combat.client.mixins.json`, refmap generated and validated by the Mixin AP):
+  - `HumanoidModel.setupAnim(Lnet/minecraft/world/entity/LivingEntity;FFFFF)V` @ `TAIL`
+    (intermediary `class_572.method_17087`) — additive pose offsets; body twist re-places the shoulders with
+    vanilla's `setupAttackAnimation` rule.
+  - `ItemInHandRenderer.renderArmWithItem(Lnet/minecraft/client/player/AbstractClientPlayer;FFLnet/minecraft/world/InteractionHand;FLnet/minecraft/world/item/ItemStack;FLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V`
+    @ `INVOKE PoseStack.pushPose()V ordinal 0, shift AFTER` (intermediary `class_759.method_3228`).
+  - No common mixins: all server behaviour uses Fabric events.
+- Debug command `/jonacraft_combat test <kick|roundhouse|throw|takedown|reject|dodge|heavy> <target>` (permission 2):
+  runs the real request handler with a Fabric `FakePlayer` actor placed 1.6 blocks west of the target.
+
+### Deviations from the draft
+- Dodge wind-up 0 (was 1): the impulse and i-frames start on the request tick — more responsive, same 5 i-frames.
+- Parry lockout counts from the last *lowering* of the shield (not the last raise).
+- Knockback tuned down after the headless test: kick 1.5→0.8, roundhouse 1.8→1.0, heavy extra 1.0→0.6, throw
+  speed 1.1→0.8 (the `hurt()` call already adds vanilla's 0.4 knockback). With 1.5 a zombie flew ~8 blocks.
+- Stagger and grab immunity share one tag, `jonacraft_combat:grab_immune` (bosses, golems, ravager, …).
+- Not implemented yet: stamina regen reduction while charging is "no regen" (as designed) but there is no sprint
+  cost; parry against projectiles; mob knockdown render pose; break-fall; client-side dodge prediction.
+
+### Evidence
+- `./gradlew --no-daemon :combat:check :combat:build`: BUILD SUCCESSFUL, `CombatSelfTest passed: 138056 checks`
+  (state machine timelines of every phased move, stamina bounds, combo window/timeout/spam reset, parry window
+  0..12 ticks, exact 5 dodge i-frames, switches, config round-trip, geometry, resources, client/common separation,
+  pose sampler: continuity ≤ 0.1 rad per 1/20 tick, ≤ 1.0 rad per tick, neutral end, chained starts).
+- Headless dedicated server (`:combat:runServer`, flat world, forceloaded, FakePlayer actor), tuned values:
+  - kick (stick): zombie x 8.88 → 11.08 (+8 t) → 13.14 (+25 t), health 15.1 → 13.2, slowness + staggered present
+    at +8, gone at +25 (stagger 20).
+  - roundhouse (empty hand): zombie moved 5.5 blocks, health −3.0, staggered at +25 (stagger 30).
+  - throw on a pig: x 14.70 → 22.11, health 6.0 → 2.0 (4.0 landing impact), staggered after landing.
+  - takedown on a pig: health 7.0 → 4.0, staggered.
+  - reject: second kick in the same tick → BUSY, dodge during kick → BUSY; stamina 5 → kick and dodge NO_STAMINA,
+    stamina unchanged, phase IDLE.
+  - dodge (LEFT, facing east): velocity (0, 0.1, −0.9); `allowDamage(mob attack)` false on ticks +0..+4, true from
+    +5; fall damage never blocked. (Called directly: Fabric's `FakePlayer` is invulnerable, so `hurt()` would not
+    reach the event.)
+  - heavy: refused with COOLDOWN because the fake actor is never ticked (attack strength 0.1) — the gate works,
+    the hit itself needs a real player.
+  - No client classes were loaded on the dedicated server (client mixin config is `environment: client`).
+
+### Owner test checklist (needs a real client, priority order)
+1. Keys appear under Controls → "JonaCraft Combat"; Left Alt is not grabbed by your desktop.
+2. Kick (V) a zombie with a sword in hand: knockback distance feels fair (~4 blocks), zombie cannot hit you for 1 s.
+3. Dodge (Left Alt + A/D/S): moves ~2–3 blocks, a zombie/skeleton hit during the dodge does nothing; 4 dodges from
+   full stamina, the bar under the crosshair appears and refills after 1 s.
+4. Parry: raise the shield just before a zombie hit (≤ 6 ticks) → shield sound with high pitch, zombie pushed and
+   staggered; next hit within 1.5 s is stronger. Holding the shield early = normal vanilla block.
+5. Heavy (hold R, release): charge pose visible in F5, strike animation, more damage at full charge; sword sweeps.
+6. Light combo: three full-strength hits within 1.25 s; spam clicking must not ramp.
+7. Unarmed: jab/cross/hook visible in F5; G on a pig grabs (arms forward), G again throws, V instead takes it down.
+8. Animations: watch in F5 and on a second player (LAN) — limbs must not snap or stay bent; first-person arm
+   motion must not cover the crosshair.
+9. HUD: bar hidden when full, red flash on "no stamina".
+10. Config: set `moves.dodge=false` etc. and confirm the move is refused.

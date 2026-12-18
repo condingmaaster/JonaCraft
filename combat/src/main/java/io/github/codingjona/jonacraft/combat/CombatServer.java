@@ -426,7 +426,7 @@ public final class CombatServer {
             DamageSource src = p.damageSources().playerAttack(p);
             float base = attackDamage(p, t, src);
             t.hurt(src, base * mult);
-            push(p, t, 0.4f + spec.knockback());
+            push(p, t, spec.knockback()); // on top of the 0.4 vanilla knockback from hurt()
             if (full || unarmed) {
                 stagger(t, unarmed ? 30 : spec.stagger(), now);
             }
