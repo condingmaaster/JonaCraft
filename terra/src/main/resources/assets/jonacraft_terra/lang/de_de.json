@@ -45,6 +45,8 @@
   "generator.jonacraft_terra.maple_wood_preview": "JonaCraft: Ahornwald (Vorschau)",
   "generator.jonacraft_terra.old_growth_redwood_preview": "JonaCraft: Urwüchsiger Rotholzwald (Vorschau)",
   "generator.jonacraft_terra.terra_preview": "JonaCraft: Ahorn und Rotholz (Vorschau)",
+  "pack.jonacraft_terra.signs": "JonaCraft-Schilder",
+  "pack.jonacraft_terra.signs.description": "Vanilla-Schilder im JonaCraft-Stil neu gezeichnet",
   "tag.item.jonacraft_terra.maple_logs": "Ahornstämme",
   "tag.item.jonacraft_terra.redwood_logs": "Rotholzstämme"
 }

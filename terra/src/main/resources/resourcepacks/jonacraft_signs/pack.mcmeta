@@ -1,0 +1,9 @@
+{
+  "pack": {
+    "pack_format": 34,
+    "description": {
+      "translate": "pack.jonacraft_terra.signs.description",
+      "fallback": "Vanilla signs redrawn in the JonaCraft style"
+    }
+  }
+}

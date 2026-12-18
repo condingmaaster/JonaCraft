@@ -116,6 +116,17 @@ public final class TerraIds {
     public static final String REDWOOD_TREE = "redwood";
     public static final String REDWOOD_MEGA_TREE = "mega_redwood";
 
+    /**
+     * Built-in resource pack (folder {@code resourcepacks/<path>} of the mod) that redraws the vanilla sign
+     * textures in the style of our own signs. Enabled by default, can be switched off by the player.
+     */
+    public static final String SIGN_PACK = "jonacraft_signs";
+    /** Translation key of the pack name; the description key is this plus {@code .description}. */
+    public static final String SIGN_PACK_NAME_KEY = "pack." + MOD_ID + ".signs";
+    /** Vanilla 1.21.1 wood types with sign textures, as named in the vanilla texture files. */
+    public static final List<String> VANILLA_SIGN_WOODS = List.of("oak", "spruce", "birch", "jungle", "acacia",
+            "dark_oak", "mangrove", "cherry", "bamboo", "crimson", "warped");
+
     public static String id(String path) { return MOD_ID + ":" + path; }
 
     private TerraIds() {}
