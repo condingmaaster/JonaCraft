@@ -136,7 +136,7 @@ low_support.min_top_coverage=0.5  # 0.1..1; 0.5 lets centred objects stand on st
 
 ## 4. Verification
 
-* `./gradlew --no-daemon :building:check :building:build` — `BuildingSelfTest passed: 675 checks` (378 before this round) (shape analysis
+* `./gradlew --no-daemon :building:check :building:build` — `BuildingSelfTest passed: 1702 checks` (378 before the flush floor round) (shape analysis
   for full block, slabs, stairs both ways, fence post, wall post, trapdoor closed/open, carpet, side table, wall
   shelf, brewing stand × lantern/torch/candle/pot footprints; config parsing, clamping, round trip; tag JSON; mixin
   config lists existing classes, common side only).
@@ -183,6 +183,19 @@ low_support.min_top_coverage=0.5  # 0.1..1; 0.5 lets centred objects stand on st
 * `getShape` and `getOffset` are hot; both mixins exit on the `mayBeSeated` class check (lantern, torch, candle,
   flower pot, floor skull) before any tag or config lookup. The flame hooks run per `animateTick` of a torch/candle
   only; the head hook once per rendered head.
+* **Seat cache** (`LowSupport.SEATS`, `logic/SeatCache`): the seat offset of a seated object depends only on the
+  object state, the support state, the config and the tags — as long as the support's outline does not depend on
+  its position. So it is cached per (object state, support state) pair (block states are interned singletons:
+  two map lookups, no allocation on a hit). Not cached: supports with a block entity (shulker box, moving piston,
+  modded blocks that read their BE in `getShape`) or an offset function (`SeatCache.cacheable`); those are analysed
+  every time as before. Bounded at 4096 pairs (cleared when full). Cleared when the config is set and on Fabric
+  `CommonLifecycleEvents.TAGS_LOADED` (`onTagsLoaded(RegistryAccess, boolean)`, fires on server start, `/reload`
+  and client tag sync). A cold lookup counts 2 analyses: the support itself and the nested footprint lookup
+  (`object.getShape(EmptyBlockGetter, ZERO)` → our mixin → (object, air) pair), which is cached too.
+  Server evidence (`/jonacraft_building seat <pos>` runs `seatOffset` once and then 1000 times):
+  lantern on a bottom slab `offset=-0.5 analyses(first)=1 analyses(next 1000)=0`, second command
+  `analyses(first)=0`; lantern on stone `offset=0.0 analyses(first)=1 analyses(next 1000)=0`; after a restart and
+  after `/reload` `analyses(first)=2 analyses(next 1000)=0` (cache rebuilt, then hit).
 
 ## 6. Flush floor coverings ("covered block") — first version
 
@@ -211,6 +224,18 @@ any full block.
   deny-list: the physical rules (full, opaque, inert, no block entity) already exclude almost everything risky;
   stone, planks, bricks, concrete, terracotta, ores, wool etc. all qualify without an endless allow-list. The tag
   covers blocks whose *behaviour* (interaction, redstone, special physics) would be lost.
+  **Blast and boss protection** (review fix): also refused are unbreakable originals (destroy speed < 0 →
+  `UNBREAKABLE`), originals in `#minecraft:dragon_immune` or `#minecraft:wither_immune` (`BOSS_IMMUNE`: obsidian,
+  crying obsidian, end stone, ...) and originals whose `Block.getExplosionResistance()` exceeds
+  `FlushRules.MAX_BLAST_RESISTANCE` = 6, the covered block's own value (`TOO_BLAST_RESISTANT`: netherite block,
+  ancient debris, ...). Delegating the resistance is not possible: vanilla's only path,
+  `ExplosionDamageCalculator.getBlockExplosionResistance(Explosion, BlockGetter, BlockPos, BlockState, FluidState)`,
+  calls `state.getBlock().getExplosionResistance()` without a position, and Fabric adds no hook. So the refusal is
+  the fix; every eligible original is at most as blast resistant as the covered block (weaker originals such as
+  dirt-like blocks become stronger when covered, never weaker).
+* **No mob spawns** (review fix): `isValidSpawn` is always false, matching a vanilla carpet (whose collision blocks
+  the spawn box). Server evidence: `info` on covered stone `zombieSpawnOnTop=false`, on plain stone next to it
+  `zombieSpawnOnTop=true` (natural spawning itself needs a player nearby, so the block property is shown instead).
 * **Placement**: Fabric `UseBlockCallback` (fires on client and server). Covering item in hand, click on the **top
   face**, not sneaking, family enabled, `mayUseItemAt`/`mayInteract`, eligible → server replaces the block, stores
   the data, plays the covering's place sound and consumes one item (not in creative). The client computes the same
@@ -222,12 +247,15 @@ any full block.
   original's own loot table with the same loot context (silk touch, fortune work). Players need the right tool for
   the original (vanilla gates that on the broken state, which here is the covered block, so `getDrops` re-checks
   `requiresCorrectToolForDrops` when `THIS_ENTITY` is a player); `/setblock ... destroy` and explosions drop like
-  vanilla does for the original. Ore XP is not dropped (limit).
+  vanilla does for the original. Ore XP: `playerDestroy` (which still receives the block entity) calls the
+  original's `spawnAfterBreak(ServerLevel, BlockPos, ItemStack, true)` when the tool is right; the original applies
+  its own silk-touch rule. Break particles: `spawnDestroyParticles` sends level event 2001 with the ORIGINAL
+  state's id, so the client's `ParticleEngine.destroy` uses the original block's sprite (and break sound).
 * **Peeling = sneak + right-click with an empty hand** (`useWithoutItem`, both hands empty so vanilla calls it while
   sneaking): restores the original block and drops the covering on top (no drop in creative).
 * Pistons: not pushable (block entity + `PushReaction.BLOCK`). Light/redstone: default full opaque block (conductor,
-  blocks light). Pick block gives the original's item. Explosion resistance fixed at 6 (stone); hardness fields are
-  unused because destroy progress is delegated.
+  blocks light). Pick block gives the original's item. Explosion resistance fixed at 6 (stone, see eligibility);
+  hardness fields are unused because destroy progress is delegated.
 * Persistence/sync: NBT `Original` / `Covering` via `NbtUtils.writeBlockState`/`readBlockState`; unknown ids
   (`readBlockState` returns air) fall back to stone / white carpet with a log warning; an original with a block
   entity or a non-covering is replaced by the fallback. `getUpdateTag` = `saveWithoutMetadata`, update packet
@@ -273,7 +301,7 @@ Older config files without these keys use the defaults (the file is only written
 
 ### 6e. Verification
 
-* `./gradlew --no-daemon :building:check :building:build` — `BuildingSelfTest passed: 675 checks` (adds eligibility
+* `./gradlew --no-daemon :building:check :building:build` — `BuildingSelfTest passed: 1702 checks` after the review fixes (675 before; 1000 of the new ones are the repeated cache lookups) (adds eligibility
   verdicts, families, thickness from carpet/panel/slab/standing/half/floating shapes, UV re-interpolation incl.
   rotated and degenerate quads, flush config parse/round trip/switches, `never_cover` tag JSON, lang, client entry
   point, client/common mixin lists).
@@ -292,6 +320,11 @@ Older config files without these keys use the defaults (the file is only written
   * with `flush_floor.enabled=false`: `cover 5, 100, 3 minecraft:stone with minecraft:red_carpet: DISABLED (OK)`,
     while the existing covered block still uncovers (`restored minecraft:stone, dropped minecraft:red_carpet`).
   * No mixin errors in the server log (the flame mixins are in the common list and applied at bootstrap).
+  * Review fixes: `cover ... minecraft:obsidian ...: INELIGIBLE (BOSS_IMMUNE)`, crying obsidian and end stone
+    `INELIGIBLE (BOSS_IMMUNE)`, netherite block `INELIGIBLE (TOO_BLAST_RESISTANT)`; `info` on obsidian shows
+    `blastResistance=1200.0`. Covered stone `zombieSpawnOnTop=false`, plain stone `zombieSpawnOnTop=true`; after a
+    restart the covered block still reports `original=minecraft:stone covering=minecraft:red_carpet`.
+* Languages: `en_us` and `de_de` (`Belegter Bodenblock`); the self-test requires identical key sets.
 
 ### 6f. What only a client can show (not verified here)
 
@@ -303,8 +336,12 @@ Older config files without these keys use the defaults (the file is only written
 
 ### 6g. Limits
 
-* Break particles use the stone sprite (`BakedModel.getParticleIcon()` has no position); ore XP is not dropped.
-* Explosion resistance is fixed (6), not the original's; map colour/sound follow the covering kind.
+* Particles while mining (crack particles, `ParticleEngine.crack`) and when the block is removed by
+  `Level.destroyBlock` (`/setblock ... destroy`) still use the model's stone sprite: `BakedModel.getParticleIcon()`
+  has no position and this Fabric renderer API version has no position-aware particle sprite hook. The final break
+  by a player uses the original's particles (see above).
+* Explosion resistance is fixed (6); originals above that are refused. Map colour/sound follow the covering kind.
+* Ore XP only on player breaks (explosions never drop XP in vanilla either).
 * Connected textures between neighbouring coverings: none (each block draws the covering's own model).
 * Client and server must agree on `flush_floor.*`; if they differ in multiplayer the client may briefly predict a
   vanilla carpet that the server corrects with its block updates.
