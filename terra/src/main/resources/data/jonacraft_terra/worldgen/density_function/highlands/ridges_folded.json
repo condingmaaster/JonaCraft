@@ -15,13 +15,13 @@
             "argument1": -0.6666666666666666,
             "argument2": {
               "type": "minecraft:mul",
-              "argument1": 1.0526315789473684,
+              "argument1": 1.0309278350515465,
               "argument2": {
                 "type": "minecraft:max",
                 "argument1": 0.0,
                 "argument2": {
                   "type": "minecraft:add",
-                  "argument1": -0.05,
+                  "argument1": -0.03,
                   "argument2": {
                     "type": "minecraft:abs",
                     "argument": "jonacraft_terra:highlands/ridges"

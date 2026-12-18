@@ -24,11 +24,11 @@ TOP_SLIDE = (336, 352)            # vanilla 240..256: terrain density fades to a
 # Horizontal stretch of the climate noises (vanilla 0.25 each; smaller = larger landforms).
 SCALE = {'continents': 0.16, 'erosion': 0.17, 'ridges': 0.16}
 CLIMATE_SCALE = 0.2               # temperature / vegetation (vanilla 0.25): larger biome patches
-# Mountain boost: offset' = offset + K * max(0, offset - C). Surface y ~ 128 + 128 * offset, so C = -0.2 is y ~ 102.
-BOOST_K, BOOST_C = 0.45, -0.2
-JAGGED_MUL = 1.3                  # vanilla peaks' jaggedness times this
-VALLEY_FLAT = 0.05                # |ridges| below this counts as the valley floor (flat river plain)
-RIVER_HALF = 1000                 # river biome band |weirdness| < 0.10 (vanilla 0.05, quantised x10000)
+# Mountain boost: offset' = offset + K * max(0, offset - C). Surface y ~ 128 + 128 * offset, so C = -0.25 is y ~ 96.
+BOOST_K, BOOST_C = 1.0, -0.25
+JAGGED_MUL = 1.6                  # vanilla peaks' jaggedness times this
+VALLEY_FLAT = 0.03                # |ridges| below this counts as the valley floor (flat river plain)
+RIVER_HALF = 800                  # river biome band |weirdness| < 0.08 (vanilla 0.05, quantised x10000)
 
 REPLACE = {
     'minecraft:old_growth_spruce_taiga': NS + ':old_growth_redwood',
