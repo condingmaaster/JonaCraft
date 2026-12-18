@@ -36,6 +36,12 @@ public final class TerraIds {
         public String trapdoor() { return name + "_trapdoor"; }
         public String pressurePlate() { return name + "_pressure_plate"; }
         public String button() { return name + "_button"; }
+        /** Standing sign block; also the path of the sign item. */
+        public String sign() { return name + "_sign"; }
+        public String wallSign() { return name + "_wall_sign"; }
+        /** Ceiling hanging sign block; also the path of the hanging sign item. */
+        public String hangingSign() { return name + "_hanging_sign"; }
+        public String wallHangingSign() { return name + "_wall_hanging_sign"; }
         /** Path of the block and item tag holding the four log-like blocks. */
         public String logsTag() { return name + "_logs"; }
 
@@ -48,7 +54,16 @@ public final class TerraIds {
                     fenceGate(), door(), trapdoor(), pressurePlate(), button());
         }
 
-        /** Every block of the family: wood blocks, leaves, sapling, extras. */
+        /**
+         * The four sign blocks. They are not part of {@link #blocks()}: a sign item places either its
+         * standing or its wall block, so the wall blocks have no item or model of their own.
+         */
+        public List<String> signBlocks() { return List.of(sign(), wallSign(), hangingSign(), wallHangingSign()); }
+
+        /** The two sign items, named like the standing sign and the ceiling hanging sign block. */
+        public List<String> signItems() { return List.of(sign(), hangingSign()); }
+
+        /** Every block of the family with a block item of its own: wood blocks, leaves, sapling, extras. */
         public List<String> blocks() {
             List<String> all = new ArrayList<>(woodBlocks());
             all.addAll(leaves);
@@ -86,8 +101,12 @@ public final class TerraIds {
     public static final List<String> LEAVES = WOODS.stream().flatMap(wood -> wood.leaves().stream()).toList();
     /** Sapling blocks of every family. */
     public static final List<String> SAPLINGS = WOODS.stream().map(Wood::sapling).toList();
-    /** Every path registered as a block; each also has a block item of the same path. */
+    /** Every path registered as a block with a plain block item of the same path (signs are separate). */
     public static final List<String> BLOCKS = WOODS.stream().flatMap(wood -> wood.blocks().stream()).toList();
+    /** Sign blocks of every family: standing, wall, ceiling hanging and wall hanging. */
+    public static final List<String> SIGN_BLOCKS = WOODS.stream().flatMap(wood -> wood.signBlocks().stream()).toList();
+    /** Sign items of every family; each is also the path of the block it places on the floor or ceiling. */
+    public static final List<String> SIGN_ITEMS = WOODS.stream().flatMap(wood -> wood.signItems().stream()).toList();
 
     /** Configured features grown by the maple sapling: the usual tree and the rarer bigger one. */
     public static final String SAPLING_TREE = "maple_sapling_small";

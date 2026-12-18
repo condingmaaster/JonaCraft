@@ -167,6 +167,8 @@ public final class WorldgenDataSelfTest {
             for (String preset : PRESETS) keys.add("generator.jonacraft_terra." + preset);
             for (TerraIds.Wood wood : TerraIds.WOODS) keys.add("tag.item.jonacraft_terra." + wood.logsTag());
             for (String block : TerraIds.BLOCKS) keys.add("block.jonacraft_terra." + block);
+            // Wall signs have no item, but vanilla names them too (shown by /setblock feedback and debug tools).
+            for (String block : TerraIds.SIGN_BLOCKS) keys.add("block.jonacraft_terra." + block);
             for (String key : keys) {
                 check(lang.get(key) instanceof String text && !text.isBlank(), language + " " + key);
             }
@@ -257,10 +259,17 @@ public final class WorldgenDataSelfTest {
         check(TerraIds.BLOCKS.containsAll(List.of("maple_log", "stripped_maple_log", "maple_wood", "maple_planks",
                 "red_maple_leaves", "orange_maple_leaves", "golden_maple_leaves", "maple_sapling",
                 "fallen_maple_leaves")), "the nine original block ids are unchanged");
-        check(files(ASSETS + "blockstates/").equals(suffixed(TerraIds.BLOCKS, ".json")),
+        List<String> allBlocks = new ArrayList<>(TerraIds.BLOCKS);
+        allBlocks.addAll(TerraIds.SIGN_BLOCKS);
+        List<String> allItems = new ArrayList<>(TerraIds.BLOCKS);
+        allItems.addAll(TerraIds.SIGN_ITEMS);
+        check(Set.copyOf(allBlocks).size() == TerraIds.BLOCKS.size() + 4 * TerraIds.WOODS.size()
+                && Set.copyOf(allItems).size() == TerraIds.BLOCKS.size() + 2 * TerraIds.WOODS.size()
+                && allBlocks.containsAll(allItems), "four sign blocks and two sign items per family");
+        check(files(ASSETS + "blockstates/").equals(suffixed(allBlocks, ".json")),
                 "one block state file per block, no stray file");
-        check(files(ASSETS + "models/item/").equals(suffixed(TerraIds.BLOCKS, ".json")),
-                "one item model per block, no stray file");
+        check(files(ASSETS + "models/item/").equals(suffixed(allItems, ".json")),
+                "one item model per item, no stray file");
 
         Set<String> textures = new TreeSet<>();
         Set<String> usedModels = new TreeSet<>();
@@ -311,6 +320,7 @@ public final class WorldgenDataSelfTest {
                 usedModels.add(block + suffix + ".json");
             }
         }
+        signAssets(textures, usedModels);
         for (TerraIds.Wood wood : TerraIds.WOODS) {
             check("minecraft:item/generated".equals(object(load(ASSETS + "models/item/" + wood.door() + ".json"))
                     .get("parent")), "door item is a flat icon: " + wood.door());
@@ -329,13 +339,64 @@ public final class WorldgenDataSelfTest {
         }
         check(textures.equals(textureFiles), "every texture file is used and every reference exists: "
                 + textureFiles + " vs " + textures);
-        check(textures.size() == 14 + 11, "14 maple and 11 redwood textures: " + textures.size());
-        for (String texture : textures) {
-            byte[] png = bytes(texture);
-            check(png.length > 33 && (png[0] & 255) == 0x89 && png[1] == 'P' && png[2] == 'N' && png[3] == 'G'
-                    && png[12] == 'I' && png[13] == 'H' && png[14] == 'D' && png[15] == 'R', "PNG header " + texture);
-            check(int32(png, 16) == 16 && int32(png, 20) == 16, "16x16 texture " + texture);
-            check(png[24] == 8 && png[25] == 6, "8-bit RGBA texture " + texture);
+        check(textures.size() == 14 + 11 + 2 * TerraIds.WOODS.size(),
+                "14 maple and 11 redwood textures plus two sign icons per family: " + textures.size());
+        for (String texture : textures) png(texture, 16, 16);
+    }
+
+    /** Checks the PNG header: 8-bit RGBA of the given size. Pixels are not decoded. */
+    private static void png(String texture, int width, int height) throws IOException {
+        byte[] png = bytes(texture);
+        check(png.length > 33 && (png[0] & 255) == 0x89 && png[1] == 'P' && png[2] == 'N' && png[3] == 'G'
+                && png[12] == 'I' && png[13] == 'H' && png[14] == 'D' && png[15] == 'R', "PNG header " + texture);
+        check(int32(png, 16) == width && int32(png, 20) == height, width + "x" + height + " texture " + texture);
+        check(png[24] == 8 && png[25] == 6, "8-bit RGBA texture " + texture);
+    }
+
+    /**
+     * Signs are drawn by the vanilla block entity renderer: the block models only name the break particle,
+     * the wall blocks reuse the model of their standing or ceiling block, and the renderer textures live
+     * where Fabric's sign mixins look for a namespaced wood type {@code jonacraft_terra:<wood>}:
+     * {@code textures/entity/signs/<wood>.png}, {@code textures/entity/signs/hanging/<wood>.png} (both in
+     * the 64x32 layout of the vanilla models) and {@code textures/gui/hanging_signs/<wood>.png} (16x16).
+     */
+    private static void signAssets(Set<String> textures, Set<String> usedModels) throws IOException {
+        Set<String> woods = new TreeSet<>();
+        for (TerraIds.Wood wood : TerraIds.WOODS) {
+            woods.add(wood.name() + ".png");
+            check(wood.signBlocks().equals(List.of(wood.name() + "_sign", wood.name() + "_wall_sign",
+                    wood.name() + "_hanging_sign", wood.name() + "_wall_hanging_sign")), "vanilla sign naming");
+            check(wood.signItems().equals(List.of(wood.sign(), wood.hangingSign())), "sign items of " + wood.name());
+            Map<String, String> modelOf = Map.of(wood.sign(), wood.sign(), wood.wallSign(), wood.sign(),
+                    wood.hangingSign(), wood.hangingSign(), wood.wallHangingSign(), wood.hangingSign());
+            for (String block : wood.signBlocks()) {
+                // One variant for every state: rotation, facing, attached and waterlogged do not change the model.
+                check(object(load(ASSETS + "blockstates/" + block + ".json")).equals(Map.of("variants",
+                        Map.of("", Map.of("model", TerraIds.id("block/" + modelOf.get(block)))))),
+                        "sign block state of " + block);
+            }
+            Map<String, String> particleOf = Map.of(wood.sign(), wood.planks(), wood.hangingSign(), wood.strippedLog());
+            for (String item : wood.signItems()) {
+                String particle = TerraIds.id("block/" + particleOf.get(item));
+                check(object(load(ASSETS + "models/block/" + item + ".json")).equals(Map.of("textures",
+                        Map.of("particle", particle))), "particle-only sign model of " + item);
+                textures.add(texture(particle));
+                usedModels.add(item + ".json");
+                check(object(load(ASSETS + "models/item/" + item + ".json")).equals(Map.of("parent",
+                        "minecraft:item/generated", "textures", Map.of("layer0", TerraIds.id("item/" + item)))),
+                        "flat sign item model of " + item);
+                textures.add(texture(TerraIds.id("item/" + item)));
+            }
+        }
+        String entity = ASSETS + "textures/entity/signs/";
+        String gui = ASSETS + "textures/gui/hanging_signs/";
+        check(files(entity).equals(woods), "one sign texture per family");
+        check(files(entity + "hanging/").equals(woods), "one hanging sign texture per family");
+        check(files(gui).equals(woods), "one hanging sign edit screen texture per family");
+        for (String wood : woods) {
+            png(entity + wood, 64, 32);
+            png(entity + "hanging/" + wood, 64, 32);
+            png(gui + wood, 16, 16);
         }
     }
 
@@ -390,7 +451,10 @@ public final class WorldgenDataSelfTest {
 
     private static void lootRecipesAndTags() throws IOException {
         String loot = "data/jonacraft_terra/loot_table/blocks/";
-        check(files(loot).equals(suffixed(TerraIds.BLOCKS, ".json")), "one loot table per block, no stray file");
+        List<String> lootBlocks = new ArrayList<>(TerraIds.BLOCKS);
+        // Wall signs have a table of their own that drops the sign item (dropsLike is not usable, see WoodFamily).
+        lootBlocks.addAll(TerraIds.SIGN_BLOCKS);
+        check(files(loot).equals(suffixed(lootBlocks, ".json")), "one loot table per block, no stray file");
         Set<String> recipes = new TreeSet<>();
         List<String> logTags = new ArrayList<>();
         List<String> logs = new ArrayList<>();
@@ -423,8 +487,23 @@ public final class WorldgenDataSelfTest {
                     "condition", "minecraft:block_state_property", "properties", Map.of("type", "double")))),
                     "double slab drops two");
 
+            Map<String, String> signDrops = Map.of(wood.sign(), wood.sign(), wood.wallSign(), wood.sign(),
+                    wood.hangingSign(), wood.hangingSign(), wood.wallHangingSign(), wood.hangingSign());
+            for (String sign : wood.signBlocks()) {
+                check(object(load(loot + sign + ".json")).equals(Map.of("type", "minecraft:block",
+                        "random_sequence", TerraIds.id("blocks/" + sign), "pools", List.of(Map.of(
+                                "bonus_rolls", 0.0, "rolls", 1.0,
+                                "conditions", List.of(Map.of("condition", "minecraft:survives_explosion")),
+                                "entries", List.of(Map.of("type", "minecraft:item",
+                                        "name", TerraIds.id(signDrops.get(sign)))))))),
+                        "sign block drops its sign item: " + sign);
+            }
+
             Map<String, String> planks = Map.of("item", TerraIds.id(wood.planks()));
             Map<String, String> stick = Map.of("item", "minecraft:stick");
+            shaped(wood.sign(), 3, List.of("###", "###", " X "), Map.of("#", planks, "X", stick), recipes);
+            shaped(wood.hangingSign(), 6, List.of("X X", "###", "###"), Map.of("#",
+                    Map.of("item", TerraIds.id(wood.strippedLog())), "X", Map.of("item", "minecraft:chain")), recipes);
             Map<String, Object> fromLogs = recipe(wood.planks(), 4, recipes);
             check("minecraft:crafting_shapeless".equals(fromLogs.get("type")) && list(fromLogs.get("ingredients"))
                     .equals(List.of(Map.of("tag", TerraIds.id(wood.logsTag())))), "planks from any log of the family");
@@ -471,7 +550,21 @@ public final class WorldgenDataSelfTest {
             memberTag(kind, "wooden_pressure_plates", TerraIds.Wood::pressurePlate);
             memberTag(kind, "wooden_buttons", TerraIds.Wood::button);
         }
-        check(files("data/minecraft/tags/item/").size() == 13, "thirteen vanilla item tags extended");
+        // Vanilla composes block tag signs from standing_signs and wall_signs, all_hanging_signs from the two
+        // hanging tags, and lists both in mineable/axe and wall_post_override; only the leaf tags are extended.
+        memberTag("block", "standing_signs", TerraIds.Wood::sign);
+        memberTag("block", "wall_signs", TerraIds.Wood::wallSign);
+        memberTag("block", "ceiling_hanging_signs", TerraIds.Wood::hangingSign);
+        memberTag("block", "wall_hanging_signs", TerraIds.Wood::wallHangingSign);
+        // Item tags: also what makes signs furnace fuel and lets hanging signs be recognised by vanilla.
+        memberTag("item", "signs", TerraIds.Wood::sign);
+        memberTag("item", "hanging_signs", TerraIds.Wood::hangingSign);
+        for (String composed : List.of("signs", "all_signs", "all_hanging_signs")) {
+            check(!files("data/minecraft/tags/block/").contains(composed + ".json"),
+                    "composed tag left to vanilla: " + composed);
+        }
+        check(files("data/minecraft/tags/item/").size() == 15, "fifteen vanilla item tags extended");
+        check(files("data/minecraft/tags/block/").size() == 20, "twenty vanilla block tags extended");
         for (String raw : List.of("logs", "logs_that_burn")) {
             check(list(object(load("data/minecraft/tags/item/" + raw + ".json")).get("values")).equals(logTags),
                     raw + " lists the family tags");
@@ -504,7 +597,8 @@ public final class WorldgenDataSelfTest {
         Map<String, Object> recipe = object(load("data/jonacraft_terra/recipe/" + block + ".json"));
         seen.add(block + ".json");
         Map<String, Object> result = object(recipe.get("result"));
-        check(TerraIds.BLOCKS.contains(block) && TerraIds.id(block).equals(result.get("id")), "recipe result " + block);
+        check((TerraIds.BLOCKS.contains(block) || TerraIds.SIGN_ITEMS.contains(block))
+                && TerraIds.id(block).equals(result.get("id")), "recipe result " + block);
         check(number(result, "count") == count && result.size() == 2, "recipe count " + block);
         check(recipe.get("category") instanceof String && recipe.get("group") instanceof String,
                 "recipe book category and group of " + block);
@@ -890,8 +984,9 @@ public final class WorldgenDataSelfTest {
     }
 
     private static void blockId(String id) {
-        check(id.startsWith("jonacraft_terra:") && TerraIds.BLOCKS.contains(id.substring(id.indexOf(':') + 1)),
-                "registered block id: " + id);
+        String path = id.substring(id.indexOf(':') + 1);
+        check(id.startsWith("jonacraft_terra:") && (TerraIds.BLOCKS.contains(path)
+                || TerraIds.SIGN_BLOCKS.contains(path)), "registered block id: " + id);
     }
 
     /** Collects string values depth-first; with a key only the values stored under that key. */
