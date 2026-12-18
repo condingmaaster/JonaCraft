@@ -1,6 +1,7 @@
 package io.github.codingjona.jonacraft.building;
 
 import io.github.codingjona.jonacraft.building.logic.BuildingConfig;
+import io.github.codingjona.jonacraft.building.logic.SeatCache;
 import io.github.codingjona.jonacraft.building.logic.SupportMath;
 import java.util.List;
 import net.minecraft.core.BlockPos;
@@ -131,6 +132,34 @@ public final class LowSupport {
         }
         BlockPos belowPos = pos.below();
         BlockState below = level.getBlockState(belowPos);
+        if (!SeatCache.cacheable(below.hasBlockEntity(), below.hasOffsetFunction())) {
+            return computeSeatOffset(object, level, pos, below);
+        }
+        double cached = SEATS.lookup(object, below);
+        if (!Double.isNaN(cached)) {
+            return cached;
+        }
+        return SEATS.store(object, below, computeSeatOffset(object, level, pos, below));
+    }
+
+    /**
+     * Seat offsets per (object state, support state). The result depends only on those two states, the config and
+     * the tags, as long as the support's outline does not depend on its position ({@link SeatCache#cacheable}).
+     * Cleared when the config is set and on every tag reload (server start, /reload, client tag sync).
+     */
+    static final SeatCache<BlockState> SEATS = new SeatCache<>(4096);
+
+    public static void clearCache() {
+        SEATS.clear();
+    }
+
+    /** Number of uncached support analyses so far (test/debug hook). */
+    public static long analyses() {
+        return SEATS.computations();
+    }
+
+    private static double computeSeatOffset(BlockState object, BlockGetter level, BlockPos pos, BlockState below) {
+        BlockPos belowPos = pos.below();
         if (below.is(OBJECTS) || below.isFaceSturdy(level, belowPos, Direction.UP, SupportType.CENTER)) {
             return 0;
         }

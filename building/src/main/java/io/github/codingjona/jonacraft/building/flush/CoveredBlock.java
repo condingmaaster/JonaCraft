@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.StringRepresentable;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
@@ -66,6 +67,8 @@ public class CoveredBlock extends BaseEntityBlock {
                 .strength(1.5f, 6.0f)
                 .mapColor(state -> state.getValue(KIND).color)
                 .pushReaction(PushReaction.BLOCK)
+                // Like a vanilla carpet (whose collision blocks the spawn box): no mobs spawn on a covered floor.
+                .isValidSpawn((state, level, pos, type) -> false)
                 .noLootTable();
     }
 
@@ -122,6 +125,33 @@ public class CoveredBlock extends BaseEntityBlock {
             }
         }
         return drops;
+    }
+
+    /**
+     * Break particles and sound: vanilla's level event 2001 ({@code Block.spawnDestroyParticles}) with the ORIGINAL
+     * state's id, so the client spawns the original block's particles ({@code ParticleEngine.destroy} picks the sprite
+     * from that state's model). The model of the covered block itself has no position to know the original.
+     */
+    @Override
+    protected void spawnDestroyParticles(Level level, Player player, BlockPos pos, BlockState state) {
+        level.levelEvent(player, 2001, pos, Block.getId(original(level, pos)));
+    }
+
+    /**
+     * Experience of the original (ores) for a player break with the right tool. {@code spawnAfterBreak} has no block
+     * entity, but {@code playerDestroy} still receives it; the original's {@code spawnAfterBreak} applies its own
+     * silk-touch check ({@code DropExperienceBlock.tryDropExperience}).
+     */
+    @Override
+    public void playerDestroy(Level level, Player player, BlockPos pos, BlockState state, BlockEntity blockEntity,
+            ItemStack tool) {
+        super.playerDestroy(level, player, pos, state, blockEntity, tool);
+        if (level instanceof ServerLevel server && blockEntity instanceof CoveredBlockEntity covered) {
+            BlockState original = covered.original();
+            if (!original.requiresCorrectToolForDrops() || tool.isCorrectToolForDrops(original)) {
+                original.spawnAfterBreak(server, pos, tool, true);
+            }
+        }
     }
 
     /** Sneak + right-click with an empty hand peels the covering off and restores the original block. */

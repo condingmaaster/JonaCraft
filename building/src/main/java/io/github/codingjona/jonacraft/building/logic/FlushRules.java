@@ -19,8 +19,16 @@ public final class FlushRules {
     /** Why a block can or can not be covered. */
     public enum Verdict {
         OK, AIR, ALREADY_COVERED, HAS_BLOCK_ENTITY, NOT_FULL_COLLISION, NOT_OCCLUDING, NEVER_COVER_TAG, FALLING,
-        RANDOM_TICKS
+        RANDOM_TICKS, UNBREAKABLE, BOSS_IMMUNE, TOO_BLAST_RESISTANT
     }
+
+    /**
+     * Highest explosion resistance an original may have: the covered block's own (stone, 6). Vanilla has no
+     * position-aware explosion-resistance hook ({@code ExplosionDamageCalculator.getBlockExplosionResistance} asks
+     * {@code Block.getExplosionResistance()} without a position), so the covered block can not delegate it; refusing
+     * anything stronger guarantees a covering never weakens a floor against explosions.
+     */
+    public static final double MAX_BLAST_RESISTANCE = 6.0;
 
     /**
      * Eligibility of the block that would be covered. Deny-list design: every full, opaque, inert cube qualifies unless
@@ -30,6 +38,19 @@ public final class FlushRules {
      */
     public static Verdict decide(boolean air, boolean alreadyCovered, boolean hasBlockEntity, boolean fullCollision,
             boolean occludes, boolean neverTag, boolean falling, boolean randomTicks) {
+        return decide(air, alreadyCovered, hasBlockEntity, fullCollision, occludes, neverTag, falling, randomTicks,
+                false, false, 0);
+    }
+
+    /**
+     * Full eligibility including blast and boss protection: unbreakable originals (negative destroy speed), originals
+     * in {@code minecraft:dragon_immune} / {@code minecraft:wither_immune}, and originals whose explosion resistance
+     * exceeds {@link #MAX_BLAST_RESISTANCE} (obsidian, crying obsidian, ancient debris, netherite, end stone ...) are
+     * refused so a covering never strips their protection.
+     */
+    public static Verdict decide(boolean air, boolean alreadyCovered, boolean hasBlockEntity, boolean fullCollision,
+            boolean occludes, boolean neverTag, boolean falling, boolean randomTicks, boolean unbreakable,
+            boolean bossImmune, double blastResistance) {
         if (air) {
             return Verdict.AIR;
         }
@@ -53,6 +74,15 @@ public final class FlushRules {
         }
         if (randomTicks) {
             return Verdict.RANDOM_TICKS;
+        }
+        if (unbreakable) {
+            return Verdict.UNBREAKABLE;
+        }
+        if (bossImmune) {
+            return Verdict.BOSS_IMMUNE;
+        }
+        if (!(blastResistance <= MAX_BLAST_RESISTANCE + EPS)) {
+            return Verdict.TOO_BLAST_RESISTANT;
         }
         return Verdict.OK;
     }
