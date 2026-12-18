@@ -1,0 +1,11 @@
+{
+  "type": "jonacraft_industry:milling",
+  "ingredient": {
+    "item": "minecraft:raw_gold"
+  },
+  "result": {
+    "id": "jonacraft_industry:gold_concentrate",
+    "count": 2
+  },
+  "work": 40
+}

@@ -5,6 +5,10 @@ import io.github.codingjona.jonacraft.industry.logic.MillMotion;
 import io.github.codingjona.jonacraft.industry.logic.MillRecipes;
 import io.github.codingjona.jonacraft.industry.logic.MillSlots;
 import io.github.codingjona.jonacraft.industry.logic.MillState;
+import io.github.codingjona.jonacraft.industry.logic.RotationIntake;
+import io.github.codingjona.jonacraft.industry.logic.RotationNetwork;
+import io.github.codingjona.jonacraft.industry.logic.SpinMotion;
+import io.github.codingjona.jonacraft.industry.logic.WaterWheelRule;
 
 import java.io.DataInputStream;
 import java.io.IOException;
@@ -52,12 +56,949 @@ public final class IndustrySelfTest {
         motionSyncIsContinuous();
         motionPausesWhenOutputIsFull();
         motionClockAndBounds();
+        rotationNetwork();
+        rotationIntake();
+        millAcceptsShaftRotation();
+        spinMotion();
         resources();
         splitModels();
+        rotorModels();
+        waterWheelRule();
+        machines();
+        sawing();
+        schemaMigration();
+        byProducts();
+        giveBackAndFaces();
+        shaftSpeed();
+        automationConservation();
+        millingRecipeFiles();
         System.out.println("IndustrySelfTest passed: " + checks + " checks");
     }
 
     // ---------------------------------------------------------------- logic
+
+    private static final String GRAVEL = "minecraft:gravel";
+    private static final String SAND = "minecraft:sand";
+    private static final String FLINT = "minecraft:flint";
+    /** Like the shipped gravel recipe: sand always, flint in a quarter of the completions. */
+    private static final MillRecipes EXTRA_RECIPES = new MillRecipes(List.of(
+            new MillRecipes.Recipe(RAW_IRON, CONCENTRATE, 2, 40),
+            new MillRecipes.Recipe(GRAVEL, SAND, 1, 5, FLINT, 1, 250),
+            new MillRecipes.Recipe("minecraft:stone", SAND, 1, 5, FLINT, 2, MillRecipes.ALWAYS)));
+
+    /** Mills saved before the by-product slot existed (schema 1) keep everything they held. */
+    private static void schemaMigration() {
+        equal(2, MillState.SCHEMA_VERSION);
+        Map<String, Object> old = new LinkedHashMap<>();
+        old.put("schema", 1);
+        old.put("inputId", RAW_IRON);
+        old.put("inputCount", 17);
+        old.put("outputId", CONCENTRATE);
+        old.put("outputCount", 12);
+        old.put("rotation", 33);
+        old.put("progress", 21);
+        MillState mill = MillState.load(old, RECIPES, ANY);
+        equal(RAW_IRON, mill.inputId());
+        equal(17, mill.inputCount());
+        equal(CONCENTRATE, mill.outputId());
+        equal(12, mill.outputCount());
+        equal(33, mill.rotation());
+        equal(21, mill.progress());
+        equal("", mill.extraId());
+        equal(0, mill.extraCount());
+        equal(0, mill.seed());
+        equal(0, mill.rolls());
+        // Saved again it is schema 2 and loads to the same state.
+        Map<String, Object> saved = mill.save();
+        equal(2, saved.get("schema"));
+        check(saved.keySet().containsAll(old.keySet()));
+        MillState again = MillState.load(saved, RECIPES, ANY);
+        equal(saved, again.save());
+        // NBT numbers arrive as doubles; the result is the same.
+        Map<String, Object> doubles = new LinkedHashMap<>();
+        for (Map.Entry<String, Object> entry : old.entrySet()) {
+            doubles.put(entry.getKey(), entry.getValue() instanceof Integer i ? (Object) i.doubleValue() : entry.getValue());
+        }
+        equal(saved, MillState.load(doubles, RECIPES, ANY).save());
+
+        // Loading before the recipes are known keeps a bounded progress; settle() applies the real bound.
+        MillState early = MillState.load(old, null, ANY);
+        equal(17, early.inputCount());
+        equal(21, early.progress());
+        early.settle(RECIPES);
+        equal(21, early.progress());
+        old.put("progress", 5_000_000);
+        early = MillState.load(old, null, ANY);
+        check(early.progress() < MillState.MAX_WORK);
+        early.settle(RECIPES);
+        equal(RECIPES.find(RAW_IRON).orElseThrow().workRequired() - 1, early.progress());
+        early.settle(new MillRecipes(List.of()));          // recipe removed by a datapack: items stay, progress goes
+        equal(0, early.progress());
+        equal(17, early.inputCount());
+
+        // Schema 2 fields are sanitized like the others.
+        Map<String, Object> junk = new LinkedHashMap<>(saved);
+        junk.put("extraId", "Not An Id");
+        junk.put("extraCount", 9);
+        junk.put("seed", Double.NaN);
+        junk.put("rolls", -7);
+        MillState cleaned = MillState.load(junk, RECIPES, ANY);
+        equal(0, cleaned.extraCount());
+        equal("", cleaned.extraId());
+        equal(0, cleaned.seed());
+        check(cleaned.rolls() >= 0);
+        junk.put("extraId", FLINT);
+        junk.put("extraCount", 1_000);
+        equal(MillState.MAX_STACK, MillState.load(junk, RECIPES, ANY).extraCount());
+        junk.put("extraCount", -4);
+        equal(0, MillState.load(junk, RECIPES, ANY).extraCount());
+        equal(0, MillState.load(junk, RECIPES, id -> !id.equals(FLINT)).extraCount());
+    }
+
+    private static void byProducts() {
+        // The recipe record normalises "no by-product" and rejects nonsense.
+        MillRecipes.Recipe plain = new MillRecipes.Recipe(RAW_IRON, CONCENTRATE, 2, 40, "minecraft:flint", 0, 500);
+        check(!plain.hasExtra());
+        equal("", plain.extra());
+        equal(new MillRecipes.Recipe(RAW_IRON, CONCENTRATE, 2, 40), plain);
+        for (int[] bad : new int[][]{{1, 1001}, {65, 500}}) {
+            try {
+                new MillRecipes.Recipe(GRAVEL, SAND, 1, 5, FLINT, bad[0], bad[1]);
+                throw new AssertionError("invalid by-product accepted");
+            } catch (IllegalArgumentException expected) {
+                checks++;
+            }
+        }
+        // Rolls are a pure function, in range and roughly uniform.
+        int below = 0;
+        for (int index = 0; index < 20_000; index++) {
+            int roll = MillState.roll(1234, index);
+            check(roll >= 0 && roll < 1000);
+            equal(roll, MillState.roll(1234, index));
+            if (roll < 250) below++;
+        }
+        check(below > 4_600 && below < 5_400);
+        check(MillState.roll(1, 0) != MillState.roll(2, 0) || MillState.roll(1, 1) != MillState.roll(2, 1));
+
+        // Same seed, same history: identical by-products. Counts obey the conservation rule.
+        int[] flints = new int[2];
+        for (int run = 0; run < 2; run++) {
+            MillState mill = new MillState();
+            mill.setSeed(99);
+            int milled = 0;
+            int flint = 0;
+            for (int batch = 0; batch < 20; batch++) {
+                equal(64, mill.insert(GRAVEL, 64, EXTRA_RECIPES));
+                int guard = 0;
+                while (mill.inputCount() > 0 && guard++ < 10_000) {
+                    mill.crank();
+                    mill.tick(EXTRA_RECIPES);
+                    if (mill.outputCount() >= 32) milled += mill.takeOutput().count();
+                    if (mill.extraCount() >= 32) flint += mill.takeExtra(64).count();
+                }
+            }
+            milled += mill.takeOutput().count();
+            flint += mill.takeExtra(64).count();
+            equal(20 * 64, milled);                  // one sand per gravel, exactly
+            equal(20 * 64, mill.rolls());            // one roll per completion
+            check(flint > 240 && flint < 400);       // about a quarter, never more than one each
+            flints[run] = flint;
+        }
+        equal(flints[0], flints[1]);
+        MillState other = new MillState();
+        other.setSeed(100);
+        other.insert(GRAVEL, 64, EXTRA_RECIPES);
+        MillState same = new MillState();
+        same.setSeed(99);
+        same.insert(GRAVEL, 64, EXTRA_RECIPES);
+        for (int i = 0; i < 2_000; i++) {
+            other.crank(); other.tick(EXTRA_RECIPES);
+            same.crank(); same.tick(EXTRA_RECIPES);
+        }
+        equal(64, other.outputCount());
+        equal(64, same.outputCount());
+        check(other.extraCount() <= 64 && same.extraCount() <= 64);
+
+        // Work pauses while a possible by-product would not fit, and loses nothing.
+        MillState blocked = new MillState();
+        blocked.insert("minecraft:stone", 10, EXTRA_RECIPES);
+        equal(63, blocked.giveBack(true, FLINT, 63));
+        check(!blocked.canWork(EXTRA_RECIPES));            // 63 + 2 > 64
+        for (int i = 0; i < 100; i++) { blocked.crank(); blocked.tick(EXTRA_RECIPES); }
+        equal(10, blocked.inputCount());
+        equal(0, blocked.outputCount());
+        equal(stack(FLINT, 1), blocked.takeExtra(1));
+        check(blocked.canWork(EXTRA_RECIPES));
+        for (int i = 0; i < 5; i++) { blocked.crank(); blocked.tick(EXTRA_RECIPES); }
+        equal(9, blocked.inputCount());
+        equal(1, blocked.outputCount());
+        equal(64, blocked.extraCount());
+        check(!blocked.canWork(EXTRA_RECIPES));
+        // A foreign item in the by-product slot blocks recipes with by-products only.
+        MillState foreign = new MillState();
+        foreign.giveBack(true, BONE, 1);
+        foreign.insert("minecraft:stone", 1, EXTRA_RECIPES);
+        check(!foreign.canWork(EXTRA_RECIPES));
+        equal(stack("minecraft:stone", 1), foreign.takeInput());
+        foreign.insert(RAW_IRON, 1, EXTRA_RECIPES);
+        check(foreign.canWork(EXTRA_RECIPES));
+
+        // Slot view of the by-product slot: visible, take-only, refuses insertion.
+        MillState mill = new MillState();
+        mill.giveBack(true, FLINT, 5);
+        equal(stack(FLINT, 5), MillSlots.view(mill, MillSlots.EXTRA));
+        equal(0, MillSlots.capacity(mill, MillSlots.EXTRA, FLINT, true, EXTRA_RECIPES));
+        MillSlots.Result refused = MillSlots.replace(mill, MillSlots.EXTRA, stack(FLINT, 5), stack(FLINT, 9), true, EXTRA_RECIPES);
+        equal(stack(FLINT, 4), refused.rejected());
+        equal(5, mill.extraCount());
+        equal(stack(FLINT, 2), MillSlots.remove(mill, MillSlots.EXTRA, 2));
+        equal(3, mill.extraCount());
+        check(MillSlots.replace(mill, MillSlots.EXTRA, stack(FLINT, 3), MillState.Stack.EMPTY, true, EXTRA_RECIPES).clean());
+        equal(0, mill.extraCount());
+        equal("", mill.extraId());
+    }
+
+    private static void giveBackAndFaces() {
+        MillState mill = new MillState();
+        // Only take-only slots take things back, only onto the same item and up to the limit.
+        equal(0, MillSlots.giveBack(mill, MillSlots.INPUT, RAW_IRON, 3));
+        equal(0, MillSlots.giveBack(mill, 7, RAW_IRON, 3));
+        equal(0, MillSlots.giveBack(mill, MillSlots.OUTPUT, "Bad Id", 3));
+        equal(0, MillSlots.giveBack(mill, MillSlots.OUTPUT, CONCENTRATE, 0));
+        equal(0, MillSlots.giveBack(mill, MillSlots.OUTPUT, CONCENTRATE, -2));
+        equal(3, MillSlots.giveBack(mill, MillSlots.OUTPUT, CONCENTRATE, 3));
+        equal(stack(CONCENTRATE, 3), MillSlots.view(mill, MillSlots.OUTPUT));
+        equal(0, MillSlots.giveBack(mill, MillSlots.OUTPUT, BONE_MEAL, 1));
+        equal(61, MillSlots.giveBack(mill, MillSlots.OUTPUT, CONCENTRATE, 100));
+        equal(64, mill.outputCount());
+        equal(0, mill.extraCount());
+        equal(2, MillSlots.giveBack(mill, MillSlots.EXTRA, FLINT, 2));
+        equal(64, mill.outputCount());
+
+        // Faces: the bottom only extracts (output and by-product), every other face only inserts (input).
+        for (int slot = -1; slot <= MillSlots.SIZE; slot++) {
+            equal(slot == MillSlots.INPUT, MillSlots.canInsert(slot, false));
+            check(!MillSlots.canInsert(slot, true));
+            equal(slot == MillSlots.OUTPUT || slot == MillSlots.EXTRA, MillSlots.canExtract(slot, true));
+            check(!MillSlots.canExtract(slot, false));
+        }
+    }
+
+    private static void shaftSpeed() {
+        equal(1, MillState.speedFor(0));
+        equal(1, MillState.speedFor(RotationIntake.POWER_PER_ROTATION));
+        equal(2, MillState.speedFor(2 * RotationIntake.POWER_PER_ROTATION));
+        equal(2, MillState.speedFor(3 * RotationIntake.POWER_PER_ROTATION - 1));
+        equal(MillState.MAX_SPEED, MillState.speedFor(1_000_000));
+        equal(1, MillState.speedFor(-5));
+
+        // advance(1) is tick(); more power grinds proportionally faster, up to the cap, with the same items.
+        MillRecipes.Recipe recipe = RECIPES.find(RAW_IRON).orElseThrow();
+        int[] ticksAt = new int[7];
+        for (int unitsPerTick = 1; unitsPerTick <= 6; unitsPerTick++) {
+            int power = unitsPerTick * RotationIntake.POWER_PER_ROTATION;
+            MillState mill = new MillState();
+            mill.insert(RAW_IRON, 16, RECIPES);
+            RotationIntake intake = new RotationIntake();
+            int ticks = 0;
+            while (mill.inputCount() > 0 && ticks < 10_000) {
+                if (ticks % 20 == 0) intake.offer(1L, power, ticks, 30);
+                mill.addRotation(intake.draw(ticks));
+                mill.advance(RECIPES, MillState.speedFor(intake.lastRate()));
+                check(mill.rotation() >= 0 && mill.rotation() <= MillState.MAX_ROTATION);
+                ticks++;
+            }
+            equal(16 * recipe.outputCount(), mill.outputCount());
+            ticksAt[unitsPerTick] = ticks;
+        }
+        equal(16 * recipe.workRequired(), ticksAt[1]);
+        equal(ticksAt[1] / 2, ticksAt[2]);
+        equal(ticksAt[1] / 4, ticksAt[4]);
+        equal(ticksAt[4], ticksAt[6]);                     // capped
+        // Extra steps never burn rotation while idle: an empty mill decays exactly like before.
+        MillState idle = new MillState();
+        idle.addRotation(40);
+        idle.advance(RECIPES, MillState.MAX_SPEED);
+        equal(40 - MillState.IDLE_DECAY, idle.rotation());
+        // A single step stays a plain tick.
+        MillState a = new MillState();
+        MillState b = new MillState();
+        a.insert(RAW_IRON, 3, RECIPES);
+        b.insert(RAW_IRON, 3, RECIPES);
+        for (int i = 0; i < 300; i++) {
+            if (i % 15 == 0) { a.crank(); b.crank(); }
+            equal(a.tick(RECIPES), b.advance(RECIPES, 1));
+            equal(a.save(), b.save());
+        }
+    }
+
+    /**
+     * Hoppers and pipes working on a running mill: random inserts into the input, random takes from the
+     * output and by-product slots, failed takes that are put back, all interleaved with work steps at random
+     * speed. The ledger must balance at every step.
+     */
+    private static void automationConservation() {
+        Random random = new Random(2024);
+        for (int round = 0; round < 40; round++) {
+            MillState mill = new MillState();
+            mill.setSeed(random.nextInt());
+            long fed = 0;          // gravel handed to the mill and accepted
+            long sandOut = 0;      // sand taken out for good
+            long flintOut = 0;
+            for (int step = 0; step < 4_000; step++) {
+                int action = random.nextInt(10);
+                if (action < 3) {
+                    // Hopper above: one item at a time through the slot view.
+                    MillState.Stack seen = MillSlots.view(mill, MillSlots.INPUT);
+                    if (MillSlots.capacity(mill, MillSlots.INPUT, GRAVEL, true, EXTRA_RECIPES) > 0) {
+                        MillState.Stack wanted = stack(GRAVEL, seen.count() + 1);
+                        MillSlots.Result result = MillSlots.replace(mill, MillSlots.INPUT, seen, wanted, true, EXTRA_RECIPES);
+                        check(result.clean());
+                        fed++;
+                    }
+                } else if (action < 6) {
+                    // Hopper below: takes one item from a take-only slot; sometimes its target is full and
+                    // the item comes back.
+                    int slot = random.nextBoolean() ? MillSlots.OUTPUT : MillSlots.EXTRA;
+                    MillState.Stack taken = MillSlots.remove(mill, slot, 1);
+                    if (!taken.isEmpty()) {
+                        if (random.nextInt(4) == 0) {
+                            equal(1, MillSlots.giveBack(mill, slot, taken.id(), 1));
+                        } else if (slot == MillSlots.OUTPUT) {
+                            equal(SAND, taken.id());
+                            sandOut++;
+                        } else {
+                            equal(FLINT, taken.id());
+                            flintOut++;
+                        }
+                    }
+                } else {
+                    if (random.nextInt(3) == 0) mill.addRotation(random.nextInt(6));
+                    mill.advance(EXTRA_RECIPES, 1 + random.nextInt(MillState.MAX_SPEED));
+                }
+                // Ledger: every accepted gravel is still input or became exactly one sand; flint only from rolls.
+                equal(fed, mill.inputCount() + sandOut + mill.outputCount());
+                check(flintOut + mill.extraCount() <= mill.rolls());
+                equal((long) mill.rolls(), sandOut + mill.outputCount());
+                check(mill.inputCount() >= 0 && mill.inputCount() <= MillState.MAX_STACK);
+                check(mill.outputCount() >= 0 && mill.outputCount() <= MillState.MAX_STACK);
+                check(mill.extraCount() >= 0 && mill.extraCount() <= MillState.MAX_STACK);
+                check(mill.rotation() >= 0 && mill.rotation() <= MillState.MAX_ROTATION);
+            }
+            // Saving and loading in the middle of it changes nothing.
+            equal(mill.save(), MillState.load(mill.save(), EXTRA_RECIPES, ANY).save());
+        }
+    }
+
+    /** The shipped milling recipes: valid schema, sane numbers, no input claimed twice, own items exist. */
+    private static void millingRecipeFiles() throws IOException {
+        String[] names = {"raw_iron", "raw_copper", "raw_gold", "wheat", "bone", "bone_block", "cobblestone", "gravel",
+                "sandstone", "red_sandstone", "sugar_cane", "blaze_rod", "glowstone", "quartz_block", "clay", "snow_block",
+                "bricks", "amethyst_block", "prismarine", "wool", "beetroot",
+                "dye/dandelion", "dye/poppy", "dye/blue_orchid", "dye/allium", "dye/azure_bluet", "dye/red_tulip",
+                "dye/orange_tulip", "dye/white_tulip", "dye/pink_tulip", "dye/oxeye_daisy", "dye/cornflower",
+                "dye/lily_of_the_valley", "dye/wither_rose", "dye/torchflower", "dye/sunflower", "dye/lilac",
+                "dye/rose_bush", "dye/peony", "dye/pitcher_plant", "optional/terra_fallen_maple_leaves"};
+        Set<String> inputs = new java.util.HashSet<>();
+        int withExtra = 0;
+        int conditional = 0;
+        for (String name : names) {
+            Map<String, Object> recipe = object(json(DATA + "recipe/milling/" + name + ".json"));
+            equal(IndustryIds.id(IndustryIds.MILLING), recipe.get("type"));
+            Map<String, Object> ingredient = object(recipe.get("ingredient"));
+            check(ingredient.containsKey("item") ^ ingredient.containsKey("tag"));
+            String input = (String) (ingredient.containsKey("item") ? ingredient.get("item") : "#" + ingredient.get("tag"));
+            check(inputs.add(input));
+            Map<String, Object> result = object(recipe.get("result"));
+            String output = (String) result.get("id");
+            check(MillState.isValidId(output));
+            int count = ((Number) result.get("count")).intValue();
+            int work = ((Number) recipe.get("work")).intValue();
+            String extra = "";
+            int permille = 0;
+            if (recipe.containsKey("secondary")) {
+                extra = (String) object(recipe.get("secondary")).get("id");
+                double chance = ((Number) recipe.get("secondary_chance")).doubleValue();
+                check(chance > 0 && chance <= 1);
+                permille = (int) Math.round(chance * 1000);
+                withExtra++;
+            }
+            // The pure table accepts exactly these numbers.
+            new MillRecipes.Recipe(input.startsWith("#") ? "minecraft:placeholder" : input, output, count, work,
+                    extra, extra.isEmpty() ? 0 : 1, permille);
+            checks++;
+            for (String id : new String[]{input, output, extra}) {
+                if (id.startsWith(IndustryIds.MOD_ID + ":")) {
+                    check(IndustryIds.ITEMS.contains(id.substring(IndustryIds.MOD_ID.length() + 1)));
+                }
+            }
+            // Anything from another mod must be guarded, so the file is skipped when that mod is absent.
+            boolean foreign = !input.replace("#", "").startsWith("minecraft:") && !input.startsWith(IndustryIds.MOD_ID + ":");
+            if (recipe.containsKey("fabric:load_conditions")) {
+                conditional++;
+                Map<String, Object> condition = object(list(recipe.get("fabric:load_conditions")).get(0));
+                equal("fabric:registry_contains", condition.get("condition"));
+                check(list(condition.get("values")).contains(input));
+            } else {
+                check(!foreign);
+            }
+        }
+        check(withExtra >= 1);
+        equal(1, conditional);
+        // Metals: every raw ore has a concentrate that smelts and blasts back to its ingot.
+        for (String metal : new String[]{"iron", "copper", "gold"}) {
+            Map<String, Object> mill = object(json(DATA + "recipe/milling/raw_" + metal + ".json"));
+            equal(IndustryIds.id(metal + "_concentrate"), object(mill.get("result")).get("id"));
+            equal(2.0, object(mill.get("result")).get("count"));
+            for (String kind : new String[]{"smelting", "blasting"}) {
+                Map<String, Object> recipe = object(json(DATA + "recipe/" + metal + "_ingot_from_" + kind + "_" + metal + "_concentrate.json"));
+                equal("minecraft:" + kind, recipe.get("type"));
+                equal(IndustryIds.id(metal + "_concentrate"), object(recipe.get("ingredient")).get("item"));
+                equal("minecraft:" + metal + "_ingot", object(recipe.get("result")).get("id"));
+            }
+        }
+        Map<String, Object> bread = object(json(DATA + "recipe/bread_from_flour.json"));
+        equal("minecraft:crafting_shapeless", bread.get("type"));
+        equal("minecraft:bread", object(bread.get("result")).get("id"));
+        for (Object ingredient : list(bread.get("ingredients"))) equal(IndustryIds.id(IndustryIds.FLOUR), object(ingredient).get("item"));
+        // The built-in fallback table agrees with the shipped files where they overlap.
+        for (MillRecipes.Recipe recipe : RECIPES.all()) {
+            Map<String, Object> file = object(json(DATA + "recipe/milling/" + recipe.input().substring("minecraft:".length()) + ".json"));
+            equal(recipe.output(), object(file.get("result")).get("id"));
+            equal((double) recipe.outputCount(), object(file.get("result")).get("count"));
+            equal((double) recipe.workRequired(), file.get("work"));
+        }
+        for (String key : new String[]{"tooltip.%s.hand_mill.shaft", "tooltip.%s.hand_mill.sides", "gui.%s.hand_mill.power"}) {
+            check(object(json(ASSETS + "lang/en_us.json")).containsKey(String.format(key, IndustryIds.MOD_ID)));
+        }
+    }
+
+    /** Checks one optional recipe file: guarded by registry_contains for everything foreign it names. */
+    private static Map<String, Object> guardedRecipe(String path, String type, String input, String output) throws IOException {
+        Map<String, Object> recipe = object(json(path));
+        equal(IndustryIds.id(type), recipe.get("type"));
+        equal(input, object(recipe.get("ingredient")).get("item"));
+        equal(output, object(recipe.get("result")).get("id"));
+        Map<String, Object> condition = object(list(recipe.get("fabric:load_conditions")).get(0));
+        equal("fabric:registry_contains", condition.get("condition"));
+        equal("minecraft:item", condition.get("registry"));
+        for (String id : new String[]{input, output}) {
+            if (!id.startsWith("minecraft:") && !id.startsWith(IndustryIds.MOD_ID + ":")) {
+                check(list(condition.get("values")).contains(id));
+            }
+        }
+        return recipe;
+    }
+
+    /** Shared machine package: every processing machine has all texts, its screen texture and a rotor. */
+    private static void machines() throws IOException {
+        Map<String, Object> en = object(json(ASSETS + "lang/en_us.json"));
+        equal(List.of(IndustryIds.HAND_MILL, IndustryIds.SAW_BENCH), IndustryIds.MACHINES);
+        String[] keys = {"container.%s.%s", "message.%s.%s.status", "message.%s.%s.input_blocked", "message.%s.%s.open_hint",
+                "tooltip.%s.%s.crank", "tooltip.%s.%s.open", "tooltip.%s.%s.shaft", "tooltip.%s.%s.sides",
+                "gui.%s.%s.progress", "gui.%s.%s.rotation", "gui.%s.%s.rotation_hint", "gui.%s.%s.crank",
+                "gui.%s.%s.crank_hint", "gui.%s.%s.power"};
+        for (String machine : IndustryIds.MACHINES) {
+            check(IndustryIds.BLOCKS.contains(machine) && IndustryIds.ROTOR_BLOCKS.contains(machine));
+            for (String key : keys) check(en.containsKey(String.format(key, IndustryIds.MOD_ID, machine)));
+            equal(5, placeholders((String) en.get("message." + IndustryIds.MOD_ID + "." + machine + ".status")));
+            equal(2, placeholders((String) en.get("gui." + IndustryIds.MOD_ID + "." + machine + ".rotation")));
+            equal(2, placeholders((String) en.get("gui." + IndustryIds.MOD_ID + "." + machine + ".power")));
+            equal(1, placeholders((String) en.get("gui." + IndustryIds.MOD_ID + "." + machine + ".progress")));
+            png(ASSETS + "textures/gui/container/" + machine + ".png", 256, 256);
+            equal(4, object(object(json(ASSETS + "blockstates/" + machine + ".json")).get("variants")).size());
+        }
+        // The saw's turning parts are the blade and its arbor; they stay inside the block and clear the table slot.
+        for (Object raw : list(object(json(ASSETS + "models/block/saw_bench_rotor.json")).get("elements"))) {
+            Map<String, Object> element = object(raw);
+            check(((String) element.get("name")).startsWith("blade_"));
+            double[] from = numbers(element.get("from"), 3);
+            double[] to = numbers(element.get("to"), 3);
+            double reach = Math.hypot(Math.max(Math.abs(from[1] - 7), Math.abs(to[1] - 7)),
+                    Math.max(Math.abs(from[2] - 8), Math.abs(to[2] - 8)));
+            check(reach <= 7.0);                       // above the floor (y 0) and inside the slot (z 1..15)
+            check(from[0] >= 3 && to[0] <= 13);        // between the side rails
+        }
+        for (Object raw : list(object(json(ASSETS + "models/block/saw_bench.json")).get("elements"))) {
+            check(!((String) object(raw).get("name")).startsWith("blade_"));
+        }
+    }
+
+    private static void sawing() throws IOException {
+        String dust = IndustryIds.id(IndustryIds.SAWDUST);
+        List<MillRecipes.Recipe> table = new ArrayList<>();
+        int files = 0;
+        String[][] families = {
+                {"oak", "log", "wood"}, {"spruce", "log", "wood"}, {"birch", "log", "wood"}, {"jungle", "log", "wood"},
+                {"acacia", "log", "wood"}, {"dark_oak", "log", "wood"}, {"mangrove", "log", "wood"}, {"cherry", "log", "wood"},
+                {"crimson", "stem", "hyphae"}, {"warped", "stem", "hyphae"}};
+        for (String[] family : families) {
+            for (String form : new String[]{family[0] + "_" + family[1], family[0] + "_" + family[2],
+                    "stripped_" + family[0] + "_" + family[1], "stripped_" + family[0] + "_" + family[2]}) {
+                Map<String, Object> recipe = object(json(DATA + "recipe/sawing/" + form + ".json"));
+                equal(IndustryIds.id(IndustryIds.SAWING), recipe.get("type"));
+                equal("minecraft:" + form, object(recipe.get("ingredient")).get("item"));
+                equal("minecraft:" + family[0] + "_planks", object(recipe.get("result")).get("id"));
+                equal(6.0, object(recipe.get("result")).get("count"));          // crafting gives 4
+                equal(dust, object(recipe.get("secondary")).get("id"));
+                check(!recipe.containsKey("fabric:load_conditions"));
+                table.add(new MillRecipes.Recipe("minecraft:" + form, "minecraft:" + family[0] + "_planks", 6,
+                        ((Number) recipe.get("work")).intValue(), dust, 1,
+                        (int) Math.round(((Number) recipe.get("secondary_chance")).doubleValue() * 1000)));
+                files++;
+            }
+        }
+        for (String form : new String[]{"bamboo_block", "stripped_bamboo_block"}) {
+            Map<String, Object> recipe = object(json(DATA + "recipe/sawing/" + form + ".json"));
+            equal("minecraft:bamboo_planks", object(recipe.get("result")).get("id"));
+            equal(3.0, object(recipe.get("result")).get("count"));              // crafting gives 2
+            files++;
+        }
+        Map<String, Object> sticks = object(json(DATA + "recipe/sawing/planks.json"));
+        equal("minecraft:planks", object(sticks.get("ingredient")).get("tag"));
+        equal("minecraft:stick", object(sticks.get("result")).get("id"));
+        equal(3.0, object(sticks.get("result")).get("count"));                  // crafting gives 2 per plank
+        files++;
+        for (String wood : new String[]{"maple", "redwood", "larch"}) {
+            for (String form : new String[]{wood + "_log", wood + "_wood", "stripped_" + wood + "_log", "stripped_" + wood + "_wood"}) {
+                Map<String, Object> recipe = guardedRecipe(DATA + "recipe/sawing/optional/terra_" + form + ".json",
+                        IndustryIds.SAWING, "jonacraft_terra:" + form, "jonacraft_terra:" + wood + "_planks");
+                equal(6.0, object(recipe.get("result")).get("count"));
+                files++;
+            }
+        }
+        equal(55, files);
+        String[][] flowers = {{"gentian", "blue"}, {"edelweiss", "white"}, {"alpine_aster", "purple"}, {"mountain_heather", "pink"}};
+        for (String[] flower : flowers) {
+            Map<String, Object> recipe = guardedRecipe(DATA + "recipe/milling/optional/terra_" + flower[0] + ".json",
+                    IndustryIds.MILLING, "jonacraft_terra:" + flower[0], "minecraft:" + flower[1] + "_dye");
+            equal(object(object(json(DATA + "recipe/milling/dye/poppy.json")).get("result")).get("count"),
+                    object(recipe.get("result")).get("count"));
+        }
+        // Sawdust has a use.
+        Map<String, Object> paper = object(json(DATA + "recipe/paper_from_sawdust.json"));
+        equal("minecraft:paper", object(paper.get("result")).get("id"));
+        equal(4, list(paper.get("ingredients")).size());
+        for (Object ingredient : list(paper.get("ingredients"))) equal(dust, object(ingredient).get("item"));
+
+        // The shared state on the sawing table: a stack of logs gives exactly six planks each, sawdust only
+        // from rolls, with a hopper taking planks out while the saw runs.
+        MillRecipes recipes = new MillRecipes(table);
+        MillState bench = new MillState();
+        bench.setSeed(4711);
+        equal(64, bench.insert("minecraft:oak_log", 64, recipes));
+        equal(0, bench.insert("minecraft:birch_log", 1, recipes));
+        int planks = 0;
+        int sawdust = 0;
+        int guard = 0;
+        while (bench.inputCount() > 0 && guard++ < 100_000) {
+            bench.addRotation(2);
+            bench.advance(recipes, 2);
+            planks += MillSlots.remove(bench, MillSlots.OUTPUT, 1).count();
+            if (guard % 7 == 0) sawdust += MillSlots.remove(bench, MillSlots.EXTRA, 64).count();
+            equal(64 * 6, bench.inputCount() * 6 + bench.outputCount() + planks);
+        }
+        planks += bench.takeOutput().count();
+        sawdust += bench.takeExtra(64).count();
+        equal(64 * 6, planks);
+        equal(64, bench.rolls());
+        check(sawdust > 16 && sawdust < 48);
+        equal("minecraft:oak_planks", new MillRecipes(table).find("minecraft:stripped_oak_wood").orElseThrow().output());
+    }
+
+    private static void waterWheelRule() {
+        // Still water, no water and a jammed wheel give nothing.
+        equal(0, WaterWheelRule.power(0, false));
+        equal(0, WaterWheelRule.power(-3, false));
+        for (int sides = 0; sides <= WaterWheelRule.POSITIONS; sides++) equal(0, WaterWheelRule.power(sides, true));
+        // One flowing side runs one machine at normal speed; more sides give more, up to a cap.
+        equal(RotationIntake.POWER_PER_ROTATION, WaterWheelRule.power(1, false));
+        equal(1, MillState.speedFor(WaterWheelRule.power(1, false)));
+        int last = 0;
+        for (int sides = 1; sides <= WaterWheelRule.POSITIONS; sides++) {
+            int power = WaterWheelRule.power(sides, false);
+            check(power >= last && power <= WaterWheelRule.MAX_POWER && power <= RotationNetwork.MAX_POWER);
+            if (sides <= WaterWheelRule.MAX_SIDES) check(power > last);
+            last = power;
+        }
+        equal(WaterWheelRule.MAX_POWER, WaterWheelRule.power(WaterWheelRule.MAX_SIDES, false));
+        equal(WaterWheelRule.MAX_POWER, WaterWheelRule.power(1_000, false));
+        equal(2, MillState.speedFor(WaterWheelRule.MAX_POWER));
+        // A geared-down motion (the wheel) turns slower than a shaft at the same power, and bad gears fall back.
+        SpinMotion wheel = new SpinMotion(0.4f);
+        SpinMotion shaft = new SpinMotion();
+        wheel.setPower(8);
+        shaft.setPower(8);
+        check(wheel.target() > 0.0f && wheel.target() < shaft.target());
+        for (float bad : new float[]{0.0f, -1.0f, 5.0f, Float.NaN}) {
+            SpinMotion fallback = new SpinMotion(bad);
+            fallback.setPower(8);
+            check(fallback.target() == shaft.target());
+        }
+    }
+
+    /** A test world: cells keyed by "x,y,z"; everything else is empty. */
+    private static RotationNetwork.Grid grid(Map<String, RotationNetwork.Part> cells) {
+        return (x, y, z) -> cells.get(x + "," + y + "," + z);
+    }
+
+    private static void line(Map<String, RotationNetwork.Part> cells, int fromX, int toX, RotationNetwork.Part part) {
+        for (int x = fromX; x <= toX; x++) cells.put(x + ",0,0", part);
+    }
+
+    private static void rotationNetwork() {
+        final int X = RotationNetwork.AXIS_X;
+        RotationNetwork.Part shaftX = RotationNetwork.Part.shaft(X);
+        RotationNetwork.Part any = RotationNetwork.Part.consumer(RotationNetwork.ANY_AXIS);
+
+        // Source, three shafts, one consumer: everything arrives, nothing is created.
+        Map<String, RotationNetwork.Part> cells = new HashMap<>();
+        cells.put("0,0,0", RotationNetwork.Part.source(X));
+        line(cells, 1, 3, shaftX);
+        cells.put("4,0,0", any);
+        RotationNetwork.Result result = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 10, 0);
+        equal(5, result.count());
+        equal(1, result.consumers());
+        equal(10, result.delivered());
+        equal(10, result.power(result.find(4, 0, 0)));
+        equal(10, result.power(result.find(2, 0, 0)));   // shafts turn with the supply
+        check(!result.truncated());
+
+        // No consumer: shafts turn, nothing is delivered.
+        cells.remove("4,0,0");
+        result = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 10, 0);
+        equal(0, result.delivered());
+        equal(4, result.count());
+
+        // A break isolates what lies behind it.
+        cells.put("4,0,0", any);
+        cells.remove("2,0,0");
+        result = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 10, 0);
+        equal(2, result.count());
+        equal(-1, result.find(3, 0, 0));
+        equal(-1, result.find(4, 0, 0));
+        equal(0, result.delivered());
+        cells.put("2,0,0", shaftX);
+
+        // A shaft lying across the line does not connect; a consumer bound to another axis refuses.
+        cells.put("2,0,0", RotationNetwork.Part.shaft(RotationNetwork.AXIS_Z));
+        equal(0, RotationNetwork.evaluate(grid(cells), 0, 0, 0, 10, 0).delivered());
+        cells.put("2,0,0", shaftX);
+        cells.put("4,0,0", RotationNetwork.Part.consumer(RotationNetwork.AXIS_Z));
+        equal(0, RotationNetwork.evaluate(grid(cells), 0, 0, 0, 10, 0).delivered());
+        cells.put("4,0,0", RotationNetwork.Part.consumer(X));
+        equal(10, RotationNetwork.evaluate(grid(cells), 0, 0, 0, 10, 0).delivered());
+        // Shafts never feed sideways: a consumer beside the line gets nothing.
+        cells.put("2,0,1", any);
+        cells.put("2,1,0", any);
+        result = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 10, 0);
+        equal(1, result.consumers());
+
+        // Two consumers, one at each end: a fair split whose remainder alternates with the turn counter.
+        cells.clear();
+        cells.put("0,0,0", RotationNetwork.Part.source(X));
+        line(cells, 1, 2, shaftX);
+        line(cells, -2, -1, shaftX);
+        cells.put("3,0,0", any);
+        cells.put("-3,0,0", any);
+        int[] totals = new int[2];
+        for (int turn = 0; turn < 10; turn++) {
+            result = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 7, turn);
+            int left = result.power(result.find(-3, 0, 0));
+            int right = result.power(result.find(3, 0, 0));
+            equal(7, left + right);
+            equal(7, result.delivered());
+            check(Math.abs(left - right) == 1);
+            totals[0] += left;
+            totals[1] += right;
+        }
+        equal(totals[0], totals[1]);
+        result = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 8, 3);
+        equal(4, result.power(result.find(-3, 0, 0)));
+        equal(4, result.power(result.find(3, 0, 0)));
+        // Negative turn counters are valid too.
+        equal(7, RotationNetwork.evaluate(grid(cells), 0, 0, 0, 7, -5).delivered());
+
+        // A second source on the line passes rotation through and is not fed.
+        cells.put("1,0,0", RotationNetwork.Part.source(X));
+        result = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 6, 0);
+        equal(6, result.delivered());
+        equal(RotationNetwork.Kind.SOURCE, result.kind(result.find(1, 0, 0)));
+        // Evaluated from the other source, the same consumers are reached.
+        equal(2, RotationNetwork.evaluate(grid(cells), 1, 0, 0, 6, 0).consumers());
+
+        // Supply is clamped: never negative, never above the bound.
+        equal(0, RotationNetwork.evaluate(grid(cells), 0, 0, 0, -5, 0).delivered());
+        equal(RotationNetwork.MAX_POWER, RotationNetwork.evaluate(grid(cells), 0, 0, 0, 1_000_000, 0).delivered());
+
+        // Starting anywhere but on a transmitting part gives nothing.
+        equal(0, RotationNetwork.evaluate(grid(cells), 3, 0, 0, 5, 0).count());
+        equal(0, RotationNetwork.evaluate(grid(cells), 50, 0, 0, 5, 0).count());
+        equal(0, RotationNetwork.evaluate((x, y, z) -> null, 0, 0, 0, 5, 0).count());
+
+        // Bounded: an endless line stops at the node limit and what lies beyond is not reached.
+        RotationNetwork.Grid endless = (x, y, z) -> y == 0 && z == 0 ? shaftX : null;
+        result = RotationNetwork.evaluate(endless, 0, 0, 0, 5, 0);
+        equal(RotationNetwork.MAX_NODES, result.count());
+        check(result.truncated());
+        equal(0, result.delivered());
+        cells.clear();
+        cells.put("0,0,0", RotationNetwork.Part.source(X));
+        line(cells, 1, 200, shaftX);
+        cells.put("201,0,0", any);
+        result = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 5, 0);
+        equal(0, result.delivered());
+        check(result.count() <= RotationNetwork.MAX_NODES);
+        cells.put("40,0,0", any);
+        equal(5, RotationNetwork.evaluate(grid(cells), 0, 0, 0, 5, 0).delivered());
+
+        // Cycle-safe: a ring of shafts (coordinates wrap) is walked once.
+        RotationNetwork.Grid ring = (x, y, z) -> y == 0 && z == 0 ? shaftX : null;
+        RotationNetwork.Grid wrapped = (x, y, z) -> ring.at(Math.floorMod(x, 8), y, z);
+        check(RotationNetwork.evaluate(wrapped, 0, 0, 0, 5, 0).count() <= RotationNetwork.MAX_NODES);
+
+        // Deterministic: the same world gives the same answer, node by node.
+        RotationNetwork.Result first = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 9, 4);
+        RotationNetwork.Result second = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 9, 4);
+        equal(first.count(), second.count());
+        for (int node = 0; node < first.count(); node++) {
+            equal(first.x(node), second.x(node));
+            equal(first.power(node), second.power(node));
+        }
+
+        // Randomized conservation over small three-dimensional worlds.
+        Random random = new Random(7);
+        for (int round = 0; round < 300; round++) {
+            Map<String, RotationNetwork.Part> world = new HashMap<>();
+            for (int i = 0; i < 40; i++) {
+                String key = random.nextInt(5) + "," + random.nextInt(3) + "," + random.nextInt(5);
+                int roll = random.nextInt(10);
+                world.put(key, roll < 6 ? RotationNetwork.Part.shaft(random.nextInt(3))
+                        : roll < 8 ? RotationNetwork.Part.consumer(random.nextInt(4) - 1)
+                        : RotationNetwork.Part.source(random.nextInt(3)));
+            }
+            world.put("2,1,2", RotationNetwork.Part.source(random.nextInt(3)));
+            int supply = random.nextInt(80) - 5;
+            RotationNetwork.Result r = RotationNetwork.evaluate(grid(world), 2, 1, 2, supply, random.nextInt());
+            int clamped = Math.max(0, Math.min(RotationNetwork.MAX_POWER, supply));
+            equal(clamped, r.supply());
+            equal(r.consumers() == 0 ? 0 : clamped, r.delivered());
+            check(r.count() <= RotationNetwork.MAX_NODES);
+            int consumers = 0;
+            for (int node = 0; node < r.count(); node++) {
+                check(r.power(node) >= 0 && r.power(node) <= clamped);
+                equal(node, r.find(r.x(node), r.y(node), r.z(node)));   // every cell appears once
+                if (r.kind(node) == RotationNetwork.Kind.CONSUMER) consumers++;
+            }
+            equal(consumers, r.consumers());
+        }
+        // Invalid parts cannot be built.
+        try {
+            RotationNetwork.Part.shaft(RotationNetwork.ANY_AXIS);
+            throw new AssertionError("shaft without axis accepted");
+        } catch (IllegalArgumentException expected) {
+            checks++;
+        }
+    }
+
+    private static void rotationIntake() {
+        RotationIntake intake = new RotationIntake();
+        equal(0, intake.rate(100));
+        equal(0, intake.draw(100));
+        check(intake.offer(1L, 4, 100, 30));
+        equal(4, intake.rate(100));
+        equal(4, intake.rate(129));
+        equal(0, intake.rate(130));          // the lease ran out
+        equal(0, intake.rate(100));          // and stays dropped even if the clock goes back
+
+        // Renewal replaces, it does not add; a second source adds.
+        intake.offer(1L, 4, 200, 30);
+        intake.offer(1L, 4, 210, 30);
+        equal(4, intake.rate(220));
+        intake.offer(2L, 6, 220, 30);
+        equal(10, intake.rate(220));
+        equal(6, intake.rate(245));          // source 1 expired at 240
+        intake.offer(2L, 0, 245, 30);        // withdrawn
+        equal(0, intake.rate(245));
+
+        // Whole units only, the fraction is carried: 6 power per tick is 1.5 rotation units.
+        intake.clear();
+        intake.offer(1L, 6, 0, 30);
+        int units = 0;
+        for (int tick = 0; tick < 20; tick++) units += intake.draw(tick);
+        equal(20 * 6 / RotationIntake.POWER_PER_ROTATION, units);
+        equal(6, intake.lastRate());
+        // One power unit per tick gives one rotation unit every fourth tick.
+        intake.clear();
+        intake.offer(1L, 1, 0, 30);
+        units = 0;
+        for (int tick = 0; tick < 12; tick++) units += intake.draw(tick);
+        equal(3, units);
+
+        // Bounds: lease length, rate and number of sources.
+        intake.clear();
+        intake.offer(1L, 5, 0, 10_000);
+        equal(5, intake.rate(RotationIntake.MAX_LEASE - 1));
+        equal(0, intake.rate(RotationIntake.MAX_LEASE));
+        intake.offer(1L, 1_000_000, 0, 30);
+        equal(RotationNetwork.MAX_POWER, intake.rate(1));
+        intake.clear();
+        for (int source = 0; source < RotationIntake.SLOTS; source++) check(intake.offer(source + 10, 20, 0, 30));
+        check(!intake.offer(99L, 20, 0, 30));
+        equal(RotationNetwork.MAX_POWER, intake.rate(1));   // combined rate is capped as well
+        check(intake.offer(99L, 20, 40, 30));               // expired slots are reused
+        equal(20, intake.rate(41));
+        // A lease from "the future" (clock jumped back) is not trusted.
+        intake.clear();
+        intake.offer(1L, 5, 1_000, 30);
+        equal(0, intake.rate(10));
+    }
+
+    private static void millAcceptsShaftRotation() {
+        MillState mill = new MillState();
+        equal(0, mill.addRotation(0));
+        equal(0, mill.addRotation(-3));
+        equal(5, mill.addRotation(5));
+        equal(5, mill.rotation());
+        equal(MillState.MAX_ROTATION - 5, mill.addRotation(1_000));   // same bound as cranking
+        equal(MillState.MAX_ROTATION, mill.rotation());
+        equal(0, mill.addRotation(1));
+        check(!mill.crank());
+
+        // A steady intake of one unit per tick grinds a whole stack without a single crank and conserves items.
+        mill = new MillState();
+        equal(8, mill.insert(RAW_IRON, 8, RECIPES));
+        MillRecipes.Recipe recipe = RECIPES.find(RAW_IRON).orElseThrow();
+        RotationIntake intake = new RotationIntake();
+        int ticks = 0;
+        while (mill.inputCount() > 0 && ticks < 10_000) {
+            if (ticks % 20 == 0) intake.offer(1L, RotationIntake.POWER_PER_ROTATION, ticks, 30);
+            mill.addRotation(intake.draw(ticks));
+            mill.tick(RECIPES);
+            check(mill.rotation() >= 0 && mill.rotation() <= MillState.MAX_ROTATION);
+            ticks++;
+        }
+        equal(0, mill.inputCount());
+        equal(8 * recipe.outputCount(), mill.outputCount());
+        equal(8 * recipe.workRequired(), ticks);
+        // Once the source stops renewing, the idle mill runs down and stays still.
+        for (int tick = ticks; tick < ticks + 200; tick++) {
+            mill.addRotation(intake.draw(tick));
+            mill.tick(RECIPES);
+        }
+        equal(0, mill.rotation());
+        check(!mill.tick(RECIPES));
+
+        // The client prediction holds the rotation while driven and plays it out afterwards.
+        MillMotion motion = new MillMotion();
+        motion.sync(1, true);
+        motion.setDriven(true);
+        for (int i = 0; i < 100; i++) motion.step();
+        equal(1, motion.rotation());
+        check(motion.speed() > MillMotion.TURN_SPEED - 0.01f && motion.speed() <= MillMotion.TURN_SPEED);
+        check(!motion.atRest());
+        sane(motion);
+        motion.setDriven(false);
+        for (int i = 0; i < 200; i++) motion.step();
+        check(motion.atRest());
+        sane(motion);
+    }
+
+    private static void spinMotion() {
+        check(SpinMotion.speedFor(0) == 0.0f && SpinMotion.speedFor(-4) == 0.0f);
+        check(SpinMotion.speedFor(1) > 0.0f);
+        check(SpinMotion.speedFor(8) > SpinMotion.speedFor(4));
+        check(SpinMotion.speedFor(1_000_000) == SpinMotion.MAX_SPEED);
+
+        SpinMotion motion = new SpinMotion();
+        check(motion.atRest());
+        motion.step();
+        check(motion.angle() == 0.0f && motion.speed() == 0.0f);
+        motion.setPower(8);
+        float last = 0.0f;
+        for (int i = 0; i < 200; i++) {
+            motion.step();
+            check(motion.speed() >= last && motion.speed() <= SpinMotion.MAX_SPEED);
+            check(motion.angle() >= 0.0f && motion.angle() < 360.0f);
+            last = motion.speed();
+        }
+        check(motion.speed() == SpinMotion.speedFor(8));
+        // Interpolation stays between the two tick angles and handles bad partial ticks.
+        float end = motion.angle();
+        check(motion.angle(1.0f) == end);
+        check(motion.angle(Float.NaN) == end);
+        float mid = motion.angle(0.5f);
+        check(mid >= 0.0f && mid < 360.0f && mid != end);
+        // Losing power eases down to an exact standstill.
+        motion.setPower(0);
+        last = motion.speed();
+        for (int i = 0; i < 400; i++) {
+            motion.step();
+            check(motion.speed() <= last && motion.speed() >= 0.0f);
+            last = motion.speed();
+        }
+        check(motion.atRest());
+        float resting = motion.angle();
+        motion.step();
+        check(motion.angle() == resting && motion.angle(0.3f) == resting);
+
+        // advance(): first call records the time, a standing or backwards clock integrates nothing,
+        // a huge gap is bounded.
+        SpinMotion clocked = new SpinMotion();
+        clocked.setPower(4);
+        clocked.advance(1_000);
+        check(clocked.angle() == 0.0f);
+        clocked.advance(1_000);
+        clocked.advance(990);
+        check(clocked.angle() == 0.0f);
+        clocked.advance(991);
+        check(clocked.speed() > 0.0f);
+        clocked.advance(Long.MAX_VALUE / 2);
+        check(clocked.speed() == SpinMotion.speedFor(4));
+        check(Float.isFinite(clocked.angle()) && clocked.angle() >= 0.0f && clocked.angle() < 360.0f);
+        // Two motions given the same inputs agree exactly.
+        SpinMotion a = new SpinMotion();
+        SpinMotion b = new SpinMotion();
+        a.setPower(6);
+        b.setPower(6);
+        for (int i = 0; i < 50; i++) { a.step(); b.step(); }
+        check(a.angle() == b.angle() && a.speed() == b.speed());
+    }
+
+    /**
+     * Every block with a turning part: the blockstate model holds what stands still (possibly nothing but
+     * the particle texture), the "_rotor" model what the renderer turns, the item model both.
+     */
+    private static void rotorModels() throws IOException {
+        for (String block : IndustryIds.ROTOR_BLOCKS) {
+            check(IndustryIds.BLOCKS.contains(block));
+            Map<String, Object> base = object(json(ASSETS + "models/block/" + block + ".json"));
+            Map<String, Object> rotor = object(json(ASSETS + "models/block/" + block + "_rotor.json"));
+            Map<String, Object> item = object(json(ASSETS + "models/item/" + block + ".json"));
+            model(ASSETS + "models/block/" + block + ".json");
+            model(ASSETS + "models/block/" + block + "_rotor.json");
+            check(object(base.get("textures")).containsKey("particle"));
+            Map<String, Object> variants = object(object(json(ASSETS + "blockstates/" + block + ".json")).get("variants"));
+            for (Object variant : variants.values()) {
+                equal(IndustryIds.id("block/" + block), object(variant).get("model"));
+            }
+            List<Object> staticElements = base.containsKey("elements") ? list(base.get("elements")) : List.of();
+            List<Object> rotorElements = list(rotor.get("elements"));
+            List<Object> itemElements = list(item.get("elements"));
+            check(!rotorElements.isEmpty());
+            equal(itemElements.size(), staticElements.size() + rotorElements.size());
+            List<Object> joined = new ArrayList<>(staticElements);
+            joined.addAll(rotorElements);
+            for (Object element : itemElements) check(joined.remove(element));
+            check(joined.isEmpty());
+            check(object(item.get("display")).containsKey("gui"));
+            for (Object raw : rotorElements) {
+                // A turning face can never be hidden by a neighbouring block.
+                for (Object face : object(object(raw).get("faces")).values()) check(!object(face).containsKey("cullface"));
+            }
+        }
+    }
+
 
     private static void recipeTable() {
         MillRecipes.Recipe iron = RECIPES.find(RAW_IRON).orElseThrow();
@@ -593,7 +1534,9 @@ public final class IndustrySelfTest {
 
     private static void slotMenuData() {
         MillState mill = new MillState();
-        equal(4, MillSlots.DATA_COUNT);
+        equal(6, MillSlots.DATA_COUNT);
+        equal(0, MillSlots.data(mill, MillSlots.DATA_POWER, RECIPES));   // supplied by the block entity
+        equal(0, MillSlots.data(mill, MillSlots.DATA_SPEED, RECIPES));
         equal(0, MillSlots.data(mill, MillSlots.DATA_PROGRESS, RECIPES));
         equal(0, MillSlots.data(mill, MillSlots.DATA_WORK, RECIPES));
         equal(0, MillSlots.data(mill, MillSlots.DATA_ROTATION, RECIPES));
@@ -640,7 +1583,8 @@ public final class IndustrySelfTest {
             Random random = new Random(seed * 7919);
             MillState mill = new MillState();
             Map<String, Integer> given = new HashMap<>();   // net items the holder put into the mill
-            MillState.Stack[] look = {MillState.Stack.EMPTY, MillState.Stack.EMPTY};
+            MillState.Stack[] look = new MillState.Stack[MillSlots.SIZE];
+            java.util.Arrays.fill(look, MillState.Stack.EMPTY);
             for (int step = 0; step < 3_000; step++) {
                 int action = random.nextInt(100);
                 int slot = random.nextInt(MillSlots.SIZE);
@@ -1032,9 +1976,9 @@ public final class IndustrySelfTest {
         check(!entrypoint.contains(".client."));
         check(exists(clientEntrypoint.replace('.', '/') + ".class"));
         String clientPackage = clientEntrypoint.substring(0, clientEntrypoint.lastIndexOf('.')).replace('.', '/');
-        check(exists(clientPackage + "/HandMillScreen.class"));
-        check(exists(clientPackage + "/HandMillRenderer.class"));
-        check(exists(entrypoint.substring(0, entrypoint.lastIndexOf('.')).replace('.', '/') + "/HandMillMenu.class"));
+        check(exists(clientPackage + "/ProcessingScreen.class"));
+        check(exists(clientPackage + "/RotatingPartRenderer.class"));
+        check(exists(entrypoint.substring(0, entrypoint.lastIndexOf('.')).replace('.', '/') + "/ProcessingMenu.class"));
         equal("*", mod.get("environment"));
 
         Map<String, Object> en = object(json(ASSETS + "lang/en_us.json"));
@@ -1057,7 +2001,11 @@ public final class IndustrySelfTest {
             Map<String, Object> recipe = object(json(DATA + "recipe/" + block + ".json"));
             equal(IndustryIds.id(block), object(recipe.get("result")).get("id"));
             shapedRecipe(recipe);
-            Map<String, Object> tag = object(json("data/minecraft/tags/block/mineable/pickaxe.json"));
+            boolean wooden = IndustryIds.AXE_BLOCKS.contains(block);
+            Map<String, Object> tag = object(json("data/minecraft/tags/block/mineable/" + (wooden ? "axe" : "pickaxe") + ".json"));
+            Map<String, Object> otherTag = object(json("data/minecraft/tags/block/mineable/" + (wooden ? "pickaxe" : "axe") + ".json"));
+            check(!list(otherTag.get("values")).contains(IndustryIds.id(block)));
+            check(en.containsKey("tooltip." + IndustryIds.MOD_ID + "." + block) || IndustryIds.MACHINES.contains(block));
             check(list(tag.get("values")).contains(IndustryIds.id(block)));
             equal(Boolean.FALSE, tag.get("replace"));
         }

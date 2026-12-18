@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "jonacraft_industry:block/saw_bench"
+    },
+    "facing=east": {
+      "model": "jonacraft_industry:block/saw_bench",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "jonacraft_industry:block/saw_bench",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "jonacraft_industry:block/saw_bench",
+      "y": 270
+    }
+  }
+}

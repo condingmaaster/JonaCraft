@@ -1,0 +1,11 @@
+{
+  "variants": {
+    "axis=z": {
+      "model": "jonacraft_industry:block/water_wheel"
+    },
+    "axis=x": {
+      "model": "jonacraft_industry:block/water_wheel",
+      "y": 90
+    }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "type": "jonacraft_industry:milling",
+  "ingredient": {
+    "item": "minecraft:pitcher_plant"
+  },
+  "result": {
+    "id": "minecraft:cyan_dye",
+    "count": 3
+  },
+  "work": 15
+}

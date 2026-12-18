@@ -8,13 +8,19 @@ package io.github.codingjona.jonacraft.industry.logic;
 public final class MillSlots {
     public static final int INPUT = 0;
     public static final int OUTPUT = 1;
-    public static final int SIZE = 2;
+    /** By-product slot: take-only like the output. */
+    public static final int EXTRA = 2;
+    public static final int SIZE = 3;
 
     public static final int DATA_PROGRESS = 0;
     public static final int DATA_WORK = 1;
     public static final int DATA_ROTATION = 2;
     public static final int DATA_MAX_ROTATION = 3;
-    public static final int DATA_COUNT = 4;
+    /** Power arriving through shafts, in power units per tick; supplied by the block entity. */
+    public static final int DATA_POWER = 4;
+    /** Work steps per tick the mill currently runs at; supplied by the block entity. */
+    public static final int DATA_SPEED = 5;
+    public static final int DATA_COUNT = 6;
     /** Synced menu values travel as signed 16-bit numbers. */
     public static final int DATA_LIMIT = Short.MAX_VALUE;
 
@@ -31,6 +37,7 @@ public final class MillSlots {
     public static MillState.Stack view(MillState state, int slot) {
         if (slot == INPUT && state.inputCount() > 0) return new MillState.Stack(state.inputId(), state.inputCount());
         if (slot == OUTPUT && state.outputCount() > 0) return new MillState.Stack(state.outputId(), state.outputCount());
+        if (slot == EXTRA && state.extraCount() > 0) return new MillState.Stack(state.extraId(), state.extraCount());
         return MillState.Stack.EMPTY;
     }
 
@@ -48,6 +55,7 @@ public final class MillSlots {
     public static MillState.Stack remove(MillState state, int slot, int amount) {
         if (slot == INPUT) return state.takeInput(amount);
         if (slot == OUTPUT) return state.takeOutput(amount);
+        if (slot == EXTRA) return state.takeExtra(amount);
         return MillState.Stack.EMPTY;
     }
 
@@ -64,7 +72,7 @@ public final class MillSlots {
                                  boolean plain, MillRecipes recipes) {
         MillState.Stack before = normalize(seen);
         MillState.Stack after = normalize(wanted);
-        if (slot != INPUT && slot != OUTPUT) return new Result(after, before.count());
+        if (slot != INPUT && slot != OUTPUT && slot != EXTRA) return new Result(after, before.count());
         boolean same = !before.isEmpty() && !after.isEmpty() && before.id().equals(after.id());
         int toRemove = before.isEmpty() ? 0 : same ? Math.max(0, before.count() - after.count()) : before.count();
         int toInsert = after.isEmpty() ? 0 : same ? Math.max(0, after.count() - before.count()) : after.count();
@@ -81,6 +89,22 @@ public final class MillSlots {
         int missing = toRemove - removed;
         if (rejected == 0 && missing == 0) return Result.CLEAN;
         return new Result(rejected > 0 ? new MillState.Stack(after.id(), rejected) : MillState.Stack.EMPTY, missing);
+    }
+
+    /**
+     * Returns items to the output or by-product slot they were taken from (see {@link MillState#giveBack}).
+     * The input slot and unknown slots accept nothing this way. Returns the count accepted.
+     */
+    public static int giveBack(MillState state, int slot, String id, int count) {
+        if (slot != OUTPUT && slot != EXTRA) return 0;
+        return state.giveBack(slot == EXTRA, id, count);
+    }
+
+    /** Slots a hopper or pipe may use on a face: everything but the bottom inserts, the bottom extracts. */
+    public static boolean canInsert(int slot, boolean bottomFace) { return slot == INPUT && !bottomFace; }
+
+    public static boolean canExtract(int slot, boolean bottomFace) {
+        return bottomFace && (slot == OUTPUT || slot == EXTRA);
     }
 
     /**

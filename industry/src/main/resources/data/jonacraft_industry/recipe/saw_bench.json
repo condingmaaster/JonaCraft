@@ -1,0 +1,26 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "PIP",
+    "LHL"
+  ],
+  "key": {
+    "P": {
+      "tag": "minecraft:planks"
+    },
+    "I": {
+      "item": "minecraft:iron_ingot"
+    },
+    "L": {
+      "tag": "minecraft:logs"
+    },
+    "H": {
+      "item": "jonacraft_industry:shaft"
+    }
+  },
+  "result": {
+    "id": "jonacraft_industry:saw_bench",
+    "count": 1
+  }
+}
