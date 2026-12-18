@@ -52,6 +52,7 @@ public final class JonaCraftIndustry implements ModInitializer {
     /** Sawing recipes of the loaded datapacks ({@code "type": "jonacraft_industry:sawing"}). */
     public static final MachineRecipe.Kind SAWING = new MachineRecipe.Kind(IndustryIds.SAWING);
     public static final Item SAWDUST = new Item(new Item.Properties());
+    public static final Item DOUGH = new Item(new Item.Properties());
     /** Own synthesized working sounds (see industry/SOUND_SOURCES.md); played in the BLOCKS category. */
     public static final SoundEvent SAW_SOUND = SoundEvent.createVariableRangeEvent(id(IndustryIds.SOUND_SAW));
     public static final SoundEvent GRIND_SOUND = SoundEvent.createVariableRangeEvent(id(IndustryIds.SOUND_GRIND));
@@ -142,6 +143,7 @@ public final class JonaCraftIndustry implements ModInitializer {
         Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.SAW_BENCH), SAW_BENCH);
         Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.SAW_BENCH), SAW_BENCH_ITEM);
         Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.SAWDUST), SAWDUST);
+        Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.DOUGH), DOUGH);
         Registry.register(BuiltInRegistries.RECIPE_TYPE, id(IndustryIds.SAWING), SAWING.type());
         Registry.register(BuiltInRegistries.RECIPE_SERIALIZER, id(IndustryIds.SAWING), SAWING.serializer());
         Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id(IndustryIds.SAW_BENCH), SAW_BENCH_ENTITY);
@@ -172,6 +174,7 @@ public final class JonaCraftIndustry implements ModInitializer {
                     entries.accept(GOLD_CONCENTRATE);
                     entries.accept(FLOUR);
                     entries.accept(SAWDUST);
+                    entries.accept(DOUGH);
                 });
 
         JonaCraftCore.capabilities().register(MILL_RECIPES_CAPABILITY, MILL_RECIPES);

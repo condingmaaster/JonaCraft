@@ -1,0 +1,25 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "jonacraft_industry:flour"
+    },
+    {
+      "item": "jonacraft_industry:flour"
+    },
+    {
+      "item": "jonacraft_industry:flour"
+    },
+    {
+      "item": "jonacraft_industry:flour"
+    },
+    {
+      "item": "minecraft:water_bucket"
+    }
+  ],
+  "result": {
+    "id": "jonacraft_industry:dough",
+    "count": 3
+  }
+}

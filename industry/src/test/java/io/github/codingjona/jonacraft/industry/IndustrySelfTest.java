@@ -78,6 +78,7 @@ public final class IndustrySelfTest {
         automationConservation();
         millingRecipeFiles();
         sounds();
+        flourRecipes();
         System.out.println("IndustrySelfTest passed: " + checks + " checks");
     }
 
@@ -2693,6 +2694,61 @@ public final class IndustrySelfTest {
                 }
             }
         }
+    }
+
+    /** Every item id a flour recipe uses exists (ours registered, vanilla from a known list); yields are sane. */
+    private static void flourRecipes() throws IOException {
+        Set<String> vanilla = Set.of("minecraft:water_bucket", "minecraft:milk_bucket", "minecraft:sugar", "minecraft:egg",
+                "minecraft:cocoa_beans", "minecraft:pumpkin", "minecraft:bread", "minecraft:cake", "minecraft:cookie",
+                "minecraft:pumpkin_pie");
+        Map<String, Integer> resultCounts = new HashMap<>();
+        for (String name : IndustryIds.FLOUR_RECIPES) {
+            String path = DATA + "recipe/" + name + ".json";
+            Map<String, Object> recipe = object(json(path));
+            String type = (String) recipe.get("type");
+            List<String> ids = new ArrayList<>();
+            switch (type) {
+                case "minecraft:crafting_shapeless" -> {
+                    List<Object> ingredients = list(recipe.get("ingredients"));
+                    check(!ingredients.isEmpty() && ingredients.size() <= 9);
+                    for (Object ingredient : ingredients) ids.add((String) object(ingredient).get("item"));
+                }
+                case "minecraft:crafting_shaped" -> {
+                    shapedRecipe(recipe);
+                    for (Object ingredient : object(recipe.get("key")).values()) ids.add((String) object(ingredient).get("item"));
+                }
+                case "minecraft:smelting", "minecraft:smoking", "minecraft:campfire_cooking" -> {
+                    ids.add((String) object(recipe.get("ingredient")).get("item"));
+                    int time = ((Number) recipe.get("cookingtime")).intValue();
+                    check(time >= 100 && time <= 600);
+                    equal("food", recipe.get("category"));
+                }
+                default -> throw new AssertionError("Unexpected recipe type " + type + " in " + path);
+            }
+            Map<String, Object> result = object(recipe.get("result"));
+            ids.add((String) result.get("id"));
+            int count = result.containsKey("count") ? ((Number) result.get("count")).intValue() : 1;
+            check(count >= 1 && count <= 64);
+            resultCounts.put(name, count);
+            check(ids.contains(IndustryIds.id(IndustryIds.FLOUR)) || ids.contains(IndustryIds.id(IndustryIds.DOUGH)));
+            for (String id : ids) {
+                check(id != null);
+                if (id.startsWith(IndustryIds.MOD_ID + ":")) check(IndustryIds.ITEMS.contains(id.substring(IndustryIds.MOD_ID.length() + 1)));
+                else check(vanilla.contains(id));
+            }
+        }
+        // Balance: one wheat mills to one flour; dough beats vanilla's 3 wheat per bread but never reaches 1:1.
+        Map<String, Object> wheat = object(json(DATA + "recipe/milling/wheat.json"));
+        equal(1, ((Number) object(wheat.get("result")).get("count")).intValue());
+        int flourPerBatch = 0;
+        for (Object ingredient : list(object(json(DATA + "recipe/dough.json")).get("ingredients"))) {
+            if (IndustryIds.id(IndustryIds.FLOUR).equals(object(ingredient).get("item"))) flourPerBatch++;
+        }
+        double wheatPerBread = (double) flourPerBatch / resultCounts.get("dough") / resultCounts.get("bread_from_smelting_dough");
+        check(wheatPerBread < 3.0 && wheatPerBread > 1.0);
+        check(resultCounts.get("cookie_from_flour") > 8);
+        check(resultCounts.get("pumpkin_pie_from_flour") > 1);
+        png16(ASSETS + "textures/item/dough.png");
     }
 
     private static void shapedRecipe(Map<String, Object> recipe) {
