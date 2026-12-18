@@ -32,6 +32,7 @@ public final class CombatSelfTest {
         grab();
         switches();
         geometry();
+        PoseSelfTest.run();
         resources();
         System.out.println("CombatSelfTest passed: " + checks + " checks");
     }

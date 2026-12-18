@@ -59,11 +59,11 @@ public final class PoseLibrary {
         // Front kick / shove: chamber (knee up, lean back, guard up), extend, hold, recover.
         ANIMS.put(Move.KICK, List.of(
                 new Key(0f, NEUTRAL),
-                new Key(0.27f, pose(R_LEG_X, -0.9f, BODY_X, -0.12f, R_ARM_X, -0.7f, L_ARM_X, -0.8f, L_ARM_Y, 0.2f,
+                new Key(0.13f, pose(R_LEG_X, -0.9f, BODY_X, -0.12f, R_ARM_X, -0.7f, L_ARM_X, -0.8f, L_ARM_Y, 0.2f,
                         FP_Y, -0.04f, FP_ROT_X, 0.1f)),
-                new Key(0.4f, pose(R_LEG_X, -1.45f, BODY_X, -0.25f, R_ARM_X, -0.5f, L_ARM_X, -0.7f, L_ARM_Y, 0.2f,
+                new Key(0.3f, pose(R_LEG_X, -1.45f, BODY_X, -0.25f, R_ARM_X, -0.5f, L_ARM_X, -0.7f, L_ARM_Y, 0.2f,
                         FP_Y, -0.1f, FP_Z, 0.04f, FP_ROT_X, 0.2f)),
-                new Key(0.5f, pose(R_LEG_X, -1.4f, BODY_X, -0.22f, R_ARM_X, -0.5f, L_ARM_X, -0.7f, L_ARM_Y, 0.2f,
+                new Key(0.47f, pose(R_LEG_X, -1.4f, BODY_X, -0.22f, R_ARM_X, -0.5f, L_ARM_X, -0.7f, L_ARM_Y, 0.2f,
                         FP_Y, -0.09f, FP_Z, 0.04f, FP_ROT_X, 0.18f)),
                 new Key(1f, NEUTRAL)));
         // Roundhouse: wind the torso, leg swings out to the side and around, arms counter-balance.

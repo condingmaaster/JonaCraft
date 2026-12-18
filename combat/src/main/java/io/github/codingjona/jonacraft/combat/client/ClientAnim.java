@@ -59,7 +59,18 @@ public final class ClientAnim {
             return;
         }
         model.body.xRot += p[PoseLibrary.BODY_X];
-        model.body.yRot += p[PoseLibrary.BODY_Y];
+        float twist = p[PoseLibrary.BODY_Y];
+        if (twist != 0f) {
+            // same shoulder placement rule vanilla uses in HumanoidModel.setupAttackAnimation
+            model.body.yRot += twist;
+            float yaw = model.body.yRot;
+            model.rightArm.z = (float) Math.sin(yaw) * 5f;
+            model.rightArm.x = (float) -Math.cos(yaw) * 5f;
+            model.leftArm.z = (float) -Math.sin(yaw) * 5f;
+            model.leftArm.x = (float) Math.cos(yaw) * 5f;
+            model.rightArm.yRot += twist;
+            model.leftArm.yRot += twist;
+        }
         model.rightArm.xRot += p[PoseLibrary.R_ARM_X];
         model.rightArm.yRot += p[PoseLibrary.R_ARM_Y];
         model.rightArm.zRot += p[PoseLibrary.R_ARM_Z];
