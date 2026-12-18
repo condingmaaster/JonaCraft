@@ -21,6 +21,12 @@ Development authorized by Jona; working branch dev/foundation, draft PR #1. Main
 - Atmosphere prototype design and reference test protocol documented. No external shader requirement, no foreign game assets.
 - Build platform baseline remains Minecraft 1.21.1 / Fabric / Java 21; Linux and Windows compile compatibility verified; actual client/server and optimization mod compatibility still pending. No changes to user's system, license, visibility or release status.
 
+## Wildlife decision slice — local evidence 2026-12-18
+- Local Linux build of dev/foundation at 8ba885e with OpenJDK 21.0.13: `./gradlew --no-daemon check build` succeeded; CoreSelfTest 381 checks, TerrainSelfTest 323219 checks, Core and example JARs built. Minecraft was not started.
+- Wildlife pure-Java decision slice (branch agent/wildlife-needs, new `wildlife` subproject, no Minecraft/Fabric imports): bounded needs with capped catch-up, wolf species profile, personality, bounded decaying memory (32 recent / 16 durable), injected perception and a deterministic utility selector (idle/forage/drink/rest/flee) with feasibility gates, hysteresis, timeouts, retry budget and failure cooldown. Same local command succeeded with WildlifeSelfTest 212412 checks. Local only; no CI run for this branch yet.
+- Independent review found and fixed: fear below the emergency threshold was ignored by forage/drink/rest scoring; a continued action reported another candidate's score; failure records could evict a known food/water memory first.
+- Known gaps: no entity wiring, persistence, groups, trust or animation; sociability and territoriality are stored but unused; flee has no direction; the selector assumes monotonic game time and is recreated on reload; NaN threat input sanitizes to 0; all rates and thresholds are provisional and untuned in game.
+
 ## Next gates
 1. Inspect latest CI; resolve any failures before adding features. Verify wrapper and TerrainSelfTest across both OSes.
 2. Actual Minecraft client/server startup, Core + example commands, world close/reopen and state-store lifecycle; Fabric GameTest integration with explicit test environment and EULA handled by tester. Verify GeckoLib/Sodium/Lithium versions and combinations; compare Fabric vs NeoForge using actual evidence before final platform lock.
