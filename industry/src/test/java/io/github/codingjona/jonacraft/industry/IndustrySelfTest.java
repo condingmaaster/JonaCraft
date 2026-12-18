@@ -64,6 +64,8 @@ public final class IndustrySelfTest {
         splitModels();
         rotorModels();
         waterWheelRule();
+        machines();
+        sawing();
         schemaMigration();
         byProducts();
         giveBackAndFaces();
@@ -469,6 +471,139 @@ public final class IndustrySelfTest {
         for (String key : new String[]{"tooltip.%s.hand_mill.shaft", "tooltip.%s.hand_mill.sides", "gui.%s.hand_mill.power"}) {
             check(object(json(ASSETS + "lang/en_us.json")).containsKey(String.format(key, IndustryIds.MOD_ID)));
         }
+    }
+
+    /** Checks one optional recipe file: guarded by registry_contains for everything foreign it names. */
+    private static Map<String, Object> guardedRecipe(String path, String type, String input, String output) throws IOException {
+        Map<String, Object> recipe = object(json(path));
+        equal(IndustryIds.id(type), recipe.get("type"));
+        equal(input, object(recipe.get("ingredient")).get("item"));
+        equal(output, object(recipe.get("result")).get("id"));
+        Map<String, Object> condition = object(list(recipe.get("fabric:load_conditions")).get(0));
+        equal("fabric:registry_contains", condition.get("condition"));
+        equal("minecraft:item", condition.get("registry"));
+        for (String id : new String[]{input, output}) {
+            if (!id.startsWith("minecraft:") && !id.startsWith(IndustryIds.MOD_ID + ":")) {
+                check(list(condition.get("values")).contains(id));
+            }
+        }
+        return recipe;
+    }
+
+    /** Shared machine package: every processing machine has all texts, its screen texture and a rotor. */
+    private static void machines() throws IOException {
+        Map<String, Object> en = object(json(ASSETS + "lang/en_us.json"));
+        equal(List.of(IndustryIds.HAND_MILL, IndustryIds.SAW_BENCH), IndustryIds.MACHINES);
+        String[] keys = {"container.%s.%s", "message.%s.%s.status", "message.%s.%s.input_blocked", "message.%s.%s.open_hint",
+                "tooltip.%s.%s.crank", "tooltip.%s.%s.open", "tooltip.%s.%s.shaft", "tooltip.%s.%s.sides",
+                "gui.%s.%s.progress", "gui.%s.%s.rotation", "gui.%s.%s.rotation_hint", "gui.%s.%s.crank",
+                "gui.%s.%s.crank_hint", "gui.%s.%s.power"};
+        for (String machine : IndustryIds.MACHINES) {
+            check(IndustryIds.BLOCKS.contains(machine) && IndustryIds.ROTOR_BLOCKS.contains(machine));
+            for (String key : keys) check(en.containsKey(String.format(key, IndustryIds.MOD_ID, machine)));
+            equal(5, placeholders((String) en.get("message." + IndustryIds.MOD_ID + "." + machine + ".status")));
+            equal(2, placeholders((String) en.get("gui." + IndustryIds.MOD_ID + "." + machine + ".rotation")));
+            equal(2, placeholders((String) en.get("gui." + IndustryIds.MOD_ID + "." + machine + ".power")));
+            equal(1, placeholders((String) en.get("gui." + IndustryIds.MOD_ID + "." + machine + ".progress")));
+            png(ASSETS + "textures/gui/container/" + machine + ".png", 256, 256);
+            equal(4, object(object(json(ASSETS + "blockstates/" + machine + ".json")).get("variants")).size());
+        }
+        // The saw's turning parts are the blade and its arbor; they stay inside the block and clear the table slot.
+        for (Object raw : list(object(json(ASSETS + "models/block/saw_bench_rotor.json")).get("elements"))) {
+            Map<String, Object> element = object(raw);
+            check(((String) element.get("name")).startsWith("blade_"));
+            double[] from = numbers(element.get("from"), 3);
+            double[] to = numbers(element.get("to"), 3);
+            double reach = Math.hypot(Math.max(Math.abs(from[1] - 7), Math.abs(to[1] - 7)),
+                    Math.max(Math.abs(from[2] - 8), Math.abs(to[2] - 8)));
+            check(reach <= 7.0);                       // above the floor (y 0) and inside the slot (z 1..15)
+            check(from[0] >= 3 && to[0] <= 13);        // between the side rails
+        }
+        for (Object raw : list(object(json(ASSETS + "models/block/saw_bench.json")).get("elements"))) {
+            check(!((String) object(raw).get("name")).startsWith("blade_"));
+        }
+    }
+
+    private static void sawing() throws IOException {
+        String dust = IndustryIds.id(IndustryIds.SAWDUST);
+        List<MillRecipes.Recipe> table = new ArrayList<>();
+        int files = 0;
+        String[][] families = {
+                {"oak", "log", "wood"}, {"spruce", "log", "wood"}, {"birch", "log", "wood"}, {"jungle", "log", "wood"},
+                {"acacia", "log", "wood"}, {"dark_oak", "log", "wood"}, {"mangrove", "log", "wood"}, {"cherry", "log", "wood"},
+                {"crimson", "stem", "hyphae"}, {"warped", "stem", "hyphae"}};
+        for (String[] family : families) {
+            for (String form : new String[]{family[0] + "_" + family[1], family[0] + "_" + family[2],
+                    "stripped_" + family[0] + "_" + family[1], "stripped_" + family[0] + "_" + family[2]}) {
+                Map<String, Object> recipe = object(json(DATA + "recipe/sawing/" + form + ".json"));
+                equal(IndustryIds.id(IndustryIds.SAWING), recipe.get("type"));
+                equal("minecraft:" + form, object(recipe.get("ingredient")).get("item"));
+                equal("minecraft:" + family[0] + "_planks", object(recipe.get("result")).get("id"));
+                equal(6.0, object(recipe.get("result")).get("count"));          // crafting gives 4
+                equal(dust, object(recipe.get("secondary")).get("id"));
+                check(!recipe.containsKey("fabric:load_conditions"));
+                table.add(new MillRecipes.Recipe("minecraft:" + form, "minecraft:" + family[0] + "_planks", 6,
+                        ((Number) recipe.get("work")).intValue(), dust, 1,
+                        (int) Math.round(((Number) recipe.get("secondary_chance")).doubleValue() * 1000)));
+                files++;
+            }
+        }
+        for (String form : new String[]{"bamboo_block", "stripped_bamboo_block"}) {
+            Map<String, Object> recipe = object(json(DATA + "recipe/sawing/" + form + ".json"));
+            equal("minecraft:bamboo_planks", object(recipe.get("result")).get("id"));
+            equal(3.0, object(recipe.get("result")).get("count"));              // crafting gives 2
+            files++;
+        }
+        Map<String, Object> sticks = object(json(DATA + "recipe/sawing/planks.json"));
+        equal("minecraft:planks", object(sticks.get("ingredient")).get("tag"));
+        equal("minecraft:stick", object(sticks.get("result")).get("id"));
+        equal(3.0, object(sticks.get("result")).get("count"));                  // crafting gives 2 per plank
+        files++;
+        for (String wood : new String[]{"maple", "redwood", "larch"}) {
+            for (String form : new String[]{wood + "_log", wood + "_wood", "stripped_" + wood + "_log", "stripped_" + wood + "_wood"}) {
+                Map<String, Object> recipe = guardedRecipe(DATA + "recipe/sawing/optional/terra_" + form + ".json",
+                        IndustryIds.SAWING, "jonacraft_terra:" + form, "jonacraft_terra:" + wood + "_planks");
+                equal(6.0, object(recipe.get("result")).get("count"));
+                files++;
+            }
+        }
+        equal(55, files);
+        String[][] flowers = {{"gentian", "blue"}, {"edelweiss", "white"}, {"alpine_aster", "purple"}, {"mountain_heather", "pink"}};
+        for (String[] flower : flowers) {
+            Map<String, Object> recipe = guardedRecipe(DATA + "recipe/milling/optional/terra_" + flower[0] + ".json",
+                    IndustryIds.MILLING, "jonacraft_terra:" + flower[0], "minecraft:" + flower[1] + "_dye");
+            equal(object(object(json(DATA + "recipe/milling/dye/poppy.json")).get("result")).get("count"),
+                    object(recipe.get("result")).get("count"));
+        }
+        // Sawdust has a use.
+        Map<String, Object> paper = object(json(DATA + "recipe/paper_from_sawdust.json"));
+        equal("minecraft:paper", object(paper.get("result")).get("id"));
+        equal(4, list(paper.get("ingredients")).size());
+        for (Object ingredient : list(paper.get("ingredients"))) equal(dust, object(ingredient).get("item"));
+
+        // The shared state on the sawing table: a stack of logs gives exactly six planks each, sawdust only
+        // from rolls, with a hopper taking planks out while the saw runs.
+        MillRecipes recipes = new MillRecipes(table);
+        MillState bench = new MillState();
+        bench.setSeed(4711);
+        equal(64, bench.insert("minecraft:oak_log", 64, recipes));
+        equal(0, bench.insert("minecraft:birch_log", 1, recipes));
+        int planks = 0;
+        int sawdust = 0;
+        int guard = 0;
+        while (bench.inputCount() > 0 && guard++ < 100_000) {
+            bench.addRotation(2);
+            bench.advance(recipes, 2);
+            planks += MillSlots.remove(bench, MillSlots.OUTPUT, 1).count();
+            if (guard % 7 == 0) sawdust += MillSlots.remove(bench, MillSlots.EXTRA, 64).count();
+            equal(64 * 6, bench.inputCount() * 6 + bench.outputCount() + planks);
+        }
+        planks += bench.takeOutput().count();
+        sawdust += bench.takeExtra(64).count();
+        equal(64 * 6, planks);
+        equal(64, bench.rolls());
+        check(sawdust > 16 && sawdust < 48);
+        equal("minecraft:oak_planks", new MillRecipes(table).find("minecraft:stripped_oak_wood").orElseThrow().output());
     }
 
     private static void waterWheelRule() {
@@ -1841,9 +1976,9 @@ public final class IndustrySelfTest {
         check(!entrypoint.contains(".client."));
         check(exists(clientEntrypoint.replace('.', '/') + ".class"));
         String clientPackage = clientEntrypoint.substring(0, clientEntrypoint.lastIndexOf('.')).replace('.', '/');
-        check(exists(clientPackage + "/HandMillScreen.class"));
+        check(exists(clientPackage + "/ProcessingScreen.class"));
         check(exists(clientPackage + "/RotatingPartRenderer.class"));
-        check(exists(entrypoint.substring(0, entrypoint.lastIndexOf('.')).replace('.', '/') + "/HandMillMenu.class"));
+        check(exists(entrypoint.substring(0, entrypoint.lastIndexOf('.')).replace('.', '/') + "/ProcessingMenu.class"));
         equal("*", mod.get("environment"));
 
         Map<String, Object> en = object(json(ASSETS + "lang/en_us.json"));
@@ -1870,7 +2005,7 @@ public final class IndustrySelfTest {
             Map<String, Object> tag = object(json("data/minecraft/tags/block/mineable/" + (wooden ? "axe" : "pickaxe") + ".json"));
             Map<String, Object> otherTag = object(json("data/minecraft/tags/block/mineable/" + (wooden ? "pickaxe" : "axe") + ".json"));
             check(!list(otherTag.get("values")).contains(IndustryIds.id(block)));
-            check(en.containsKey("tooltip." + IndustryIds.MOD_ID + "." + block) || block.equals(IndustryIds.HAND_MILL));
+            check(en.containsKey("tooltip." + IndustryIds.MOD_ID + "." + block) || IndustryIds.MACHINES.contains(block));
             check(list(tag.get("values")).contains(IndustryIds.id(block)));
             equal(Boolean.FALSE, tag.get("replace"));
         }

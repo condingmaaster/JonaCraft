@@ -1,7 +1,7 @@
 package io.github.codingjona.jonacraft.industry.client;
 
 import io.github.codingjona.jonacraft.industry.HandMillBlock;
-import io.github.codingjona.jonacraft.industry.HandMillBlockEntity;
+import io.github.codingjona.jonacraft.industry.ProcessingBlockEntity;
 import io.github.codingjona.jonacraft.industry.JonaCraftIndustry;
 import io.github.codingjona.jonacraft.industry.ShaftBlock;
 import io.github.codingjona.jonacraft.industry.ShaftBlockEntity;
@@ -26,7 +26,10 @@ public final class JonaCraftIndustryClient implements ClientModInitializer {
     }
 
     @Override public void onInitializeClient() {
-        MenuScreens.register(JonaCraftIndustry.HAND_MILL_MENU, HandMillScreen::new);
+        MenuScreens.register(JonaCraftIndustry.HAND_MILL_MENU, ProcessingScreen::new);
+        MenuScreens.register(JonaCraftIndustry.SAW_BENCH_MENU, ProcessingScreen::new);
+        BlockEntityRenderers.register(JonaCraftIndustry.SAW_BENCH_ENTITY, context ->
+                new RotatingPartRenderer<>(rotorModel(IndustryIds.SAW_BENCH), JonaCraftIndustryClient::aimSaw));
         ModelLoadingPlugin.register(context -> {
             for (String block : IndustryIds.ROTOR_BLOCKS) context.addModels(rotorModel(block));
         });
@@ -40,12 +43,28 @@ public final class JonaCraftIndustryClient implements ClientModInitializer {
     }
 
     /** Runner stone and crank: clockwise seen from above, around the vertical axis through the block centre. */
-    private static boolean aimMill(HandMillBlockEntity mill, float partialTick, RotatingPartRenderer.Turn turn) {
+    private static boolean aimMill(ProcessingBlockEntity mill, float partialTick, RotatingPartRenderer.Turn turn) {
         BlockState state = mill.getBlockState();
         if (!state.hasProperty(HandMillBlock.FACING) || mill.getLevel() == null) return false;
         MillMotion motion = mill.motion();
         motion.advance(mill.getLevel().getGameTime());
         turn.degrees = -motion.angle(partialTick);
+        turn.stateY = horizontalStateY(state.getValue(HandMillBlock.FACING));
+        return true;
+    }
+
+    /**
+     * Saw blade and arbor: around the left-right axis of the bench (where the shafts connect), through the
+     * arbor at (8, 7, 8) pixels, three times as fast as a millstone.
+     */
+    private static boolean aimSaw(ProcessingBlockEntity bench, float partialTick, RotatingPartRenderer.Turn turn) {
+        BlockState state = bench.getBlockState();
+        if (!state.hasProperty(HandMillBlock.FACING) || bench.getLevel() == null) return false;
+        MillMotion motion = bench.motion();
+        motion.advance(bench.getLevel().getGameTime());
+        turn.axis = Direction.Axis.X;
+        turn.pivotY = 7.0f / 16.0f;
+        turn.degrees = motion.angle(partialTick) * 3.0f;
         turn.stateY = horizontalStateY(state.getValue(HandMillBlock.FACING));
         return true;
     }

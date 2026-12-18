@@ -2,6 +2,7 @@
   "replace": false,
   "values": [
     "jonacraft_industry:shaft",
-    "jonacraft_industry:water_wheel"
+    "jonacraft_industry:water_wheel",
+    "jonacraft_industry:saw_bench"
   ]
 }
