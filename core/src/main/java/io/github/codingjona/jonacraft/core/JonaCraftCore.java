@@ -29,6 +29,7 @@ public final class JonaCraftCore implements ModInitializer {
     public static Optional<VersionedStateStore> worldState() { return Optional.ofNullable(worldState); }
 
     @Override public void onInitialize() {
+        CoreCreativeTab.register();
         CoreConfig config;
         try {
             config = CoreConfig.load(FabricLoader.getInstance().getConfigDir()
