@@ -16,7 +16,7 @@ Use a new, disposable world. Worlds made with this candidate are not guaranteed 
   stripped wood, planks, stairs, slab, fence, fence gate, door, trapdoor, button and pressure plate, plus
   leaves and sapling (maple leaves in red, orange and gold, and fallen leaves on the forest floor). Maple
   trees come in three sizes; redwoods grow tall, and four saplings in a 2x2 square grow a giant redwood.
-  No signs and no boats yet.
+  Signs and hanging signs exist for both woods (their rendering is unverified). No boats.
 - **Soundscape** (in the two JonaCraft biomes): a quiet wind bed per biome, and sounds that come from real
   blocks around you: leaves rustle (more in rain), drips fall from leaves after rain, old redwood trunks
   creak, flowing water trickles, leaf litter scuttles. Birds are sparse and distant until real bird
