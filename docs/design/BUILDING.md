@@ -3,7 +3,7 @@
 Module `building/`, mod id `jonacraft_building`, jar `jonacraft-building-0.1.0-alpha.1`, MIT, common side (server
 and client). Depends on Fabric API, Minecraft 1.21.1, Java ≥ 21; no compile dependency on other JonaCraft modules.
 
-Goal: lanterns, torches, candles and flower pots can stand on slabs, stairs, carpets, closed trapdoors and the
+Goal: lanterns, torches, candles, flower pots and floor heads can stand on slabs, stairs, carpets, closed trapdoors and the
 JonaCraft side tables, and sit on the **real** top surface instead of floating or being refused.
 
 ## 1. Analysis (from the 1.21.1 bytecode, official Mojang names)
@@ -88,7 +88,18 @@ vanilla path.
    The offset is applied only when the block has no offset function of its own, the rule holds and vanilla
    `isFaceSturdy(below, UP, CENTER)` is false — i.e. never where vanilla already supports the object.
 3. Block-entity-rendered objects (heads): `SkullBlockRenderer` draws from the block entity and never calls
-   `getOffset`. Not seated; they stay vanilla (allowed everywhere, float over low surfaces). Documented limit.
+   `getOffset`. Floor heads (`SkullBlock`, incl. player/dragon/piglin heads; `WallSkullBlock` is a different class and
+   stays vanilla) are in the class pre-filter and the object tag, so their outline/collision follows the `getShape`
+   path; the client-only `SkullBlockRendererMixin` pushes the pose and translates it by the seat offset right before
+   the single `renderSkull(...)` call in `render(SkullBlockEntity, ...)` and pops it right after (only when the
+   offset is not 0). Items and mobs wearing heads call the static `renderSkull` directly and are unaffected.
+4. Flames: `TorchBlock.animateTick`/`RedstoneTorchBlock.animateTick` add `pos.getY() + 0.7` as argument 2 of
+   `Level.addParticle(ParticleOptions, DDDDDD)`; `AbstractCandleBlock.animateTick` iterates `getParticleOffsets` with
+   a lambda calling the private static `addParticlesAndSound(Level, Vec3, RandomSource)`. A HEAD hook on each
+   `animateTick` computes the seat offset once (`LowSupport.beginFlames`, class pre-filter first; 0 for wall torches,
+   candle cakes and everything not seated) into a static field (client render thread only, synchronous); a
+   `@ModifyArg` (index 2) on `addParticle` and a `@ModifyVariable(HEAD, argsOnly)` on the Vec3 of
+   `addParticlesAndSound` add it.
 
 ### Mixin targets (all verified with `javap -p -s -c` on the Loom-mapped merged 1.21.1 jar)
 
@@ -99,8 +110,12 @@ vanilla path.
 | `CandleBlockMixin` | `net.minecraft.world.level.block.CandleBlock#canSurvive` | same | RETURN; `canSupportCenter(level, pos.below(), UP)` |
 | `BlockStateBaseMixin` | `BlockBehaviour$BlockStateBase#getOffset` | `(Lnet/minecraft/world/level/BlockGetter;Lnet/minecraft/core/BlockPos;)Lnet/minecraft/world/phys/Vec3;` | RETURN |
 | `BlockStateBaseMixin` | `BlockBehaviour$BlockStateBase#getShape` | `(Lnet/minecraft/world/level/BlockGetter;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/phys/shapes/CollisionContext;)Lnet/minecraft/world/phys/shapes/VoxelShape;` | RETURN |
+| `TorchFlameMixin` | `TorchBlock#animateTick`, `RedstoneTorchBlock#animateTick` | `(Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/util/RandomSource;)V` | HEAD inject + `@ModifyArg` index 2 on `Level.addParticle(Lnet/minecraft/core/particles/ParticleOptions;DDDDDD)V` (torch: 2 calls, smoke + flame; redstone torch: 1) |
+| `CandleFlameMixin` | `AbstractCandleBlock#animateTick` (same descriptor), `AbstractCandleBlock#addParticlesAndSound` | `(Lnet/minecraft/world/level/Level;Lnet/minecraft/world/phys/Vec3;Lnet/minecraft/util/RandomSource;)V` (private static) | HEAD inject; `@ModifyVariable(HEAD, argsOnly)` on the Vec3 |
+| `client.SkullBlockRendererMixin` (client list) | `SkullBlockRenderer#render` | `(Lnet/minecraft/world/level/block/entity/SkullBlockEntity;FLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;II)V` | INVOKE `renderSkull(Lnet/minecraft/core/Direction;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;ILnet/minecraft/client/model/SkullModelBase;Lnet/minecraft/client/renderer/RenderType;)V` before (push + translate) and `shift = AFTER` (pop) |
 
-All in the common `mixins` list (`environment: "*"`), `compatibilityLevel JAVA_21`, refmap
+All except the head renderer mixin are in the common `mixins` list (`environment: "*"`; `animateTick` carries no
+`@Environment` annotation in the merged jar, and the dedicated server logs no mixin errors), `compatibilityLevel JAVA_21`, refmap
 `jonacraft_building.refmap.json` written by Loom's annotation processor; `defaultRequire: 1`.
 
 ## 3. Config `config/jonacraft_building.properties`
@@ -114,13 +129,14 @@ low_support.lantern=true
 low_support.torch=true
 low_support.candle=true
 low_support.flower_pot=true
+low_support.head=true             # floor heads (seating only; vanilla already lets them stand anywhere)
 low_support.other=true            # blocks added to the tag by data packs
 low_support.min_top_coverage=0.5  # 0.1..1; 0.5 lets centred objects stand on stairs
 ```
 
 ## 4. Verification
 
-* `./gradlew --no-daemon :building:check :building:build` — `BuildingSelfTest passed: 378 checks` (shape analysis
+* `./gradlew --no-daemon :building:check :building:build` — `BuildingSelfTest passed: 675 checks` (378 before this round) (shape analysis
   for full block, slabs, stairs both ways, fence post, wall post, trapdoor closed/open, carpet, side table, wall
   shelf, brewing stand × lantern/torch/candle/pot footprints; config parsing, clamping, round trip; tag JSON; mixin
   config lists existing classes, common side only).
@@ -153,26 +169,144 @@ low_support.min_top_coverage=0.5  # 0.1..1; 0.5 lets centred objects stand on st
 * The real right-click placement path (item use, `BlockPlaceContext`, client prediction).
 * The visual seating of the models (chunk meshing with `getOffset`), the outline box, and Fabric's Indigo renderer
   path (assumed to honour `getOffset` like vanilla; not verified here).
-* Known visual limit: torch and candle **flame particles** use fixed offsets from the block position in
-  `animateTick` and therefore appear above a seated torch/candle (0.5 too high on a bottom slab). Not yet fixed.
+* Seated torch/candle flames (particles are client-only) and seated heads (block-entity renderer); not verified
+  in a client yet.
 
 ## 5. Limits
 
-* Heads are not seated (block-entity renderer); they keep vanilla behaviour.
 * Wall shelves: the board is only 7 px deep at one side, so a centred object hangs off; this needs an XZ shift as
   well and is not built.
 * Hanging lanterns under top slabs/stairs are not handled (would need the mirrored rule with an upward offset).
 * Candles and pots never pop off when the support is removed — vanilla behaviour, kept on purpose. When the support
   is gone the offset becomes 0 and they return to the vanilla position.
 * Sea pickles, amethyst, pressure plates use other checks and are not changed.
-* `getShape` is hot; the mixin returns after a config read and one tag lookup for all other blocks.
+* `getShape` and `getOffset` are hot; both mixins exit on the `mayBeSeated` class check (lantern, torch, candle,
+  flower pot, floor skull) before any tag or config lookup. The flame hooks run per `animateTick` of a torch/candle
+  only; the head hook once per rendered head.
 
-## 6. Next step (not built): flush floor coverings
+## 6. Flush floor coverings ("covered block") — first version
 
-Laminate panels and carpets should become part of the floor instead of a 1/16 block on top of it. Plan: a
-"covered block" (`jonacraft_building:covered_block` with a block entity) replaces the block below when a covering is
-applied. It remembers the original block state and the covering (laminate panel, carpet colour), renders the
-original model with the covering's top face slightly inset, uses the original's shape and support behaviour so
-objects stand at y = 1 as usual, and drops the covering (restoring the original block) when broken or when the
-covering is removed with a tool. Open questions: block-entity cost per floor block, connected textures between
-neighbours, and how to keep redstone/sturdiness of the original block.
+Goal (owner's wish): a carpet or laminate panel on a floor becomes part of the floor. The block below is drawn
+lowered by the covering's thickness, the covering sits on it, together exactly one full block — build on top as on
+any full block.
+
+### 6a. Design
+
+* New block `jonacraft_building:covered_block` (`CoveredBlock extends BaseEntityBlock`, no item) with block entity
+  `CoveredBlockEntity` storing the **original** full block state and the **covering** block state (thickness is
+  derived from the covering's own shape). One block-state property `kind` = `carpet | moss | panel` so sound
+  (wool / moss carpet / wood — what you walk on) and map colour need no block-entity lookup.
+* Coverings: every block in `#minecraft:wool_carpets`, `minecraft:moss_carpet`, and
+  `jonacraft_furniture:*laminated_pressboard_panel` recognised by id (no compile dependency; the panel's default state
+  is the floor variant `facing=up`, 2 px). Thickness = shape top when the shape is a flat full-footprint layer
+  starting at y = 0 and ≤ 1/4 block (`FlushRules.thickness`): carpet 1/16, panel 2/16. Wall-mounted panels are a
+  different state and are never placed through this path (only the top face of a block is intercepted).
+* **Eligibility (deny-list, decided and tested in `FlushRules.decide`)**: not air, not already covered, no block
+  entity, full collision cube (`isCollisionShapeFullBlock`), occluding/solid-render, not falling (`FallingBlock`),
+  not randomly ticking (grass/mycelium spreading, ice, copper ageing, budding amethyst ...), not in
+  `#jonacraft_building:never_cover` (bedrock, barrier, reinforced deepslate, GUI blocks without block entity such as
+  crafting/cartography/fletching/smithing table and loom, note block, jukebox, redstone lamp/block, observer, target,
+  TNT, pistons, respawn anchor, slime/honey/magma/soul sand/soul soil/sculk, `#minecraft:ice`, infested blocks,
+  spawners, vault, crafter, dispenser/dropper, beehives, end portal frame, command/structure/jigsaw blocks). Why a
+  deny-list: the physical rules (full, opaque, inert, no block entity) already exclude almost everything risky;
+  stone, planks, bricks, concrete, terracotta, ores, wool etc. all qualify without an endless allow-list. The tag
+  covers blocks whose *behaviour* (interaction, redstone, special physics) would be lost.
+* **Placement**: Fabric `UseBlockCallback` (fires on client and server). Covering item in hand, click on the **top
+  face**, not sneaking, family enabled, `mayUseItemAt`/`mayInteract`, eligible → server replaces the block, stores
+  the data, plays the covering's place sound and consumes one item (not in creative). The client computes the same
+  decision from synced data (tags, states) and only answers SUCCESS (no prediction); the server's block update
+  arrives. Every other case returns PASS → vanilla placement (carpet in the air block above).
+  **Sneak while placing = vanilla carpet on top** (escape hatch for decoration).
+* **Breaking (left click) = everything**, like a normal block: break speed is the original's
+  (`getDestroyProgress` delegated to the stored state — tool tier, efficiency, haste); drops = the covering plus the
+  original's own loot table with the same loot context (silk touch, fortune work). Players need the right tool for
+  the original (vanilla gates that on the broken state, which here is the covered block, so `getDrops` re-checks
+  `requiresCorrectToolForDrops` when `THIS_ENTITY` is a player); `/setblock ... destroy` and explosions drop like
+  vanilla does for the original. Ore XP is not dropped (limit).
+* **Peeling = sneak + right-click with an empty hand** (`useWithoutItem`, both hands empty so vanilla calls it while
+  sneaking): restores the original block and drops the covering on top (no drop in creative).
+* Pistons: not pushable (block entity + `PushReaction.BLOCK`). Light/redstone: default full opaque block (conductor,
+  blocks light). Pick block gives the original's item. Explosion resistance fixed at 6 (stone); hardness fields are
+  unused because destroy progress is delegated.
+* Persistence/sync: NBT `Original` / `Covering` via `NbtUtils.writeBlockState`/`readBlockState`; unknown ids
+  (`readBlockState` returns air) fall back to stone / white carpet with a log warning; an original with a block
+  entity or a non-covering is replaced by the fallback. `getUpdateTag` = `saveWithoutMetadata`, update packet
+  `ClientboundBlockEntityDataPacket`. On the client `loadAdditional` calls `sendBlockUpdated` so the section is
+  re-meshed. Upgrade-safe: only block ids/properties are stored, as for any block state in a chunk.
+
+### 6b. Rendering — option (ii), chunk-meshed (chosen)
+
+Verified from the jars of this Fabric API (renderer-api-v1 3.4.1, block-view-api-v2 1.0.11, model-loading-api-v1
+2.1.0, rendering-v1 5.1.0):
+
+* `ModelLoadingPlugin.register(ctx -> ctx.registerBlockStateResolver(block, BlockStateResolver))` assigns one
+  `CoveredModel` (an `UnbakedModel` + `BakedModel` + `FabricBakedModel`, `isVanillaAdapter() = false`) to every
+  state; no blockstate/model JSON.
+* `FabricBakedModel.emitBlockQuads(BlockAndTintGetter, BlockState, BlockPos, Supplier<RandomSource>,
+  RenderContext)` reads `FabricBlockView.getBlockEntityRenderData(pos)` (the `RenderDataBlockEntity.getRenderData()`
+  snapshot record captured on the main thread when the section is meshed).
+* Original: `context.pushTransform(QuadTransform)` + `context.bakedModelConsumer().accept(model, state)` emits the
+  original block's real model (vanilla or FRAPI) through a transform that drops its UP quads (hidden under the
+  covering), keeps DOWN quads, and clips every side quad to y = 1 − t; the texture coordinates of moved vertices are
+  re-interpolated with an affine fit of (u, v) over the quad plane (`FlushRules.affineFit`), so the side texture is
+  **cut**, not squashed, also for rotated UVs.
+* Covering: its own model through a transform that moves it up by 1 − t, drops its DOWN quads and sets the UP
+  face's cull face to UP (culled under a solid block like a normal top face).
+* Tints: `ColorProviderRegistry.BLOCK` delegates the covered block's tint to `BlockColors.getColor(original, ...)`.
+* Result: part of the static chunk mesh like any block — **no block-entity renderer, no per-frame cost**, AO and
+  light as for a full block. Option (i) (block-entity renderer) was not needed.
+
+### 6c. Config (`flush_floor.*` in `config/jonacraft_building.properties`)
+
+```
+flush_floor.enabled=true          # false = no NEW covered blocks; existing ones keep working (render, break, peel)
+flush_floor.carpet=true
+flush_floor.moss_carpet=true
+flush_floor.laminate_panel=true
+```
+Older config files without these keys use the defaults (the file is only written when missing).
+
+### 6d. Debug command (permission 2)
+
+`/jonacraft_building cover <pos> <covering block id>` and `/jonacraft_building uncover <pos>` run the same
+`FlushFloor.cover` / `FlushFloor.uncover` as placement and peeling, and print the outcome and eligibility verdict.
+
+### 6e. Verification
+
+* `./gradlew --no-daemon :building:check :building:build` — `BuildingSelfTest passed: 675 checks` (adds eligibility
+  verdicts, families, thickness from carpet/panel/slab/standing/half/floating shapes, UV re-interpolation incl.
+  rotated and degenerate quads, flush config parse/round trip/switches, `never_cover` tag JSON, lang, client entry
+  point, client/common mixin lists).
+* Headless dedicated server (`candidate/run`, flat world, chunks forceloaded), exact console lines:
+  * `cover 1, 100, 1 minecraft:stone with minecraft:red_carpet: COVERED (OK)`;
+    `data get block` → `{..., Covering: {Name: "minecraft:red_carpet"}, id: "jonacraft_building:covered_block",
+    Original: {Name: "minecraft:stone"}}`; `setblock 1 101 1 minecraft:lantern` + `execute if block` → `Test passed`.
+  * covered stone, `setblock ... air destroy` → item entities `"minecraft:red_carpet"` and `"minecraft:cobblestone"`;
+    covered iron ore with white carpet → `"minecraft:white_carpet"` and `"minecraft:raw_iron"`.
+  * `uncover 5, 100, 1: restored minecraft:stone, dropped minecraft:moss_carpet`; `execute if block ... stone` →
+    `Test passed`; the dropped item entity is `"minecraft:moss_carpet"`.
+  * refused: chest `INELIGIBLE (HAS_BLOCK_ENTITY)`, sand `INELIGIBLE (FALLING)`, smooth stone slab
+    `INELIGIBLE (NOT_FULL_COLLISION)`, grass block `INELIGIBLE (RANDOM_TICKS)`, crafting table
+    `INELIGIBLE (NEVER_COVER_TAG)`, covered block `INELIGIBLE (ALREADY_COVERED)`, stone as covering `NOT_A_COVERING`.
+  * after a restart: same `data get block` line (data persisted), lantern on top still `Test passed`.
+  * with `flush_floor.enabled=false`: `cover 5, 100, 3 minecraft:stone with minecraft:red_carpet: DISABLED (OK)`,
+    while the existing covered block still uncovers (`restored minecraft:stone, dropped minecraft:red_carpet`).
+  * No mixin errors in the server log (the flame mixins are in the common list and applied at bootstrap).
+
+### 6f. What only a client can show (not verified here)
+
+* The look: clipped original + covering in the chunk mesh, texture cut at 15/16 resp. 14/16, AO, tint, culling
+  under a block placed on top; re-mesh after cover/uncover; Sodium (needs its FRAPI support) and Indigo.
+* Placement by right-click on the top face, sneak escape hatch (vanilla carpet on top), peel with sneak + empty
+  hand, break speed with different tools, step/break sounds, no ghost blocks in multiplayer.
+* Seated flames and heads (Step 1 of this round).
+
+### 6g. Limits
+
+* Break particles use the stone sprite (`BakedModel.getParticleIcon()` has no position); ore XP is not dropped.
+* Explosion resistance is fixed (6), not the original's; map colour/sound follow the covering kind.
+* Connected textures between neighbouring coverings: none (each block draws the covering's own model).
+* Client and server must agree on `flush_floor.*`; if they differ in multiplayer the client may briefly predict a
+  vanilla carpet that the server corrects with its block updates.
+* Only the top face is intercepted; slabs, stairs, non-full blocks keep vanilla carpets.
+* Datapack-added interactive full blocks without a block entity should be added to `never_cover`.
