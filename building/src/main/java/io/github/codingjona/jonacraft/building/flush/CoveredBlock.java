@@ -111,7 +111,10 @@ public class CoveredBlock extends BaseEntityBlock {
         if (params.getOptionalParameter(LootContextParams.BLOCK_ENTITY) instanceof CoveredBlockEntity covered) {
             BlockState original = covered.original();
             ItemStack tool = params.getOptionalParameter(LootContextParams.TOOL);
-            boolean toolOk = !original.requiresCorrectToolForDrops()
+            // Players need the right tool for the original (vanilla gates this on the broken state, which here is the
+            // covered block); explosions and /setblock ... destroy drop like vanilla does for the original.
+            boolean byPlayer = params.getOptionalParameter(LootContextParams.THIS_ENTITY) instanceof Player;
+            boolean toolOk = !byPlayer || !original.requiresCorrectToolForDrops()
                     || (tool != null && tool.isCorrectToolForDrops(original));
             drops.add(new ItemStack(covered.covering().getBlock()));
             if (toolOk) {
