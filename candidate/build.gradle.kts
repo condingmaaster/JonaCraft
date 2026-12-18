@@ -3,10 +3,24 @@
 plugins {
     id("fabric-loom")
 }
-version = "0.1.0-dev.2"
+version = "0.1.0-dev.3"
 base.archivesName.set("jonacraft-dev-candidate")
 val jonaCraftModules = listOf(":core", ":terra", ":industry", ":wildlife")
+// Optional third-party companion mods for the local development client only (never bundled, never in CI):
+// enable with -Pcompanions. Sound Physics Remastered is GPL-3.0-only and is fetched from Modrinth.
+val companions = providers.gradleProperty("companions").isPresent
+repositories {
+    if (companions) {
+        exclusiveContent {
+            forRepository { maven("https://api.modrinth.com/maven") { name = "Modrinth" } }
+            filter { includeGroup("maven.modrinth") }
+        }
+    }
+}
 dependencies {
+    if (companions) {
+        modLocalRuntime("maven.modrinth:sound-physics-remastered:fabric-1.21.1-1.5.5")
+    }
     minecraft("com.mojang:minecraft:${property("minecraft_version")}")
     mappings(loom.officialMojangMappings())
     modImplementation("net.fabricmc:fabric-loader:${property("loader_version")}")

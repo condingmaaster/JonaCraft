@@ -1,4 +1,4 @@
-# JonaCraft developer candidate 0.1.0-dev.2
+# JonaCraft developer candidate 0.1.0-dev.3
 
 A first look for developers at one biome, one machine and one animal behaviour. This is not a release:
 content is small, balance is untuned and nothing here has been seen in a game window yet.
@@ -10,10 +10,13 @@ Minecraft Java 1.21.1 with Fabric Loader 0.16.14 or newer, Java 21 and Fabric AP
 Use a new, disposable world. Worlds made with this candidate are not guaranteed to load in later builds.
 
 ## What to look at
-- **Maple wood biome**: Create New World -> World tab -> World Type -> "JonaCraft: Maple Wood (preview)". The
-  whole overworld is `jonacraft_terra:maple_wood` on vanilla terrain, now with its own blocks: maple log,
-  stripped log, wood, planks, red/orange/golden maple leaves, a sapling and fallen leaves on the forest
-  floor. Maple trees generate in three sizes (large ones are rare); saplings grow small or medium trees.
+- **Maple wood and redwood**: Create New World -> World tab -> World Type. Three previews on vanilla terrain:
+  "JonaCraft: Maple Wood (preview)", the old-growth redwood preview, and a combined preview that alternates
+  both biomes in 256-block squares. Both woods are complete building sets: log, stripped log, wood,
+  stripped wood, planks, stairs, slab, fence, fence gate, door, trapdoor, button and pressure plate, plus
+  leaves and sapling (maple leaves in red, orange and gold, and fallen leaves on the forest floor). Maple
+  trees come in three sizes; redwoods grow tall, and four saplings in a 2x2 square grow a giant redwood.
+  No signs and no boats yet.
 - **Hand mill**: craft it (planks, stick, planks / three cobblestone / three stone) or take it from the
   Functional Blocks creative tab. Right-click with an empty hand to crank. Sneak + right-click with empty
   hands (or right-click holding any non-millable item) opens its screen with input slot, output slot,
@@ -36,6 +39,11 @@ client by the project owner (biome, mill and wolf were used in game).
 How the new maple blocks, trees and the mill screen look and behave in a client (the screen cannot open
 on a headless server), sapling growth, axe stripping, leaf decay, behaviour feel, performance, and
 compatibility with other mods. Wolf needs and memory are not saved and restart fresh after a reload.
+
+## Optional companion mods
+`./gradlew :candidate:runClient -Pcompanions` also loads Sound Physics Remastered (third-party,
+GPL-3.0-only, fetched from Modrinth at run time). It is not part of JonaCraft, is not bundled in any JAR
+and is not used by CI.
 
 ## Run from source
 `./gradlew :candidate:runClient` starts a development client with all modules. `:candidate:runServer` needs
