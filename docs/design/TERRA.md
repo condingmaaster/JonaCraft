@@ -170,3 +170,50 @@ Verified by `WorldgenDataSelfTest` (11322 checks): the new ids, block states inc
 Verified on a headless dedicated dev server (fresh `terra_preview` world, seed 20261218, no client, no error lines; "61 blocks and 12 sign blocks, 3 wood families"). Surface counts by `fill ... replace` in a 57x10x57 box in four alpine areas (632/132, 704/192, 580/60, 700/60): gentian 416, 290, 620, 77; edelweiss 42, 30, 37, 11; alpine aster 55, 65, 94, 48; alpine grass 407, 421, 686, 596; tall alpine grass 18, 19, 28, 28; mountain heather 145, 30, 20, 71; larch logs over the full height 13, 11, 21, 26. Cave counts in a 57x57 column (glowcap, tall glowcap blocks, blue, violet clusters): maple wood 58, 12, 4, 4; old growth redwood 26, 4, 5, 2; alpine meadow 20, 3, 1, 5 and 0, 0, 3, 5 and 21, 4, 4, 4 and 6, 1, 4, 6. `setblock` places all new blocks; glowcaps stay on stone, a cluster hangs under deepslate and sits on a wall, and both break when the support is removed. Loot: tall glowcap 1 from the lower half and 0 from the upper, 4 and 3 shards from a cluster with a wooden pickaxe, the cluster itself with silk touch, lamp and block drop themselves. Both plain items exist (`summon item`). `place feature` succeeds for the three cave features and places glowcaps and clusters with the expected facing; a larch placed onto a gentian, a heather or tall alpine grass replaces the plant with its trunk.
 
 Only a client can show: the glow of the caps and clusters in dark caves (block light only, the textures are not emissive), cluster and glowcap cutout edges, the crystal block chevrons on large walls, the lamp, how often the lichen variants repeat on a boulder, the redrawn bark on tall trunks, and whether the meadow now reads as flower-rich without being crowded by gentian.
+
+## Development prototype: Highlands preset
+World type "JonaCraft: Highlands" / "JonaCraft: Hochland" (`jonacraft_terra:highlands`, in the `minecraft:normal` preset tag). New worlds only. Fully data-driven: no chunk generator class, no mixin; vanilla files are not overwritten and the vanilla world types are unchanged. Nether and End are the vanilla generators.
+
+**Design.** The overworld uses our dimension type and noise settings `jonacraft_terra:highlands`, both derived from vanilla 1.21.1 `overworld` (sea level 63, aquifers, ore veins, caves, default stone/water and the vanilla surface rule unchanged). Our density functions under `jonacraft_terra:highlands/` are vanilla copies re-pointed at each other, with these changes:
+- Larger landforms: continentalness `xz_scale` 0.25 → 0.16, erosion 0.25 → 0.17, ridges 0.25 → 0.16 (ranges and valleys about 1.5x longer and wider); temperature and vegetation 0.25 → 0.2 (larger biome patches).
+- Higher mountains: `offset = vanilla_offset + 0.45 * max(0, vanilla_offset + 0.2)`. The surface lies near y = 128 + 128 * offset, so terrain below about y 102 is unchanged (lowlands stay walkable) and everything above rises progressively; jaggedness x1.3.
+- Valley floors: the peaks-and-valleys fold uses `max(0, |ridges| - 0.05) / 0.95` instead of `|ridges|`, so a band of the ridge noise around zero gets the lowest (valley/river) terrain profile instead of a V-shaped notch.
+- Wider rivers: the vanilla river slice of the biome list (|weirdness| < 0.05) is widened to |weirdness| < 0.10; together with the flat band above the river biome sits on a broader floodplain.
+
+**World height decision.** Vanilla terrain cannot exceed about y 256: the noise router fades density to air between y 240 and 256 ("top slide"). To let the boosted peaks rise, the Highlands dimension type is y -64..383 (`height` = `logical_height` = 448, +64 blocks, a multiple of 16 within the `DimensionType` codec limits: height 16..4064, min_y >= -2032, min_y + height <= 2032), the top slide moves to y 336..352 and the depth gradient keeps the vanilla slope (3 density units per 384 blocks) up to the new top. This leaves 30+ blocks of build headroom above the highest possible terrain. Cost: 28 instead of 24 sections per column (+17 % section memory and lighting, mostly air) and noise evaluated over 448 instead of 384 blocks. This deliberately deviates from the "keep standard vertical bounds" line at the top of this document; it is reversible because it only applies to new Highlands worlds.
+
+**Biome list.** Vanilla references its overworld list as the built-in preset `minecraft:overworld`; the list itself exists only in code (`OverworldBiomeBuilder`). `terra/tools/highlands/DumpOverworldBiomes.java` calls that builder offline (reflection, Minecraft jar on the classpath, no game start) and dumps all 7593 points; `terra/tools/highlands/gen_highlands.py` swaps biomes, widens the river band, merges points that differ in only one axis with touching ranges (exact for nearest-match, 7593 → 1683 entries, 330 kB) and writes the preset plus all density function, noise settings and dimension type files. Rerun it after tuning; its constants are the knobs named above.
+
+| Vanilla biome in the list | Highlands | Where (vanilla climate slot) |
+|---|---|---|
+| old_growth_spruce_taiga, old_growth_pine_taiga | jonacraft_terra:old_growth_redwood | cool (temperature slot 1), humid (humidity 3-4), lowland to mid elevation |
+| birch_forest, old_growth_birch_forest | jonacraft_terra:maple_wood | temperate (slot 2), humidity 3, middle and plateau land |
+| meadow | jonacraft_terra:alpine_meadow | plateaus and slopes below the peaks (cool/temperate, humid) |
+| jagged/frozen/stony peaks, snowy slopes, grove | unchanged | summits and high slopes |
+| river, frozen_river | unchanged, band twice as wide | valley floors |
+| all other vanilla surface, ocean and cave biomes | unchanged | as vanilla |
+
+**Self-test** (`WorldgenDataSelfTest.highlands`, 58297 checks in total): preset structure with vanilla Nether/End, dimension type equal to vanilla apart from the height and within codec limits, noise settings equal to vanilla in block/fluid/surface rule/spawn target, every `jonacraft_terra:highlands/*` reference and every used vanilla density function resolves, no router gradient stops below the new top, every list entry has six axes within [-2, 2] and an offset in [0, 1], every biome id resolves (vanilla ones from `data/minecraft/worldgen/biome/` in the Minecraft jar on the test classpath), no gap on a 6^5 surface climate grid, and one common feature order across all 51 biomes of the list (FeatureSorter would refuse the world otherwise). No feature step of our biomes had to change.
+
+**Measured on generated chunks** (headless dev server, this laptop, seed 12345, no client). Both presets accepted, world created, no error or feature-order line in the log. Same sample for both: 100 chunks forced with `forceload add` at x = -2040, -1912, -1784, -1656 and z = -2040..1928 every 128 blocks (25 600 columns; 512 x 4096 block strip, one climate region: jungle/forest), heights and biomes read from the saved region files.
+
+| seed 12345, same 100 chunks | vanilla `normal` | Highlands |
+|---|---|---|
+| surface min / mean / median / max | 60 / 74.2 / 69 / 150 | 30 / 89.9 / 81 / 171 |
+| 90th / 99th percentile | 94 / 127 | 134 / 155 |
+| land above y 100 / 120 / 160 / 200 | 5.4 % / 1.6 % / 0 / 0 | 31.0 % / 19.2 % / 0.9 % / 0 |
+| river biome share | 8.4 % | 19.9 % |
+| JonaCraft biomes in the strip | — | maple_wood 1.6 % (around -1912/-2040, -1912/-1912) |
+| highest sampled chunk centre | 144 (dark forest) | 166 (stony_peaks at -1784/776) |
+| 100 forced chunks (incl. neighbours) | 150 s | 144 s |
+| spawn area preparation ("Done") | 6.8 s | 8.0 s / 8.5 s / 9.4 s (three starts) |
+
+Generation speed is equal within the noise of this machine; another agent's dev server was running at the same time (load average 7-8), so absolute numbers are pessimistic and only the comparison means anything. Both runs logged one "Can't keep up" at the end, caused by the synchronous `forceload` commands, not by ticking.
+
+**What is not measured yet (honest gap).** The planned 32 x 32 grid over 4096 x 4096 blocks plus a valley transect did not finish: `forceload add` generates synchronously and the server slowed to about 15 s per chunk after ~250 chunks on the default heap while a second server shared the CPU; the run was killed and lost its unsaved chunks. Therefore there are no numbers yet for the real mountain regions (peak heights above 200, share above 250), no redwood/alpine meadow occurrence, no second seed and no river transect, and the boost constants have not been tuned from data. Overview images of the small strip (4 x 32 chunk centres, 8 px each): `highlands-height.png` and `highlands-biomes.png` in the session scratchpad, not in the repository. Next measurement: run the server with `-Xmx3G`, force at most ~150 chunks per start and `forceload remove` them before the next batch, then use `locate biome jonacraft_terra:alpine_meadow` / `minecraft:jagged_peaks` to aim samples at mountains.
+
+**Rivers.** Rivers stay vanilla noise isolines of the ridge noise: they form continuous curves, are wider than vanilla where the band is wide, and hold water only where the valley floor reaches sea level; in high mountain valleys the river biome can sit above y 63 without water. This is not hydrology (no downhill flow, no tributary network); the Hydrology prototype above remains the plan for that.
+
+**Connection to `TerrainPreview`.** None. The pure sampler draws its own river centreline and valley profile; mapping that onto real terrain would need a custom chunk generator or density function type in code. The Highlands preset deliberately stays within vanilla density functions, so the sampler remains a design reference only.
+
+**Only a client can judge:** mountain silhouettes and whether the valleys read as valleys, how the wider rivers and floodplains look, snow and stone surfaces on the raised peaks, cave and ore distribution under higher terrain (ore heights are vanilla and absolute, so mountains have more stone above the ore bands), sky/cloud height relative to the new peaks, and client FPS with the taller columns.

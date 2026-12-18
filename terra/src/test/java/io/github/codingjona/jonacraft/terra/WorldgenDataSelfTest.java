@@ -26,7 +26,7 @@ public final class WorldgenDataSelfTest {
     private static final String ALPINE_BIOME_ID = "jonacraft_terra:alpine_meadow";
     private static final List<String> BIOMES = List.of("maple_wood", "old_growth_redwood", "alpine_meadow");
     private static final List<String> PRESETS = List.of("maple_wood_preview", "old_growth_redwood_preview",
-            "alpine_meadow_preview", "terra_preview");
+            "alpine_meadow_preview", "terra_preview", "highlands");
     private static final List<String> MAPLE_FEATURES = List.of(TREES, LITTER);
     private static final List<String> MAPLE_TREES = List.of("maple_small_red", "maple_small_orange",
             "maple_small_golden", "maple_medium_red", "maple_medium_orange", "maple_medium_golden", "maple_large");
@@ -53,6 +53,7 @@ public final class WorldgenDataSelfTest {
         caveLife();
         worldgenReferences();
         featureOrder();
+        highlands();
         System.out.println("WorldgenDataSelfTest passed: " + checks
                 + " checks (JSON structure only, Minecraft not launched)");
     }
@@ -143,23 +144,29 @@ public final class WorldgenDataSelfTest {
 
     /** Checks the three dimensions of one of our presets and returns the overworld biome source. */
     private static Map<String, Object> overworldSource(String preset) throws IOException {
+        return overworldSource(preset, "minecraft:overworld", "minecraft:overworld");
+    }
+
+    private static Map<String, Object> overworldSource(String preset, String type, String settings) throws IOException {
         Map<String, Object> dimensions = object(object(load(DATA + "world_preset/" + preset + ".json"))
                 .get("dimensions"));
         check(dimensions.size() == 3, "three dimensions");
-        Map<String, Object> overworld = generator(dimensions, "minecraft:overworld", "minecraft:overworld");
-        Map<String, Object> nether = object(generator(dimensions, "minecraft:the_nether", "minecraft:nether")
+        Map<String, Object> overworld = generator(dimensions, "minecraft:overworld", type, settings);
+        Map<String, Object> nether = object(generator(dimensions, "minecraft:the_nether", "minecraft:the_nether",
+                "minecraft:nether")
                 .get("biome_source"));
         check("minecraft:multi_noise".equals(nether.get("type"))
                 && "minecraft:nether".equals(nether.get("preset")), "vanilla nether biome source");
-        Map<String, Object> end = object(generator(dimensions, "minecraft:the_end", "minecraft:end")
+        Map<String, Object> end = object(generator(dimensions, "minecraft:the_end", "minecraft:the_end", "minecraft:end")
                 .get("biome_source"));
         check("minecraft:the_end".equals(end.get("type")) && end.size() == 1, "vanilla end biome source");
         return object(overworld.get("biome_source"));
     }
 
-    private static Map<String, Object> generator(Map<String, Object> dimensions, String id, String settings) {
+    private static Map<String, Object> generator(Map<String, Object> dimensions, String id, String type,
+            String settings) {
         Map<String, Object> dimension = object(dimensions.get(id));
-        check(id.equals(dimension.get("type")), "dimension type " + id);
+        check(type.equals(dimension.get("type")), "dimension type " + id);
         Map<String, Object> generator = object(dimension.get("generator"));
         check("minecraft:noise".equals(generator.get("type")), "noise generator " + id);
         check(settings.equals(generator.get("settings")), "noise settings " + id);
@@ -1391,7 +1398,9 @@ public final class WorldgenDataSelfTest {
                     boolean block = TerraIds.BLOCKS.contains(path);
                     boolean configured = exists(DATA + "configured_feature/" + path + ".json");
                     boolean placed = exists(DATA + "placed_feature/" + path + ".json");
-                    check(block || configured || placed || BIOMES.contains(path),
+                    boolean highlands = path.equals("highlands") && exists(DATA + "noise_settings/highlands.json")
+                            && exists("data/jonacraft_terra/dimension_type/highlands.json");
+                    check(block || configured || placed || BIOMES.contains(path) || highlands,
                             "dangling id " + value + " in " + folder + "/" + file);
                     if (folder.equals("placed_feature") && configured) referenced.add("configured_feature/" + path);
                     if (!folder.equals("placed_feature") && !folder.equals("world_preset") && placed) {
@@ -1438,6 +1447,165 @@ public final class WorldgenDataSelfTest {
                 "order check detects a cycle");
         check(hasCommonOrder(List.of(List.of("9:a", "9:b", "9:c"), List.of("9:a", "9:x", "9:c"))),
                 "order check accepts compatible lists");
+    }
+
+    private static final List<String> CLIMATE_AXES = List.of("temperature", "humidity", "continentalness", "erosion",
+            "depth", "weirdness");
+
+    /**
+     * The Highlands preset (see TERRA.md "Development prototype: Highlands preset"): own dimension type and noise
+     * settings, an explicit multi-noise parameter list mixing our three biomes with vanilla ones, and a feature order
+     * shared by every biome of that list, vanilla biomes loaded from the Minecraft jar on the test classpath.
+     */
+    private static void highlands() throws IOException {
+        String id = TerraIds.id("highlands");
+        Map<String, Object> source = overworldSource("highlands", id, id);
+        check("minecraft:multi_noise".equals(source.get("type")) && source.size() == 2, "explicit multi-noise source");
+
+        // Dimension type: a moderate raise of the ceiling, within the codec limits of DimensionType (heights are
+        // multiples of 16, at least 16, min_y >= -2032 and min_y + height <= 2032).
+        Map<String, Object> type = object(load("data/jonacraft_terra/dimension_type/highlands.json"));
+        int minY = (int) number(type, "min_y"), height = (int) number(type, "height");
+        check(minY == -64 && height == 448 && number(type, "logical_height") == height, "highlands height -64..383");
+        check(minY % 16 == 0 && height % 16 == 0 && minY >= -2032 && minY + height <= 2032, "dimension codec limits");
+        Map<String, Object> vanillaType = object(load("data/minecraft/dimension_type/overworld.json"));
+        for (String key : vanillaType.keySet()) {
+            if (!List.of("height", "logical_height").contains(key)) {
+                check(vanillaType.get(key).equals(type.get(key)), "dimension type as vanilla overworld: " + key);
+            }
+        }
+        check(type.keySet().equals(vanillaType.keySet()), "no extra dimension type keys");
+
+        // Noise settings: vanilla overworld apart from the height and our density functions.
+        Map<String, Object> settings = object(load(DATA + "noise_settings/highlands.json"));
+        Map<String, Object> noise = object(settings.get("noise"));
+        check(number(noise, "min_y") == minY && number(noise, "height") == height, "noise range = dimension range");
+        check(number(settings, "sea_level") == 63 && Boolean.TRUE.equals(settings.get("aquifers_enabled"))
+                && Boolean.TRUE.equals(settings.get("ore_veins_enabled")), "sea level, aquifers and ore veins kept");
+        Map<String, Object> vanillaSettings = object(load("data/minecraft/worldgen/noise_settings/overworld.json"));
+        for (String key : List.of("default_block", "default_fluid", "surface_rule", "spawn_target",
+                "legacy_random_source", "disable_mob_generation")) {
+            check(vanillaSettings.get(key).equals(settings.get(key)), "noise settings as vanilla: " + key);
+        }
+        Map<String, Object> router = object(settings.get("noise_router"));
+        for (String key : List.of("continents", "erosion", "ridges", "depth")) {
+            check(TerraIds.id("highlands/" + key).equals(router.get(key)), "router uses our " + key);
+        }
+        List<String> refs = new ArrayList<>();
+        strings(settings, null, refs);
+        for (String file : files(DATA + "density_function/highlands/")) {
+            strings(load(DATA + "density_function/highlands/" + file), null, refs);
+        }
+        Set<String> ownFunctions = new TreeSet<>();
+        for (String ref : refs) {
+            if (ref.startsWith("jonacraft_terra:")) {
+                String path = ref.substring(ref.indexOf(':') + 1);
+                check(path.startsWith("highlands/") && exists(DATA + "density_function/" + path + ".json"),
+                        "own density function " + ref);
+                ownFunctions.add(path.substring("highlands/".length()) + ".json");
+            } else if (ref.startsWith("minecraft:overworld/") || ref.equals("minecraft:shift_x") || ref.equals("minecraft:shift_z")) {
+                check(exists("data/minecraft/worldgen/density_function/" + ref.substring(10) + ".json"),
+                        "vanilla density function " + ref);
+            }
+            check(!ref.equals("minecraft:overworld/depth") && !ref.equals("minecraft:overworld/offset")
+                    && !ref.equals("minecraft:overworld/sloped_cheese"), "no vanilla terrain shaper left: " + ref);
+        }
+        check(ownFunctions.equals(files(DATA + "density_function/highlands/")), "every own density function used");
+        gradients(settings, minY + height);
+
+        // The parameter list.
+        List<Object> entries = list(source.get("biomes"));
+        Set<String> biomes = new TreeSet<>();
+        List<double[][]> boxes = new ArrayList<>();
+        for (Object element : entries) {
+            Map<String, Object> entry = object(element);
+            check(entry.keySet().equals(Set.of("biome", "parameters")), "parameter entry keys");
+            String biome = (String) entry.get("biome");
+            Map<String, Object> parameters = object(entry.get("parameters"));
+            check(parameters.keySet().equals(Set.of("temperature", "humidity", "continentalness", "erosion", "depth",
+                    "weirdness", "offset")), "six climate axes and offset");
+            double offset = number(parameters, "offset");
+            check(offset >= 0 && offset <= 1, "offset in [0,1]");
+            double[][] box = new double[6][];
+            for (int axis = 0; axis < 6; axis++) {
+                Object value = parameters.get(CLIMATE_AXES.get(axis));
+                double low, high;
+                if (value instanceof Double point) {
+                    low = high = point;
+                } else {
+                    List<Object> range = list(value);
+                    check(range.size() == 2 && range.get(0) instanceof Double && range.get(1) instanceof Double,
+                            "range of two numbers");
+                    low = (Double) range.get(0);
+                    high = (Double) range.get(1);
+                }
+                check(-2 <= low && low <= high && high <= 2, "range within [-2, 2]");
+                box[axis] = new double[] {low, high};
+            }
+            if (biomes.add(biome)) {
+                String path = biome.substring(biome.indexOf(':') + 1);
+                check(biome.startsWith("jonacraft_terra:") ? BIOMES.contains(path)
+                        : biome.startsWith("minecraft:") && exists("data/minecraft/worldgen/biome/" + path + ".json"),
+                        "biome resolves: " + biome);
+            }
+            if (box[4][0] <= 0 && box[4][1] >= 0) boxes.add(box);
+        }
+        for (String biome : List.of(BIOME_ID, REDWOOD_BIOME_ID, ALPINE_BIOME_ID, "minecraft:river",
+                "minecraft:frozen_river", "minecraft:jagged_peaks", "minecraft:frozen_peaks", "minecraft:stony_peaks",
+                "minecraft:deep_ocean", "minecraft:beach", "minecraft:plains", "minecraft:lush_caves")) {
+            check(biomes.contains(biome), "highlands lists " + biome);
+        }
+        check(!biomes.contains("minecraft:meadow") && !biomes.contains("minecraft:birch_forest"),
+                "replaced vanilla biomes are gone");
+        // Nearest match always picks something; this also proves there is no gap: every surface climate of a
+        // deterministic 6^5 grid over the vanilla range [-1, 1] lies inside at least one box.
+        double[] grid = {-0.97, -0.6, -0.2, 0.15, 0.55, 0.95};
+        int[] index = new int[5];
+        for (int n = 0; n < 7776; n++) {
+            for (int axis = 0, rest = n; axis < 5; axis++, rest /= 6) index[axis] = rest % 6;
+            double[] point = {grid[index[0]], grid[index[1]], grid[index[2]], grid[index[3]], 0, grid[index[4]]};
+            boolean inside = false;
+            for (double[][] box : boxes) {
+                boolean all = true;
+                for (int axis = 0; axis < 6 && all; axis++) {
+                    all = box[axis][0] <= point[axis] && point[axis] <= box[axis][1];
+                }
+                if (all) {
+                    inside = true;
+                    break;
+                }
+            }
+            check(inside, "surface climate covered: " + java.util.Arrays.toString(point));
+        }
+
+        // Feature order across the whole list (FeatureSorter refuses the world otherwise).
+        List<List<String>> flats = new ArrayList<>();
+        for (String biome : biomes) {
+            String path = biome.substring(biome.indexOf(':') + 1);
+            String file = biome.startsWith("minecraft:") ? "data/minecraft/worldgen/biome/" + path + ".json"
+                    : DATA + "biome/" + path + ".json";
+            List<String> flat = new ArrayList<>();
+            List<Object> steps = list(object(load(file)).get("features"));
+            for (int step = 0; step < steps.size(); step++) {
+                for (Object feature : list(steps.get(step))) flat.add(step + ":" + feature);
+            }
+            flats.add(flat);
+        }
+        check(flats.size() == biomes.size() && biomes.size() > 40, "every listed biome ordered");
+        check(hasCommonOrder(flats), "the Highlands biomes admit one feature order");
+    }
+
+    /** Every height gradient of the router either belongs to the bottom layers or reaches the raised ceiling. */
+    private static void gradients(Object value, int top) {
+        if (value instanceof Map<?, ?> map) {
+            if ("minecraft:y_clamped_gradient".equals(map.get("type"))) {
+                double to = (Double) map.get("to_y");
+                check(to <= -40 || to >= top - 48, "gradient reaches the new top: " + map);
+            }
+            for (Object child : map.values()) gradients(child, top);
+        } else if (value instanceof List<?> values) {
+            for (Object child : values) gradients(child, top);
+        }
     }
 
     /** Kahn's algorithm on the union of consecutive-feature links: true when no cycle exists. */
