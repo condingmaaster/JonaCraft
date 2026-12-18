@@ -1,6 +1,7 @@
 package io.github.codingjona.jonacraft.industry;
 
 import com.mojang.serialization.MapCodec;
+import io.github.codingjona.jonacraft.industry.logic.RotationNetwork;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -44,7 +45,7 @@ import java.util.List;
  * </ul>
  * Sneaking while holding an item never reaches the block (vanilla uses the item instead).
  */
-public final class HandMillBlock extends BaseEntityBlock {
+public final class HandMillBlock extends BaseEntityBlock implements RotationPart {
     public static final MapCodec<HandMillBlock> CODEC = simpleCodec(HandMillBlock::new);
     public static final DirectionProperty FACING = HorizontalDirectionalBlock.FACING;
     /** Plinth, millstones and hopper; the crank handle is left out so the outline is rotation-independent. */
@@ -59,6 +60,13 @@ public final class HandMillBlock extends BaseEntityBlock {
     }
 
     @Override protected MapCodec<HandMillBlock> codec() { return CODEC; }
+
+    /** Shafts drive the mill through its left and right faces: the axis across the front. */
+    @Override public RotationNetwork.Part rotationPart(BlockState state) {
+        Direction.Axis facing = state.getValue(FACING).getAxis();
+        return RotationNetwork.Part.consumer(RotationPart.axisIndex(
+                facing == Direction.Axis.X ? Direction.Axis.Z : Direction.Axis.X));
+    }
 
     @Override protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
         builder.add(FACING);
@@ -95,7 +103,7 @@ public final class HandMillBlock extends BaseEntityBlock {
                                                         Player player, InteractionHand hand, BlockHitResult hit) {
         if (stack.isEmpty()) return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
         if (!level.isClientSide && level.getBlockEntity(pos) instanceof HandMillBlockEntity mill) {
-            if (HandMillBlockEntity.isMillable(stack)) mill.insertFrom(player, stack);
+            if (HandMillBlockEntity.isMillable(level, stack)) mill.insertFrom(player, stack);
             else player.openMenu(mill);
         }
         return ItemInteractionResult.sidedSuccess(level.isClientSide);
@@ -115,6 +123,8 @@ public final class HandMillBlock extends BaseEntityBlock {
                                           TooltipFlag flag) {
         tooltip.add(Component.translatable("tooltip.jonacraft_industry.hand_mill.crank").withStyle(ChatFormatting.GRAY));
         tooltip.add(Component.translatable("tooltip.jonacraft_industry.hand_mill.open").withStyle(ChatFormatting.GRAY));
+        tooltip.add(Component.translatable("tooltip.jonacraft_industry.hand_mill.shaft").withStyle(ChatFormatting.GRAY));
+        tooltip.add(Component.translatable("tooltip.jonacraft_industry.hand_mill.sides").withStyle(ChatFormatting.GRAY));
     }
 
     @Override protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean moved) {

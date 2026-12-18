@@ -11,5 +11,16 @@
   "gui.jonacraft_industry.hand_mill.rotation": "Drehung: %s / %s",
   "gui.jonacraft_industry.hand_mill.rotation_hint": "Die Mühle mahlt nur, solange sie sich dreht",
   "gui.jonacraft_industry.hand_mill.crank": "Kurbeln",
-  "gui.jonacraft_industry.hand_mill.crank_hint": "Klicken, um die Mühle zu drehen"
+  "gui.jonacraft_industry.hand_mill.crank_hint": "Klicken, um die Mühle zu drehen",
+  "block.jonacraft_industry.shaft": "Welle",
+  "tooltip.jonacraft_industry.shaft": "Überträgt Drehung entlang ihrer Achse; Wellen Ende an Ende setzen",
+  "tooltip.jonacraft_industry.hand_mill.shaft": "Eine Welle an der linken oder rechten Seite dreht die Mühle für dich",
+  "item.jonacraft_industry.copper_concentrate": "Kupferkonzentrat",
+  "item.jonacraft_industry.gold_concentrate": "Goldkonzentrat",
+  "item.jonacraft_industry.flour": "Mehl",
+  "tooltip.jonacraft_industry.hand_mill.sides": "Trichter: oben und seitlich befüllen, unten entleeren",
+  "gui.jonacraft_industry.hand_mill.power": "Wellenleistung: %s, mahlt mit %s-facher Geschwindigkeit",
+  "block.jonacraft_industry.water_wheel": "Wasserrad",
+  "tooltip.jonacraft_industry.water_wheel": "Fließendes Wasser am Rand dreht es; Wellen an der Achse leiten die Drehung weiter",
+  "tooltip.jonacraft_industry.water_wheel.space": "Braucht die acht Blöcke um sich herum frei von festen Blöcken"
 }

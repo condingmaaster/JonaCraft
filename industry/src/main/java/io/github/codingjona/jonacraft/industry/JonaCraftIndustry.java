@@ -24,7 +24,10 @@ import net.minecraft.world.level.material.MapColor;
 public final class JonaCraftIndustry implements ModInitializer {
     public static final String MOD_ID = IndustryIds.MOD_ID;
 
-    /** Immutable built-in milling recipes; also published to Core as a read-only capability. */
+    /**
+     * Small built-in milling table, published to Core as a read-only capability. Mills in a world use the
+     * datapack recipes ({@link #MILLING}); this table only stands in where no world is known.
+     */
     public static final MillRecipes MILL_RECIPES = MillRecipes.defaults();
     public static final CapabilityRegistry.Key<MillRecipes> MILL_RECIPES_CAPABILITY =
             new CapabilityRegistry.Key<>(IndustryIds.id("mill_recipes"), 1, MillRecipes.class);
@@ -37,8 +40,31 @@ public final class JonaCraftIndustry implements ModInitializer {
             .noOcclusion());
     public static final Item HAND_MILL_ITEM = new BlockItem(HAND_MILL, new Item.Properties());
     public static final Item IRON_CONCENTRATE = new Item(new Item.Properties());
+    public static final Item COPPER_CONCENTRATE = new Item(new Item.Properties());
+    public static final Item GOLD_CONCENTRATE = new Item(new Item.Properties());
+    public static final Item FLOUR = new Item(new Item.Properties());
+    /** Milling recipes of the loaded datapacks ({@code "type": "jonacraft_industry:milling"}). */
+    public static final MachineRecipe.Kind MILLING = new MachineRecipe.Kind(IndustryIds.MILLING);
     public static final BlockEntityType<HandMillBlockEntity> HAND_MILL_ENTITY =
             BlockEntityType.Builder.of(HandMillBlockEntity::new, HAND_MILL).build(null);
+    public static final Block SHAFT = new ShaftBlock(BlockBehaviour.Properties.of()
+            .mapColor(MapColor.WOOD)
+            .strength(1.5f, 3.0f)
+            .sound(SoundType.WOOD)
+            .ignitedByLava()
+            .noOcclusion());
+    public static final Item SHAFT_ITEM = new BlockItem(SHAFT, new Item.Properties());
+    public static final BlockEntityType<ShaftBlockEntity> SHAFT_ENTITY =
+            BlockEntityType.Builder.of(ShaftBlockEntity::new, SHAFT).build(null);
+    public static final Block WATER_WHEEL = new WaterWheelBlock(BlockBehaviour.Properties.of()
+            .mapColor(MapColor.WOOD)
+            .strength(2.0f, 3.0f)
+            .sound(SoundType.WOOD)
+            .ignitedByLava()
+            .noOcclusion());
+    public static final Item WATER_WHEEL_ITEM = new BlockItem(WATER_WHEEL, new Item.Properties());
+    public static final BlockEntityType<WaterWheelBlockEntity> WATER_WHEEL_ENTITY =
+            BlockEntityType.Builder.of(WaterWheelBlockEntity::new, WATER_WHEEL).build(null);
     /** Plain menu type: the screen needs no block position, all values arrive through the menu sync. */
     public static final MenuType<HandMillMenu> HAND_MILL_MENU =
             new MenuType<>(HandMillMenu::new, FeatureFlags.VANILLA_SET);
@@ -51,15 +77,35 @@ public final class JonaCraftIndustry implements ModInitializer {
         Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.HAND_MILL), HAND_MILL);
         Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.HAND_MILL), HAND_MILL_ITEM);
         Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.IRON_CONCENTRATE), IRON_CONCENTRATE);
+        Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.COPPER_CONCENTRATE), COPPER_CONCENTRATE);
+        Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.GOLD_CONCENTRATE), GOLD_CONCENTRATE);
+        Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.FLOUR), FLOUR);
+        Registry.register(BuiltInRegistries.RECIPE_TYPE, id(IndustryIds.MILLING), MILLING.type());
+        Registry.register(BuiltInRegistries.RECIPE_SERIALIZER, id(IndustryIds.MILLING), MILLING.serializer());
         Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id(IndustryIds.HAND_MILL), HAND_MILL_ENTITY);
         Registry.register(BuiltInRegistries.MENU, id(IndustryIds.HAND_MILL), HAND_MILL_MENU);
+        Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.SHAFT), SHAFT);
+        Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.SHAFT), SHAFT_ITEM);
+        Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id(IndustryIds.SHAFT), SHAFT_ENTITY);
+        Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.WATER_WHEEL), WATER_WHEEL);
+        Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.WATER_WHEEL), WATER_WHEEL_ITEM);
+        Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id(IndustryIds.WATER_WHEEL), WATER_WHEEL_ENTITY);
 
         ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.FUNCTIONAL_BLOCKS)
-                .register(entries -> entries.accept(HAND_MILL_ITEM));
+                .register(entries -> {
+                    entries.accept(HAND_MILL_ITEM);
+                    entries.accept(SHAFT_ITEM);
+                    entries.accept(WATER_WHEEL_ITEM);
+                });
         ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.INGREDIENTS)
-                .register(entries -> entries.accept(IRON_CONCENTRATE));
+                .register(entries -> {
+                    entries.accept(IRON_CONCENTRATE);
+                    entries.accept(COPPER_CONCENTRATE);
+                    entries.accept(GOLD_CONCENTRATE);
+                    entries.accept(FLOUR);
+                });
 
         JonaCraftCore.capabilities().register(MILL_RECIPES_CAPABILITY, MILL_RECIPES);
-        JonaCraftCore.LOGGER.info("JonaCraft Industry initialized (hand mill prototype)");
+        JonaCraftCore.LOGGER.info("JonaCraft Industry initialized (hand mill, shaft, water wheel)");
     }
 }

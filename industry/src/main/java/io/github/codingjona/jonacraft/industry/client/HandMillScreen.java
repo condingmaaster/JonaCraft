@@ -46,7 +46,9 @@ public final class HandMillScreen extends AbstractContainerScreen<HandMillMenu> 
         } else if (isHovering(GAUGE_X - 2, GAUGE_Y - 2, GAUGE_W + 4, GAUGE_H + 4, mouseX, mouseY)) {
             tooltip(graphics, mouseX, mouseY,
                     Component.translatable("gui.jonacraft_industry.hand_mill.rotation", menu.rotation(), menu.maxRotation()),
-                    Component.translatable("gui.jonacraft_industry.hand_mill.rotation_hint"));
+                    menu.power() > 0
+                            ? Component.translatable("gui.jonacraft_industry.hand_mill.power", menu.power(), menu.speed())
+                            : Component.translatable("gui.jonacraft_industry.hand_mill.rotation_hint"));
         } else if (isHovering(ARROW_X, ARROW_Y, ARROW_W, ARROW_H, mouseX, mouseY)) {
             graphics.renderTooltip(font, Component.translatable("gui.jonacraft_industry.hand_mill.progress",
                     MillSlots.scaled(menu.progress(), menu.workRequired(), 100)), mouseX, mouseY);

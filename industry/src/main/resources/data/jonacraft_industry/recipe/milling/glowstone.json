@@ -1,0 +1,11 @@
+{
+  "type": "jonacraft_industry:milling",
+  "ingredient": {
+    "item": "minecraft:glowstone"
+  },
+  "result": {
+    "id": "minecraft:glowstone_dust",
+    "count": 4
+  },
+  "work": 30
+}

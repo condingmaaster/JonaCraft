@@ -13,12 +13,13 @@ import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 
 /**
- * Menu of the hand mill: input slot, take-only output slot, player inventory and four synced numbers.
- * Common code; the screen lives in the client package. Slot positions are shared with the texture layout.
+ * Menu of the hand mill: input slot, take-only output and by-product slots, player inventory and six synced
+ * numbers. Common code; the screen lives in the client package. Slot positions are shared with the texture.
  */
 public final class HandMillMenu extends AbstractContainerMenu {
     public static final int INPUT_X = 44;
     public static final int OUTPUT_X = 116;
+    public static final int EXTRA_X = 152;
     public static final int MILL_SLOT_Y = 26;
     /** Button id sent by the screen's crank button. */
     public static final int BUTTON_CRANK = 0;
@@ -31,10 +32,16 @@ public final class HandMillMenu extends AbstractContainerMenu {
     private final ContainerData data;
     private final Runnable crank;
 
-    /** Client side: placeholder storage that the server fills through the normal menu sync. */
+    /**
+     * Client side: placeholder storage that the server fills through the normal menu sync. It answers
+     * "may this go into the input" from the recipes the server synchronised, so clicks are not mispredicted.
+     */
     public HandMillMenu(int containerId, Inventory inventory) {
-        this(containerId, inventory, new SimpleContainer(MillSlots.SIZE),
-                new SimpleContainerData(MillSlots.DATA_COUNT), () -> { });
+        this(containerId, inventory, new SimpleContainer(MillSlots.SIZE) {
+            @Override public boolean canPlaceItem(int slot, ItemStack stack) {
+                return slot == MillSlots.INPUT && HandMillBlockEntity.isMillable(inventory.player.level(), stack);
+            }
+        }, new SimpleContainerData(MillSlots.DATA_COUNT), () -> { });
     }
 
     /** Server side: {@code mill} is the block entity's view of its state, {@code crank} one crank interaction. */
@@ -47,13 +54,11 @@ public final class HandMillMenu extends AbstractContainerMenu {
         this.crank = crank;
 
         addSlot(new Slot(mill, MillSlots.INPUT, INPUT_X, MILL_SLOT_Y) {
-            @Override public boolean mayPlace(ItemStack stack) { return HandMillBlockEntity.isMillable(stack); }
+            @Override public boolean mayPlace(ItemStack stack) { return container.canPlaceItem(MillSlots.INPUT, stack); }
             @Override public int getMaxStackSize() { return MillState.MAX_STACK; }
         });
-        addSlot(new Slot(mill, MillSlots.OUTPUT, OUTPUT_X, MILL_SLOT_Y) {
-            @Override public boolean mayPlace(ItemStack stack) { return false; }
-            @Override public int getMaxStackSize() { return MillState.MAX_STACK; }
-        });
+        addSlot(new TakeOnlySlot(mill, MillSlots.OUTPUT, OUTPUT_X, MILL_SLOT_Y));
+        addSlot(new TakeOnlySlot(mill, MillSlots.EXTRA, EXTRA_X, MILL_SLOT_Y));
         for (int row = 0; row < 3; row++) {
             for (int column = 0; column < 9; column++) {
                 addSlot(new Slot(inventory, column + row * 9 + 9, 8 + column * 18, 84 + row * 18));
@@ -65,10 +70,20 @@ public final class HandMillMenu extends AbstractContainerMenu {
         addDataSlots(data);
     }
 
+    private static final class TakeOnlySlot extends Slot {
+        TakeOnlySlot(Container container, int slot, int x, int y) { super(container, slot, x, y); }
+        @Override public boolean mayPlace(ItemStack stack) { return false; }
+        @Override public int getMaxStackSize() { return MillState.MAX_STACK; }
+    }
+
     public int progress() { return data.get(MillSlots.DATA_PROGRESS); }
     public int workRequired() { return data.get(MillSlots.DATA_WORK); }
     public int rotation() { return data.get(MillSlots.DATA_ROTATION); }
     public int maxRotation() { return data.get(MillSlots.DATA_MAX_ROTATION); }
+    /** Power arriving through shafts, in power units per tick; 0 when only cranked. */
+    public int power() { return data.get(MillSlots.DATA_POWER); }
+    /** Work steps per tick while shaft-driven; 0 when only cranked. */
+    public int speed() { return data.get(MillSlots.DATA_SPEED); }
 
     @Override public boolean clickMenuButton(Player player, int id) {
         if (id != BUTTON_CRANK) return false;
@@ -78,7 +93,7 @@ public final class HandMillMenu extends AbstractContainerMenu {
 
     /**
      * Shift-click: mill slots go to the player inventory (hotbar first); a millable stack goes to the input
-     * slot; anything else moves between main inventory and hotbar. The output slot is never a target.
+     * slot; anything else moves between main inventory and hotbar. The take-only slots are never a target.
      */
     @Override public ItemStack quickMoveStack(Player player, int index) {
         if (index < 0 || index >= slots.size()) return ItemStack.EMPTY;
