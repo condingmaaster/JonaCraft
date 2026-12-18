@@ -4,12 +4,14 @@ package io.github.codingjona.jonacraft.industry.logic;
  * Rotation power as a contract. Pure integer arithmetic, no Minecraft types.
  *
  * <p>A <em>source</em> offers a number of power units per tick. <em>Shafts</em> (and other sources, which
- * pass rotation through) transmit it along their own axis only. <em>Consumers</em> end a line and draw
+ * pass rotation through) transmit it along their own axis only. <em>Gearboxes</em> transmit it to all six
+ * sides, so a network may branch, turn corners and close into loops. <em>Consumers</em> end a line and draw
  * what reaches them. {@link #evaluate} walks outwards from one source over a {@link Grid} lookup and
  * splits that source's supply among the consumers it reaches.
  *
- * <p>Guarantees: the walk is iterative, visits every cell at most once (so rings terminate), follows a
- * fixed order (negative direction before positive, first found first served) and never holds more than
+ * <p>Guarantees: the walk is iterative, visits every cell at most once (so a loop is one network, walked
+ * once, and gives no more power than a line), follows a fixed order (axes X, Y, Z, negative direction
+ * before positive, first found first served) and never holds more than
  * {@link #MAX_NODES} cells; whatever lies beyond that is simply not reached. The shares of all consumers
  * add up to exactly the supply when at least one consumer is reached and to nothing otherwise: power is
  * never created. Several sources on one line are evaluated one by one and their shares add up at the
@@ -27,7 +29,7 @@ public final class RotationNetwork {
     /** A consumer with this axis accepts rotation from every side. */
     public static final int ANY_AXIS = -1;
 
-    public enum Kind { NONE, SHAFT, SOURCE, CONSUMER }
+    public enum Kind { NONE, SHAFT, SOURCE, CONSUMER, GEARBOX }
 
     /** What occupies one cell. Shafts and sources have a real axis; consumers may use {@link #ANY_AXIS}. */
     public record Part(Kind kind, int axis) {
@@ -38,14 +40,21 @@ public final class RotationNetwork {
             if ((kind == Kind.SHAFT || kind == Kind.SOURCE) && axis == ANY_AXIS) {
                 throw new IllegalArgumentException("Transmitting parts need an axis");
             }
+            if (kind == Kind.GEARBOX && axis != ANY_AXIS) throw new IllegalArgumentException("A gearbox has no axis");
         }
+
+        /** The one gearbox part: it has no axis of its own. */
+        public static final Part GEARBOX = new Part(Kind.GEARBOX, ANY_AXIS);
 
         public static Part shaft(int axis) { return new Part(Kind.SHAFT, axis); }
         public static Part source(int axis) { return new Part(Kind.SOURCE, axis); }
         /** A consumer that accepts rotation only from shafts lying on {@code axis} (its two faces on it). */
         public static Part consumer(int axis) { return new Part(Kind.CONSUMER, axis); }
 
-        boolean transmits() { return kind == Kind.SHAFT || kind == Kind.SOURCE; }
+        boolean transmits() { return kind == Kind.SHAFT || kind == Kind.SOURCE || kind == Kind.GEARBOX; }
+
+        /** Whether this part passes rotation on along {@code along}: its own axis, or any for a gearbox. */
+        boolean transmitsAlong(int along) { return kind == Kind.GEARBOX || (transmits() && axis == along); }
     }
 
     /** Lookup of the part in a cell. Must answer {@link Part#NONE} (or null) for anything not loaded. */
@@ -70,7 +79,7 @@ public final class RotationNetwork {
         public int y(int node) { return ys[node]; }
         public int z(int node) { return zs[node]; }
         public Kind kind(int node) { return parts[node].kind(); }
-        /** Consumers: their share. Shafts and sources: the supply turning them. */
+        /** Consumers: their share. Shafts, gearboxes and sources: the supply turning them. */
         public int power(int node) { return power[node]; }
         public int consumers() { return consumers; }
         /** The supply after clamping to 0..{@link #MAX_POWER}. */
@@ -103,8 +112,8 @@ public final class RotationNetwork {
     }
 
     /**
-     * Evaluates the supply of the source in the given cell. A cell that holds neither a source nor a shaft
-     * gives an empty result. {@code turn} rotates which consumers receive the indivisible remainder, so a
+     * Evaluates the supply of the source in the given cell. A cell that holds no transmitting part gives
+     * an empty result. {@code turn} rotates which consumers receive the indivisible remainder, so a
      * caller that passes a running counter is fair over time; any value is valid.
      */
     public static Result evaluate(Grid grid, int x, int y, int z, int supply, int turn) {
@@ -119,22 +128,24 @@ public final class RotationNetwork {
         for (int next = 0; next < result.count; next++) {
             Part part = result.parts[next];
             if (!part.transmits()) continue;
-            int axis = part.axis();
-            for (int sign = -1; sign <= 1; sign += 2) {
-                int nx = result.xs[next] + (axis == AXIS_X ? sign : 0);
-                int ny = result.ys[next] + (axis == AXIS_Y ? sign : 0);
-                int nz = result.zs[next] + (axis == AXIS_Z ? sign : 0);
-                if (result.find(nx, ny, nz) >= 0) continue;
-                Part neighbour = partAt(grid, nx, ny, nz);
-                boolean joins = neighbour.transmits() ? neighbour.axis() == axis
-                        : neighbour.kind() == Kind.CONSUMER && (neighbour.axis() == ANY_AXIS || neighbour.axis() == axis);
-                if (!joins) continue;
-                if (result.count >= MAX_NODES) {
-                    result.truncated = true;
-                    break search;
+            for (int axis = AXIS_X; axis <= AXIS_Z; axis++) {
+                if (!part.transmitsAlong(axis)) continue;
+                for (int sign = -1; sign <= 1; sign += 2) {
+                    int nx = result.xs[next] + (axis == AXIS_X ? sign : 0);
+                    int ny = result.ys[next] + (axis == AXIS_Y ? sign : 0);
+                    int nz = result.zs[next] + (axis == AXIS_Z ? sign : 0);
+                    if (result.find(nx, ny, nz) >= 0) continue;
+                    Part neighbour = partAt(grid, nx, ny, nz);
+                    boolean joins = neighbour.transmits() ? neighbour.transmitsAlong(axis)
+                            : neighbour.kind() == Kind.CONSUMER && (neighbour.axis() == ANY_AXIS || neighbour.axis() == axis);
+                    if (!joins) continue;
+                    if (result.count >= MAX_NODES) {
+                        result.truncated = true;
+                        break search;
+                    }
+                    result.add(nx, ny, nz, neighbour);
+                    if (neighbour.kind() == Kind.CONSUMER) result.consumers++;
                 }
-                result.add(nx, ny, nz, neighbour);
-                if (neighbour.kind() == Kind.CONSUMER) result.consumers++;
             }
         }
 

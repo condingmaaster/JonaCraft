@@ -9,6 +9,7 @@ import io.github.codingjona.jonacraft.industry.logic.RotationIntake;
 import io.github.codingjona.jonacraft.industry.logic.RotationNetwork;
 import io.github.codingjona.jonacraft.industry.logic.SpinMotion;
 import io.github.codingjona.jonacraft.industry.logic.WaterWheelRule;
+import io.github.codingjona.jonacraft.industry.logic.WheelGeometry;
 
 import java.io.DataInputStream;
 import java.io.IOException;
@@ -57,6 +58,7 @@ public final class IndustrySelfTest {
         motionPausesWhenOutputIsFull();
         motionClockAndBounds();
         rotationNetwork();
+        gearboxNetwork();
         rotationIntake();
         millAcceptsShaftRotation();
         spinMotion();
@@ -64,6 +66,8 @@ public final class IndustrySelfTest {
         splitModels();
         rotorModels();
         waterWheelRule();
+        wheelGeometry();
+        wheelPartResources();
         machines();
         sawing();
         stackLimits();
@@ -765,6 +769,192 @@ public final class IndustrySelfTest {
         equal(List.of(stack(sword, 2)), MillState.overflow(old, ANY, limits));
     }
 
+    /** Body footprint, the ring that is watched for water, the slices of the disc and the drag on entities. */
+    private static void wheelGeometry() {
+        // Eight body positions around the hub, twelve ring positions straight out from them, no overlap.
+        int[][] spots = WheelGeometry.spots();
+        int[][] ring = WheelGeometry.ring();
+        equal(8, spots.length);
+        equal(12, ring.length);
+        equal(WaterWheelRule.POSITIONS, ring.length);
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (int[] at : spots) {
+            check(WheelGeometry.isSpot(at[0], at[1]));
+            check(seen.add(at[0] + "," + at[1]));
+        }
+        check(!WheelGeometry.isSpot(0, 0) && !WheelGeometry.isSpot(2, 0) && !WheelGeometry.isSpot(0, -2));
+        for (int[] at : ring) {
+            check(!WheelGeometry.isSpot(at[0], at[1]));
+            check(seen.add(at[0] + "," + at[1]));
+            // Exactly two out along one direction and within the wheel's width along the other: no corners.
+            check(Math.max(Math.abs(at[0]), Math.abs(at[1])) == 2 && Math.min(Math.abs(at[0]), Math.abs(at[1])) <= 1);
+        }
+        check(WheelGeometry.ring() != WheelGeometry.ring());
+        // A channel one below the body gives three flowing positions; so do a fall beside it and a flume above.
+        for (int[] line : new int[][]{{0, -2}, {0, 2}, {-2, 0}, {2, 0}}) {
+            int found = 0;
+            for (int[] at : ring) {
+                if ((line[0] != 0 && at[0] == line[0]) || (line[1] != 0 && at[1] == line[1])) found++;
+            }
+            equal(3, found);
+        }
+        equal(WaterWheelRule.BASE_POWER + 2 * WaterWheelRule.POWER_PER_SIDE, WaterWheelRule.power(3, false));
+
+        // Slices: inside their block, inside the drawn wheel (a little slack for the box corners), touching the
+        // hub's side of the block, mirror images of each other, and nothing for the hub or beyond.
+        equal(0, WheelGeometry.slice(0, 0).length);
+        equal(0, WheelGeometry.slice(2, 1).length);
+        for (int[] at : spots) {
+            int[][] boxes = WheelGeometry.slice(at[0], at[1]);
+            check(boxes.length >= 2 && boxes.length <= 6);
+            boolean reachesHub = false;
+            int farthest = 0;
+            for (int[] box : boxes) {
+                check(box[0] >= 0 && box[1] >= 0 && box[2] <= 16 && box[3] <= 16 && box[0] < box[2] && box[1] < box[3]);
+                for (int corner = 0; corner < 4; corner++) {
+                    double side = at[0] * 16 + box[corner % 2 == 0 ? 0 : 2] - 8;
+                    double up = at[1] * 16 + box[corner < 2 ? 1 : 3] - 8;
+                    check(Math.hypot(side, up) <= 23.5);
+                    farthest = Math.max(farthest, (int) Math.hypot(side, up));
+                }
+                int nearSide = at[0] < 0 ? box[2] : box[0];
+                int nearUp = at[1] < 0 ? box[3] : box[1];
+                if ((at[0] == 0 || nearSide == (at[0] < 0 ? 16 : 0)) && (at[1] == 0 || nearUp == (at[1] < 0 ? 16 : 0))) reachesHub = true;
+            }
+            check(reachesHub);
+            check(farthest >= 21);
+            int[][] mirroredSide = WheelGeometry.slice(-at[0], at[1]);
+            int[][] mirroredUp = WheelGeometry.slice(at[0], -at[1]);
+            equal(boxes.length, mirroredSide.length);
+            for (int i = 0; i < boxes.length; i++) {
+                if (at[0] != 0) {
+                    equal(16 - boxes[i][2], mirroredSide[i][0]);
+                    equal(16 - boxes[i][0], mirroredSide[i][2]);
+                }
+                if (at[1] != 0) {
+                    equal(16 - boxes[i][3], mirroredUp[i][1]);
+                    equal(16 - boxes[i][1], mirroredUp[i][3]);
+                }
+            }
+        }
+        // Above the hub the wheel stands 14 pixels high and is flat enough to stand on.
+        int top = 0;
+        for (int[] box : WheelGeometry.slice(0, 1)) top = Math.max(top, box[3]);
+        equal(14, top);
+
+        // Drag: tangential on all four sides, for both axle directions and both turning directions.
+        double[] v = new double[3];
+        double r = WheelGeometry.RADIUS;
+        for (boolean alongX : new boolean[]{false, true}) {
+            int sideAxis = alongX ? 2 : 0;
+            int axleAxis = alongX ? 0 : 2;
+            for (double degrees : new double[]{4.0, -4.0}) {
+                double sign = Math.signum(degrees);
+                double speed = Math.toRadians(4.0) * r * WheelGeometry.CARRY;
+                check(speed > 0.03 && speed <= WheelGeometry.MAX_CARRY_SPEED);
+                // Top: towards negative side for a positive turn. Bottom: the other way.
+                WheelGeometry.velocity(alongX, 0, r, 0, degrees, v);
+                equal((float) (-sign * speed), (float) v[sideAxis], 1.0e-6f);
+                equal(0.0f, (float) v[1], 1.0e-6f);
+                equal(0.0f, (float) v[axleAxis], 0.0f);
+                WheelGeometry.velocity(alongX, 0, -r, 0, degrees, v);
+                equal((float) (sign * speed), (float) v[sideAxis], 1.0e-6f);
+                equal(0.0f, (float) v[1], 1.0e-6f);
+                // Positive side: upwards for a positive turn. Negative side: downwards.
+                WheelGeometry.velocity(alongX, alongX ? 0 : r, 0, alongX ? r : 0, degrees, v);
+                equal((float) (sign * speed), (float) v[1], 1.0e-6f);
+                equal(0.0f, (float) v[sideAxis], 1.0e-6f);
+                WheelGeometry.velocity(alongX, alongX ? 0 : -r, 0, alongX ? -r : 0, degrees, v);
+                equal((float) (-sign * speed), (float) v[1], 1.0e-6f);
+                // The place along the axle does not matter; further out than the rim counts as the rim.
+                WheelGeometry.velocity(alongX, alongX ? 5 : 0, 3 * r, alongX ? 0 : -5, degrees, v);
+                equal((float) (-sign * speed), (float) v[sideAxis], 1.0e-6f);
+                // Nearer the axle it is slower, and always at right angles to the radius.
+                WheelGeometry.velocity(alongX, alongX ? 0 : 0.3, 0.4, alongX ? 0.3 : 0, degrees, v);
+                equal((float) (Math.toRadians(4.0) * 0.5 * WheelGeometry.CARRY), (float) Math.hypot(v[sideAxis], v[1]), 1.0e-6f);
+                equal(0.0f, (float) (v[sideAxis] * 0.3 + v[1] * 0.4), 1.0e-6f);
+            }
+            // Nothing at rest, on the axle, or for values that are not finite.
+            WheelGeometry.velocity(alongX, 0.5, 1.0, 0.5, 0.0, v);
+            check(v[0] == 0.0 && v[1] == 0.0 && v[2] == 0.0);
+            WheelGeometry.velocity(alongX, alongX ? 3 : 0, 0, alongX ? 0 : 3, 4.0, v);
+            check(v[0] == 0.0 && v[1] == 0.0 && v[2] == 0.0);
+            for (double bad : new double[]{Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY}) {
+                WheelGeometry.velocity(alongX, bad, bad, bad, 4.0, v);
+                check(v[0] == 0.0 && v[1] == 0.0 && v[2] == 0.0);
+                WheelGeometry.velocity(alongX, 0, 1, 0, bad, v);
+                check(v[0] == 0.0 && v[1] == 0.0 && v[2] == 0.0);
+                check(!WheelGeometry.carry(alongX, 0, 1, 0, 4.0, bad, 0, 0, v));
+                check(v[0] == 0.0 && v[1] == 0.0 && v[2] == 0.0);
+            }
+            // Capped, however fast the wheel is said to turn.
+            for (double degrees : new double[]{18.0, 90.0, 360.0, -360.0}) {
+                WheelGeometry.velocity(alongX, 0, r, 0, degrees, v);
+                check(Math.abs(Math.hypot(v[sideAxis], v[1]) - WheelGeometry.MAX_CARRY_SPEED) < 1.0e-9
+                        || Math.hypot(v[sideAxis], v[1]) < WheelGeometry.MAX_CARRY_SPEED);
+            }
+            // The fastest real wheel stays below the cap and well below walking speed (0.216 blocks per tick).
+            double fastest = Math.toRadians(SpinMotion.speedFor(WaterWheelRule.MAX_POWER) * 0.4) * r * WheelGeometry.CARRY;
+            check(fastest < WheelGeometry.MAX_CARRY_SPEED && fastest < 0.216 / 2);
+
+            // Carrying: pushes from rest, never by more than MAX_PUSH, stops once the thing moves along.
+            check(!WheelGeometry.carry(alongX, 0, r, 0, 0.0, 0, 0, 0, v));
+            check(v[0] == 0.0 && v[1] == 0.0 && v[2] == 0.0);
+            check(WheelGeometry.carry(alongX, 0, r, 0, 4.0, 0, 0, 0, v));
+            check(v[sideAxis] < 0 && Math.abs(v[sideAxis]) <= WheelGeometry.MAX_PUSH + 1.0e-12);
+            double target = Math.toRadians(4.0) * r * WheelGeometry.CARRY;
+            double[] moving = new double[3];
+            moving[sideAxis] = -target;
+            check(!WheelGeometry.carry(alongX, 0, r, 0, 4.0, moving[0], moving[1], moving[2], v));
+            moving[sideAxis] = -2 * target;
+            check(!WheelGeometry.carry(alongX, 0, r, 0, 4.0, moving[0], moving[1], moving[2], v));
+            // Something moving against the turn is slowed, by the bounded push only.
+            moving[sideAxis] = 1.0;
+            check(WheelGeometry.carry(alongX, 0, r, 0, 4.0, moving[0], moving[1], moving[2], v));
+            equal((float) -WheelGeometry.MAX_PUSH, (float) v[sideAxis], 1.0e-6f);
+            // On the rising side the push is upwards and weaker than gravity (0.08 per tick).
+            check(WheelGeometry.carry(alongX, alongX ? 0 : r, 0, alongX ? r : 0, 4.0, 0, -0.5, 0, v));
+            check(v[1] > 0 && v[1] <= WheelGeometry.MAX_PUSH + 1.0e-12 && WheelGeometry.MAX_PUSH < 0.08);
+            // Repeated pushes with ground friction settle at the drag speed instead of growing: no catapult.
+            double along = 0.0;
+            double moved = 0.0;
+            for (int tick = 0; tick < 200; tick++) {
+                moving[0] = moving[1] = moving[2] = 0.0;
+                moving[sideAxis] = along;
+                if (WheelGeometry.carry(alongX, 0, r, 0, 4.0, moving[0], moving[1], moving[2], v)) along += v[sideAxis];
+                check(Math.abs(along) <= target + 1.0e-9);
+                moved = along;
+                along *= 0.546;
+            }
+            equal((float) -target, (float) moved, 1.0e-4f);
+        }
+    }
+
+    /** The invisible body part: a blockstate for every state, wood particles, axe-mineable, and nothing else. */
+    private static void wheelPartResources() throws IOException {
+        String part = IndustryIds.WATER_WHEEL_PART;
+        check(!IndustryIds.BLOCKS.contains(part) && !IndustryIds.ITEMS.contains(part) && !IndustryIds.ROTOR_BLOCKS.contains(part));
+        Map<String, Object> variants = object(object(json(ASSETS + "blockstates/" + part + ".json")).get("variants"));
+        // One variant with an empty key covers every axis, side and up value.
+        equal(java.util.Set.of(""), variants.keySet());
+        String modelId = (String) object(variants.get("")).get("model");
+        equal(IndustryIds.id("block/" + IndustryIds.WATER_WHEEL), modelId);
+        Map<String, Object> model = object(json(modelPath(modelId)));
+        // The model draws nothing (the hub's renderer draws the wheel) but names the particle texture.
+        check(!model.containsKey("elements"));
+        check(object(model.get("textures")).containsKey("particle"));
+        check(!exists(ASSETS + "models/item/" + part + ".json"));
+        check(!exists(DATA + "loot_table/blocks/" + part + ".json"));
+        check(!exists(DATA + "recipe/" + part + ".json"));
+        check(list(object(json("data/minecraft/tags/block/mineable/axe.json")).get("values")).contains(IndustryIds.id(part)));
+        check(!list(object(json("data/minecraft/tags/block/mineable/pickaxe.json")).get("values")).contains(IndustryIds.id(part)));
+        for (String lang : new String[]{"en_us", "de_de"}) {
+            Map<String, Object> names = object(json(ASSETS + "lang/" + lang + ".json"));
+            equal(names.get("block." + IndustryIds.MOD_ID + "." + IndustryIds.WATER_WHEEL), names.get("block." + IndustryIds.MOD_ID + "." + part));
+            check(names.containsKey("message." + IndustryIds.MOD_ID + ".water_wheel.blocked"));
+        }
+    }
+
     private static void waterWheelRule() {
         // Still water, no water and a jammed wheel give nothing.
         equal(0, WaterWheelRule.power(0, false));
@@ -803,6 +993,174 @@ public final class IndustrySelfTest {
 
     private static void line(Map<String, RotationNetwork.Part> cells, int fromX, int toX, RotationNetwork.Part part) {
         for (int x = fromX; x <= toX; x++) cells.put(x + ",0,0", part);
+    }
+
+    /** Gearboxes: corners, branches, loops and several sources, always conserving the supply. */
+    private static void gearboxNetwork() {
+        final int X = RotationNetwork.AXIS_X;
+        final int Y = RotationNetwork.AXIS_Y;
+        final int Z = RotationNetwork.AXIS_Z;
+        RotationNetwork.Part box = RotationNetwork.Part.GEARBOX;
+        RotationNetwork.Part any = RotationNetwork.Part.consumer(RotationNetwork.ANY_AXIS);
+        equal(RotationNetwork.Kind.GEARBOX, box.kind());
+        throwsIae(() -> new RotationNetwork.Part(RotationNetwork.Kind.GEARBOX, X));
+
+        // Corner: source along X, gearbox, shaft along Z, a consumer that only accepts Z.
+        Map<String, RotationNetwork.Part> cells = new HashMap<>();
+        cells.put("0,0,0", RotationNetwork.Part.source(X));
+        cells.put("1,0,0", RotationNetwork.Part.shaft(X));
+        cells.put("2,0,0", box);
+        cells.put("2,0,1", RotationNetwork.Part.shaft(Z));
+        cells.put("2,0,2", RotationNetwork.Part.consumer(Z));
+        RotationNetwork.Result result = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 10, 0);
+        equal(5, result.count());
+        equal(10, result.delivered());
+        equal(10, result.power(result.find(2, 0, 2)));
+        equal(10, result.power(result.find(2, 0, 0)));   // the gearbox turns with the supply
+        equal(RotationNetwork.Kind.GEARBOX, result.kind(result.find(2, 0, 0)));
+        // Without the gearbox the corner does not connect.
+        cells.put("2,0,0", RotationNetwork.Part.shaft(X));
+        equal(0, RotationNetwork.evaluate(grid(cells), 0, 0, 0, 10, 0).delivered());
+        cells.put("2,0,0", box);
+        // A shaft lying across a gearbox face does not join; a consumer bound to another axis refuses.
+        cells.put("2,0,1", RotationNetwork.Part.shaft(X));
+        equal(0, RotationNetwork.evaluate(grid(cells), 0, 0, 0, 10, 0).delivered());
+        cells.put("2,0,1", RotationNetwork.Part.shaft(Z));
+        cells.put("2,0,2", RotationNetwork.Part.consumer(X));
+        equal(0, RotationNetwork.evaluate(grid(cells), 0, 0, 0, 10, 0).delivered());
+        cells.put("2,0,2", RotationNetwork.Part.consumer(Z));
+
+        // Branching: machines straight on, up, down and to both sides share the supply fairly.
+        cells.put("3,0,0", any);
+        cells.put("2,1,0", RotationNetwork.Part.shaft(Y));
+        cells.put("2,2,0", any);
+        cells.put("2,-1,0", any);
+        cells.put("2,0,-1", RotationNetwork.Part.consumer(Z));
+        int[] totals = new int[5];
+        int[][] at = {{3, 0, 0}, {2, 2, 0}, {2, -1, 0}, {2, 0, -1}, {2, 0, 2}};
+        for (int turn = 0; turn < 5; turn++) {
+            result = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 12, turn);
+            equal(5, result.consumers());
+            equal(12, result.delivered());
+            for (int i = 0; i < at.length; i++) {
+                int share = result.power(result.find(at[i][0], at[i][1], at[i][2]));
+                check(share == 2 || share == 3);
+                totals[i] += share;
+            }
+        }
+        for (int total : totals) equal(12, total);
+        // A gearbox directly on a source, and gearbox to gearbox.
+        cells.clear();
+        cells.put("0,0,0", RotationNetwork.Part.source(Z));
+        cells.put("0,0,1", box);
+        cells.put("0,1,1", box);
+        cells.put("1,1,1", any);
+        cells.put("0,0,2", any);
+        result = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 9, 0);
+        equal(2, result.consumers());
+        equal(9, result.delivered());
+        // A gearbox beside the source's axle, not on it, is not driven.
+        cells.clear();
+        cells.put("0,0,0", RotationNetwork.Part.source(Z));
+        cells.put("1,0,0", box);
+        cells.put("2,0,0", any);
+        equal(0, RotationNetwork.evaluate(grid(cells), 0, 0, 0, 9, 0).delivered());
+        // Starting on a gearbox is allowed (it transmits) and gives a network, not an error.
+        equal(2, RotationNetwork.evaluate(grid(cells), 1, 0, 0, 9, 0).count());
+
+        // Loop: four gearboxes in a square joined by shafts, one machine on it. One network, walked once,
+        // and the machine gets the supply exactly once.
+        cells.clear();
+        cells.put("0,0,-1", RotationNetwork.Part.source(Z));
+        cells.put("0,0,0", box);
+        cells.put("1,0,0", RotationNetwork.Part.shaft(X));
+        cells.put("2,0,0", box);
+        cells.put("2,0,1", RotationNetwork.Part.shaft(Z));
+        cells.put("2,0,2", box);
+        cells.put("1,0,2", RotationNetwork.Part.shaft(X));
+        cells.put("0,0,2", box);
+        cells.put("0,0,1", RotationNetwork.Part.shaft(Z));
+        cells.put("3,0,2", any);
+        result = RotationNetwork.evaluate(grid(cells), 0, 0, -1, 10, 0);
+        equal(10, result.count());
+        equal(1, result.consumers());
+        equal(10, result.delivered());
+        check(!result.truncated());
+        for (int node = 0; node < result.count(); node++) equal(node, result.find(result.x(node), result.y(node), result.z(node)));
+        // A solid block of gearboxes (loops everywhere) stays within the node bound and creates nothing.
+        RotationNetwork.Grid solid = (x, y, z) -> x == 0 && y == 0 && z == -1 ? RotationNetwork.Part.source(Z)
+                : x == 100 ? any : box;
+        result = RotationNetwork.evaluate(solid, 0, 0, -1, 10, 0);
+        equal(RotationNetwork.MAX_NODES, result.count());
+        check(result.truncated());
+        equal(0, result.delivered());
+        RotationNetwork.Grid cube = (x, y, z) -> x == 0 && y == 0 && z == -1 ? RotationNetwork.Part.source(Z)
+                : x >= 0 && x < 3 && y >= 0 && y < 3 && z >= 0 && z < 3 ? box
+                : x == 3 && y == 1 && z == 1 ? any : null;
+        result = RotationNetwork.evaluate(cube, 0, 0, -1, 10, 0);
+        equal(29, result.count());
+        equal(10, result.delivered());
+
+        // Two sources into one gearbox: each is evaluated by itself and delivers its own supply, the
+        // other source passing rotation through; together the machines receive exactly the sum.
+        cells.clear();
+        cells.put("-1,0,0", RotationNetwork.Part.source(X));
+        cells.put("0,0,-1", RotationNetwork.Part.source(Z));
+        cells.put("0,0,0", box);
+        cells.put("1,0,0", any);
+        cells.put("0,1,0", any);
+        RotationNetwork.Result first = RotationNetwork.evaluate(grid(cells), -1, 0, 0, 7, 0);
+        RotationNetwork.Result second = RotationNetwork.evaluate(grid(cells), 0, 0, -1, 4, 0);
+        equal(7, first.delivered());
+        equal(4, second.delivered());
+        equal(2, first.consumers());
+        equal(2, second.consumers());
+        equal(11, first.power(first.find(1, 0, 0)) + first.power(first.find(0, 1, 0))
+                + second.power(second.find(1, 0, 0)) + second.power(second.find(0, 1, 0)));
+        // A source is never fed, whichever way it is reached.
+        equal(RotationNetwork.Kind.SOURCE, first.kind(first.find(0, 0, -1)));
+
+        // Randomized conservation with gearboxes in small worlds.
+        Random random = new Random(11);
+        for (int round = 0; round < 300; round++) {
+            Map<String, RotationNetwork.Part> world = new HashMap<>();
+            for (int i = 0; i < 50; i++) {
+                String key = random.nextInt(5) + "," + random.nextInt(3) + "," + random.nextInt(5);
+                int roll = random.nextInt(10);
+                world.put(key, roll < 3 ? box
+                        : roll < 6 ? RotationNetwork.Part.shaft(random.nextInt(3))
+                        : roll < 8 ? RotationNetwork.Part.consumer(random.nextInt(4) - 1)
+                        : RotationNetwork.Part.source(random.nextInt(3)));
+            }
+            world.put("2,1,2", random.nextBoolean() ? box : RotationNetwork.Part.source(random.nextInt(3)));
+            int supply = random.nextInt(80) - 5;
+            int turn = random.nextInt();
+            RotationNetwork.Result r = RotationNetwork.evaluate(grid(world), 2, 1, 2, supply, turn);
+            int clamped = Math.max(0, Math.min(RotationNetwork.MAX_POWER, supply));
+            equal(r.consumers() == 0 ? 0 : clamped, r.delivered());
+            check(r.count() <= RotationNetwork.MAX_NODES);
+            int consumers = 0;
+            int least = Integer.MAX_VALUE;
+            int most = 0;
+            for (int node = 0; node < r.count(); node++) {
+                check(r.power(node) >= 0 && r.power(node) <= clamped);
+                equal(node, r.find(r.x(node), r.y(node), r.z(node)));
+                if (r.kind(node) == RotationNetwork.Kind.CONSUMER) {
+                    consumers++;
+                    least = Math.min(least, r.power(node));
+                    most = Math.max(most, r.power(node));
+                }
+            }
+            equal(consumers, r.consumers());
+            if (consumers > 0) check(most - least <= 1);
+            // Deterministic.
+            RotationNetwork.Result again = RotationNetwork.evaluate(grid(world), 2, 1, 2, supply, turn);
+            equal(r.count(), again.count());
+            for (int node = 0; node < r.count(); node++) {
+                equal(r.x(node) + "," + r.y(node) + "," + r.z(node) + "=" + r.power(node),
+                        again.x(node) + "," + again.y(node) + "," + again.z(node) + "=" + again.power(node));
+            }
+        }
     }
 
     private static void rotationNetwork() {
@@ -1145,11 +1503,15 @@ public final class IndustrySelfTest {
             List<Object> rotorElements = list(rotor.get("elements"));
             List<Object> itemElements = list(item.get("elements"));
             check(!rotorElements.isEmpty());
-            equal(itemElements.size(), staticElements.size() + rotorElements.size());
+            // The gearbox draws its one rotor along all three axes; its item holds the two re-laid copies too.
+            int copies = block.equals(IndustryIds.GEARBOX) ? 3 : 1;
+            equal(itemElements.size(), staticElements.size() + copies * rotorElements.size());
             List<Object> joined = new ArrayList<>(staticElements);
             joined.addAll(rotorElements);
-            for (Object element : itemElements) check(joined.remove(element));
+            int extra = 0;
+            for (Object element : itemElements) if (!joined.remove(element)) extra++;
             check(joined.isEmpty());
+            equal((copies - 1) * rotorElements.size(), extra);
             check(object(item.get("display")).containsKey("gui"));
             for (Object raw : rotorElements) {
                 // A turning face can never be hidden by a neighbouring block.

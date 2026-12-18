@@ -20,6 +20,7 @@ import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.material.MapColor;
+import net.minecraft.world.level.material.PushReaction;
 
 import java.util.List;
 
@@ -77,12 +78,38 @@ public final class JonaCraftIndustry implements ModInitializer {
     public static final Item SHAFT_ITEM = new BlockItem(SHAFT, new Item.Properties());
     public static final BlockEntityType<ShaftBlockEntity> SHAFT_ENTITY =
             BlockEntityType.Builder.of(ShaftBlockEntity::new, SHAFT).build(null);
+    public static final Block GEARBOX = new GearboxBlock(BlockBehaviour.Properties.of()
+            .mapColor(MapColor.WOOD)
+            .strength(2.0f, 3.0f)
+            .sound(SoundType.WOOD)
+            .ignitedByLava()
+            .noOcclusion());
+    public static final Item GEARBOX_ITEM = new BlockItem(GEARBOX, new Item.Properties());
+    public static final BlockEntityType<ShaftBlockEntity> GEARBOX_ENTITY = BlockEntityType.Builder.of(
+            (pos, state) -> new ShaftBlockEntity(JonaCraftIndustry.GEARBOX_ENTITY, pos, state), GEARBOX).build(null);
     public static final Block WATER_WHEEL = new WaterWheelBlock(BlockBehaviour.Properties.of()
             .mapColor(MapColor.WOOD)
             .strength(2.0f, 3.0f)
             .sound(SoundType.WOOD)
             .ignitedByLava()
             .noOcclusion());
+    /**
+     * Forced solid so that water treats the small shapes as an obstacle and never washes a part away;
+     * immovable for pistons; lets light through and is no place to spawn, suffocate or conduct redstone.
+     */
+    public static final Block WATER_WHEEL_PART = new WaterWheelPartBlock(BlockBehaviour.Properties.of()
+            .mapColor(MapColor.WOOD)
+            .strength(2.0f, 3.0f)
+            .sound(SoundType.WOOD)
+            .ignitedByLava()
+            .noOcclusion()
+            .noLootTable()
+            .forceSolidOn()
+            .pushReaction(PushReaction.BLOCK)
+            .isValidSpawn((state, level, pos, type) -> false)
+            .isRedstoneConductor((state, level, pos) -> false)
+            .isSuffocating((state, level, pos) -> false)
+            .isViewBlocking((state, level, pos) -> false));
     public static final Item WATER_WHEEL_ITEM = new BlockItem(WATER_WHEEL, new Item.Properties());
     public static final BlockEntityType<WaterWheelBlockEntity> WATER_WHEEL_ENTITY =
             BlockEntityType.Builder.of(WaterWheelBlockEntity::new, WATER_WHEEL).build(null);
@@ -117,7 +144,11 @@ public final class JonaCraftIndustry implements ModInitializer {
         Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.SHAFT), SHAFT);
         Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.SHAFT), SHAFT_ITEM);
         Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id(IndustryIds.SHAFT), SHAFT_ENTITY);
+        Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.GEARBOX), GEARBOX);
+        Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.GEARBOX), GEARBOX_ITEM);
+        Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id(IndustryIds.GEARBOX), GEARBOX_ENTITY);
         Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.WATER_WHEEL), WATER_WHEEL);
+        Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.WATER_WHEEL_PART), WATER_WHEEL_PART);
         Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.WATER_WHEEL), WATER_WHEEL_ITEM);
         Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id(IndustryIds.WATER_WHEEL), WATER_WHEEL_ENTITY);
 
@@ -126,6 +157,7 @@ public final class JonaCraftIndustry implements ModInitializer {
                     entries.accept(HAND_MILL_ITEM);
                     entries.accept(SAW_BENCH_ITEM);
                     entries.accept(SHAFT_ITEM);
+                    entries.accept(GEARBOX_ITEM);
                     entries.accept(WATER_WHEEL_ITEM);
                 });
         ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.INGREDIENTS)
@@ -138,6 +170,6 @@ public final class JonaCraftIndustry implements ModInitializer {
                 });
 
         JonaCraftCore.capabilities().register(MILL_RECIPES_CAPABILITY, MILL_RECIPES);
-        JonaCraftCore.LOGGER.info("JonaCraft Industry initialized (hand mill, saw bench, shaft, water wheel)");
+        JonaCraftCore.LOGGER.info("JonaCraft Industry initialized (hand mill, saw bench, shaft, gearbox, water wheel)");
     }
 }

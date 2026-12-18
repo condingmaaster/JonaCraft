@@ -12,10 +12,11 @@ import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
- * Holds what one shaft currently carries. The server tick is O(1): it reads the leases and tells clients
+ * Holds what one shaft (or gearbox) currently carries. The server tick is O(1): it reads the leases and tells clients
  * only when the carried power changed. Nothing here needs saving; the power is written to the tag only
  * because the same tag is the client update, and a loaded value is clamped and corrected on the next tick.
  */
@@ -28,7 +29,12 @@ public final class ShaftBlockEntity extends BlockEntity implements RotationRecei
     private int power;
 
     public ShaftBlockEntity(BlockPos pos, BlockState state) {
-        super(JonaCraftIndustry.SHAFT_ENTITY, pos, state);
+        this(JonaCraftIndustry.SHAFT_ENTITY, pos, state);
+    }
+
+    /** For other parts that only carry rotation and show it (the gearbox). */
+    public ShaftBlockEntity(BlockEntityType<? extends ShaftBlockEntity> type, BlockPos pos, BlockState state) {
+        super(type, pos, state);
     }
 
     public static void serverTick(Level level, BlockPos pos, BlockState state, ShaftBlockEntity shaft) {
