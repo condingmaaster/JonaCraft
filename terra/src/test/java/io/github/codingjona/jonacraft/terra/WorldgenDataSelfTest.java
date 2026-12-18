@@ -41,6 +41,7 @@ public final class WorldgenDataSelfTest {
         modMetadata();
         blockAssets();
         lootRecipesAndTags();
+        vanillaSignPack();
         mapleWorldgen();
         redwoodBiome();
         redwoodWorldgen();
@@ -165,6 +166,8 @@ public final class WorldgenDataSelfTest {
             List<String> keys = new ArrayList<>();
             for (String biome : BIOMES) keys.add("biome.jonacraft_terra." + biome);
             for (String preset : PRESETS) keys.add("generator.jonacraft_terra." + preset);
+            keys.add(TerraIds.SIGN_PACK_NAME_KEY);
+            keys.add(TerraIds.SIGN_PACK_NAME_KEY + ".description");
             for (TerraIds.Wood wood : TerraIds.WOODS) keys.add("tag.item.jonacraft_terra." + wood.logsTag());
             for (String block : TerraIds.BLOCKS) keys.add("block.jonacraft_terra." + block);
             // Wall signs have no item, but vanilla names them too (shown by /setblock feedback and debug tools).
@@ -398,6 +401,91 @@ public final class WorldgenDataSelfTest {
             png(entity + "hanging/" + wood, 64, 32);
             png(gui + wood, 16, 16);
         }
+    }
+
+    /**
+     * The built-in resource pack that redraws the vanilla sign textures: metadata, exactly five files per
+     * vanilla wood with the sizes the vanilla sign models and edit screen expect, and boards light enough
+     * for the default black sign text.
+     */
+    private static void vanillaSignPack() throws IOException {
+        String pack = "resourcepacks/" + TerraIds.SIGN_PACK + "/";
+        check(TerraIds.SIGN_PACK.matches("[a-z_]+") && files(pack).equals(Set.of("pack.mcmeta")),
+                "pack root holds only pack.mcmeta");
+        Map<String, Object> meta = object(load(pack + "pack.mcmeta"));
+        Map<String, Object> info = object(meta.get("pack"));
+        // 34 is pack_version.resource in version.json of the 1.21.1 jar.
+        check(meta.size() == 1 && info.size() == 2 && number(info, "pack_format") == 34, "resource pack format 34");
+        Map<String, Object> description = object(info.get("description"));
+        check((TerraIds.SIGN_PACK_NAME_KEY + ".description").equals(description.get("translate"))
+                && description.get("fallback") instanceof String text && !text.isBlank(), "pack description");
+        check(TerraIds.SIGN_PACK_NAME_KEY.equals("pack.jonacraft_terra.signs"), "pack name key");
+        String client = (String) list(object(object(load("fabric.mod.json")).get("entrypoints")).get("client")).get(0);
+        String clientClass = new String(bytes(client.replace('.', '/') + ".class"), StandardCharsets.ISO_8859_1);
+        check(clientClass.contains("registerBuiltinResourcePack") && clientClass.contains("DEFAULT_ENABLED"),
+                "pack is registered by the client entrypoint, enabled by default");
+
+        List<String> woods = TerraIds.VANILLA_SIGN_WOODS;
+        check(woods.equals(List.of("oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "cherry",
+                "bamboo", "crimson", "warped")), "the eleven vanilla 1.21.1 sign woods");
+        for (TerraIds.Wood own : TerraIds.WOODS) check(!woods.contains(own.name()), "own wood is not vanilla");
+        String textures = pack + "assets/minecraft/textures/";
+        Set<String> items = new TreeSet<>(suffixed(woods, "_sign.png"));
+        items.addAll(suffixed(woods, "_hanging_sign.png"));
+        check(files(textures + "entity/signs/").equals(suffixed(woods, ".png")), "pack sign textures");
+        check(files(textures + "entity/signs/hanging/").equals(suffixed(woods, ".png")), "pack hanging sign textures");
+        check(files(textures + "gui/hanging_signs/").equals(suffixed(woods, ".png")), "pack edit screen textures");
+        check(files(textures + "item/").equals(items), "pack item icons");
+        check(woods.size() * 3 + items.size() == 55, "55 pack textures");
+        for (String name : List.of("", "assets/", "assets/minecraft/", "assets/minecraft/textures/",
+                "assets/minecraft/textures/entity/", "assets/minecraft/textures/gui/")) {
+            check(files(pack + name).size() == (name.isEmpty() ? 1 : 0), "no stray pack file in " + name);
+        }
+        // Black text on a board of relative luminance L has the WCAG contrast (L + 0.05) / 0.05. 3:1, the
+        // WCAG minimum for large or bold text (sign glyphs are bold pixel letters), needs L >= 0.10.
+        double darkest = 1;
+        for (String wood : woods) {
+            png(textures + "entity/signs/" + wood + ".png", 64, 32);
+            png(textures + "entity/signs/hanging/" + wood + ".png", 64, 32);
+            png(textures + "gui/hanging_signs/" + wood + ".png", 16, 16);
+            png(textures + "item/" + wood + "_sign.png", 16, 16);
+            png(textures + "item/" + wood + "_hanging_sign.png", 16, 16);
+            // Board faces inside their one pixel frame: sign front and back (box 24x12x2 at 0,0), hanging
+            // board front and back (box 14x10x2 at 0,12), edit screen board (14x10 at 1,6).
+            double[] boards = {
+                    boardLuminance(textures + "entity/signs/" + wood + ".png", 3, 3, 22, 10),
+                    boardLuminance(textures + "entity/signs/" + wood + ".png", 29, 3, 22, 10),
+                    boardLuminance(textures + "entity/signs/hanging/" + wood + ".png", 3, 15, 12, 8),
+                    boardLuminance(textures + "entity/signs/hanging/" + wood + ".png", 19, 15, 12, 8),
+                    boardLuminance(textures + "gui/hanging_signs/" + wood + ".png", 2, 7, 12, 8)};
+            for (double board : boards) {
+                check(board >= 0.10, "board of " + wood + " carries black text at 3:1 or better: " + board);
+                darkest = Math.min(darkest, board);
+            }
+        }
+        check(darkest < 0.5, "luminance was measured on real pixels: " + darkest);
+    }
+
+    /** Average relative luminance (sRGB, 0 black to 1 white) of an opaque rectangle of a PNG. */
+    private static double boardLuminance(String path, int x0, int y0, int width, int height) throws IOException {
+        java.awt.image.BufferedImage image = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(bytes(path)));
+        check(image != null, "PNG decodes: " + path);
+        double sum = 0;
+        for (int y = y0; y < y0 + height; y++) {
+            for (int x = x0; x < x0 + width; x++) {
+                int argb = image.getRGB(x, y);
+                if ((argb >>> 24) != 255) throw new AssertionError("Transparent board pixel in " + path);
+                sum += 0.2126 * linear(argb >> 16 & 255) + 0.7152 * linear(argb >> 8 & 255)
+                        + 0.0722 * linear(argb & 255);
+            }
+        }
+        checks++;
+        return sum / (width * height);
+    }
+
+    private static double linear(int channel) {
+        double value = channel / 255.0;
+        return value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4);
     }
 
     private static boolean isAny(String block, java.util.function.Function<TerraIds.Wood, String> member) {

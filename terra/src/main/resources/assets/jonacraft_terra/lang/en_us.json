@@ -45,6 +45,8 @@
   "generator.jonacraft_terra.maple_wood_preview": "JonaCraft: Maple Wood (preview)",
   "generator.jonacraft_terra.old_growth_redwood_preview": "JonaCraft: Old Growth Redwood (preview)",
   "generator.jonacraft_terra.terra_preview": "JonaCraft: Maple and Redwood (preview)",
+  "pack.jonacraft_terra.signs": "JonaCraft Signs",
+  "pack.jonacraft_terra.signs.description": "Vanilla signs redrawn in the JonaCraft style",
   "tag.item.jonacraft_terra.maple_logs": "Maple Logs",
   "tag.item.jonacraft_terra.redwood_logs": "Redwood Logs"
 }
