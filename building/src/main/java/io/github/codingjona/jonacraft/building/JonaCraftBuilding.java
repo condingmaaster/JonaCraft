@@ -1,6 +1,8 @@
 package io.github.codingjona.jonacraft.building;
 
+import io.github.codingjona.jonacraft.building.flush.FlushFloor;
 import io.github.codingjona.jonacraft.building.logic.BuildingConfig;
+import io.github.codingjona.jonacraft.building.logic.FlushRules;
 import java.io.IOException;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
@@ -18,26 +20,31 @@ public final class JonaCraftBuilding implements ModInitializer {
 
     @Override
     public void onInitialize() {
-        LowSupport.config = load(FabricLoader.getInstance().getConfigDir().resolve(MOD_ID + ".properties"));
+        Properties p = load(FabricLoader.getInstance().getConfigDir().resolve(MOD_ID + ".properties"));
+        LowSupport.config = BuildingConfig.parse(p);
+        FlushFloor.config = FlushRules.Config.parse(p);
         LOG.info("[jonacraft_building] low support: {}", LowSupport.config);
+        LOG.info("[jonacraft_building] flush floor: {}", FlushFloor.config);
+        FlushFloor.register();
     }
 
-    /** Reads the config, writing defaults when it is missing. Never throws. */
-    static BuildingConfig load(Path file) {
+    /** Reads the config, writing defaults when it is missing. Never throws; an unreadable file gives defaults. */
+    static Properties load(Path file) {
+        Properties p = new Properties();
         try {
             if (!Files.exists(file)) {
                 Files.createDirectories(file.getParent());
-                Files.writeString(file, BuildingConfig.DEFAULTS.toFileText(), StandardCharsets.UTF_8);
-                return BuildingConfig.DEFAULTS;
+                Files.writeString(file, BuildingConfig.DEFAULTS.toFileText() + FlushRules.Config.DEFAULTS.toFileText(),
+                        StandardCharsets.UTF_8);
+                return p;
             }
-            Properties p = new Properties();
             try (Reader in = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
                 p.load(in);
             }
-            return BuildingConfig.parse(p);
+            return p;
         } catch (IOException | RuntimeException e) {
             LOG.warn("[jonacraft_building] could not read {}, using defaults: {}", file, e.toString());
-            return BuildingConfig.DEFAULTS;
+            return new Properties();
         }
     }
 }

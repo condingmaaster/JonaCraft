@@ -56,7 +56,7 @@ public record BuildingConfig(boolean enabled, boolean seating, boolean lantern, 
                 + "low_support.min_top_coverage=" + minTopCoverage + "\n";
     }
 
-    private static boolean bool(Properties p, String key, boolean fallback) {
+    static boolean bool(Properties p, String key, boolean fallback) {
         String v = p.getProperty(key);
         if (v == null) {
             return fallback;

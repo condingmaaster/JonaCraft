@@ -12,6 +12,9 @@
   "entrypoints": {
     "main": [
       "io.github.codingjona.jonacraft.building.JonaCraftBuilding"
+    ],
+    "client": [
+      "io.github.codingjona.jonacraft.building.client.JonaCraftBuildingClient"
     ]
   },
   "mixins": [
