@@ -39,6 +39,9 @@ public final class IndustryIds {
             "bread_from_smoking_dough", "bread_from_campfire_cooking_dough", "cake_from_flour", "cookie_from_flour",
             "pumpkin_pie_from_flour");
 
+    /** Layered sawdust that piles up around a working saw bench: a block without item, recipe or block entity. */
+    public static final String SAWDUST_PILE = "sawdust_pile";
+
     /** Sound event paths (as registered and as keys of assets/jonacraft_industry/sounds.json). */
     public static final String SOUND_SAW = "block.saw_bench.saw";
     public static final String SOUND_GRIND = "block.hand_mill.grind";

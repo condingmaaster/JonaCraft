@@ -1,5 +1,6 @@
 package io.github.codingjona.jonacraft.industry;
 
+import io.github.codingjona.jonacraft.industry.logic.DebrisRule;
 import io.github.codingjona.jonacraft.industry.logic.IndustryIds;
 import io.github.codingjona.jonacraft.industry.logic.MillMotion;
 import io.github.codingjona.jonacraft.industry.logic.MillRecipes;
@@ -79,6 +80,8 @@ public final class IndustrySelfTest {
         millingRecipeFiles();
         sounds();
         flourRecipes();
+        debrisRule();
+        sawdustPileResources();
         System.out.println("IndustrySelfTest passed: " + checks + " checks");
     }
 
@@ -2749,6 +2752,91 @@ public final class IndustrySelfTest {
         check(resultCounts.get("cookie_from_flour") > 8);
         check(resultCounts.get("pumpkin_pie_from_flour") > 1);
         png16(ASSETS + "textures/item/dough.png");
+    }
+
+    /** Pile growth: round-robin, cap, blocked neighbours never chosen, settings clamped. */
+    private static void debrisRule() {
+        int B = DebrisRule.BLOCKED;
+        int[] ring = {0, 0, 0, 0, 0, 0, 0, 0};
+        // Round-robin from the cursor until every neighbour reaches the cap, then nothing more.
+        int cursor = 0;
+        int placed = 0;
+        for (int step = 0; step < 100; step++) {
+            int chosen = DebrisRule.choose(ring, cursor, 3);
+            if (chosen < 0) break;
+            equal(cursor % 8, chosen);
+            ring[chosen] = DebrisRule.grown(ring[chosen]);
+            cursor = chosen + 1;
+            placed++;
+        }
+        equal(24, placed);
+        for (int value : ring) equal(3, value);
+        // Blocked neighbours are skipped and never change; an all-blocked ring gives nothing.
+        int[] mixed = {B, 2, B, 0, B, B, 1, B};
+        equal(1, DebrisRule.choose(mixed, 0, 3));
+        equal(3, DebrisRule.choose(mixed, 2, 3));
+        equal(6, DebrisRule.choose(mixed, 4, 3));
+        equal(3, DebrisRule.choose(mixed, 0, 2));
+        equal(-1, DebrisRule.choose(new int[]{B, B, B, B, B, B, B, B}, 5, 3));
+        equal(-1, DebrisRule.choose(new int[]{3, B, 3, 3, B, 3, 3, 3}, 0, 3));
+        equal(-1, DebrisRule.choose(new int[3], 0, 3));
+        equal(-1, DebrisRule.choose(null, 0, 3));
+        // Cap never above the limit, even if asked; negative cursors wrap.
+        equal(0, DebrisRule.choose(new int[]{4, 4, 4, 4, 4, 4, 4, 0}, -1, 8) == 7 ? 0 : 1);
+        equal(-1, DebrisRule.choose(new int[]{4, 4, 4, 4, 4, 4, 4, 4}, 0, 99));
+        equal(7, DebrisRule.choose(new int[]{1, 1, 1, 1, 1, 1, 1, 1}, -1, 3));
+        // Settings: defaults, clamping, garbage.
+        DebrisRule.Settings defaults = DebrisRule.Settings.from(Map.of());
+        equal(DebrisRule.Settings.DEFAULTS, defaults);
+        check(defaults.accumulation());
+        DebrisRule.Settings off = DebrisRule.Settings.from(Map.of("debris.accumulation", " FALSE ", "debris.max_layers", "99",
+                "debris.logs_per_layer", "0"));
+        check(!off.accumulation());
+        equal(DebrisRule.MAX_LAYERS_LIMIT, off.maxLayers());
+        equal(1, off.logsPerLayer());
+        DebrisRule.Settings junk = DebrisRule.Settings.from(Map.of("debris.accumulation", "maybe", "debris.max_layers", "x",
+                "debris.logs_per_layer", "-5"));
+        equal(DebrisRule.DEFAULT_ACCUMULATION, junk.accumulation());
+        equal(DebrisRule.DEFAULT_MAX_LAYERS, junk.maxLayers());
+        equal(1, junk.logsPerLayer());
+        equal(8, DebrisRule.OFFSETS.length);
+        Set<String> offsets = new java.util.HashSet<>();
+        for (int[] offset : DebrisRule.OFFSETS) {
+            check(Math.abs(offset[0]) <= 1 && Math.abs(offset[1]) <= 1 && (offset[0] != 0 || offset[1] != 0));
+            offsets.add(offset[0] + "," + offset[1]);
+        }
+        equal(8, offsets.size());
+    }
+
+    /** The sawdust pile block: eight layer variants, models, texture, loot per layer, shovel tag, names. */
+    private static void sawdustPileResources() throws IOException {
+        String pile = IndustryIds.SAWDUST_PILE;
+        check(!IndustryIds.BLOCKS.contains(pile));
+        Map<String, Object> variants = object(object(json(ASSETS + "blockstates/" + pile + ".json")).get("variants"));
+        equal(8, variants.size());
+        for (int layers = 1; layers <= 8; layers++) {
+            String model = (String) object(variants.get("layers=" + layers)).get("model");
+            Map<String, Object> textures = object(object(json(modelPath(model))).get("textures"));
+            for (Object texture : textures.values()) equal(IndustryIds.id("block/" + pile), texture);
+        }
+        png16(ASSETS + "textures/block/" + pile + ".png");
+        Map<String, Object> loot = object(json(DATA + "loot_table/blocks/" + pile + ".json"));
+        equal("minecraft:block", loot.get("type"));
+        Map<String, Object> entry = object(list(object(list(loot.get("pools")).get(0)).get("entries")).get(0));
+        equal(IndustryIds.id(IndustryIds.SAWDUST), entry.get("name"));
+        int counted = 0;
+        for (Object function : list(entry.get("functions"))) {
+            Map<String, Object> f = object(function);
+            if (!"minecraft:set_count".equals(f.get("function"))) continue;
+            Map<String, Object> condition = object(list(f.get("conditions")).get(0));
+            int layers = Integer.parseInt((String) object(condition.get("properties")).get("layers"));
+            equal(layers * DebrisRule.SAWDUST_PER_LAYER, ((Number) f.get("count")).intValue());
+            counted++;
+        }
+        equal(8, counted);
+        check(list(object(json("data/minecraft/tags/block/mineable/shovel.json")).get("values")).contains(IndustryIds.id(pile)));
+        check(object(json(ASSETS + "lang/en_us.json")).containsKey("block." + IndustryIds.MOD_ID + "." + pile));
+        check(object(json(ASSETS + "lang/de_de.json")).containsKey("block." + IndustryIds.MOD_ID + "." + pile));
     }
 
     private static void shapedRecipe(Map<String, Object> recipe) {

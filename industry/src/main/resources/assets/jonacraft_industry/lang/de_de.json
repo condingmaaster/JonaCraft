@@ -46,5 +46,6 @@
   "tooltip.jonacraft_industry.gearbox.split": "Die Kraft wird gleichmäßig auf alle erreichten Maschinen verteilt",
   "subtitles.jonacraft_industry.block.saw_bench.saw": "Sägebank sägt",
   "subtitles.jonacraft_industry.block.hand_mill.grind": "Mühlstein mahlt",
-  "item.jonacraft_industry.dough": "Teig"
+  "item.jonacraft_industry.dough": "Teig",
+  "block.jonacraft_industry.sawdust_pile": "Sägemehlhaufen"
 }

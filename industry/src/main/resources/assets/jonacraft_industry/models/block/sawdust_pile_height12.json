@@ -1,0 +1,7 @@
+{
+  "parent": "minecraft:block/snow_height12",
+  "textures": {
+    "particle": "jonacraft_industry:block/sawdust_pile",
+    "texture": "jonacraft_industry:block/sawdust_pile"
+  }
+}

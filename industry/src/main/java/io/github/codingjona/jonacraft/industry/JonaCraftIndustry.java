@@ -6,6 +6,7 @@ import io.github.codingjona.jonacraft.industry.logic.IndustryIds;
 import io.github.codingjona.jonacraft.industry.logic.MillRecipes;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
+import net.fabricmc.fabric.api.registry.FlammableBlockRegistry;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
@@ -53,6 +54,15 @@ public final class JonaCraftIndustry implements ModInitializer {
     public static final MachineRecipe.Kind SAWING = new MachineRecipe.Kind(IndustryIds.SAWING);
     public static final Item SAWDUST = new Item(new Item.Properties());
     public static final Item DOUGH = new Item(new Item.Properties());
+    /** Replaceable, not solid (water washes it away, pistons destroy it), burns, never melts; shovel is the tool. */
+    public static final Block SAWDUST_PILE = new SawdustPileBlock(BlockBehaviour.Properties.of()
+            .mapColor(MapColor.SAND)
+            .strength(0.1f)
+            .sound(SoundType.SAND)
+            .replaceable()
+            .forceSolidOff()
+            .ignitedByLava()
+            .pushReaction(PushReaction.DESTROY));
     /** Own synthesized working sounds (see industry/SOUND_SOURCES.md); played in the BLOCKS category. */
     public static final SoundEvent SAW_SOUND = SoundEvent.createVariableRangeEvent(id(IndustryIds.SOUND_SAW));
     public static final SoundEvent GRIND_SOUND = SoundEvent.createVariableRangeEvent(id(IndustryIds.SOUND_GRIND));
@@ -144,6 +154,9 @@ public final class JonaCraftIndustry implements ModInitializer {
         Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.SAW_BENCH), SAW_BENCH_ITEM);
         Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.SAWDUST), SAWDUST);
         Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.DOUGH), DOUGH);
+        Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.SAWDUST_PILE), SAWDUST_PILE);
+        FlammableBlockRegistry.getDefaultInstance().add(SAWDUST_PILE, 60, 100);
+        IndustryConfig.load();
         Registry.register(BuiltInRegistries.RECIPE_TYPE, id(IndustryIds.SAWING), SAWING.type());
         Registry.register(BuiltInRegistries.RECIPE_SERIALIZER, id(IndustryIds.SAWING), SAWING.serializer());
         Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id(IndustryIds.SAW_BENCH), SAW_BENCH_ENTITY);
