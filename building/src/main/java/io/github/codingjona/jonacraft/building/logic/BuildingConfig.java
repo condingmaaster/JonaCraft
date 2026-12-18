@@ -5,9 +5,9 @@ import java.util.Properties;
 
 /** Immutable settings of {@code config/jonacraft_building.properties}. Parsing never throws; bad values fall back. */
 public record BuildingConfig(boolean enabled, boolean seating, boolean lantern, boolean torch, boolean candle,
-        boolean flowerPot, boolean other, double minTopCoverage) {
-    public static final BuildingConfig DEFAULTS = new BuildingConfig(true, true, true, true, true, true, true, 0.5);
-    public static final List<String> KINDS = List.of("lantern", "torch", "candle", "flower_pot", "other");
+        boolean flowerPot, boolean head, boolean other, double minTopCoverage) {
+    public static final BuildingConfig DEFAULTS = new BuildingConfig(true, true, true, true, true, true, true, true, 0.5);
+    public static final List<String> KINDS = List.of("lantern", "torch", "candle", "flower_pot", "head", "other");
 
     public static BuildingConfig parse(Properties p) {
         BuildingConfig d = DEFAULTS;
@@ -18,6 +18,7 @@ public record BuildingConfig(boolean enabled, boolean seating, boolean lantern, 
                 bool(p, "low_support.torch", d.torch),
                 bool(p, "low_support.candle", d.candle),
                 bool(p, "low_support.flower_pot", d.flowerPot),
+                bool(p, "low_support.head", d.head),
                 bool(p, "low_support.other", d.other),
                 clampedDouble(p, "low_support.min_top_coverage", d.minTopCoverage, 0.1, 1.0));
     }
@@ -32,6 +33,7 @@ public record BuildingConfig(boolean enabled, boolean seating, boolean lantern, 
             case "torch" -> torch;
             case "candle" -> candle;
             case "flower_pot" -> flowerPot;
+            case "head" -> head;
             default -> other;
         };
     }
@@ -47,12 +49,14 @@ public record BuildingConfig(boolean enabled, boolean seating, boolean lantern, 
                 + "low_support.torch=" + torch + "\n"
                 + "low_support.candle=" + candle + "\n"
                 + "low_support.flower_pot=" + flowerPot + "\n"
+                + "# Floor heads/skulls (wall heads stay vanilla). Vanilla already lets them stand anywhere; this only seats them.\n"
+                + "low_support.head=" + head + "\n"
                 + "low_support.other=" + other + "\n"
                 + "# Fraction (0.1..1) of the object's footprint that must touch the top surface.\n"
                 + "low_support.min_top_coverage=" + minTopCoverage + "\n";
     }
 
-    private static boolean bool(Properties p, String key, boolean fallback) {
+    static boolean bool(Properties p, String key, boolean fallback) {
         String v = p.getProperty(key);
         if (v == null) {
             return fallback;

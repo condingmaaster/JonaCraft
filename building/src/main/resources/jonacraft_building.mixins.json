@@ -8,10 +8,14 @@
     "BaseTorchBlockMixin",
     "BlockStateBaseMixin",
     "CandleBlockMixin",
-    "LanternBlockMixin"
+    "CandleFlameMixin",
+    "LanternBlockMixin",
+    "TorchFlameMixin"
   ],
   "server": [],
-  "client": [],
+  "client": [
+    "client.SkullBlockRendererMixin"
+  ],
   "injectors": {
     "defaultRequire": 1
   }

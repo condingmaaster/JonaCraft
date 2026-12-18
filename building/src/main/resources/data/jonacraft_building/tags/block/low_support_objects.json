@@ -7,6 +7,13 @@
     "minecraft:soul_torch",
     "minecraft:redstone_torch",
     "#minecraft:candles",
-    "#minecraft:flower_pots"
+    "#minecraft:flower_pots",
+    "minecraft:skeleton_skull",
+    "minecraft:wither_skeleton_skull",
+    "minecraft:zombie_head",
+    "minecraft:player_head",
+    "minecraft:creeper_head",
+    "minecraft:dragon_head",
+    "minecraft:piglin_head"
   ]
 }

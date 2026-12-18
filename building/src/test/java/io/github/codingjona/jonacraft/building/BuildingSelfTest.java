@@ -1,6 +1,9 @@
 package io.github.codingjona.jonacraft.building;
 
 import io.github.codingjona.jonacraft.building.logic.BuildingConfig;
+import io.github.codingjona.jonacraft.building.logic.FlushRules;
+import io.github.codingjona.jonacraft.building.logic.FlushRules.Family;
+import io.github.codingjona.jonacraft.building.logic.FlushRules.Verdict;
 import io.github.codingjona.jonacraft.building.logic.SupportMath;
 import java.io.IOException;
 import java.io.StringReader;
@@ -48,6 +51,7 @@ public final class BuildingSelfTest {
     public static void main(String[] args) throws IOException {
         shapes();
         config();
+        flush();
         resources();
         System.out.println("BuildingSelfTest passed: " + checks + " checks");
     }
@@ -128,6 +132,10 @@ public final class BuildingSelfTest {
         check(c.enabled(), "garbage boolean falls back");
         check(c.minTopCoverage() == 1.0, "coverage clamped high");
         check(!c.allows("torch") && c.allows("lantern") && c.allows("whatever"), "per-kind switch");
+        check(c.allows("head") && d.head(), "heads on by default");
+        p.setProperty("low_support.head", "false");
+        check(!BuildingConfig.parse(p).allows("head"), "head switch");
+        p.remove("low_support.head");
         p.setProperty("low_support.min_top_coverage", "abc");
         check(BuildingConfig.parse(p).minTopCoverage() == 0.5, "bad number falls back");
         p.setProperty("low_support.min_top_coverage", "-3");
@@ -137,6 +145,98 @@ public final class BuildingSelfTest {
         for (String kind : BuildingConfig.KINDS) {
             check(!off.allows(kind), "master switch disables " + kind);
         }
+    }
+
+    // ------------------------------------------------------------------ flush floor
+    private static void flush() throws IOException {
+        // Eligibility: decide(air, covered, blockEntity, fullCollision, occludes, neverTag, falling, randomTicks)
+        check(FlushRules.decide(false, false, false, true, true, false, false, false) == Verdict.OK, "stone ok");
+        check(FlushRules.decide(true, false, false, false, false, false, false, false) == Verdict.AIR, "air");
+        check(FlushRules.decide(false, true, true, true, true, false, false, false) == Verdict.ALREADY_COVERED,
+                "covered twice");
+        check(FlushRules.decide(false, false, true, true, true, false, false, false) == Verdict.HAS_BLOCK_ENTITY,
+                "chest refused");
+        check(FlushRules.decide(false, false, false, false, false, false, false, false)
+                == Verdict.NOT_FULL_COLLISION, "slab refused");
+        check(FlushRules.decide(false, false, false, true, false, false, false, false) == Verdict.NOT_OCCLUDING,
+                "glass refused");
+        check(FlushRules.decide(false, false, false, true, true, true, false, false) == Verdict.NEVER_COVER_TAG,
+                "tag refused");
+        check(FlushRules.decide(false, false, false, true, true, false, true, false) == Verdict.FALLING,
+                "sand refused");
+        check(FlushRules.decide(false, false, false, true, true, false, false, true) == Verdict.RANDOM_TICKS,
+                "grass refused");
+        // Families.
+        check(FlushRules.family("minecraft", "red_carpet", true) == Family.CARPET, "wool carpet");
+        check(FlushRules.family("minecraft", "moss_carpet", false) == Family.MOSS, "moss carpet");
+        check(FlushRules.family("jonacraft_furniture", "oak_laminated_pressboard_panel", false) == Family.PANEL,
+                "laminate panel");
+        check(FlushRules.family("jonacraft_furniture", "oak_laminated_pressboard_slab", false) == null, "slab no");
+        check(FlushRules.family("minecraft", "stone", false) == null, "stone no");
+        check(FlushRules.family("other", "x_laminated_pressboard_panel", false) == null, "foreign namespace no");
+        // Thickness from shapes.
+        check(Math.abs(FlushRules.thickness(SupportMath.px(CARPET)) - 1 / 16.0) < 1e-9, "carpet 1 px");
+        check(Math.abs(FlushRules.thickness(SupportMath.px(new double[][] {{0, 0, 0, 16, 2, 16}})) - 2 / 16.0) < 1e-9,
+                "panel 2 px");
+        check(Math.abs(FlushRules.thickness(SupportMath.px(new double[][] {{0, 0, 0, 8, 1, 16}, {8, 0, 0, 16, 1, 16}}))
+                - 1 / 16.0) < 1e-9, "split layer");
+        check(Double.isNaN(FlushRules.thickness(SupportMath.px(BOTTOM_SLAB))), "slab is no covering");
+        check(Double.isNaN(FlushRules.thickness(SupportMath.px(TRAPDOOR_OPEN_NORTH))), "standing panel no");
+        check(Double.isNaN(FlushRules.thickness(SupportMath.px(new double[][] {{0, 0, 0, 8, 1, 16}}))), "half no");
+        check(Double.isNaN(FlushRules.thickness(SupportMath.px(new double[][] {{0, 1, 0, 16, 2, 16}}))), "float no");
+        check(Double.isNaN(FlushRules.thickness(new double[0][])), "empty no");
+        // UV re-interpolation of a clipped side quad: north face, v from 0 (top) to 1 (bottom), u along x.
+        float[] s = {0, 0, 1, 1};
+        float[] y = {1, 0, 0, 1};
+        float[] u = {0, 0, 1, 1};
+        float[] v = {0, 1, 1, 0};
+        float[] cu = FlushRules.affineFit(s, y, u);
+        float[] cv = FlushRules.affineFit(s, y, v);
+        float h = 15 / 16f;
+        check(Math.abs(cu[0] * 0 + cu[1] * h + cu[2]) < 1e-6, "u unchanged by clipping");
+        check(Math.abs(cv[0] * 1 + cv[1] * h + cv[2] - 1 / 16f) < 1e-6, "v cut at 1/16, not squashed");
+        // Rotated UVs (u along y).
+        float[] cr = FlushRules.affineFit(s, y, new float[] {1, 0, 0, 1});
+        check(Math.abs(cr[0] * 0.3f + cr[1] * h + cr[2] - h) < 1e-6, "rotated uv follows height");
+        check(FlushRules.affineFit(new float[] {0, 0, 0, 0}, new float[] {0, 1, 0, 1}, u) == null, "degenerate");
+        // Config.
+        FlushRules.Config d = FlushRules.Config.parse(new Properties());
+        check(d.equals(FlushRules.Config.DEFAULTS) && d.enabled(), "flush defaults on");
+        Properties p = new Properties();
+        p.load(new StringReader(d.toFileText()));
+        check(FlushRules.Config.parse(p).equals(d), "flush config round trip");
+        for (Family f : Family.values()) {
+            check(d.allows(f), "family on by default " + f);
+        }
+        check(!d.allows(null), "null family refused");
+        p.setProperty("flush_floor.laminate_panel", "false");
+        check(!FlushRules.Config.parse(p).allows(Family.PANEL) && FlushRules.Config.parse(p).allows(Family.CARPET),
+                "per family switch");
+        p.setProperty("flush_floor.enabled", "false");
+        for (Family f : Family.values()) {
+            check(!FlushRules.Config.parse(p).allows(f), "master switch off " + f);
+        }
+        p.setProperty("flush_floor.enabled", "maybe");
+        check(FlushRules.Config.parse(p).enabled(), "garbage falls back to default");
+        // Tag and assets.
+        Path tag = RES.resolve("data/jonacraft_building/tags/block/never_cover.json");
+        Map<String, Object> json = object(parse(tag));
+        check(Boolean.FALSE.equals(json.get("replace")), "never_cover must not replace");
+        List<Object> values = list(json.get("values"));
+        for (Object o : values) {
+            check(((String) o).matches("#?minecraft:[a-z0-9_]+"), "never_cover id " + o);
+        }
+        for (String must : List.of("minecraft:bedrock", "minecraft:crafting_table", "minecraft:tnt",
+                "minecraft:note_block", "#minecraft:ice", "minecraft:piston", "minecraft:slime_block")) {
+            check(values.contains(must), "never_cover contains " + must);
+        }
+        Map<String, Object> lang = object(parse(RES.resolve("assets/jonacraft_building/lang/en_us.json")));
+        check(lang.containsKey("block.jonacraft_building.covered_block"), "covered block name");
+        Map<String, Object> entry = object(object(parse(RES.resolve("fabric.mod.json"))).get("entrypoints"));
+        check(list(entry.get("client")).equals(
+                List.of("io.github.codingjona.jonacraft.building.client.JonaCraftBuildingClient")), "client entry");
+        check(Files.exists(Path.of("src/main/java/io/github/codingjona/jonacraft/building/client/CoveredModel.java")),
+                "client model lives in the client package");
     }
 
     // ------------------------------------------------------------------ resources
@@ -158,18 +258,29 @@ public final class BuildingSelfTest {
         Map<String, Object> mixins = object(parse(RES.resolve("jonacraft_building.mixins.json")));
         check("JAVA_21".equals(mixins.get("compatibilityLevel")), "compatibility level");
         check("jonacraft_building.refmap.json".equals(mixins.get("refmap")), "refmap name");
-        check(list(mixins.get("client")).isEmpty() && list(mixins.get("server")).isEmpty(),
-                "placement mixins must be common, not client/server only");
+        check(list(mixins.get("server")).isEmpty(), "no server-only mixins");
         List<Object> common = list(mixins.get("mixins"));
+        List<Object> client = list(mixins.get("client"));
         check(!common.isEmpty(), "mixins listed");
         List<String> sources = new ArrayList<>();
         try (Stream<Path> files = Files.list(MIXIN_SRC)) {
-            files.forEach(f -> sources.add(f.getFileName().toString().replace(".java", "")));
+            files.filter(Files::isRegularFile)
+                    .forEach(f -> sources.add(f.getFileName().toString().replace(".java", "")));
         }
         for (Object name : common) {
-            check(sources.contains((String) name), "mixin class exists: " + name);
+            check(sources.contains((String) name), "common mixin class exists: " + name);
+            check(!((String) name).contains("client"), "no client mixin in the common list: " + name);
         }
-        check(sources.size() == common.size(), "every mixin source is listed");
+        check(sources.size() == common.size(), "every common mixin source is listed");
+        List<String> clientSources = new ArrayList<>();
+        try (Stream<Path> files = Files.list(MIXIN_SRC.resolve("client"))) {
+            files.forEach(f -> clientSources.add("client." + f.getFileName().toString().replace(".java", "")));
+        }
+        for (Object name : client) {
+            check(clientSources.contains((String) name), "client mixin class exists: " + name);
+        }
+        check(clientSources.size() == client.size(), "every client mixin source is listed");
+        check(client.contains("client.SkullBlockRendererMixin"), "head renderer mixin is client-only");
 
         Path tags = RES.resolve("data/jonacraft_building/tags/block");
         for (String tag : List.of("low_support_objects", "never_support")) {
@@ -187,6 +298,11 @@ public final class BuildingSelfTest {
                 && objects.contains("#minecraft:candles") && objects.contains("#minecraft:flower_pots"),
                 "default objects");
         check(!objects.contains("minecraft:wall_torch"), "wall torches stay vanilla");
+        check(objects.contains("minecraft:player_head") && objects.contains("minecraft:skeleton_skull"),
+                "floor heads take part");
+        for (Object o : objects) {
+            check(!((String) o).contains("wall_"), "wall variants stay vanilla: " + o);
+        }
         List<Object> never = list(object(parse(tags.resolve("never_support.json"))).get("values"));
         check(never.contains("minecraft:cake") && never.contains("#minecraft:candle_cakes"), "cake stays vanilla");
     }
