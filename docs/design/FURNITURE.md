@@ -1,0 +1,97 @@
+# Furniture: pressboard and flat-pack pieces
+
+Development prototype. Module `furniture/`, mod id `jonacraft_furniture`, version 0.1.0-alpha.1, MIT. Depends on Fabric API and Minecraft 1.21.1 only; `jonacraft_industry` is suggested, not required, and there is no compile dependency on any other JonaCraft module. All items appear in the JonaCraft creative tab because their namespace starts with `jonacraft_`.
+
+Purpose: more uses for the saw bench's sawdust. Sawdust is pressed into boards, the boards are laminated, and the laminate is cut into panels that become simple, light furniture.
+
+## What exists
+
+31 blocks, each with a block item of the same id.
+
+| Group | Ids |
+|---|---|
+| Raw material | `pressboard` |
+| Building set, per finish | `<finish>_laminated_pressboard`, `…_stairs`, `…_slab`, `…_panel` |
+| Furniture, per finish | `<finish>_shelf_unit`, `<finish>_side_table`, `<finish>_dining_table`, `<finish>_chair`, `<finish>_drawer_chest`, `<finish>_wall_shelf` |
+
+Finishes: `white`, `birch` (a printed pale wood decor, named "Birch-Look" in game) and `charcoal`.
+
+Also registered: the entity type `jonacraft_furniture:seat` (invisible helper for sitting), the block entity type `jonacraft_furniture:storage`, and the item tags `jonacraft_furniture:sawdust_fuel` and `jonacraft_furniture:laminate_panels`.
+
+Behaviour:
+
+- Panel: a 2 pixel thin board lying against the surface it was placed on (six directions). It does not open, needs no support and is not waterloggable.
+- Shelf unit: open shelving with 9 slots (vanilla one-row chest screen). Stored items are not drawn on the shelves.
+- Chest of drawers: 27 slots (vanilla three-row chest screen).
+- Both storage pieces drop their contents when broken. No comparator output, no redstone, no hopper side rules beyond what any vanilla container gives.
+- Side table: single block.
+- Dining table: tables of the same finish join along one horizontal axis; a joined end has no legs. A new table is laid across the player's view, or continues the line of a neighbouring table of the same finish.
+- Chair: right-click with an empty main hand (not sneaking) to sit; sneak to stand up. One sitter per chair.
+- Wall shelf: board on two steel brackets against the wall it was placed on. It has collision, so items and players can rest on it. It does not need the wall to stay.
+- All blocks: axe-mineable, wood sound, flammable (burn 5, spread 20), drop themselves. Stairs and slabs are in the vanilla `stairs` and `slabs` tags (not the wooden ones, so they are neither plank substitutes nor fuel).
+- Sawdust burns for 100 ticks in a furnace (half an item per sawdust). This is done through the tag `jonacraft_furniture:sawdust_fuel`, which lists `jonacraft_industry:sawdust` as an optional entry, and `FuelRegistry.INSTANCE.add(tag, 100)`. The brief suggested looking the item up by id at init; the tag was chosen because it does not depend on mod load order and is simply empty without Industry.
+
+## Recipes and yields
+
+Binder: **wheat** (a flour paste). It is vanilla, renewable and available on the first day.
+
+| Result | Recipe | Notes |
+|---|---|---|
+| 2 pressboard | 4 sawdust + 1 wheat, shapeless | only when `jonacraft_industry:sawdust` exists (`fabric:registry_contains`) |
+| 1 pressboard | 4 sticks + 1 wheat, shapeless | fallback, only when Industry is **not** loaded (`fabric:not` of `fabric:all_mods_loaded`) |
+| 4 laminated pressboard | 4 pressboard + 1 paper + coating, shapeless | coating: white dye (white), birch planks (birch), charcoal (charcoal) |
+| 4 stairs | 6 laminated pressboard, stair shape | |
+| 6 slabs | 3 laminated pressboard in a row | |
+| 8 panels | 2 laminated pressboard side by side | 4 per block |
+| 6 panels | saw bench: 1 laminated pressboard | 50 % more than crafting |
+| 3 panels | saw bench: 1 laminated slab | |
+| 1 shelf unit | `PSP / PPP / PSP` | P panel, S stick |
+| 1 side table | `PP / SS` | |
+| 1 dining table | `PPP / S S / S S` | |
+| 1 chair | `P· / PP / SS` | |
+| 1 chest of drawers | `PPP / PNP / PPP` | N iron nugget |
+| 3 wall shelves | `PPP / N N` | |
+| 1 wall shelf | saw bench: 1 panel | no nuggets needed |
+
+The three saw bench recipes per finish are datapack recipes of Industry's type `jonacraft_industry:sawing` under `recipe/sawing/`, each guarded with `fabric:all_mods_loaded: ["jonacraft_industry"]`. Without Industry they are skipped before parsing, so the unknown recipe type causes no error. Every piece also has a plain crafting recipe, so nothing depends on the saw bench.
+
+Not included: recipe-book unlock advancements, stonecutter recipes.
+
+## Design notes
+
+- Construction is drawn the way flat-pack furniture is built: every carcass is made of separate 1 pixel panels (two sides, top, bottom, shelf, thin back), the chest of drawers has three separate drawer fronts with steel bar handles, the tables and the chair stand on solid beech legs, the wall shelf on steel brackets.
+- Textures (15 files, all 16x16, generated by a script kept outside the repository): `pressboard` (flat tan ground with hand-placed flakes), and per finish `laminate` (seamless surface), `laminate_side` (block side with a light top line and a dark edge-band seam), `laminate_edge` (edge band for thin faces with a dowel dot every eight pixels) and `laminate_fitted` (side panel with a bevel and three rows of cam-lock caps where the shelves sit); shared `beech_leg` and `steel_fitting`. Five tones per finish, light from the top left.
+- Models are templates (`models/block/template_*.json`) with texture variables; each finish only supplies textures. Faces use the automatic UV of their position, so a board's broad faces show the surface and its narrow faces the edge band.
+- Outline and collision come from box lists in `logic/Boxes` that mirror the models (the self-test compares their bounds); the chair is 20 pixels high.
+- Flat-pack box item: **not built**. A box item per piece would have meant 18 more items or a component-carrying item with its own placement code; recipes give the furniture directly.
+- Seat entity: registered with `noSave`, so it is never written to disk. It removes itself when nobody rides it (after its first tick) or when the block at its position is no longer a chair; the chair also removes its seat when it is replaced. The client registers vanilla's `NoopRenderer` for it; that is the module's only client class and it lives in the `client` package behind the client entrypoint.
+- Saved data: the storage block entity takes its size from the block (9 or 27), never from the save; stacks saved for slots the block does not have are ignored on load.
+
+## Limits
+
+- No waterlogging on any piece. No redstone interaction. No item display on shelves.
+- The dining table joins along one axis only; there are no corner or T pieces. `setblock`-placed tables default to the x axis.
+- A sitter who leaves the chair is put on top of it (vanilla default dismount position).
+- A mob that a command put on a seat is not saved with the chunk, because its vehicle is not saved (observed: a pig riding a seat was gone after a restart). Normal play cannot put mobs on chairs; players are saved separately and are not affected.
+- Fire can burn the furniture, including stored items' container (contents drop).
+- Sawdust fuel only exists with Industry.
+
+## Verification
+
+`./gradlew --no-daemon :furniture:check :furniture:build`: build successful, `FurnitureSelfTest passed: 9749 checks`. The self-test covers box rotation and mirroring, table end mapping, and for every block id: blockstate (with expected variants), all referenced models, parent chains ending in a vanilla parent, element bounds, texture variables resolving to existing 16x16 RGBA PNGs of this module, no unused texture, item model, loot table dropping the block, a crafting recipe, both language files with equal keys, tags naming only existing ids, load conditions on every recipe that names another mod's item or recipe type, and a deny-list of furniture retailer and product-line names over all translations and ids.
+
+Headless dedicated server (dev runtime, flat world, no player), three runs on one world:
+
+1. Without Industry: mod loaded (`JonaCraft Furniture ready: 31 blocks, seat entity, storage block entity.`); `Loaded 1321 recipes` (1290 vanilla + 31: the 10 Industry-dependent recipes skipped, the stick fallback present), no recipe error logged. All 31 blocks placed with `setblock`. Three tables in a row reported `neg=false,pos=true` / `neg=true,pos=true` / `neg=true,pos=false`; a table of another finish next to them stayed unjoined. A chest of drawers given items in slots 0, 26 and 40 kept 0 and 26 only; a shelf unit given slots 8 and 9 kept 8 only. Seats summoned with a pig as passenger over three chairs and one seat with neither chair nor rider: 3 seats remained (`Test passed, count: 3`), the pig sat at y + 0.625 (the seat surface). Removing one chair left 2 seats and the pig alive. Loot: chair, chest of drawers, table (mined with an axe) dropped themselves, a double slab dropped 2.
+2. Restart: 0 seat entities; both inventories read back identically; table states kept. Breaking the two storage blocks produced exactly 5 item entities: 5 diamonds, 3 sticks, 7 books and the two blocks. Removing an end table changed its neighbour to `pos=false`.
+3. With Core and Industry on the runtime classpath (`-PwithIndustry`): `Loaded 1425 recipes` (1290 + 40 of this module, the stick fallback now absent, + 95 of Industry). A furnace with 2 sawdust as fuel and cobblestone reported `BurnTime` 81 one second after placing and had consumed both sawdust eight seconds later.
+
+Killed rider: in the first run the count was taken one second after `kill`, while the pig was still in its death animation, and showed 2 seats; a repeat of run 1 on a fresh world with a three second wait showed `Test passed, count: 1`, so the seat goes once the rider is really gone.
+
+Not shown by these runs: the saw bench recipes were verified as loaded (recipe count), not by actually sawing a board in a powered bench. Sitting as a player, the storage screens and placement by hand need a client.
+
+## To check in a client
+
+No client was started. Everything visual is unverified in game: models, textures, the automatic UVs on thin faces, item icons (the chair has its own GUI transform), the stairs blockstate rotations (taken from the Terra wood family), and how the laminate reads next to vanilla blocks. Gameplay points to try: sitting height and camera on the chair, dismounting, sitting while another player sits, the two chest screens and their titles, table joining when placed by hand in both orientations, wall shelf placement on all four walls, panel placement on floors, ceilings and walls.
+
+An offline preview (not in the repository) was rendered from the JSON models with a small software rasteriser: all textures at 10x and every furniture model in each finish, three joined tables, and the building set.
