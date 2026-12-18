@@ -68,7 +68,14 @@ public class BirdEntity extends PathfinderMob {
      * A chosen landing place: the supporting block, where to stand, the trunk side when clinging, and for a
      * place under the canopy the open column next to it through which the bird drops in and leaves again.
      */
-    private record Perch(BlockPos block, Vec3 landing, PerchKind kind, Direction side, int height, Vec3 entry) {}
+    private record Perch(BlockPos block, Vec3 landing, PerchKind kind, Direction side, int height, Vec3 entry,
+                         boolean canopy) {}
+
+    private static final int LEG_SAMPLES = 14;
+    private static final int COLUMN_LIMIT = 14;
+    private static final int STUCK_STEPS = 4;
+    private static final int LOW_FAILURES = 2;
+    private static final String[] ROUTE_NAMES = {"canopy", "direct", "side+2.5", "side-2.5", "side+5", "side-5"};
 
     private final BirdKind kind;
     private final BirdLogic.Profile profile;
@@ -98,6 +105,15 @@ public class BirdEntity extends PathfinderMob {
     private long groundCount;
     private long strollCount;
     private Player watched;
+    private boolean foraging;
+    // Low-flight bookkeeping; the arrays are reused so a route costs no allocation.
+    private final int[] freeRise = new int[LEG_SAMPLES];
+    private final boolean[] sideClear = new boolean[BirdLogic.SIDE_OFFSETS.length];
+    private int lastRoute = BirdLogic.ROUTE_OVER_CANOPY;
+    private double lastCruise = Double.NaN;
+    private boolean routeBlocked;
+    private int stuckSteps;
+    private int lowFailures;
 
     public BirdEntity(EntityType<? extends BirdEntity> type, Level level, BirdKind kind) {
         super(type, level);
@@ -221,6 +237,11 @@ public class BirdEntity extends PathfinderMob {
             watched = near != null && !near.isSpectator()
                     && BirdLogic.watches(profile, state, distanceTo(near), awake) ? near : null;
         }
+        if (state == State.FLYING && perch != null && perch.side() == null && !profile.clings()) {
+            // A low route that found no way, or a bird pressing against leaves or a trunk, gives the target up.
+            stuckSteps = horizontalCollision || insideLeaves() ? stuckSteps + 1 : 0;
+            if (routeBlocked || stuckSteps >= STUCK_STEPS) abandonTarget(now);
+        }
         if (state == State.FLYING && now >= stateUntil) searchPerch(now, awake);
         boolean arrived = switch (state) {
             case FLYING -> perch != null && near(perch.landing(), 0.8, 1.0);
@@ -265,8 +286,11 @@ public class BirdEntity extends PathfinderMob {
             case PERCHED, ROOSTING, GROUND -> {
                 if (previous == State.FLYING) {
                     land();
+                    lowFailures = 0;
                     long seed = AdapterMath.seed(getUUID());
-                    perchUntil = now + (next == State.GROUND ? BirdLogic.groundDuration(seed, ++groundCount)
+                    if (JonaCraftWildlife.debugEnabled()) logLanding(next);
+                    perchUntil = now + (next == State.GROUND ? (foraging ? BirdLogic.forageDuration(seed, ++groundCount)
+                            : BirdLogic.groundDuration(seed, ++groundCount))
                             : fallbackPerch ? BirdLogic.fallbackPerchDuration(profile)
                             : BirdLogic.perchDuration(profile, seed, perchCount));
                     stateUntil = now + 40;
@@ -346,7 +370,37 @@ public class BirdEntity extends PathfinderMob {
         flightSpeed = speed;
         flightAim = null;
         enteredGap = false;
+        routeBlocked = false;
+        stuckSteps = 0;
     }
+
+    private void abandonTarget(long now) {
+        if (perch != null) lastPerchBlock = perch.block();
+        perch = null;
+        flightTarget = null;
+        flightAim = null;
+        routeBlocked = false;
+        stuckSteps = 0;
+        lowFailures++;
+        stateUntil = now;
+    }
+
+    private boolean insideLeaves() {
+        return level().getBlockState(blockPosition()).is(BlockTags.LEAVES) || level().getBlockState(
+                BlockPos.containing(getX(), getY() + getBbHeight() * 0.5, getZ())).is(BlockTags.LEAVES);
+    }
+
+    private void logLanding(State next) {
+        int ground = level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, getBlockX(), getBlockZ());
+        int canopy = level().getHeight(Heightmap.Types.MOTION_BLOCKING, getBlockX(), getBlockZ());
+        JonaCraftWildlife.logger().info(String.format(Locale.ROOT,
+                "bird %s#%d landed state=%s perch=%s y=%.2f aboveGround=%.2f canopyTopAboveGround=%d route=%s cruiseAboveGround=%s inLeaves=%s",
+                kind.path(), getId(), next, perch == null ? "-" : perch.kind() + (perch.canopy() ? "(canopy)" : ""),
+                getY(), getY() - ground, canopy - ground, routeName(),
+                Double.isNaN(lastCruise) ? "-" : String.format(Locale.ROOT, "%.2f", lastCruise - ground), insideLeaves()));
+    }
+
+    private String routeName() { return ROUTE_NAMES[lastRoute + 1]; }
 
     /**
      * Where to steer right now: up through open sky, across above the canopy, then down onto the target.
@@ -375,6 +429,17 @@ public class BirdEntity extends PathfinderMob {
             horizontal = Math.sqrt(dx * dx + dz * dz);
         }
         if (horizontal < 1.2) return target;
+        if (state == State.FLYING && !profile.clings() && (perch == null || perch.side() == null)) {
+            Vec3 low = lowRoute(target);
+            if (low != null) return low;
+            if (perch != null && !perch.canopy() && !openTo(BlockPos.containing(target))) {
+                // Under the canopy and no low way in: never drop through the leaves; give the target up.
+                routeBlocked = true;
+                return position();
+            }
+        }
+        lastRoute = BirdLogic.ROUTE_OVER_CANOPY;
+        lastCruise = Double.NaN;
         double cruise = target.y;
         for (int i = 1; i <= 3; i++) {
             cruise = Math.max(cruise, canopyTop(getX() + dx * i / 4.0, getZ() + dz * i / 4.0));
@@ -390,6 +455,98 @@ public class BirdEntity extends PathfinderMob {
             if (canopyTop(x + 0.5, z + 0.5) <= getY() + 0.6) return new Vec3(x + 0.5, getY() + 0.3, z + 0.5);
         }
         return target;
+    }
+
+    /**
+     * The low route: level flight at about the target's height (at least a little above the ground there),
+     * rising at most {@link BirdLogic#MAX_RISE} blocks over whatever the sampled line crosses, first straight,
+     * then through one of a few fixed side waypoints. The bird first climbs or drops in its own column to that
+     * height, so it never cuts diagonally through foliage. Null when no low way exists from here. Each line
+     * costs at most {@code 2 * LEG_SAMPLES * (MAX_RISE + 1)} block reads, in loaded columns only.
+     */
+    private Vec3 lowRoute(Vec3 target) {
+        BlockPos targetColumn = BlockPos.containing(target);
+        double ground = perch != null ? perch.landing().y - perch.height()
+                : level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, targetColumn.getX(), targetColumn.getZ());
+        double base = BirdLogic.cruiseBase(target.y, ground);
+        double cruise = legCruise(getX(), getZ(), target.x, target.z, base);
+        double wx = target.x, wz = target.z;
+        int choice;
+        if (!Double.isNaN(cruise)) {
+            choice = BirdLogic.ROUTE_DIRECT;
+        } else {
+            double dx = target.x - getX(), dz = target.z - getZ();
+            double length = Math.max(1.0e-3, Math.sqrt(dx * dx + dz * dz));
+            double px = -dz / length, pz = dx / length;
+            double mx = getX() + dx * 0.5, mz = getZ() + dz * 0.5;
+            for (int i = 0; i < sideClear.length; i++) sideClear[i] = false;
+            for (int i = 0; i < sideClear.length; i++) {
+                double off = BirdLogic.SIDE_OFFSETS[i];
+                double sx = mx + px * off, sz = mz + pz * off;
+                double first = legCruise(getX(), getZ(), sx, sz, base);
+                double second = Double.isNaN(first) ? Double.NaN : legCruise(sx, sz, target.x, target.z, base);
+                if (Double.isNaN(second)) continue;
+                sideClear[i] = true;
+                cruise = Math.max(first, second);
+                break;
+            }
+            choice = BirdLogic.chooseRoute(false, sideClear);
+            if (choice == BirdLogic.ROUTE_OVER_CANOPY) return null;
+            wx = mx + px * BirdLogic.SIDE_OFFSETS[choice - 1];
+            wz = mz + pz * BirdLogic.SIDE_OFFSETS[choice - 1];
+        }
+        // Both ends need a free column between their own height and the cruise height.
+        if (!columnFree(targetColumn.getX(), targetColumn.getZ(), target.y, cruise)) return null;
+        lastRoute = choice;
+        lastCruise = cruise;
+        if (Math.abs(getY() - cruise) > 0.6) {
+            if (!columnFree(getBlockX(), getBlockZ(), getY(), cruise)) return null;
+            return new Vec3(getX(), cruise, getZ());
+        }
+        return new Vec3(wx, cruise, wz);
+    }
+
+    /**
+     * Cruise height for a straight leg at {@code base}, raised by the smallest step that clears every sample
+     * point between the ends (the ends themselves are checked as columns); NaN when blocked or unloaded.
+     */
+    private double legCruise(double ax, double az, double bx, double bz, double base) {
+        double dx = bx - ax, dz = bz - az;
+        int n = Mth.clamp(Mth.ceil(Math.sqrt(dx * dx + dz * dz)), 1, LEG_SAMPLES);
+        int count = 0;
+        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+        for (int i = 1; i < n; i++) {
+            int x = Mth.floor(ax + dx * i / n), z = Mth.floor(az + dz * i / n);
+            int rise = -1;
+            for (int r = 0; r <= BirdLogic.MAX_RISE; r++) {
+                if (free(cursor.set(x, Mth.floor(base + r), z)) && free(cursor.set(x, Mth.floor(base + r + 0.7), z))) {
+                    rise = r;
+                    break;
+                }
+            }
+            freeRise[count++] = rise;
+            if (rise < 0) return Double.NaN;
+        }
+        int rise = BirdLogic.cruiseRise(freeRise, count);
+        return rise < 0 ? Double.NaN : base + rise;
+    }
+
+    // Every block between two heights in a column is free of collision, fluid and leaves; short columns only.
+    private boolean columnFree(int x, int z, double fromY, double toY) {
+        int low = Mth.floor(Math.min(fromY, toY)), high = Mth.floor(Math.max(fromY, toY) + 0.7);
+        if (high - low > COLUMN_LIMIT) return false;
+        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+        for (int y = low; y <= high; y++) {
+            if (!free(cursor.set(x, y, z))) return false;
+        }
+        return true;
+    }
+
+    private boolean free(BlockPos pos) {
+        if (!level().isLoaded(pos)) return false;
+        BlockState state = level().getBlockState(pos);
+        return !state.is(BlockTags.LEAVES) && state.getFluidState().isEmpty()
+                && state.getCollisionShape(level(), pos).isEmpty();
     }
 
     // Highest motion-blocking block (leaves included) of a loaded column; unloaded columns count as open.
@@ -421,6 +578,7 @@ public class BirdEntity extends PathfinderMob {
             case LEAVES -> state.is(BlockTags.LEAVES);
             case LOG_TOP, LOG_SIDE -> state.is(BlockTags.LOGS);
             case GROUND -> state.blocksMotion();
+            case POST -> !state.getCollisionShape(level(), block).isEmpty();
             default -> false;
         };
     }
@@ -428,7 +586,11 @@ public class BirdEntity extends PathfinderMob {
     /** One bounded search round: a fixed number of heightmap samples around home, best score wins. */
     private void searchPerch(long now, boolean awake) {
         long seed = AdapterMath.seed(getUUID());
-        boolean ground = BirdLogic.wantsGround(profile, seed, perchCount, awake);
+        foraging = !profile.clings() && BirdLogic.wantsForage(profile, seed, perchCount, awake);
+        boolean ground = foraging || BirdLogic.wantsGround(profile, seed, perchCount, awake);
+        // After repeated failed low approaches the bird falls back to the old canopy-top search once.
+        boolean canopyOnly = lowFailures >= LOW_FAILURES;
+        if (canopyOnly) lowFailures = 0;
         int fresh = profile.clings() ? CLING_SAMPLES : SAMPLES;
         int samples = profile.clings() ? fresh + KNOWN_TRUNKS : fresh;
         Perch[] found = new Perch[samples];
@@ -455,12 +617,16 @@ public class BirdEntity extends PathfinderMob {
                 z = known.getZ();
             }
             if (!level().isLoaded(new BlockPos(x, home.getY(), z))) continue;
-            Perch candidate = profile.clings() ? trunkAt(x, z, seed + i) : topAt(x, z, ground);
+            Perch candidate = profile.clings() ? trunkAt(x, z, seed + i)
+                    : ground || canopyOnly ? topAt(x, z, ground) : lowAt(x, z);
+            if (candidate == null && !profile.clings() && !ground && !canopyOnly) candidate = topAt(x, z, false);
             if (candidate == null || Math.abs(candidate.block().getY() - home.getY()) > VERTICAL_LEASH) continue;
             double dx = x - home.getX(), dz = z - home.getZ();
             found[i] = candidate;
-            scores[i] = BirdLogic.perchScore(profile, candidate.kind(), candidate.height(),
-                    Math.sqrt(dx * dx + dz * dz), candidate.block().equals(lastPerchBlock), ground);
+            scores[i] = profile.clings() ? BirdLogic.perchScore(profile, candidate.kind(), candidate.height(),
+                    Math.sqrt(dx * dx + dz * dz), candidate.block().equals(lastPerchBlock), ground)
+                    : BirdLogic.perchScoreLow(profile, candidate.kind(), candidate.height(), Math.sqrt(dx * dx + dz * dz),
+                    candidate.block().equals(lastPerchBlock), ground, candidate.canopy(), !awake);
         }
         int best = BirdLogic.selectPerch(scores, samples);
         Perch previous = lastPerch;
@@ -513,7 +679,7 @@ public class BirdEntity extends PathfinderMob {
         PerchKind perchKind = state.is(BlockTags.LEAVES) ? PerchKind.LEAVES : state.is(BlockTags.LOGS) ? PerchKind.LOG_TOP
                 : profile.groundChance() > 0f && state.blocksMotion() ? PerchKind.GROUND : PerchKind.NONE;
         if (perchKind == PerchKind.NONE) return null;
-        return new Perch(below, new Vec3(below.getX() + 0.5, below.getY() + 1.0, below.getZ() + 0.5), perchKind, null, 1, null);
+        return new Perch(below, new Vec3(below.getX() + 0.5, below.getY() + 1.0, below.getZ() + 0.5), perchKind, null, 1, null, false);
     }
 
     private void rememberTrunk(BlockPos log) {
@@ -542,6 +708,40 @@ public class BirdEntity extends PathfinderMob {
         return BirdLogic.selectPerch(scores, SAMPLES);
     }
 
+    /**
+     * The lowest usable perch of one column within the species' height band: a leaf block, log, fence, wall
+     * or raised rock with free air above, found by a short upward probe from the ground (at most
+     * {@link BirdLogic#LOW_PROBE} levels, two block reads each, plus six heightmap reads). A perch whose free
+     * air is the open sky is flagged as a canopy top. Null when the column offers nothing below the probe limit.
+     */
+    private Perch lowAt(int x, int z) {
+        int floor = level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+        int top = level().getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
+        int ground = Math.min(floor, lowestNeighbourFloor(x, z));
+        BirdLogic.Band band = BirdLogic.band(profile);
+        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+        Perch best = null;
+        int limit = Math.min(top, ground + BirdLogic.LOW_PROBE);
+        for (int y = Math.max(floor - 1, ground); y < limit; y++) {
+            BlockState state = level().getBlockState(cursor.set(x, y, z));
+            PerchKind perchKind = state.is(BlockTags.LEAVES) ? PerchKind.LEAVES
+                    : state.is(BlockTags.LOGS) ? PerchKind.LOG_TOP
+                    : state.is(BlockTags.FENCES) || state.is(BlockTags.WALLS) ? PerchKind.POST
+                    : y == floor - 1 && floor > ground && state.blocksMotion() ? PerchKind.POST : PerchKind.NONE;
+            if (perchKind == PerchKind.NONE) continue;
+            var shape = state.getCollisionShape(level(), cursor);
+            double surface = y + (shape.isEmpty() ? 1.0 : shape.max(Direction.Axis.Y));
+            if (!free(cursor.set(x, Mth.floor(surface), z)) || !free(cursor.set(x, Mth.floor(surface + 0.7), z))) continue;
+            int height = Mth.floor(surface) - ground;
+            if (height < 1) continue;
+            Perch candidate = new Perch(new BlockPos(x, y, z), new Vec3(x + 0.5, surface, z + 0.5), perchKind, null,
+                    height, null, Mth.floor(surface) >= top);
+            if (band.contains(height)) return candidate;
+            if (best == null || band.miss(height) < band.miss(best.height())) best = candidate;
+        }
+        return best;
+    }
+
     // Canopy top (or bare ground when asked) of one column: two heightmap reads and one block read.
     private Perch topAt(int x, int z, boolean ground) {
         int floor = level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
@@ -549,7 +749,7 @@ public class BirdEntity extends PathfinderMob {
             BlockPos below = new BlockPos(x, floor - 1, z);
             BlockState state = level().getBlockState(below);
             if (!state.blocksMotion() || !level().getFluidState(below.above()).isEmpty()) return null;
-            return new Perch(below, new Vec3(x + 0.5, floor, z + 0.5), PerchKind.GROUND, null, 0, null);
+            return new Perch(below, new Vec3(x + 0.5, floor, z + 0.5), PerchKind.GROUND, null, 0, null, false);
         }
         int top = level().getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
         BlockPos below = new BlockPos(x, top - 1, z);
@@ -558,7 +758,7 @@ public class BirdEntity extends PathfinderMob {
                 : state.is(BlockTags.LOGS) ? PerchKind.LOG_TOP : PerchKind.NONE;
         if (perchKind == PerchKind.NONE) return null;
         int height = perchKind == PerchKind.LOG_TOP ? top - lowestNeighbourFloor(x, z) : Math.max(1, top - floor);
-        return new Perch(below, new Vec3(x + 0.5, top, z + 0.5), perchKind, null, height, null);
+        return new Perch(below, new Vec3(x + 0.5, top, z + 0.5), perchKind, null, height, null, true);
     }
 
     // Exposed trunk side a few blocks up: five heightmap reads and at most six block reads.
@@ -578,7 +778,7 @@ public class BirdEntity extends PathfinderMob {
             Vec3 landing = new Vec3(x + 0.5 + side.getStepX() * out, y + 0.25, z + 0.5 + side.getStepZ() * out);
             Vec3 entry = entryFor(free, side, landing.y);
             if (entry == null) continue;
-            return new Perch(log, landing, PerchKind.LOG_SIDE, side, y - floor, entry);
+            return new Perch(log, landing, PerchKind.LOG_SIDE, side, y - floor, entry, false);
         }
         return null;
     }
@@ -657,6 +857,8 @@ public class BirdEntity extends PathfinderMob {
     /** Debug lines for the inspect command. */
     String[] describe() {
         long now = level().getGameTime();
+        int groundHere = level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, getBlockX(), getBlockZ());
+        int canopyHere = level().getHeight(Heightmap.Types.MOTION_BLOCKING, getBlockX(), getBlockZ());
         String perchText = perch == null ? "-" : perch.kind() + "@" + perch.block().toShortString()
                 + (perch.side() == null ? "" : " side=" + perch.side().getName()) + " height=" + perch.height();
         return new String[] {
@@ -667,6 +869,10 @@ public class BirdEntity extends PathfinderMob {
                 String.format(Locale.ROOT, "knownTrunks=%d groundVisits=%d strolls=%d watching=%s headTurn=%.0f perchIn=%d",
                         knownTrunkCount(), groundCount, strollCount, watched != null,
                         Mth.wrapDegrees(getYHeadRot() - yBodyRot), Math.max(0, perchUntil - now)),
+                String.format(Locale.ROOT, "aboveGround=%.2f canopyTopAboveGround=%d route=%s cruiseAboveGround=%s foraging=%s inLeaves=%s lowFailures=%d",
+                        getY() - groundHere, canopyHere - groundHere, routeName(),
+                        Double.isNaN(lastCruise) ? "-" : String.format(Locale.ROOT, "%.2f", lastCruise - groundHere),
+                        foraging, insideLeaves(), lowFailures),
                 String.format(Locale.ROOT, "calls=%d nextCallIn=%d perches=%d searchRounds=%d nearbySameKind=%d/%d flightSpeed=%.2f",
                         callCount, nextCall == Long.MIN_VALUE ? 0L : Math.max(0, nextCall - now), perchCount, searchRound,
                         countNear(level(), kind, position()), profile.localCap(), flightSpeed)
