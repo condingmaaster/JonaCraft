@@ -32,6 +32,7 @@ public final class WildlifeSelfTest {
         monsters();
         hearing();
         herdAndDeer();
+        zombieTactics();
         System.out.println("WildlifeSelfTest passed: " + checks + " checks (pure logic, not Minecraft entities)");
     }
 
@@ -978,7 +979,7 @@ public final class WildlifeSelfTest {
         } catch (java.io.IOException e) {
             throw new AssertionError(e);
         }
-        check(written.size() == 5 && ConfigLogic.monster(written, ConfigLogic.ROAM) && ConfigLogic.monster(written, ConfigLogic.ZOMBIE) && ConfigLogic.monster(written, ConfigLogic.SKELETON));
+        check(written.size() == 10 && ConfigLogic.monster(written, ConfigLogic.ROAM) && ConfigLogic.monster(written, ConfigLogic.ZOMBIE) && ConfigLogic.monster(written, ConfigLogic.SKELETON));
         // Hearing switch: on by default (also when the key is missing in an older file), off with the master switch.
         check(ConfigLogic.monster(written, ConfigLogic.HEARING) && ConfigLogic.monster(new java.util.Properties(), ConfigLogic.HEARING));
         written.setProperty(ConfigLogic.HEARING, "false");
@@ -1284,6 +1285,98 @@ public final class WildlifeSelfTest {
 
     private static UtilitySelector selector() {
         return new UtilitySelector(WOLF, Personality.NEUTRAL);
+    }
+
+    private static void zombieTactics() {
+        // Geometry: yaw 0 looks south (+z); a point south of the target is straight in front (bearing 0).
+        check(Math.abs(TacticsLogic.relativeBearing(0, 0, 0, 0, 5)) < 1e-9);
+        check(Math.abs(Math.abs(TacticsLogic.relativeBearing(0, 0, 0, 0, -5)) - 180) < 1e-9);
+        check(Math.abs(TacticsLogic.relativeBearing(0, 0, 0, -5, 0) - 90) < 1e-9);
+        check(Math.abs(TacticsLogic.relativeBearing(0, 0, 90, -5, 0)) < 1e-9);
+        double[] p = TacticsLogic.pointAt(10, 10, 0, 90, 2);
+        check(Math.abs(p[0] - 8) < 1e-9 && Math.abs(p[1] - 10) < 1e-9);
+        for (int i = -720; i <= 720; i += 7) {
+            double w = TacticsLogic.wrap(i);
+            check(w > -180 && w <= 180 && Math.abs(TacticsLogic.wrap(w - i)) < 1e-9);
+        }
+        check(TacticsLogic.wrap(Double.NaN) == 0.0);
+
+        // Slots: nearest the facing gets the front and order 0; the others take distinct facing-relative slots.
+        TacticsLogic.Slots s = TacticsLogic.assignFlankSlots(new double[] {40, -10, -70});
+        check(s.angles()[1] == 0f && s.order()[1] == 0);
+        check(s.angles()[0] == 90f && s.order()[0] == 1);
+        check(s.angles()[2] == -90f && s.order()[2] == 2);
+        // Everyone in front: still one front slot, the rest fan out to the sides and the rear.
+        s = TacticsLogic.assignFlankSlots(new double[] {5, 3, -4, 1, 2, -2});
+        java.util.Set<Float> distinct = new java.util.HashSet<>();
+        java.util.Set<Integer> orders = new java.util.HashSet<>();
+        for (int i = 0; i < 6; i++) {
+            distinct.add(s.angles()[i]);
+            orders.add(s.order()[i]);
+        }
+        check(distinct.size() == 6 && orders.size() == 6 && s.angles()[3] == 0f && s.order()[3] == 0);
+        // Deterministic and independent of who computes it.
+        TacticsLogic.Slots again = TacticsLogic.assignFlankSlots(new double[] {5, 3, -4, 1, 2, -2});
+        check(java.util.Arrays.equals(s.angles(), again.angles()) && java.util.Arrays.equals(s.order(), again.order()));
+        // A lone zombie is the front zombie; seven reuse slots; empty input is fine.
+        s = TacticsLogic.assignFlankSlots(new double[] {170});
+        check(s.angles()[0] == 0f && s.order()[0] == 0);
+        check(TacticsLogic.assignFlankSlots(new double[0]).angles().length == 0);
+        check(TacticsLogic.assignFlankSlots(null).angles().length == 0);
+        s = TacticsLogic.assignFlankSlots(new double[] {0, 10, 20, 30, 40, 50, 60});
+        check(s.order()[6] == 6 && s.angles()[6] == 0f);
+
+        // Stagger: the front attacks first, then one slot after another, bounded.
+        check(TacticsLogic.staggerDelay(0) == 0 && TacticsLogic.staggerDelay(1) == TacticsLogic.STAGGER_TICKS);
+        check(TacticsLogic.staggerDelay(2) > TacticsLogic.staggerDelay(1) && TacticsLogic.staggerDelay(-3) == 0);
+        check(TacticsLogic.staggerDelay(99) == TacticsLogic.staggerDelay(5));
+
+        // Circling: one step at a time, never across the face of the target.
+        check(TacticsLogic.circleWaypoint(80, 90) == 90);
+        check(TacticsLogic.circleWaypoint(20, 120) == 80);
+        double w = TacticsLogic.circleWaypoint(30, -90);
+        check(w == 90); // the short way (-60 deg through the front) is refused: round the back instead
+        double c = 30;
+        for (int i = 0; i < 10 && c != -90; i++) {
+            c = TacticsLogic.circleWaypoint(c, -90);
+            check(Math.abs(c) >= TacticsLogic.FRONT_CONE);
+        }
+        check(c == -90);
+        check(TacticsLogic.circleWaypoint(100, 0) == 40); // the front zombie may walk straight to its slot
+
+        // Back-off: cooldown, not when reckless, never a lone zombie that is already adjacent.
+        check(TacticsLogic.backOff(100, Long.MIN_VALUE, false, 2.0, false));
+        check(!TacticsLogic.backOff(100, Long.MIN_VALUE, true, 2.0, false));
+        check(TacticsLogic.backOff(100, Long.MIN_VALUE, true, 4.0, false));
+        check(!TacticsLogic.backOff(100, 50, false, 2.0, false));
+        check(TacticsLogic.backOff(130, 50, false, 2.0, false));
+        check(!TacticsLogic.backOff(100, Long.MIN_VALUE, false, 2.0, true));
+        check(TacticsLogic.reckless(5, 20) && !TacticsLogic.reckless(10, 20) && !TacticsLogic.reckless(5, 0)
+                && !TacticsLogic.reckless(Double.NaN, 20));
+        check(TacticsLogic.backOffBearing(170, 1) == -140 && TacticsLogic.backOffBearing(0, -1) == -50);
+
+        // Shield: side-step only in front of a blocking target with a path; otherwise press or ignore.
+        check(TacticsLogic.shield(true, 10, false, true) == TacticsLogic.ShieldReaction.SIDESTEP);
+        check(TacticsLogic.shield(true, 10, false, false) == TacticsLogic.ShieldReaction.PRESS);
+        check(TacticsLogic.shield(true, 10, true, true) == TacticsLogic.ShieldReaction.PRESS);
+        check(TacticsLogic.shield(true, 120, false, true) == TacticsLogic.ShieldReaction.NONE);
+        check(TacticsLogic.shield(false, 0, false, true) == TacticsLogic.ShieldReaction.NONE);
+        check(TacticsLogic.shieldSide(20, 0) == TacticsLogic.SHIELD_SIDE && TacticsLogic.shieldSide(-20, 0) == -TacticsLogic.SHIELD_SIDE);
+        check(Math.abs(TacticsLogic.shieldSide(0, 7)) == TacticsLogic.SHIELD_SIDE);
+
+        // Hook pause is bounded.
+        check(TacticsLogic.clampPause(500) == TacticsLogic.MAX_HOOK_PAUSE_TICKS && TacticsLogic.clampPause(-1) == 0);
+
+        // Config: tactics on by default (also missing in an old file), off with their own or either master switch.
+        java.util.Properties props = new java.util.Properties();
+        check(ConfigLogic.tactic(props, ConfigLogic.TACTICS_ZOMBIE) && ConfigLogic.tactic(null, ConfigLogic.TACTICS_CREEPER));
+        props.setProperty(ConfigLogic.TACTICS_ZOMBIE, "off");
+        check(!ConfigLogic.tactic(props, ConfigLogic.TACTICS_ZOMBIE) && ConfigLogic.tactic(props, ConfigLogic.TACTICS_SPIDER));
+        props.setProperty(ConfigLogic.TACTICS, "false");
+        check(!ConfigLogic.tactic(props, ConfigLogic.TACTICS_SPIDER));
+        props.setProperty(ConfigLogic.TACTICS, "true");
+        props.setProperty(ConfigLogic.MONSTERS, "false");
+        check(!ConfigLogic.tactic(props, ConfigLogic.TACTICS_SKELETON));
     }
 
     private static void check(boolean value) {

@@ -3,6 +3,7 @@ package io.github.codingjona.jonacraft.wildlife.entity;
 import io.github.codingjona.jonacraft.wildlife.ConfigLogic;
 import io.github.codingjona.jonacraft.wildlife.NoiseBuffer;
 import io.github.codingjona.jonacraft.wildlife.PathBudget;
+import io.github.codingjona.jonacraft.wildlife.TacticsLogic;
 import java.io.IOException;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
@@ -12,9 +13,11 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Properties;
 import java.util.UUID;
+import java.util.WeakHashMap;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -28,6 +31,15 @@ public final class WildlifeRuntime {
     private static boolean skeletons = true;
     private static boolean hearing = true;
     private static boolean roam = true;
+    private static boolean zombieTactics = true;
+    private static boolean skeletonTactics = true;
+    private static boolean spiderTactics = true;
+    private static boolean creeperTactics = true;
+    // Server thread only. Weak keys: a removed entity or a logged-out player never stays referenced.
+    private static final Map<Entity, Long> STAGGER = new WeakHashMap<>();
+    private static final Map<Entity, Long> PARRY = new WeakHashMap<>();
+    /** Ticks mobs hesitate after the player's successful parry. */
+    public static final int PARRY_HESITATION_TICKS = 15;
 
     private WildlifeRuntime() {}
 
@@ -36,6 +48,43 @@ public final class WildlifeRuntime {
     public static boolean skeletonsEnabled() { return skeletons; }
     public static boolean hearingEnabled() { return hearing; }
     public static boolean roamEnabled() { return roam; }
+    public static boolean zombieTactics() { return zombieTactics; }
+    public static boolean skeletonTactics() { return skeletonTactics; }
+    public static boolean spiderTactics() { return spiderTactics; }
+    public static boolean creeperTactics() { return creeperTactics; }
+
+    /** Kinds of player action a combat module can report through {@link #postPlayerAction}. */
+    public enum PlayerAction { PARRY }
+
+    /**
+     * Integration hook for a player-combat module (no compile dependency in either direction): the given mob was
+     * staggered, e.g. by a heavy player blow, and pauses its tactics and its attack for {@code ticks} (clamped to
+     * two seconds). Today zombies honour it; other monsters ignore it. Server thread only.
+     */
+    public static void postStagger(Entity entity, int ticks) {
+        if (entity == null || entity.level().isClientSide()) return;
+        int pause = TacticsLogic.clampPause(ticks);
+        if (pause > 0) STAGGER.put(entity, entity.level().getGameTime() + pause);
+    }
+
+    /**
+     * Integration hook for a player-combat module: the player just did {@code kind}. After a PARRY the zombies
+     * whose target is that player hesitate for {@link #PARRY_HESITATION_TICKS} before attacking again.
+     */
+    public static void postPlayerAction(Entity player, PlayerAction kind) {
+        if (player == null || kind == null || player.level().isClientSide()) return;
+        if (kind == PlayerAction.PARRY) PARRY.put(player, player.level().getGameTime() + PARRY_HESITATION_TICKS);
+    }
+
+    /** Game time until which a hook pauses this mob's attack (staggered itself or its target just parried); 0 for none. */
+    static long pausedUntil(Entity mob, Entity target) {
+        long until = 0;
+        Long stagger = STAGGER.get(mob);
+        if (stagger != null) until = stagger;
+        Long parry = target == null ? null : PARRY.get(target);
+        if (parry != null) until = Math.max(until, parry);
+        return until;
+    }
 
     /**
      * Public entry point for anything that wants animals and monsters to hear something: posts a noise at a
@@ -52,6 +101,8 @@ public final class WildlifeRuntime {
 
     static void reset() {
         NOISE.clear();
+        STAGGER.clear();
+        PARRY.clear();
         budget = new PathBudget(PathBudget.DEFAULT_PER_TICK);
     }
 
@@ -75,7 +126,12 @@ public final class WildlifeRuntime {
         skeletons = ConfigLogic.monster(properties, ConfigLogic.SKELETON);
         hearing = ConfigLogic.monster(properties, ConfigLogic.HEARING);
         roam = ConfigLogic.monster(properties, ConfigLogic.ROAM);
-        LOGGER.info("Wildlife config: monsters.zombie={} monsters.skeleton={} monsters.hearing={} monsters.roam={}",
-                zombies, skeletons, hearing, roam);
+        zombieTactics = ConfigLogic.tactic(properties, ConfigLogic.TACTICS_ZOMBIE);
+        skeletonTactics = ConfigLogic.tactic(properties, ConfigLogic.TACTICS_SKELETON);
+        spiderTactics = ConfigLogic.tactic(properties, ConfigLogic.TACTICS_SPIDER);
+        creeperTactics = ConfigLogic.tactic(properties, ConfigLogic.TACTICS_CREEPER);
+        LOGGER.info("Wildlife config: monsters.zombie={} monsters.skeleton={} monsters.hearing={} monsters.roam={}"
+                        + " tactics(zombie={} skeleton={} spider={} creeper={})", zombies, skeletons, hearing, roam,
+                zombieTactics, skeletonTactics, spiderTactics, creeperTactics);
     }
 }

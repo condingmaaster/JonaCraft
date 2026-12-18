@@ -121,8 +121,18 @@ abstract class MonsterGoal extends Goal {
         if (!AdapterMath.decisionDue(now, nextThink, interval)) return;
         nextThink = now + interval;
         thoughts++;
+        String before = mode();
         think(now);
+        // Debug evidence: with "debug true" every combat mode change is logged with its tactic numbers.
+        if (JonaCraftWildlife.debugEnabled() && mob.getTarget() != null && !before.equals(mode())) {
+            JonaCraftWildlife.logger().info(String.format(Locale.ROOT, "tactic %s %s t=%d %s -> %s dist=%.1f %s",
+                    mob.getType().toShortString(), mob.getUUID().toString().substring(0, 8), now, before, mode(),
+                    mob.distanceTo(mob.getTarget()), tacticSummary()));
+        }
     }
+
+    /** Short tactic numbers for the debug log; empty when the monster has no tactics. */
+    protected String tacticSummary() { return ""; }
 
     /**
      * Budgeted walk to a point. Returns false when no path was started this tick; after too many refusals in a

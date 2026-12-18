@@ -112,6 +112,10 @@ public final class JonaCraftWildlife implements ModInitializer {
                                         IntegerArgumentType.integer(2, 1200))
                                 .executes(context -> trace(context.getSource(),
                                         IntegerArgumentType.getInteger(context, "ticks")))))
+                        .then(Commands.literal("stagger").then(Commands.argument("ticks",
+                                        IntegerArgumentType.integer(1, 40))
+                                .executes(context -> stagger(context.getSource(),
+                                        IntegerArgumentType.getInteger(context, "ticks")))))
                         .then(Commands.literal("noises").executes(context -> noises(context.getSource())))
                         .then(Commands.literal("noise").then(Commands.argument("range",
                                         FloatArgumentType.floatArg(1f, NoiseBuffer.MAX_RANGE))
@@ -224,6 +228,25 @@ public final class JonaCraftWildlife implements ModInitializer {
         nearest.startle(origin, source.getLevel().getGameTime());
         String id = nearest.getUUID().toString().substring(0, 8);
         source.sendSuccess(() -> Component.literal("Startled deer " + id + "."), false);
+        return 1;
+    }
+
+    /** Test aid for the player-combat hook: {@link WildlifeRuntime#postStagger} on the nearest affected monster. */
+    private static int stagger(CommandSourceStack source, int ticks) {
+        Vec3 origin = source.getPosition();
+        AABB box = AABB.ofSize(origin, INSPECT_RANGE * 2, INSPECT_RANGE * 2, INSPECT_RANGE * 2);
+        Monster nearest = null;
+        for (Monster monster : source.getLevel().getEntitiesOfClass(Monster.class, box,
+                m -> m.isAlive() && MonsterGoal.find(m) != null)) {
+            if (nearest == null || monster.distanceToSqr(origin) < nearest.distanceToSqr(origin)) nearest = monster;
+        }
+        if (nearest == null) {
+            source.sendFailure(Component.literal("No affected monster within " + (int) INSPECT_RANGE + " blocks."));
+            return 0;
+        }
+        WildlifeRuntime.postStagger(nearest, ticks);
+        String id = nearest.getType().toShortString() + " " + nearest.getUUID().toString().substring(0, 8);
+        source.sendSuccess(() -> Component.literal("Posted stagger " + ticks + "t to " + id + "."), false);
         return 1;
     }
 
