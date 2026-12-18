@@ -29,7 +29,7 @@ abstract class BlockStateBaseMixin {
             cancellable = true)
     private void jonacraftBuilding$seatModel(BlockGetter level, BlockPos pos, CallbackInfoReturnable<Vec3> callback) {
         BlockState self = (BlockState) (Object) this;
-        if (self.hasOffsetFunction()) {
+        if (!LowSupport.mayBeSeated(self.getBlock()) || self.hasOffsetFunction()) {
             return;
         }
         double dy = LowSupport.seatOffset(self, level, pos);
@@ -45,7 +45,7 @@ abstract class BlockStateBaseMixin {
     private void jonacraftBuilding$seatShape(BlockGetter level, BlockPos pos, CollisionContext context,
             CallbackInfoReturnable<VoxelShape> callback) {
         BlockState self = (BlockState) (Object) this;
-        if (self.hasOffsetFunction()) {
+        if (!LowSupport.mayBeSeated(self.getBlock()) || self.hasOffsetFunction()) {
             return;
         }
         double dy = LowSupport.seatOffset(self, level, pos);

@@ -53,6 +53,16 @@ public final class LowSupport {
         return "other";
     }
 
+    /**
+     * Cheap class pre-filter for the hot shape and offset paths, which run for every block in the world: only the
+     * block classes this module can seat reach the tag lookup. Blocks added to the tag by a datapack still get the
+     * relaxed support rule through their own survival check, but are only seated if they are one of these classes.
+     */
+    public static boolean mayBeSeated(Block block) {
+        return block instanceof LanternBlock || block instanceof BaseTorchBlock || block instanceof CandleBlock
+                || block instanceof FlowerPotBlock;
+    }
+
     /** Whether the rule may apply to this object state at all (tag, config, standing lanterns only). */
     public static boolean applies(BlockState object) {
         BuildingConfig c = config;
