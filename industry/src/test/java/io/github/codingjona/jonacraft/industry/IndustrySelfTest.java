@@ -2,6 +2,7 @@ package io.github.codingjona.jonacraft.industry;
 
 import io.github.codingjona.jonacraft.industry.logic.IndustryIds;
 import io.github.codingjona.jonacraft.industry.logic.MillRecipes;
+import io.github.codingjona.jonacraft.industry.logic.MillSlots;
 import io.github.codingjona.jonacraft.industry.logic.MillState;
 
 import java.io.DataInputStream;
@@ -37,6 +38,14 @@ public final class IndustrySelfTest {
         determinismAndRandomizedConservation();
         saveLoadRoundTrip();
         sanitization();
+        partialTakes();
+        slotViewsAndCapacity();
+        slotInsertAndTake();
+        slotSwapAttempts();
+        slotOutputIsTakeOnly();
+        slotWritesAcrossProcessing();
+        slotMenuData();
+        slotRandomizedConservation();
         resources();
         System.out.println("IndustrySelfTest passed: " + checks + " checks");
     }
@@ -359,6 +368,326 @@ public final class IndustrySelfTest {
         equal(2, MillState.load(Map.of("rotation", 2.9), RECIPES, ANY).rotation());
     }
 
+    // ------------------------------------------------- container view logic
+
+    private static final String BONE = "minecraft:bone";
+    private static final String BONE_MEAL = "minecraft:bone_meal";
+
+    private static MillState.Stack stack(String id, int count) { return new MillState.Stack(id, count); }
+
+    private static MillState mill(String in, int inCount, String out, int outCount) {
+        Map<String, Object> data = new HashMap<>();
+        data.put("inputId", in);
+        data.put("inputCount", inCount);
+        data.put("outputId", out);
+        data.put("outputCount", outCount);
+        return MillState.load(data, RECIPES, ANY);
+    }
+
+    private static void partialTakes() {
+        MillState mill = mill(RAW_IRON, 10, CONCENTRATE, 6);
+        equal(MillState.Stack.EMPTY, mill.takeOutput(0));
+        equal(MillState.Stack.EMPTY, mill.takeOutput(-3));
+        equal(stack(CONCENTRATE, 4), mill.takeOutput(4));
+        equal(2, mill.outputCount());
+        equal(CONCENTRATE, mill.outputId());
+        equal(stack(CONCENTRATE, 2), mill.takeOutput(50)); // never more than stored
+        equal("", mill.outputId());
+        equal(MillState.Stack.EMPTY, mill.takeOutput(1));
+        // Partial input take keeps progress while an item remains, and discards it with the last item.
+        mill.crank();
+        for (int i = 0; i < 5; i++) mill.tick(RECIPES);
+        equal(5, mill.progress());
+        equal(stack(RAW_IRON, 9), mill.takeInput(9));
+        equal(1, mill.inputCount());
+        equal(5, mill.progress());
+        equal(MillState.Stack.EMPTY, mill.takeInput(0));
+        equal(stack(RAW_IRON, 1), mill.takeInput(1));
+        equal(0, mill.progress());
+        equal("", mill.inputId());
+    }
+
+    private static void slotViewsAndCapacity() {
+        MillState mill = new MillState();
+        equal(MillState.Stack.EMPTY, MillSlots.view(mill, MillSlots.INPUT));
+        equal(MillState.Stack.EMPTY, MillSlots.view(mill, MillSlots.OUTPUT));
+        equal(MillState.Stack.EMPTY, MillSlots.view(mill, 2));
+        equal(MillState.Stack.EMPTY, MillSlots.view(mill, -1));
+        equal(MillState.MAX_STACK, MillSlots.capacity(mill, MillSlots.INPUT, RAW_IRON, true, RECIPES));
+        equal(0, MillSlots.capacity(mill, MillSlots.INPUT, RAW_IRON, false, RECIPES)); // custom components
+        equal(0, MillSlots.capacity(mill, MillSlots.INPUT, "minecraft:dirt", true, RECIPES));
+        equal(0, MillSlots.capacity(mill, MillSlots.INPUT, null, true, RECIPES));
+        equal(0, MillSlots.capacity(mill, MillSlots.OUTPUT, RAW_IRON, true, RECIPES));
+        equal(0, MillSlots.capacity(mill, MillSlots.OUTPUT, CONCENTRATE, true, RECIPES));
+        equal(0, MillSlots.capacity(mill, 7, RAW_IRON, true, RECIPES));
+        mill = mill(RAW_IRON, 60, CONCENTRATE, 3);
+        equal(stack(RAW_IRON, 60), MillSlots.view(mill, MillSlots.INPUT));
+        equal(stack(CONCENTRATE, 3), MillSlots.view(mill, MillSlots.OUTPUT));
+        equal(4, MillSlots.capacity(mill, MillSlots.INPUT, RAW_IRON, true, RECIPES));
+        equal(0, MillSlots.capacity(mill, MillSlots.INPUT, BONE, true, RECIPES));
+        equal(MillState.Stack.EMPTY, MillSlots.remove(mill, 5, 10));
+        equal(MillState.Stack.EMPTY, MillSlots.remove(mill, MillSlots.INPUT, 0));
+        equal(60, mill.inputCount());
+    }
+
+    /** Places partial stacks like a player clicking with a held stack, then takes parts back. */
+    private static void slotInsertAndTake() {
+        MillState mill = new MillState();
+        MillState.Stack none = MillState.Stack.EMPTY;
+        equal(MillSlots.Result.CLEAN, MillSlots.replace(mill, MillSlots.INPUT, none, stack(RAW_IRON, 10), true, RECIPES));
+        equal(10, mill.inputCount());
+        // Grow 10 -> 30: only the difference is inserted.
+        check(MillSlots.replace(mill, MillSlots.INPUT, stack(RAW_IRON, 10), stack(RAW_IRON, 30), true, RECIPES).clean());
+        equal(30, mill.inputCount());
+        // Grow beyond the stack limit: the surplus is handed back, nothing vanishes.
+        MillSlots.Result over = MillSlots.replace(mill, MillSlots.INPUT, stack(RAW_IRON, 30), stack(RAW_IRON, 100), true, RECIPES);
+        equal(stack(RAW_IRON, 36), over.rejected());
+        equal(0, over.missing());
+        check(!over.clean());
+        equal(MillState.MAX_STACK, mill.inputCount());
+        // Shrink 64 -> 50 (caller kept 14).
+        check(MillSlots.replace(mill, MillSlots.INPUT, stack(RAW_IRON, 64), stack(RAW_IRON, 50), true, RECIPES).clean());
+        equal(50, mill.inputCount());
+        // Unchanged write is a no-op.
+        Map<String, Object> before = mill.save();
+        check(MillSlots.replace(mill, MillSlots.INPUT, stack(RAW_IRON, 50), stack(RAW_IRON, 50), true, RECIPES).clean());
+        check(MillSlots.replace(mill, MillSlots.INPUT, none, none, true, RECIPES).clean());
+        check(MillSlots.replace(mill, MillSlots.INPUT, null, null, true, RECIPES).clean());
+        equal(before, mill.save());
+        // Explicit removals return exactly what left the state.
+        equal(stack(RAW_IRON, 20), MillSlots.remove(mill, MillSlots.INPUT, 20));
+        equal(stack(RAW_IRON, 30), MillSlots.remove(mill, MillSlots.INPUT, 999));
+        equal(MillState.Stack.EMPTY, MillSlots.remove(mill, MillSlots.INPUT, 1));
+        equal(new MillState().save(), mill.save());
+        // Items that may not enter: unknown recipe, custom components, invalid id, zero or negative counts.
+        equal(stack("minecraft:dirt", 5),
+                MillSlots.replace(mill, MillSlots.INPUT, none, stack("minecraft:dirt", 5), true, RECIPES).rejected());
+        equal(stack(RAW_IRON, 5),
+                MillSlots.replace(mill, MillSlots.INPUT, none, stack(RAW_IRON, 5), false, RECIPES).rejected());
+        equal(stack("Not An Id", 2),
+                MillSlots.replace(mill, MillSlots.INPUT, none, stack("Not An Id", 2), true, RECIPES).rejected());
+        check(MillSlots.replace(mill, MillSlots.INPUT, none, stack(RAW_IRON, 0), true, RECIPES).clean());
+        check(MillSlots.replace(mill, MillSlots.INPUT, none, stack(RAW_IRON, -4), true, RECIPES).clean());
+        equal(new MillState().save(), mill.save());
+        // Unknown slot index: everything offered comes back, everything claimed is reported.
+        MillSlots.Result nowhere = MillSlots.replace(mill, 9, stack(RAW_IRON, 3), stack(BONE, 2), true, RECIPES);
+        equal(stack(BONE, 2), nowhere.rejected());
+        equal(3, nowhere.missing());
+    }
+
+    private static void slotSwapAttempts() {
+        // Swap raw iron for bones: the old stack leaves completely, the new one enters, progress restarts.
+        MillState mill = mill(RAW_IRON, 10, "", 0);
+        mill.crank();
+        for (int i = 0; i < 5; i++) mill.tick(RECIPES);
+        equal(5, mill.progress());
+        check(MillSlots.replace(mill, MillSlots.INPUT, stack(RAW_IRON, 10), stack(BONE, 5), true, RECIPES).clean());
+        equal(BONE, mill.inputId());
+        equal(5, mill.inputCount());
+        equal(0, mill.progress());
+        // Swap for an item without recipe: old stack leaves (the caller holds it), the new one is refused.
+        MillSlots.Result dirt = MillSlots.replace(mill, MillSlots.INPUT, stack(BONE, 5), stack("minecraft:dirt", 7), true, RECIPES);
+        equal(stack("minecraft:dirt", 7), dirt.rejected());
+        equal(0, dirt.missing());
+        equal(0, mill.inputCount());
+        equal("", mill.inputId());
+        // Swap for a stack with custom components: refused in full.
+        mill = mill(RAW_IRON, 10, "", 0);
+        MillSlots.Result tagged = MillSlots.replace(mill, MillSlots.INPUT, stack(RAW_IRON, 10), stack(BONE, 3), false, RECIPES);
+        equal(stack(BONE, 3), tagged.rejected());
+        equal(0, mill.inputCount());
+        // A write without a preceding look (seen = empty) never overwrites what is inside.
+        mill = mill(RAW_IRON, 10, "", 0);
+        MillSlots.Result blind = MillSlots.replace(mill, MillSlots.INPUT, MillState.Stack.EMPTY, stack(BONE, 3), true, RECIPES);
+        equal(stack(BONE, 3), blind.rejected());
+        equal(stack(RAW_IRON, 10), MillSlots.view(mill, MillSlots.INPUT));
+        check(MillSlots.replace(mill, MillSlots.INPUT, MillState.Stack.EMPTY, stack(RAW_IRON, 3), true, RECIPES).clean());
+        equal(13, mill.inputCount());
+        // A claim about an item that is not inside removes nothing.
+        MillSlots.Result wrong = MillSlots.replace(mill, MillSlots.INPUT, stack(BONE, 4), MillState.Stack.EMPTY, true, RECIPES);
+        equal(4, wrong.missing());
+        equal(13, mill.inputCount());
+    }
+
+    private static void slotOutputIsTakeOnly() {
+        MillState mill = mill(RAW_IRON, 3, CONCENTRATE, 64);
+        MillState.Stack none = MillState.Stack.EMPTY;
+        // Nothing can be put into the output: empty slot, matching item, growth of the seen stack, swap.
+        MillState empty = new MillState();
+        equal(stack(CONCENTRATE, 5), MillSlots.replace(empty, MillSlots.OUTPUT, none, stack(CONCENTRATE, 5), true, RECIPES).rejected());
+        equal(stack(RAW_IRON, 5), MillSlots.replace(empty, MillSlots.OUTPUT, none, stack(RAW_IRON, 5), true, RECIPES).rejected());
+        equal(new MillState().save(), empty.save());
+        MillState some = mill("", 0, CONCENTRATE, 10);
+        equal(stack(CONCENTRATE, 6),
+                MillSlots.replace(some, MillSlots.OUTPUT, stack(CONCENTRATE, 10), stack(CONCENTRATE, 16), true, RECIPES).rejected());
+        equal(10, some.outputCount());
+        MillSlots.Result swap = MillSlots.replace(some, MillSlots.OUTPUT, stack(CONCENTRATE, 10), stack(BONE, 4), true, RECIPES);
+        equal(stack(BONE, 4), swap.rejected()); // the caller took the 10 concentrate and keeps its bones
+        equal(0, swap.missing());
+        equal(0, some.outputCount());
+        // Full output pauses the mill; taking a part resumes it and the totals balance.
+        mill.crank();
+        runUntilIdle(mill, 5);
+        equal(3, mill.inputCount());
+        equal(64, mill.outputCount());
+        equal(stack(CONCENTRATE, 10), MillSlots.remove(mill, MillSlots.OUTPUT, 10));
+        equal(54, mill.outputCount());
+        runUntilIdle(mill, 500);
+        equal(0, mill.inputCount());
+        equal(60, mill.outputCount());
+        // Shrinking write on the output (caller took 20 of the 60 it saw).
+        check(MillSlots.replace(mill, MillSlots.OUTPUT, stack(CONCENTRATE, 60), stack(CONCENTRATE, 40), true, RECIPES).clean());
+        equal(40, mill.outputCount());
+        check(MillSlots.replace(mill, MillSlots.OUTPUT, stack(CONCENTRATE, 40), none, true, RECIPES).clean());
+        equal("", mill.outputId());
+    }
+
+    /** The mill keeps grinding between a caller's look at a slot and its write. */
+    private static void slotWritesAcrossProcessing() {
+        int work = RECIPES.find(RAW_IRON).orElseThrow().workRequired();
+        // Input: seen 10, one item is consumed meanwhile, caller adds 2 on top of what it saw -> 11, not 12.
+        MillState mill = mill(RAW_IRON, 10, "", 0);
+        MillState.Stack seen = MillSlots.view(mill, MillSlots.INPUT);
+        for (int i = 0; i < 3; i++) mill.crank();
+        for (int i = 0; i < work; i++) mill.tick(RECIPES);
+        equal(9, mill.inputCount());
+        equal(2, mill.outputCount());
+        check(MillSlots.replace(mill, MillSlots.INPUT, seen, stack(RAW_IRON, 12), true, RECIPES).clean());
+        equal(11, mill.inputCount());
+        equal(2, mill.outputCount());
+        // Output: seen 2, another batch lands meanwhile, caller takes the 2 it saw -> 2 stay inside.
+        MillState.Stack seenOut = MillSlots.view(mill, MillSlots.OUTPUT);
+        for (int i = 0; i < 3; i++) mill.crank();
+        for (int i = 0; i < work; i++) mill.tick(RECIPES);
+        equal(4, mill.outputCount());
+        check(MillSlots.replace(mill, MillSlots.OUTPUT, seenOut, MillState.Stack.EMPTY, true, RECIPES).clean());
+        equal(2, mill.outputCount());
+        equal(10, mill.inputCount());
+        // Input taken on a stale look: only what is still inside can leave, the shortfall is reported.
+        MillState low = mill(RAW_IRON, 3, "", 0);
+        MillState.Stack stale = MillSlots.view(low, MillSlots.INPUT);
+        for (int i = 0; i < 3; i++) low.crank();
+        for (int i = 0; i < work; i++) low.tick(RECIPES);
+        equal(2, low.inputCount());
+        MillSlots.Result result = MillSlots.replace(low, MillSlots.INPUT, stale, MillState.Stack.EMPTY, true, RECIPES);
+        equal(1, result.missing());
+        check(result.rejected().isEmpty());
+        equal(0, low.inputCount());
+        equal(2, low.outputCount());
+        // Input fully consumed and replaced by another item meanwhile: the stale claim touches nothing.
+        MillState gone = mill(BONE, 1, "", 0);
+        MillState.Stack staleBone = MillSlots.view(gone, MillSlots.INPUT);
+        runUntilIdle(gone, 5);
+        equal(0, gone.inputCount());
+        equal(RECIPES.find(BONE).orElseThrow().outputCount(), gone.outputCount());
+        equal(1, MillSlots.replace(gone, MillSlots.INPUT, staleBone, MillState.Stack.EMPTY, true, RECIPES).missing());
+        equal(BONE_MEAL, gone.outputId());
+    }
+
+    private static void slotMenuData() {
+        MillState mill = new MillState();
+        equal(4, MillSlots.DATA_COUNT);
+        equal(0, MillSlots.data(mill, MillSlots.DATA_PROGRESS, RECIPES));
+        equal(0, MillSlots.data(mill, MillSlots.DATA_WORK, RECIPES));
+        equal(0, MillSlots.data(mill, MillSlots.DATA_ROTATION, RECIPES));
+        equal(MillState.MAX_ROTATION, MillSlots.data(mill, MillSlots.DATA_MAX_ROTATION, RECIPES));
+        equal(0, MillSlots.data(mill, 99, RECIPES));
+        equal(0, MillSlots.data(mill, -1, RECIPES));
+        mill.insert(RAW_IRON, 2, RECIPES);
+        mill.crank();
+        for (int i = 0; i < 7; i++) mill.tick(RECIPES);
+        equal(7, MillSlots.data(mill, MillSlots.DATA_PROGRESS, RECIPES));
+        equal(40, MillSlots.data(mill, MillSlots.DATA_WORK, RECIPES));
+        equal(13, MillSlots.data(mill, MillSlots.DATA_ROTATION, RECIPES));
+        // Long recipes are scaled into the 16-bit transport with the ratio kept.
+        MillRecipes slow = new MillRecipes(List.of(new MillRecipes.Recipe(RAW_IRON, CONCENTRATE, 1, 100_000)));
+        MillState half = MillState.load(Map.of("inputId", RAW_IRON, "inputCount", 1, "progress", 50_000), slow, ANY);
+        int work = MillSlots.data(half, MillSlots.DATA_WORK, slow);
+        int progress = MillSlots.data(half, MillSlots.DATA_PROGRESS, slow);
+        check(work > 0 && work <= MillSlots.DATA_LIMIT);
+        check(progress >= 0 && progress <= work);
+        equal(50, MillSlots.scaled(progress, work, 100));
+        // Bar arithmetic.
+        equal(0, MillSlots.scaled(0, 40, 24));
+        equal(0, MillSlots.scaled(5, 0, 24));
+        equal(0, MillSlots.scaled(-5, 40, 24));
+        equal(12, MillSlots.scaled(20, 40, 24));
+        equal(24, MillSlots.scaled(40, 40, 24));
+        equal(24, MillSlots.scaled(900, 40, 24));
+        equal(60, MillSlots.scaled(MillState.MAX_ROTATION, MillState.MAX_ROTATION, 60));
+        for (int value = 0; value <= 40; value++) {
+            int pixels = MillSlots.scaled(value, 40, 24);
+            check(pixels >= 0 && pixels <= 24);
+            check(pixels >= MillSlots.scaled(Math.max(0, value - 1), 40, 24));
+        }
+    }
+
+    /**
+     * Random mix of slot writes (fresh and stale looks), removals, cranks, ticks and reloads against a
+     * simulated holder. Whatever happens, items handed in equal items inside plus items handed out,
+     * converted through the recipe table.
+     */
+    private static void slotRandomizedConservation() {
+        String[] ids = {RAW_IRON, BONE, "minecraft:dirt", CONCENTRATE, BONE_MEAL};
+        for (long seed = 1; seed <= 12; seed++) {
+            Random random = new Random(seed * 7919);
+            MillState mill = new MillState();
+            Map<String, Integer> given = new HashMap<>();   // net items the holder put into the mill
+            MillState.Stack[] look = {MillState.Stack.EMPTY, MillState.Stack.EMPTY};
+            for (int step = 0; step < 3_000; step++) {
+                int action = random.nextInt(100);
+                int slot = random.nextInt(MillSlots.SIZE);
+                if (action < 10) {
+                    look[slot] = MillSlots.view(mill, slot);
+                } else if (action < 30) {
+                    boolean fresh = random.nextInt(4) != 0;
+                    MillState.Stack seen = fresh ? MillSlots.view(mill, slot) : look[slot];
+                    MillState.Stack wanted = random.nextInt(5) == 0 ? MillState.Stack.EMPTY
+                            : stack(random.nextInt(3) == 0 || seen.isEmpty() ? ids[random.nextInt(ids.length)] : seen.id(),
+                                    random.nextInt(80));
+                    if (wanted.isEmpty()) wanted = MillState.Stack.EMPTY;
+                    boolean plain = random.nextInt(10) != 0;
+                    boolean same = !seen.isEmpty() && !wanted.isEmpty() && seen.id().equals(wanted.id());
+                    int claimed = seen.isEmpty() ? 0 : same ? Math.max(0, seen.count() - wanted.count()) : seen.count();
+                    int offered = wanted.isEmpty() ? 0 : same ? Math.max(0, wanted.count() - seen.count()) : wanted.count();
+                    MillSlots.Result result = MillSlots.replace(mill, slot, seen, wanted, plain, RECIPES);
+                    check(result.missing() >= 0 && result.missing() <= claimed);
+                    check(result.rejected().count() >= 0 && result.rejected().count() <= offered);
+                    if (fresh) equal(0, result.missing());
+                    if (slot == MillSlots.OUTPUT || !plain) equal(offered, result.rejected().count());
+                    if (offered > 0) given.merge(wanted.id(), offered - result.rejected().count(), Integer::sum);
+                    if (claimed > 0) given.merge(seen.id(), -(claimed - result.missing()), Integer::sum);
+                    look[slot] = MillState.Stack.EMPTY;
+                } else if (action < 36) {
+                    MillState.Stack removed = MillSlots.remove(mill, slot, random.nextInt(70) - 2);
+                    if (!removed.isEmpty()) given.merge(removed.id(), -removed.count(), Integer::sum);
+                } else if (action < 48) {
+                    mill.crank();
+                } else if (action < 50) {
+                    mill = MillState.load(mill.save(), RECIPES, ANY);
+                } else {
+                    mill.tick(RECIPES);
+                }
+                if (mill.inputCount() < 0 || mill.inputCount() > MillState.MAX_STACK || mill.outputCount() < 0
+                        || mill.outputCount() > MillState.MAX_STACK || (mill.inputCount() == 0) != mill.inputId().isEmpty()
+                        || (mill.outputCount() == 0) != mill.outputId().isEmpty()) {
+                    throw new AssertionError("slot bounds violated at seed " + seed + " step " + step + ": " + mill.save());
+                }
+                if (mill.inputCount() > 0) check(RECIPES.find(mill.inputId()).isPresent());
+            }
+            // Ledger per recipe: consumed inputs times batch size equals produced outputs.
+            Map<String, Integer> balance = new HashMap<>(given);
+            if (mill.inputCount() > 0) balance.merge(mill.inputId(), -mill.inputCount(), Integer::sum);
+            if (mill.outputCount() > 0) balance.merge(mill.outputId(), -mill.outputCount(), Integer::sum);
+            for (MillRecipes.Recipe recipe : RECIPES.all()) {
+                int consumed = balance.getOrDefault(recipe.input(), 0);
+                check(consumed >= 0);
+                equal(-consumed * recipe.outputCount(), balance.getOrDefault(recipe.output(), 0));
+            }
+            equal(0, balance.getOrDefault("minecraft:dirt", 0));
+        }
+    }
+
     private static void runUntilIdle(MillState mill, int cranks) {
         for (int i = 0; i < cranks; i++) {
             mill.crank();
@@ -381,6 +710,17 @@ public final class IndustrySelfTest {
         check(object(mod.get("depends")).containsKey("jonacraft_core"));
         String entrypoint = (String) list(object(mod.get("entrypoints")).get("main")).get(0);
         check(exists(entrypoint.replace('.', '/') + ".class"));
+        // The client entrypoint is declared separately, exists, and lives with the screen in the client package.
+        List<Object> clientEntrypoints = list(object(mod.get("entrypoints")).get("client"));
+        equal(1, clientEntrypoints.size());
+        String clientEntrypoint = (String) clientEntrypoints.get(0);
+        check(clientEntrypoint.contains(".client."));
+        check(!entrypoint.contains(".client."));
+        check(exists(clientEntrypoint.replace('.', '/') + ".class"));
+        String clientPackage = clientEntrypoint.substring(0, clientEntrypoint.lastIndexOf('.')).replace('.', '/');
+        check(exists(clientPackage + "/HandMillScreen.class"));
+        check(exists(entrypoint.substring(0, entrypoint.lastIndexOf('.')).replace('.', '/') + "/HandMillMenu.class"));
+        equal("*", mod.get("environment"));
 
         Map<String, Object> en = object(json(ASSETS + "lang/en_us.json"));
         Map<String, Object> de = object(json(ASSETS + "lang/de_de.json"));
@@ -426,9 +766,40 @@ public final class IndustrySelfTest {
                 }
             }
         }
-        for (String key : new String[]{"status", "input_blocked", "empty"}) {
-            check(en.containsKey("message." + IndustryIds.MOD_ID + ".hand_mill." + key));
+        // Every translatable string used by the hand mill code, in both languages (key sets are equal).
+        String[] keys = {
+                "container.%s.hand_mill",
+                "message.%s.hand_mill.status", "message.%s.hand_mill.input_blocked", "message.%s.hand_mill.open_hint",
+                "tooltip.%s.hand_mill.crank", "tooltip.%s.hand_mill.open",
+                "gui.%s.hand_mill.progress", "gui.%s.hand_mill.rotation", "gui.%s.hand_mill.rotation_hint",
+                "gui.%s.hand_mill.crank", "gui.%s.hand_mill.crank_hint"};
+        for (String key : keys) {
+            String full = String.format(key, IndustryIds.MOD_ID);
+            check(en.containsKey(full));
+            check(de.containsKey(full));
         }
+        // Format arguments must survive translation.
+        for (String key : en.keySet()) {
+            equal(placeholders((String) en.get(key)), placeholders((String) de.get(key)));
+        }
+        equal(5, placeholders((String) en.get("message." + IndustryIds.MOD_ID + ".hand_mill.status")));
+        equal(2, placeholders((String) en.get("gui." + IndustryIds.MOD_ID + ".hand_mill.rotation")));
+        equal(1, placeholders((String) en.get("gui." + IndustryIds.MOD_ID + ".hand_mill.progress")));
+        // Classic blit layout: 256x256 canvas holding the 176x166 panel and its overlays.
+        png(ASSETS + "textures/gui/container/" + IndustryIds.HAND_MILL + ".png", 256, 256);
+    }
+
+    /** Counts %s arguments; a literal percent sign is written as %%. */
+    private static int placeholders(String text) {
+        int count = 0;
+        for (int i = 0; i < text.length(); i++) {
+            if (text.charAt(i) != '%') continue;
+            check(i + 1 < text.length());
+            char next = text.charAt(++i);
+            check(next == 's' || next == '%');
+            if (next == 's') count++;
+        }
+        return count;
     }
 
     private static void shapedRecipe(Map<String, Object> recipe) {
@@ -508,13 +879,15 @@ public final class IndustrySelfTest {
         return result;
     }
 
-    private static void png16(String path) throws IOException {
+    private static void png16(String path) throws IOException { png(path, 16, 16); }
+
+    private static void png(String path, int width, int height) throws IOException {
         try (InputStream raw = open(path); DataInputStream in = new DataInputStream(raw)) {
             equal(0x89504E470D0A1A0AL, in.readLong());
             in.readInt();
             equal(0x49484452, in.readInt()); // IHDR
-            equal(16, in.readInt());
-            equal(16, in.readInt());
+            equal(width, in.readInt());
+            equal(height, in.readInt());
         }
     }
 

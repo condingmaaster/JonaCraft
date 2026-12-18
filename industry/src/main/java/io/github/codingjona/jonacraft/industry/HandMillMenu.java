@@ -1,0 +1,106 @@
+package io.github.codingjona.jonacraft.industry;
+
+import io.github.codingjona.jonacraft.industry.logic.MillSlots;
+import io.github.codingjona.jonacraft.industry.logic.MillState;
+import net.minecraft.world.Container;
+import net.minecraft.world.SimpleContainer;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.ContainerData;
+import net.minecraft.world.inventory.SimpleContainerData;
+import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.ItemStack;
+
+/**
+ * Menu of the hand mill: input slot, take-only output slot, player inventory and four synced numbers.
+ * Common code; the screen lives in the client package. Slot positions are shared with the texture layout.
+ */
+public final class HandMillMenu extends AbstractContainerMenu {
+    public static final int INPUT_X = 44;
+    public static final int OUTPUT_X = 116;
+    public static final int MILL_SLOT_Y = 26;
+    /** Button id sent by the screen's crank button. */
+    public static final int BUTTON_CRANK = 0;
+
+    private static final int INVENTORY_START = MillSlots.SIZE;
+    private static final int HOTBAR_START = INVENTORY_START + 27;
+    private static final int SLOT_END = HOTBAR_START + 9;
+
+    private final Container mill;
+    private final ContainerData data;
+    private final Runnable crank;
+
+    /** Client side: placeholder storage that the server fills through the normal menu sync. */
+    public HandMillMenu(int containerId, Inventory inventory) {
+        this(containerId, inventory, new SimpleContainer(MillSlots.SIZE),
+                new SimpleContainerData(MillSlots.DATA_COUNT), () -> { });
+    }
+
+    /** Server side: {@code mill} is the block entity's view of its state, {@code crank} one crank interaction. */
+    public HandMillMenu(int containerId, Inventory inventory, Container mill, ContainerData data, Runnable crank) {
+        super(JonaCraftIndustry.HAND_MILL_MENU, containerId);
+        checkContainerSize(mill, MillSlots.SIZE);
+        checkContainerDataCount(data, MillSlots.DATA_COUNT);
+        this.mill = mill;
+        this.data = data;
+        this.crank = crank;
+
+        addSlot(new Slot(mill, MillSlots.INPUT, INPUT_X, MILL_SLOT_Y) {
+            @Override public boolean mayPlace(ItemStack stack) { return HandMillBlockEntity.isMillable(stack); }
+            @Override public int getMaxStackSize() { return MillState.MAX_STACK; }
+        });
+        addSlot(new Slot(mill, MillSlots.OUTPUT, OUTPUT_X, MILL_SLOT_Y) {
+            @Override public boolean mayPlace(ItemStack stack) { return false; }
+            @Override public int getMaxStackSize() { return MillState.MAX_STACK; }
+        });
+        for (int row = 0; row < 3; row++) {
+            for (int column = 0; column < 9; column++) {
+                addSlot(new Slot(inventory, column + row * 9 + 9, 8 + column * 18, 84 + row * 18));
+            }
+        }
+        for (int column = 0; column < 9; column++) {
+            addSlot(new Slot(inventory, column, 8 + column * 18, 142));
+        }
+        addDataSlots(data);
+    }
+
+    public int progress() { return data.get(MillSlots.DATA_PROGRESS); }
+    public int workRequired() { return data.get(MillSlots.DATA_WORK); }
+    public int rotation() { return data.get(MillSlots.DATA_ROTATION); }
+    public int maxRotation() { return data.get(MillSlots.DATA_MAX_ROTATION); }
+
+    @Override public boolean clickMenuButton(Player player, int id) {
+        if (id != BUTTON_CRANK) return false;
+        crank.run();
+        return true;
+    }
+
+    /**
+     * Shift-click: mill slots go to the player inventory (hotbar first); a millable stack goes to the input
+     * slot; anything else moves between main inventory and hotbar. The output slot is never a target.
+     */
+    @Override public ItemStack quickMoveStack(Player player, int index) {
+        if (index < 0 || index >= slots.size()) return ItemStack.EMPTY;
+        Slot slot = slots.get(index);
+        if (!slot.hasItem()) return ItemStack.EMPTY;
+        ItemStack stack = slot.getItem();
+        ItemStack original = stack.copy();
+        if (index < INVENTORY_START) {
+            if (!moveItemStackTo(stack, INVENTORY_START, SLOT_END, true)) return ItemStack.EMPTY;
+        } else if (slots.get(MillSlots.INPUT).mayPlace(stack)) {
+            if (!moveItemStackTo(stack, MillSlots.INPUT, MillSlots.INPUT + 1, false)) return ItemStack.EMPTY;
+        } else if (index < HOTBAR_START) {
+            if (!moveItemStackTo(stack, HOTBAR_START, SLOT_END, false)) return ItemStack.EMPTY;
+        } else if (!moveItemStackTo(stack, INVENTORY_START, HOTBAR_START, false)) {
+            return ItemStack.EMPTY;
+        }
+        if (stack.isEmpty()) slot.setByPlayer(ItemStack.EMPTY);
+        else slot.setChanged();
+        if (stack.getCount() == original.getCount()) return ItemStack.EMPTY;
+        slot.onTake(player, stack);
+        return original;
+    }
+
+    @Override public boolean stillValid(Player player) { return mill.stillValid(player); }
+}

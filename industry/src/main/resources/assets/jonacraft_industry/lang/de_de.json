@@ -3,5 +3,13 @@
   "item.jonacraft_industry.iron_concentrate": "Eisenkonzentrat",
   "message.jonacraft_industry.hand_mill.status": "Mühle: %s Eingang, %s Ausgang, %s%% gemahlen, Drehung %s/%s",
   "message.jonacraft_industry.hand_mill.input_blocked": "Die Mühle enthält ein anderes Material oder ist voll",
-  "message.jonacraft_industry.hand_mill.empty": "Die Mühle ist leer"
+  "container.jonacraft_industry.hand_mill": "Handmühle",
+  "message.jonacraft_industry.hand_mill.open_hint": "Schleichen + Rechtsklick zum Öffnen",
+  "tooltip.jonacraft_industry.hand_mill.crank": "Rechtsklick mit leerer Hand: kurbeln",
+  "tooltip.jonacraft_industry.hand_mill.open": "Schleichen + Rechtsklick: öffnen",
+  "gui.jonacraft_industry.hand_mill.progress": "Gemahlen: %s%%",
+  "gui.jonacraft_industry.hand_mill.rotation": "Drehung: %s / %s",
+  "gui.jonacraft_industry.hand_mill.rotation_hint": "Die Mühle mahlt nur, solange sie sich dreht",
+  "gui.jonacraft_industry.hand_mill.crank": "Kurbeln",
+  "gui.jonacraft_industry.hand_mill.crank_hint": "Klicken, um die Mühle zu drehen"
 }

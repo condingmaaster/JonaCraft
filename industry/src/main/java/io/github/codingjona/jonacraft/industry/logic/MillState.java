@@ -114,22 +114,35 @@ public final class MillState {
     }
 
     /** Removes and returns the whole output stack. */
-    public Stack takeOutput() {
-        if (outputCount <= 0) return Stack.EMPTY;
-        Stack taken = new Stack(outputId, outputCount);
-        outputId = "";
-        outputCount = 0;
-        return taken;
+    public Stack takeOutput() { return takeOutput(MAX_STACK); }
+
+    /** Removes and returns up to {@code max} items of the output stack; never more than are stored. */
+    public Stack takeOutput(int max) {
+        int taken = Math.min(Math.max(0, max), outputCount);
+        if (taken <= 0) return Stack.EMPTY;
+        Stack stack = new Stack(outputId, taken);
+        outputCount -= taken;
+        if (outputCount == 0) outputId = "";
+        return stack;
     }
 
     /** Removes and returns the whole input stack; partial progress on it is discarded (no item is consumed). */
-    public Stack takeInput() {
-        if (inputCount <= 0) return Stack.EMPTY;
-        Stack taken = new Stack(inputId, inputCount);
-        inputId = "";
-        inputCount = 0;
-        progress = 0;
-        return taken;
+    public Stack takeInput() { return takeInput(MAX_STACK); }
+
+    /**
+     * Removes and returns up to {@code max} items of the input stack. Progress is kept while at least one
+     * input item remains and is discarded (without consuming anything) when the slot becomes empty.
+     */
+    public Stack takeInput(int max) {
+        int taken = Math.min(Math.max(0, max), inputCount);
+        if (taken <= 0) return Stack.EMPTY;
+        Stack stack = new Stack(inputId, taken);
+        inputCount -= taken;
+        if (inputCount == 0) {
+            inputId = "";
+            progress = 0;
+        }
+        return stack;
     }
 
     /** Progress of the current item in percent (0..99), 0 when nothing can be processed. */

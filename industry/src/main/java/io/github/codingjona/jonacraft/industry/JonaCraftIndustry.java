@@ -9,6 +9,8 @@ import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.flag.FeatureFlags;
+import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.Item;
@@ -37,6 +39,9 @@ public final class JonaCraftIndustry implements ModInitializer {
     public static final Item IRON_CONCENTRATE = new Item(new Item.Properties());
     public static final BlockEntityType<HandMillBlockEntity> HAND_MILL_ENTITY =
             BlockEntityType.Builder.of(HandMillBlockEntity::new, HAND_MILL).build(null);
+    /** Plain menu type: the screen needs no block position, all values arrive through the menu sync. */
+    public static final MenuType<HandMillMenu> HAND_MILL_MENU =
+            new MenuType<>(HandMillMenu::new, FeatureFlags.VANILLA_SET);
 
     public static ResourceLocation id(String path) {
         return ResourceLocation.fromNamespaceAndPath(MOD_ID, path);
@@ -47,6 +52,7 @@ public final class JonaCraftIndustry implements ModInitializer {
         Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.HAND_MILL), HAND_MILL_ITEM);
         Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.IRON_CONCENTRATE), IRON_CONCENTRATE);
         Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id(IndustryIds.HAND_MILL), HAND_MILL_ENTITY);
+        Registry.register(BuiltInRegistries.MENU, id(IndustryIds.HAND_MILL), HAND_MILL_MENU);
 
         ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.FUNCTIONAL_BLOCKS)
                 .register(entries -> entries.accept(HAND_MILL_ITEM));
