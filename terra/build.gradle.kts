@@ -1,30 +1,44 @@
 plugins {
-    java
+    id("fabric-loom")
 }
 version = "0.1.0-alpha.1"
-base.archivesName.set("jonacraft-terra-preview")
+base.archivesName.set("jonacraft-terra")
 dependencies {
     implementation(project(path = ":core", configuration = "namedElements"))
+    minecraft("com.mojang:minecraft:${property("minecraft_version")}")
+    mappings(loom.officialMojangMappings())
+    modImplementation("net.fabricmc:fabric-loader:${property("loader_version")}")
+    modImplementation("net.fabricmc.fabric-api:fabric-api:${property("fabric_api_version")}")
 }
 java {
     toolchain.languageVersion.set(JavaLanguageVersion.of(21))
+    withSourcesJar()
 }
 tasks.withType<JavaCompile>().configureEach {
     options.release.set(21)
     options.encoding = "UTF-8"
 }
-val terrainSelfTest by tasks.registering(JavaExec::class) {
+tasks.processResources {
+    inputs.property("version", project.version)
+    filesMatching("fabric.mod.json") {
+        expand("version" to project.version)
+    }
+}
+tasks.jar {
+    from(rootProject.file("LICENSE")) { rename { "LICENSE_JonaCraft" } }
+}
+// Self-tests are plain main classes; none of them starts Minecraft.
+fun selfTest(name: String, main: String, text: String) = tasks.register<JavaExec>(name) {
     group = "verification"
-    description = "Runs deterministic preview sampler tests (not Minecraft world generation)."
+    description = text
     dependsOn(tasks.testClasses)
     classpath = sourceSets["test"].runtimeClasspath
-    mainClass.set("io.github.codingjona.jonacraft.terra.TerrainSelfTest")
+    mainClass.set("io.github.codingjona.jonacraft.terra.$main")
 }
-val biomeSelfTest by tasks.registering(JavaExec::class) {
-    group = "verification"
-    description = "Runs deterministic biome selection tests (not Minecraft biome registration)."
-    dependsOn(tasks.testClasses)
-    classpath = sourceSets["test"].runtimeClasspath
-    mainClass.set("io.github.codingjona.jonacraft.terra.BiomeSelfTest")
-}
-tasks.check { dependsOn(terrainSelfTest, biomeSelfTest) }
+val terrainSelfTest = selfTest("terrainSelfTest", "TerrainSelfTest",
+    "Runs deterministic preview sampler tests (not Minecraft world generation).")
+val biomeSelfTest = selfTest("biomeSelfTest", "BiomeSelfTest",
+    "Runs deterministic biome selection tests (not Minecraft biome registration).")
+val worldgenDataSelfTest = selfTest("worldgenDataSelfTest", "WorldgenDataSelfTest",
+    "Parses the bundled worldgen and lang JSON and checks its structure (the game is not launched).")
+tasks.check { dependsOn(terrainSelfTest, biomeSelfTest, worldgenDataSelfTest) }

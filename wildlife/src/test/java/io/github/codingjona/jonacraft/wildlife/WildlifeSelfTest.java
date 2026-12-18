@@ -24,7 +24,108 @@ public final class WildlifeSelfTest {
         oscillation();
         check(simulate(11, null).equals(simulate(11, null)));
         check(!simulate(11, null).equals(simulate(12, null)));
+        adapterMath();
+        mind();
         System.out.println("WildlifeSelfTest passed: " + checks + " checks (pure logic, not Minecraft entities)");
+    }
+
+    private static void adapterMath() {
+        Random random = new Random(7);
+        boolean traitsDiffer = false;
+        java.util.UUID first = new java.util.UUID(1L, 2L);
+        for (int i = 0; i < 2000; i++) {
+            java.util.UUID id = new java.util.UUID(random.nextLong(), random.nextLong());
+            Personality p = AdapterMath.personalityFor(id);
+            check(p.equals(AdapterMath.personalityFor(new java.util.UUID(id.getMostSignificantBits(),
+                    id.getLeastSignificantBits()))));
+            for (float trait : new float[]{p.curiosity(), p.courage(), p.sociability(), p.territoriality()}) {
+                check(trait >= AdapterMath.TRAIT_MIN && trait <= AdapterMath.TRAIT_MAX);
+            }
+            Needs n = AdapterMath.initialNeeds(id);
+            check(n.equals(AdapterMath.initialNeeds(id)) && n.fear() == 0f);
+            for (float need : new float[]{n.hunger(), n.thirst(), n.fatigue()}) {
+                check(need >= AdapterMath.INITIAL_NEED_MIN && need <= AdapterMath.INITIAL_NEED_MAX);
+            }
+            traitsDiffer |= !p.equals(AdapterMath.personalityFor(first));
+            int offset = AdapterMath.sampleOffset(AdapterMath.seed(id), i, i % 12, 8);
+            check(offset >= -8 && offset <= 8 && offset == AdapterMath.sampleOffset(AdapterMath.seed(id), i, i % 12, 8));
+        }
+        check(traitsDiffer);
+        check(AdapterMath.personalityFor(null).equals(AdapterMath.personalityFor(null)));
+        check(AdapterMath.sampleOffset(5, 5, 5, 0) == 0 && AdapterMath.sampleOffset(5, 5, 5, -3) == 0);
+        // Samples are not all identical across indices and rounds.
+        java.util.Set<Integer> offsets = new java.util.HashSet<>();
+        for (int i = 0; i < 64; i++) offsets.add(AdapterMath.sampleOffset(99, i / 8, i % 8, 8));
+        check(offsets.size() > 8);
+
+        check(AdapterMath.threatFromDistance(0, 10, false) == 1f);
+        check(AdapterMath.threatFromDistance(5, 10, false) == 0.5f);
+        check(AdapterMath.threatFromDistance(10, 10, false) == 0f && AdapterMath.threatFromDistance(50, 10, false) == 0f);
+        check(AdapterMath.threatFromDistance(1, 10, true) == 0f);
+        check(AdapterMath.threatFromDistance(-4, 10, false) == 1f);
+        check(AdapterMath.threatFromDistance(Double.NaN, 10, false) == 0f);
+        check(AdapterMath.threatFromDistance(1, 0, false) == 0f && AdapterMath.threatFromDistance(1, Double.NaN, false) == 0f);
+        for (int i = 0; i < 100; i++) {
+            check(AdapterMath.threatFromDistance(i / 10.0, 10, false) >= AdapterMath.threatFromDistance((i + 1) / 10.0, 10, false));
+        }
+
+        for (int id = -25; id < 25; id++) {
+            long tick = AdapterMath.firstDecisionTick(1000, id, 10);
+            check(tick >= 1000 && tick < 1010);
+            check(tick == AdapterMath.firstDecisionTick(1000, id + 10, 10));
+        }
+        check(AdapterMath.firstDecisionTick(7, 3, 0) == 7);
+        check(!AdapterMath.decisionDue(99, 100, 10) && AdapterMath.decisionDue(100, 100, 10) && AdapterMath.decisionDue(500, 100, 10));
+        check(AdapterMath.decisionDue(50, 100, 10) && !AdapterMath.decisionDue(90, 100, 10));
+        check(AdapterMath.elapsedTicks(10, 4) == 6 && AdapterMath.elapsedTicks(4, 10) == 0 && AdapterMath.elapsedTicks(4, 4) == 0);
+        check(AdapterMath.elapsedTicks(Long.MIN_VALUE, Long.MAX_VALUE) == 0);
+        check(AdapterMath.withinReach(1.4, 0, 1.4, 2, 2) && !AdapterMath.withinReach(1.5, 0, 1.5, 2, 2));
+        check(AdapterMath.withinReach(0, -2, 0, 2, 2) && !AdapterMath.withinReach(0, 2.1, 0, 2, 2));
+    }
+
+    private static void mind() {
+        Needs hungry = new Needs(0.8f, 0f, 0.2f, 0f);
+        PerceptionSnapshot seesFood = new PerceptionSnapshot(0, 64, 0, 0f, FOOD, null, true);
+        AnimalMind m = new AnimalMind(WOLF, Personality.NEUTRAL, hungry);
+        Decision d = m.think(5000, Activity.MOVING, seesFood, Status.RUNNING);
+        // The first decision applies no elapsed time, whatever the absolute game time is.
+        check(m.needs().equals(hungry) && d.action() == WildlifeAction.FORAGE && FOOD.equals(d.target()));
+        check(m.decision() == d);
+        m.think(5100, Activity.MOVING, seesFood, Status.RUNNING);
+        check(m.needs().equals(hungry.update(WOLF, Activity.MOVING, 100)));
+        Needs before = m.needs();
+        m.rememberFood(FOOD, 5100);
+        check(m.memory().recentCount() == 1 && m.memory().durableCount() == 0);
+        m.think(5140, Activity.EATING, seesFood, Status.RUNNING);
+        check(m.needs().hunger() < before.hunger() && m.needs().equals(before.update(WOLF, Activity.EATING, 40)));
+        // Game time moving backwards: no need change, selector recreated, no failure booked.
+        before = m.needs();
+        check(m.think(50, Activity.EATING, seesFood, Status.BLOCKED).action() == WildlifeAction.FORAGE);
+        check(m.needs().equals(before) && m.clockResets() == 1 && m.failures() == 0);
+        // An honest BLOCKED report books a failure and a failed-target memory.
+        m.think(60, Activity.MOVING, seesFood, Status.BLOCKED);
+        check(m.failures() == 1 && m.memory().recall(Type.FAILED_TARGET, 60).size() == 1);
+
+        AnimalMind thirsty = new AnimalMind(WOLF, Personality.NEUTRAL, new Needs(0f, 0.8f, 0f, 0f));
+        check(thirsty.think(0, Activity.IDLE, PerceptionSnapshot.empty(0, 64, 0), Status.RUNNING).action() == WildlifeAction.IDLE);
+        thirsty.rememberWater(WATER, 0);
+        check(thirsty.memory().durableCount() == 1);
+        d = thirsty.think(10, Activity.IDLE, PerceptionSnapshot.empty(0, 64, 0), Status.RUNNING);
+        check(d.action() == WildlifeAction.DRINK && WATER.equals(d.target()));
+        thirsty.think(70, Activity.DRINKING, PerceptionSnapshot.empty(0, 64, 0), Status.RUNNING);
+        check(thirsty.needs().thirst() == 0f);
+        d = thirsty.think(80, Activity.IDLE, PerceptionSnapshot.empty(0, 64, 0), Status.COMPLETED);
+        check(d.action() == WildlifeAction.IDLE && thirsty.failures() == 0);
+
+        AnimalMind scared = new AnimalMind(WOLF, Personality.NEUTRAL, Needs.CALM);
+        d = scared.think(0, Activity.IDLE, new PerceptionSnapshot(0, 64, 0, 0.95f, null, null, false), Status.RUNNING);
+        check(d.action() == WildlifeAction.FLEE && d.reason() == Reason.EMERGENCY && scared.needs().fear() == 0.95f);
+        scared.think(200, Activity.FLEEING, PerceptionSnapshot.empty(0, 64, 0), Status.RUNNING);
+        check(scared.needs().fear() < 0.95f && scared.needs().fatigue() > 0f);
+
+        boolean threw = false;
+        try { new AnimalMind(WOLF, null, Needs.CALM); } catch (IllegalArgumentException e) { threw = true; }
+        check(threw);
     }
 
     private static void needs() {

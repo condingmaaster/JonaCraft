@@ -1,0 +1,7 @@
+{
+  "block.jonacraft_industry.hand_mill": "Handmühle",
+  "item.jonacraft_industry.iron_concentrate": "Eisenkonzentrat",
+  "message.jonacraft_industry.hand_mill.status": "Mühle: %s Eingang, %s Ausgang, %s%% gemahlen, Drehung %s/%s",
+  "message.jonacraft_industry.hand_mill.input_blocked": "Die Mühle enthält ein anderes Material oder ist voll",
+  "message.jonacraft_industry.hand_mill.empty": "Die Mühle ist leer"
+}

@@ -32,5 +32,6 @@ jobs:
           path: |
             core/build/libs/*.jar
             examples/core-bridge/build/libs/*.jar
+            candidate/build/dev-candidate/*
           if-no-files-found: error
 
