@@ -1,0 +1,21 @@
+{
+  "subtitles.jonacraft_atmosphere.ambient.maple_wood.loop": "Wind in autumn leaves",
+  "subtitles.jonacraft_atmosphere.ambient.maple_wood.mood": "Wind swells",
+  "subtitles.jonacraft_atmosphere.ambient.old_growth_redwood.loop": "Wind high in the canopy",
+  "subtitles.jonacraft_atmosphere.ambient.old_growth_redwood.mood": "Forest hushes",
+  "subtitles.jonacraft_atmosphere.emitter.songbird": "Songbird sings",
+  "subtitles.jonacraft_atmosphere.emitter.owl": "Owl hoots",
+  "subtitles.jonacraft_atmosphere.emitter.raven": "Raven croaks",
+  "subtitles.jonacraft_atmosphere.emitter.woodpecker": "Woodpecker taps",
+  "subtitles.jonacraft_atmosphere.emitter.leaf_rustle": "Leaves rustle",
+  "subtitles.jonacraft_atmosphere.emitter.leaf_fall": "Leaf falls",
+  "subtitles.jonacraft_atmosphere.emitter.litter_scuttle": "Something rustles in the leaf litter",
+  "subtitles.jonacraft_atmosphere.emitter.drip": "Water drips from leaves",
+  "subtitles.jonacraft_atmosphere.emitter.trunk_creak": "Trunk creaks",
+  "subtitles.jonacraft_atmosphere.emitter.water_trickle": "Water trickles",
+  "subtitles.jonacraft_atmosphere.block.leaf_litter.step": "Leaves crunch",
+  "subtitles.jonacraft_atmosphere.block.leaf_litter.break": "Leaves break",
+  "subtitles.jonacraft_atmosphere.block.leaf_litter.place": "Leaves placed",
+  "subtitles.jonacraft_atmosphere.block.leaf_litter.hit": "Leaves rustle",
+  "subtitles.jonacraft_atmosphere.block.leaf_litter.fall": "Something lands in leaves"
+}

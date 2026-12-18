@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "id": "jonacraft_atmosphere",
+  "version": "${version}",
+  "name": "JonaCraft Atmosphere",
+  "description": "Soundscapes for JonaCraft. Development prototype: biome wind beds and nature sounds anchored to real blocks.",
+  "authors": [
+    "JonaCraft contributors"
+  ],
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "io.github.codingjona.jonacraft.atmosphere.JonaCraftAtmosphere"
+    ],
+    "client": [
+      "io.github.codingjona.jonacraft.atmosphere.client.JonaCraftAtmosphereClient"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.16.14",
+    "minecraft": "1.21.1",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}
