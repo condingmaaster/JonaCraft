@@ -79,5 +79,13 @@
   "block.jonacraft_terra.larch_wall_hanging_sign": "Larch Wall Hanging Sign",
   "block.jonacraft_terra.larch_leaves": "Larch Leaves",
   "block.jonacraft_terra.larch_sapling": "Larch Sapling",
-  "tag.item.jonacraft_terra.larch_logs": "Larch Logs"
+  "tag.item.jonacraft_terra.larch_logs": "Larch Logs",
+  "block.jonacraft_terra.glowcap_mushroom": "Glowcap",
+  "block.jonacraft_terra.tall_glowcap": "Tall Glowcap",
+  "block.jonacraft_terra.blue_crystal_cluster": "Blue Crystal Cluster",
+  "block.jonacraft_terra.violet_crystal_cluster": "Violet Crystal Cluster",
+  "block.jonacraft_terra.crystal_block": "Crystal Block",
+  "block.jonacraft_terra.crystal_lamp": "Crystal Lamp",
+  "item.jonacraft_terra.crystal_shard": "Crystal Shard",
+  "item.jonacraft_terra.glowcap_stew": "Glowcap Stew"
 }

@@ -120,7 +120,7 @@ public final class TerraIds {
     /** Small alpine flowers (vanilla {@code small_flowers} tag, dye recipes, suspicious stew). */
     public static final List<String> FLOWERS = List.of(GENTIAN, EDELWEISS, ALPINE_ASTER);
     /** Two blocks high; the block state has a {@code half} property and the item shows the upper half. */
-    public static final List<String> DOUBLE_PLANTS = List.of(TALL_ALPINE_GRASS);
+    public static final List<String> DOUBLE_PLANTS = List.of(TALL_ALPINE_GRASS, "tall_glowcap");
     /** Plants drawn as a cross of two flat cutout textures, in registration order. */
     public static final List<String> PLANTS = List.of(GENTIAN, EDELWEISS, ALPINE_ASTER, ALPINE_GRASS,
             TALL_ALPINE_GRASS, MOUNTAIN_HEATHER);
@@ -129,13 +129,36 @@ public final class TerraIds {
     /** Double plant and the single block it drops (two of them). */
     public static final java.util.Map<String, String> SHORT_FORMS = java.util.Map.of(TALL_ALPINE_GRASS, ALPINE_GRASS);
     /** Plain full cubes mined with a pickaxe. */
-    public static final List<String> STONES = List.of(LICHEN_STONE);
+    public static final String CRYSTAL_BLOCK = "crystal_block";
+    public static final String CRYSTAL_LAMP = "crystal_lamp";
+    public static final List<String> STONES = List.of(LICHEN_STONE, CRYSTAL_BLOCK, CRYSTAL_LAMP);
+    /** Models of the lichen stone; its block state picks one at random. */
+    public static final List<String> LICHEN_STONE_MODELS = List.of(LICHEN_STONE, "lichen_stone_pale",
+            "lichen_stone_crusted");
+
+    public static final String GLOWCAP_MUSHROOM = "glowcap_mushroom";
+    public static final String TALL_GLOWCAP = "tall_glowcap";
+    /** Glowing cave mushrooms: cross models like the alpine plants, but growing on any solid block. */
+    public static final List<String> CAVE_PLANTS = List.of(GLOWCAP_MUSHROOM, TALL_GLOWCAP);
+    public static final String BLUE_CRYSTAL_CLUSTER = "blue_crystal_cluster";
+    public static final String VIOLET_CRYSTAL_CLUSTER = "violet_crystal_cluster";
+    /** Directional crystal clusters (six facings, like the vanilla amethyst cluster). */
+    public static final List<String> CLUSTERS = List.of(BLUE_CRYSTAL_CLUSTER, VIOLET_CRYSTAL_CLUSTER);
+
+    public static final String CRYSTAL_SHARD = "crystal_shard";
+    public static final String GLOWCAP_STEW = "glowcap_stew";
+    /** Items that are not block items. */
+    public static final List<String> ITEMS = List.of(CRYSTAL_SHARD, GLOWCAP_STEW);
+    /** Placed features of the underground decoration step, in the order every biome lists them. */
+    public static final List<String> CAVE_FEATURES = List.of("glowcap_patch", "crystal_patch_floor",
+            "crystal_patch_ceiling");
     /** Dye recipes {@code <dye>_dye_from_<plant>}: plant path and vanilla dye colour. */
     public static final java.util.Map<String, String> DYES = java.util.Map.of(GENTIAN, "blue", EDELWEISS, "white",
-            ALPINE_ASTER, "purple", MOUNTAIN_HEATHER, "pink");
+            ALPINE_ASTER, "purple", MOUNTAIN_HEATHER, "pink", "glowcap_mushroom", "cyan");
 
     /** Every path registered as a block with a plain block item of the same path (signs are separate). */
-    public static final List<String> BLOCKS = java.util.stream.Stream.of(WOOD_BLOCKS, PLANTS, STONES)
+    public static final List<String> BLOCKS = java.util.stream.Stream.of(WOOD_BLOCKS, PLANTS, STONES, CAVE_PLANTS,
+                    CLUSTERS)
             .flatMap(List::stream).toList();
     /** Sign blocks of every family: standing, wall, ceiling hanging and wall hanging. */
     public static final List<String> SIGN_BLOCKS = WOODS.stream().flatMap(wood -> wood.signBlocks().stream()).toList();

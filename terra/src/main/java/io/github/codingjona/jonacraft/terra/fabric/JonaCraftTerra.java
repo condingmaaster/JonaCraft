@@ -15,13 +15,16 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.food.FoodProperties;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.DoubleHighBlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.AmethystClusterBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.DoublePlantBlock;
@@ -112,6 +115,23 @@ public final class JonaCraftTerra implements ModInitializer {
             .requiresCorrectToolForDrops()
             .strength(1.5f, 6.0f));
 
+    /** Amethyst-like block: crystal sound, stone strength, needs a pickaxe. */
+    public static final Block CRYSTAL_BLOCK = new Block(BlockBehaviour.Properties.of()
+            .mapColor(MapColor.COLOR_LIGHT_BLUE)
+            .sound(SoundType.AMETHYST)
+            .requiresCorrectToolForDrops()
+            .strength(1.5f));
+    /** Full light (15) like a sea lantern, breaks quickly with a glass sound and always drops itself. */
+    public static final Block CRYSTAL_LAMP = new Block(BlockBehaviour.Properties.of()
+            .mapColor(MapColor.COLOR_LIGHT_BLUE)
+            .sound(SoundType.GLASS)
+            .lightLevel(state -> 15)
+            .strength(0.3f));
+    public static final Block GLOWCAP_MUSHROOM = new GlowcapBlock(cavePlant().lightLevel(state -> 7));
+    public static final Block TALL_GLOWCAP = new TallGlowcapBlock(cavePlant().lightLevel(state -> 10));
+    public static final Block BLUE_CRYSTAL_CLUSTER = cluster(MapColor.COLOR_BLUE);
+    public static final Block VIOLET_CRYSTAL_CLUSTER = cluster(MapColor.COLOR_PURPLE);
+
     /** Registration order; the paths must be exactly {@link TerraIds#BLOCKS}. */
     private static final Map<String, Block> BLOCKS = blocks();
 
@@ -132,6 +152,21 @@ public final class JonaCraftTerra implements ModInitializer {
                     : new BlockItem(block, new Item.Properties());
             items.put(path, Registry.register(BuiltInRegistries.ITEM, id(path), item));
         });
+
+        // Plain items. The stew restores as much as mushroom stew, can always be eaten, gives 30 seconds of
+        // night vision and leaves the bowl.
+        items.put(TerraIds.CRYSTAL_SHARD, Registry.register(BuiltInRegistries.ITEM, id(TerraIds.CRYSTAL_SHARD),
+                new Item(new Item.Properties())));
+        items.put(TerraIds.GLOWCAP_STEW, Registry.register(BuiltInRegistries.ITEM, id(TerraIds.GLOWCAP_STEW),
+                new Item(new Item.Properties().stacksTo(1).food(new FoodProperties.Builder()
+                        .nutrition(6)
+                        .saturationModifier(0.6f)
+                        .alwaysEdible()
+                        .effect(new MobEffectInstance(MobEffects.NIGHT_VISION, 600), 1.0f)
+                        .usingConvertsTo(Items.BOWL)
+                        .build()))));
+        if (!items.keySet().containsAll(TerraIds.ITEMS)) throw new IllegalStateException("Missing plain items");
+        for (String plant : TerraIds.CAVE_PLANTS) CompostingChanceRegistry.INSTANCE.add(items.get(plant), 0.65f);
 
         // Signs: four blocks and two items per family, using the vanilla sign block entities.
         for (WoodFamily wood : WOODS) {
@@ -180,7 +215,13 @@ public final class JonaCraftTerra implements ModInitializer {
             }
             for (String path : TerraIds.PLANTS) entries.accept(items.get(path));
             for (String path : TerraIds.STONES) entries.accept(items.get(path));
+            for (String path : TerraIds.CAVE_PLANTS) entries.accept(items.get(path));
+            for (String path : TerraIds.CLUSTERS) entries.accept(items.get(path));
         });
+        ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.INGREDIENTS).register(entries ->
+                entries.accept(items.get(TerraIds.CRYSTAL_SHARD)));
+        ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.FOOD_AND_DRINKS).register(entries ->
+                entries.accept(items.get(TerraIds.GLOWCAP_STEW)));
 
         // Behind the last vanilla overworld wood, in the vanilla order sign, hanging sign.
         ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.FUNCTIONAL_BLOCKS).register(entries ->
@@ -211,6 +252,12 @@ public final class JonaCraftTerra implements ModInitializer {
         blocks.put(TerraIds.TALL_ALPINE_GRASS, TALL_ALPINE_GRASS);
         blocks.put(TerraIds.MOUNTAIN_HEATHER, MOUNTAIN_HEATHER);
         blocks.put(TerraIds.LICHEN_STONE, LICHEN_STONE);
+        blocks.put(TerraIds.CRYSTAL_BLOCK, CRYSTAL_BLOCK);
+        blocks.put(TerraIds.CRYSTAL_LAMP, CRYSTAL_LAMP);
+        blocks.put(TerraIds.GLOWCAP_MUSHROOM, GLOWCAP_MUSHROOM);
+        blocks.put(TerraIds.TALL_GLOWCAP, TALL_GLOWCAP);
+        blocks.put(TerraIds.BLUE_CRYSTAL_CLUSTER, BLUE_CRYSTAL_CLUSTER);
+        blocks.put(TerraIds.VIOLET_CRYSTAL_CLUSTER, VIOLET_CRYSTAL_CLUSTER);
         return blocks;
     }
 
@@ -222,6 +269,8 @@ public final class JonaCraftTerra implements ModInitializer {
             for (String path : wood.extras()) cutout.add(BLOCKS.get(path));
         }
         for (String path : TerraIds.PLANTS) cutout.add(BLOCKS.get(path));
+        for (String path : TerraIds.CAVE_PLANTS) cutout.add(BLOCKS.get(path));
+        for (String path : TerraIds.CLUSTERS) cutout.add(BLOCKS.get(path));
         return cutout;
     }
 
@@ -243,6 +292,29 @@ public final class JonaCraftTerra implements ModInitializer {
                 .sound(SoundType.GRASS)
                 .offsetType(BlockBehaviour.OffsetType.XZ)
                 .pushReaction(PushReaction.DESTROY);
+    }
+
+    /** Glowcaps: walk-through, instant break, fungus-like sound; the caller adds the light level. */
+    private static BlockBehaviour.Properties cavePlant() {
+        return BlockBehaviour.Properties.of()
+                .mapColor(MapColor.COLOR_CYAN)
+                .noCollission()
+                .instabreak()
+                .sound(SoundType.GRASS)
+                .pushReaction(PushReaction.DESTROY);
+    }
+
+    /** Like the vanilla amethyst cluster (7 high, 3 from the edge, light 5), in our own colours. */
+    private static Block cluster(MapColor colour) {
+        return new AmethystClusterBlock(7.0f, 3.0f, BlockBehaviour.Properties.of()
+                .mapColor(colour)
+                .forceSolidOn()
+                .noOcclusion()
+                .sound(SoundType.AMETHYST_CLUSTER)
+                .strength(1.5f)
+                .lightLevel(state -> 5)
+                .requiresCorrectToolForDrops()
+                .pushReaction(PushReaction.DESTROY));
     }
 
     /** Vanilla sapling behaviour and properties. */
