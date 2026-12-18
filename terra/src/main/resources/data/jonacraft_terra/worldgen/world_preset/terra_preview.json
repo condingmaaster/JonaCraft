@@ -8,7 +8,8 @@
           "type": "minecraft:checkerboard",
           "biomes": [
             "jonacraft_terra:maple_wood",
-            "jonacraft_terra:old_growth_redwood"
+            "jonacraft_terra:old_growth_redwood",
+            "jonacraft_terra:alpine_meadow"
           ],
           "scale": 4
         },

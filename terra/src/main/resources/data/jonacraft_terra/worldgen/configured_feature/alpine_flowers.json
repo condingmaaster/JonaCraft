@@ -1,0 +1,81 @@
+{
+  "type": "minecraft:flower",
+  "config": {
+    "feature": {
+      "feature": {
+        "type": "minecraft:simple_block",
+        "config": {
+          "to_place": {
+            "type": "minecraft:dual_noise_provider",
+            "noise": {
+              "amplitudes": [
+                1.0
+              ],
+              "firstOctave": -3
+            },
+            "scale": 1.0,
+            "seed": 4711,
+            "slow_noise": {
+              "amplitudes": [
+                1.0
+              ],
+              "firstOctave": -10
+            },
+            "slow_scale": 1.0,
+            "states": [
+              {
+                "Name": "jonacraft_terra:gentian"
+              },
+              {
+                "Name": "jonacraft_terra:alpine_aster"
+              },
+              {
+                "Name": "jonacraft_terra:edelweiss"
+              },
+              {
+                "Name": "jonacraft_terra:gentian"
+              },
+              {
+                "Name": "jonacraft_terra:alpine_aster"
+              },
+              {
+                "Name": "jonacraft_terra:mountain_heather"
+              },
+              {
+                "Name": "jonacraft_terra:alpine_grass"
+              },
+              {
+                "Name": "jonacraft_terra:gentian"
+              },
+              {
+                "Name": "jonacraft_terra:alpine_aster"
+              },
+              {
+                "Name": "jonacraft_terra:tall_alpine_grass",
+                "Properties": {
+                  "half": "lower"
+                }
+              }
+            ],
+            "variety": [
+              1,
+              3
+            ]
+          }
+        }
+      },
+      "placement": [
+        {
+          "type": "minecraft:block_predicate_filter",
+          "predicate": {
+            "type": "minecraft:matching_blocks",
+            "blocks": "minecraft:air"
+          }
+        }
+      ]
+    },
+    "tries": 96,
+    "xz_spread": 6,
+    "y_spread": 2
+  }
+}

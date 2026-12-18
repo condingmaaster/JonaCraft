@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:block/fence_post",
+  "textures": {
+    "texture": "jonacraft_terra:block/larch_planks"
+  }
+}
