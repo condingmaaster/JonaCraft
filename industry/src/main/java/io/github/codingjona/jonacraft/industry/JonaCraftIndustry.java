@@ -1,0 +1,59 @@
+package io.github.codingjona.jonacraft.industry;
+
+import io.github.codingjona.jonacraft.core.CapabilityRegistry;
+import io.github.codingjona.jonacraft.core.JonaCraftCore;
+import io.github.codingjona.jonacraft.industry.logic.IndustryIds;
+import io.github.codingjona.jonacraft.industry.logic.MillRecipes;
+import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.CreativeModeTabs;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.SoundType;
+import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.material.MapColor;
+
+/** Common entrypoint of the Industry module: registers the hand mill prototype. No client-only code. */
+public final class JonaCraftIndustry implements ModInitializer {
+    public static final String MOD_ID = IndustryIds.MOD_ID;
+
+    /** Immutable built-in milling recipes; also published to Core as a read-only capability. */
+    public static final MillRecipes MILL_RECIPES = MillRecipes.defaults();
+    public static final CapabilityRegistry.Key<MillRecipes> MILL_RECIPES_CAPABILITY =
+            new CapabilityRegistry.Key<>(IndustryIds.id("mill_recipes"), 1, MillRecipes.class);
+
+    public static final Block HAND_MILL = new HandMillBlock(BlockBehaviour.Properties.of()
+            .mapColor(MapColor.STONE)
+            .strength(2.5f, 6.0f)
+            .sound(SoundType.STONE)
+            .requiresCorrectToolForDrops()
+            .noOcclusion());
+    public static final Item HAND_MILL_ITEM = new BlockItem(HAND_MILL, new Item.Properties());
+    public static final Item IRON_CONCENTRATE = new Item(new Item.Properties());
+    public static final BlockEntityType<HandMillBlockEntity> HAND_MILL_ENTITY =
+            BlockEntityType.Builder.of(HandMillBlockEntity::new, HAND_MILL).build(null);
+
+    public static ResourceLocation id(String path) {
+        return ResourceLocation.fromNamespaceAndPath(MOD_ID, path);
+    }
+
+    @Override public void onInitialize() {
+        Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.HAND_MILL), HAND_MILL);
+        Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.HAND_MILL), HAND_MILL_ITEM);
+        Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.IRON_CONCENTRATE), IRON_CONCENTRATE);
+        Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id(IndustryIds.HAND_MILL), HAND_MILL_ENTITY);
+
+        ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.FUNCTIONAL_BLOCKS)
+                .register(entries -> entries.accept(HAND_MILL_ITEM));
+        ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.INGREDIENTS)
+                .register(entries -> entries.accept(IRON_CONCENTRATE));
+
+        JonaCraftCore.capabilities().register(MILL_RECIPES_CAPABILITY, MILL_RECIPES);
+        JonaCraftCore.LOGGER.info("JonaCraft Industry initialized (hand mill prototype)");
+    }
+}
