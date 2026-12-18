@@ -123,8 +123,14 @@ final class SpiderGoal extends MonsterGoal {
         for (int i = 0; i < TacticsLogic.WALL_SAMPLES; i++) {
             double[] o = TacticsLogic.wallOffset(i + (int) Math.floorMod(seed, 8L));
             BlockPos cell = BlockPos.containing(target.getX() + o[0], base.getY(), target.getZ() + o[1]);
-            if (!spider.level().isLoaded(cell) || spider.level().getBlockState(cell).blocksMotion()
-                    || !spider.level().getBlockState(cell.below()).blocksMotion()) continue;
+            if (!spider.level().isLoaded(cell)) continue;
+            if (spider.level().getBlockState(cell).blocksMotion()) {
+                // The sample hit the wall itself: stand one block nearer the target, at its foot.
+                double ox = target.getX() - (cell.getX() + 0.5), oz = target.getZ() - (cell.getZ() + 0.5);
+                cell = Math.abs(ox) >= Math.abs(oz) ? cell.offset(ox > 0 ? 1 : -1, 0, 0) : cell.offset(0, 0, oz > 0 ? 1 : -1);
+                if (!spider.level().isLoaded(cell) || spider.level().getBlockState(cell).blocksMotion()) continue;
+            }
+            if (!spider.level().getBlockState(cell.below()).blocksMotion()) continue;
             for (Direction d : Direction.Plane.HORIZONTAL) {
                 BlockPos wall = cell.relative(d);
                 if (!spider.level().isLoaded(wall)) continue;

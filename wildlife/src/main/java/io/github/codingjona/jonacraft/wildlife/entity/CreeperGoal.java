@@ -78,10 +78,11 @@ final class CreeperGoal extends MonsterGoal {
         switch (TacticsLogic.creeper(distance, bearing, sight, aborts)) {
             case VANILLA, CLOSE_IN -> mode = Mode.VANILLA;
             case ABORT -> {
-                aborts++;
                 retreat = DefaultRandomPos.getPosAway(creeper, 10, 4, target.position());
                 retreatStarted = false;
-                mode = retreat == null ? Mode.VANILLA : Mode.ABORT;
+                // No way out (cornered): stand still in plain sight rather than pretending to hide.
+                mode = retreat == null ? Mode.HOLD : Mode.ABORT;
+                aborts++;
                 phaseUntil = now + TacticsLogic.CREEPER_RETREAT_TICKS;
             }
             case SNEAK -> mode = Mode.SNEAK;
