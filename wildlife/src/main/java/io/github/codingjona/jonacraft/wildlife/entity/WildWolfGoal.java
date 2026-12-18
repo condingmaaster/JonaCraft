@@ -1,0 +1,313 @@
+package io.github.codingjona.jonacraft.wildlife.entity;
+
+import io.github.codingjona.jonacraft.wildlife.AdapterMath;
+import io.github.codingjona.jonacraft.wildlife.AnimalMind;
+import io.github.codingjona.jonacraft.wildlife.Needs;
+import io.github.codingjona.jonacraft.wildlife.Needs.Activity;
+import io.github.codingjona.jonacraft.wildlife.PerceptionSnapshot;
+import io.github.codingjona.jonacraft.wildlife.SpeciesProfile;
+import io.github.codingjona.jonacraft.wildlife.Spot;
+import io.github.codingjona.jonacraft.wildlife.UtilitySelector;
+import io.github.codingjona.jonacraft.wildlife.UtilitySelector.Decision;
+import io.github.codingjona.jonacraft.wildlife.UtilitySelector.Status;
+import io.github.codingjona.jonacraft.wildlife.WildlifeAction;
+import java.util.EnumSet;
+import java.util.Objects;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.world.entity.ai.goal.Goal;
+import net.minecraft.world.entity.ai.navigation.PathNavigation;
+import net.minecraft.world.entity.ai.util.DefaultRandomPos;
+import net.minecraft.world.entity.animal.Wolf;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.pathfinder.Path;
+import net.minecraft.world.phys.Vec3;
+
+/**
+ * Drives a wild (untamed, adult, unleashed, not fighting) vanilla wolf with the pure wildlife decision logic.
+ * Tamed wolves never activate this goal. All state is transient and restarts fresh after a reload.
+ * Runs only on the server thread as part of the wolf's own goal selector.
+ */
+public final class WildWolfGoal extends Goal {
+    /** Below float/panic/sit/avoid/leap/melee (1-5); shares 6 with the owner-only follow goal; above stroll (8). */
+    public static final int PRIORITY = 6;
+    public static final String DEBUG_NAME_PREFIX = "[jc-wildlife] ";
+
+    private static final SpeciesProfile SPECIES = SpeciesProfile.wolf();
+    private static final double WALK_SPEED = 1.0;
+    private static final double FLEE_SPEED = 1.5;
+    private static final double REACH_HORIZONTAL = 2.0;
+    private static final double REACH_VERTICAL = 2.0;
+    private static final int EAT_TICKS = 40;
+    private static final int DRINK_TICKS = 60;
+    private static final float QUENCHED = 0.02f;
+    private static final int THREAT_MEMORY_TICKS = 100;
+    private static final int FLEE_REPATH_TICKS = 20;
+
+    private enum Phase { TRAVEL, CONSUME }
+
+    private final Wolf wolf;
+    private final AnimalMind mind;
+    private boolean scheduled;
+    private long nextDecision;
+    private Status pending = Status.RUNNING;
+    private Activity activity = Activity.IDLE;
+    private WildlifeAction action = WildlifeAction.IDLE;
+    private Spot target;
+    private Phase phase = Phase.TRAVEL;
+    private boolean needsPath = true;
+    private long phaseUntil;
+    private Vec3 threatPos;
+    private long threatSeenTick;
+    private long nextFleePathTick;
+    private Spot knownWater;
+    private boolean sittingByUs;
+
+    public WildWolfGoal(Wolf wolf) {
+        this.wolf = wolf;
+        this.mind = new AnimalMind(SPECIES, AdapterMath.personalityFor(wolf.getUUID()),
+                AdapterMath.initialNeeds(wolf.getUUID()));
+        setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK));
+    }
+
+    /** Untamed, adult and not leashed: the only wolves this adapter may ever influence. */
+    public boolean wild() {
+        return wolf.isAlive() && !wolf.isTame() && !wolf.isBaby() && !wolf.isLeashed();
+    }
+
+    // A wolf with an attack target is left to vanilla combat.
+    private boolean eligible() {
+        return wild() && wolf.getTarget() == null && !wolf.level().isClientSide();
+    }
+
+    @Override
+    public boolean canUse() {
+        if (!eligible()) return false;
+        think();
+        return action != WildlifeAction.IDLE;
+    }
+
+    @Override
+    public boolean canContinueToUse() {
+        return eligible() && action != WildlifeAction.IDLE;
+    }
+
+    @Override
+    public void start() {
+        resetExecution();
+    }
+
+    @Override
+    public void stop() {
+        wolf.getNavigation().stop();
+        resetExecution();
+    }
+
+    @Override
+    public void tick() {
+        think();
+        if (pending == Status.RUNNING && action != WildlifeAction.IDLE) execute(wolf.level().getGameTime());
+    }
+
+    private void think() {
+        long now = wolf.level().getGameTime();
+        if (!scheduled) {
+            nextDecision = AdapterMath.firstDecisionTick(now, wolf.getId(), AdapterMath.DECISION_INTERVAL_TICKS);
+            scheduled = true;
+        }
+        if (!AdapterMath.decisionDue(now, nextDecision, AdapterMath.DECISION_INTERVAL_TICKS)) return;
+        nextDecision = now + AdapterMath.DECISION_INTERVAL_TICKS;
+        boolean reported = pending != Status.RUNNING;
+        Decision decision = mind.think(now, activity, perceive(now), pending);
+        pending = Status.RUNNING;
+        if (reported || decision.action() != action || !Objects.equals(decision.target(), target)) {
+            // Drop the path of the action being left; vanilla paths (previous action IDLE) are not touched.
+            if (action != WildlifeAction.IDLE) wolf.getNavigation().stop();
+            action = decision.action();
+            target = decision.target();
+            resetExecution();
+        }
+    }
+
+    private PerceptionSnapshot perceive(long now) {
+        Player player = WolfPerception.threat(wolf);
+        float threat = WolfPerception.threatLevel(wolf, player);
+        if (threat > 0f) {
+            threatPos = player.position();
+            threatSeenTick = now;
+        }
+        Needs needs = mind.needs();
+        Spot food = null;
+        if (needs.hunger() >= UtilitySelector.MIN_NEED) {
+            ItemEntity item = WolfPerception.nearestFood(wolf, wolf.position(), WolfPerception.FOOD_RADIUS, 3.0);
+            if (item != null) food = new Spot(item.getBlockX(), item.getBlockY(), item.getBlockZ());
+        }
+        if (needs.thirst() >= UtilitySelector.MIN_NEED) {
+            if (!WolfPerception.knownWaterValid(wolf, knownWater)) {
+                knownWater = WolfPerception.sampleWater(wolf, now / AdapterMath.DECISION_INTERVAL_TICKS);
+            }
+        } else {
+            knownWater = null;
+        }
+        boolean safeRest = threat <= 0f && wolf.onGround() && !wolf.isInWater();
+        return new PerceptionSnapshot(wolf.getBlockX(), wolf.getBlockY(), wolf.getBlockZ(), threat, food, knownWater,
+                safeRest);
+    }
+
+    private void execute(long now) {
+        switch (action) {
+            case FORAGE -> travelThenConsume(now, true);
+            case DRINK -> travelThenConsume(now, false);
+            case REST -> rest();
+            case FLEE -> flee(now);
+            default -> { }
+        }
+    }
+
+    private void travelThenConsume(long now, boolean food) {
+        if (target == null) {
+            report(Status.BLOCKED, now);
+            return;
+        }
+        PathNavigation navigation = wolf.getNavigation();
+        BlockPos pos = new BlockPos(target.x(), target.y(), target.z());
+        double cx = target.x() + 0.5, cy = target.y(), cz = target.z() + 0.5;
+        if (phase == Phase.CONSUME) {
+            navigation.stop();
+            wolf.getLookControl().setLookAt(cx, cy, cz);
+            if (!food && !WolfPerception.isWater(wolf.level(), pos)) {
+                report(Status.BLOCKED, now);
+            } else if (now >= phaseUntil || (!food && mind.needs().thirst() <= QUENCHED)) {
+                report(Status.COMPLETED, now);
+            }
+            return;
+        }
+        if (!wolf.level().isLoaded(pos)) {
+            report(Status.BLOCKED, now);
+            return;
+        }
+        if (AdapterMath.withinReach(wolf.getX() - cx, wolf.getY() - cy, wolf.getZ() - cz,
+                REACH_HORIZONTAL, REACH_VERTICAL)) {
+            navigation.stop();
+            if (food ? !eatOne(now) : !WolfPerception.isWater(wolf.level(), pos)) {
+                report(Status.BLOCKED, now);
+                return;
+            }
+            if (!food) mind.rememberWater(target, now);
+            activity = food ? Activity.EATING : Activity.DRINKING;
+            phase = Phase.CONSUME;
+            phaseUntil = now + (food ? EAT_TICKS : DRINK_TICKS);
+            return;
+        }
+        if (needsPath) {
+            needsPath = false;
+            Path path = navigation.createPath(pos, 1);
+            if (path == null || !navigation.moveTo(path, WALK_SPEED)) {
+                report(Status.BLOCKED, now);
+                return;
+            }
+            activity = Activity.MOVING;
+        } else if (navigation.isDone()) {
+            // The path ended (or was lost) short of the target.
+            report(Status.BLOCKED, now);
+        }
+    }
+
+    // Consumes exactly one item from the nearest food stack at the target; false when none is left.
+    private boolean eatOne(long now) {
+        Vec3 center = new Vec3(target.x() + 0.5, target.y() + 0.5, target.z() + 0.5);
+        ItemEntity item = WolfPerception.nearestFood(wolf, center, REACH_HORIZONTAL, REACH_VERTICAL);
+        if (item == null) return false;
+        ItemStack rest = item.getItem().copy();
+        rest.shrink(1);
+        if (rest.isEmpty()) item.discard();
+        else item.setItem(rest);
+        mind.rememberFood(target, now);
+        wolf.playSound(SoundEvents.GENERIC_EAT, 1f, 1f);
+        return true;
+    }
+
+    private void rest() {
+        wolf.getNavigation().stop();
+        activity = Activity.RESTING;
+        // Pose flag only (TamableAnimal.setInSittingPose); the owner's sit order (orderedToSit) is never touched.
+        if (!wolf.isInSittingPose()) {
+            wolf.setInSittingPose(true);
+            sittingByUs = true;
+        }
+    }
+
+    private void flee(long now) {
+        PathNavigation navigation = wolf.getNavigation();
+        if ((needsPath || navigation.isDone()) && now >= nextFleePathTick) {
+            needsPath = false;
+            if (threatPos != null && AdapterMath.elapsedTicks(now, threatSeenTick) <= THREAT_MEMORY_TICKS) {
+                nextFleePathTick = now + FLEE_REPATH_TICKS;
+                Vec3 away = DefaultRandomPos.getPosAway(wolf, 16, 7, threatPos);
+                if (away == null || !navigation.moveTo(away.x, away.y, away.z, FLEE_SPEED)) {
+                    activity = Activity.IDLE;
+                    report(Status.BLOCKED, now);
+                    return;
+                }
+            }
+        }
+        activity = navigation.isDone() ? Activity.IDLE : Activity.FLEEING;
+    }
+
+    private void report(Status status, long now) {
+        pending = status;
+        activity = Activity.IDLE;
+        nextDecision = now;
+    }
+
+    private void resetExecution() {
+        phase = Phase.TRAVEL;
+        needsPath = true;
+        activity = Activity.IDLE;
+        if (sittingByUs) {
+            sittingByUs = false;
+            // If the wolf was tamed meanwhile, its pose belongs to vanilla again.
+            if (!wolf.isTame()) wolf.setInSittingPose(false);
+        }
+    }
+
+    /** Shows or clears the debug name tag. Only names carrying our prefix are ever replaced or removed. */
+    void syncDebugName(boolean enabled) {
+        Component current = wolf.getCustomName();
+        String text = current == null ? null : current.getString();
+        boolean ours = text != null && text.startsWith(DEBUG_NAME_PREFIX);
+        boolean show = enabled && wild();
+        if (show && (text == null || ours)) {
+            String wanted = DEBUG_NAME_PREFIX + action;
+            if (!wanted.equals(text)) {
+                wolf.setCustomName(Component.literal(wanted));
+                wolf.setCustomNameVisible(true);
+            }
+        } else if (!show && ours) {
+            wolf.setCustomName(null);
+            wolf.setCustomNameVisible(false);
+        }
+    }
+
+    /** One chat line per entry: decision, needs, memory/statistics. */
+    String[] describe() {
+        Decision d = mind.decision();
+        Needs n = mind.needs();
+        java.util.Locale root = java.util.Locale.ROOT;
+        String spot = d.target() == null ? "-" : d.target().x() + "," + d.target().y() + "," + d.target().z();
+        return new String[] {
+                String.format(root, "action=%s reason=%s score=%.2f target=%s activity=%s vanillaCombat=%s",
+                        d.action(), d.reason(), d.score(), spot, activity, wolf.getTarget() != null),
+                String.format(root, "needs: hunger=%.2f thirst=%.2f fatigue=%.2f fear=%.2f",
+                        n.hunger(), n.thirst(), n.fatigue(), n.fear()),
+                String.format(root, "memory: recent=%d durable=%d | switches=%d failures=%d | courage=%.2f curiosity=%.2f",
+                        mind.memory().recentCount(), mind.memory().durableCount(), mind.switches(), mind.failures(),
+                        mind.personality().courage(), mind.personality().curiosity())
+        };
+    }
+
+    Wolf wolf() { return wolf; }
+}
