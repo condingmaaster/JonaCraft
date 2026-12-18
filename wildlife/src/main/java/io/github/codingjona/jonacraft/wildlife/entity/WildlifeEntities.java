@@ -56,7 +56,7 @@ public final class WildlifeEntities {
                             .spawnRestriction(SpawnPlacementTypes.ON_GROUND, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
                                     WildlifeEntities::deerSpawnAllowed)
                             .defaultAttributes(DeerEntity::createAttributes))
-                    .sized(0.8f, 1.45f).eyeHeight(1.3f).clientTrackingRange(10).build());
+                    .sized(0.8f, 1.3f).eyeHeight(1.1f).clientTrackingRange(10).build());
 
     public static final Item SONGBIRD_EGG = egg("songbird", SONGBIRD, 0x7B5A3C, 0xD8622A);
 
