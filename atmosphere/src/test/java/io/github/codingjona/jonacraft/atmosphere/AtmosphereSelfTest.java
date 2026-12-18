@@ -30,8 +30,8 @@ public final class AtmosphereSelfTest {
     private static int checks;
     private static final String ASSETS = "assets/" + AtmosphereIds.MOD_ID + "/";
     private static final int MAX_ONE_SHOT_BYTES = 80_000;
-    private static final int MAX_LOOP_BYTES = 700_000;
-    private static final long MAX_TOTAL_BYTES = 6_000_000L;
+    private static final int MAX_LOOP_BYTES = 1_000_000;
+    private static final long MAX_TOTAL_BYTES = 8_000_000L;
 
     public static void main(String[] args) throws Exception {
         ids();

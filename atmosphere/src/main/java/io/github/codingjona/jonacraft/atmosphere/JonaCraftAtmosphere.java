@@ -13,7 +13,6 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.tags.TagKey;
-import net.minecraft.world.level.biome.AmbientMoodSettings;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.SoundType;
@@ -23,7 +22,8 @@ import java.util.Map;
 
 /**
  * Common entrypoint of the Atmosphere module: registers the sound events and gives the JonaCraft biomes
- * their wind bed and mood sound through biome modifications. No client-only code. Terra is optional:
+ * their wind bed through biome modifications (the biome's own mood sound is left alone, so caves keep the
+ * vanilla cave mood; the mood sound events of this mod are registered but not applied). No client-only code. Terra is optional:
  * biomes are selected by key, so nothing happens when they are absent.
  */
 public final class JonaCraftAtmosphere implements ModInitializer {
@@ -42,10 +42,6 @@ public final class JonaCraftAtmosphere implements ModInitializer {
     public static final SoundType LEAF_LITTER_SOUNDS = new SoundType(1.0f, 1.0f,
             sound(AtmosphereIds.LITTER_BREAK), sound(AtmosphereIds.LITTER_STEP), sound(AtmosphereIds.LITTER_PLACE),
             sound(AtmosphereIds.LITTER_HIT), sound(AtmosphereIds.LITTER_FALL));
-
-    private static final int MOOD_TICK_DELAY = 6000;
-    private static final int MOOD_BLOCK_SEARCH_EXTENT = 8;
-    private static final double MOOD_SOUND_OFFSET = 2.0;
 
     public static ResourceLocation id(String path) {
         return ResourceLocation.fromNamespaceAndPath(MOD_ID, path);
@@ -75,15 +71,9 @@ public final class JonaCraftAtmosphere implements ModInitializer {
     @Override
     public void onInitialize() {
         BiomeModifications.create(id("biome_soundscapes"))
-                .add(ModificationPhase.REPLACEMENTS, BiomeSelectors.includeByKey(MAPLE_WOOD), context -> {
-                    context.getEffects().setAmbientSound(holder(AtmosphereIds.MAPLE_LOOP));
-                })
-                .add(ModificationPhase.REPLACEMENTS, BiomeSelectors.includeByKey(OLD_GROWTH_REDWOOD), context -> {
-                    context.getEffects().setAmbientSound(holder(AtmosphereIds.REDWOOD_LOOP));
-                });
-    }
-
-    private static AmbientMoodSettings mood(String path) {
-        return new AmbientMoodSettings(holder(path), MOOD_TICK_DELAY, MOOD_BLOCK_SEARCH_EXTENT, MOOD_SOUND_OFFSET);
+                .add(ModificationPhase.REPLACEMENTS, BiomeSelectors.includeByKey(MAPLE_WOOD),
+                        context -> context.getEffects().setAmbientSound(holder(AtmosphereIds.MAPLE_LOOP)))
+                .add(ModificationPhase.REPLACEMENTS, BiomeSelectors.includeByKey(OLD_GROWTH_REDWOOD),
+                        context -> context.getEffects().setAmbientSound(holder(AtmosphereIds.REDWOOD_LOOP)));
     }
 }
