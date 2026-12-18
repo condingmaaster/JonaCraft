@@ -6,5 +6,7 @@
   "entity.jonacraft_wildlife.woodpecker": "Woodpecker",
   "item.jonacraft_wildlife.woodpecker_spawn_egg": "Woodpecker Spawn Egg",
   "entity.jonacraft_wildlife.owl": "Owl",
-  "item.jonacraft_wildlife.owl_spawn_egg": "Owl Spawn Egg"
+  "item.jonacraft_wildlife.owl_spawn_egg": "Owl Spawn Egg",
+  "entity.jonacraft_wildlife.raven": "Raven",
+  "item.jonacraft_wildlife.raven_spawn_egg": "Raven Spawn Egg"
 }

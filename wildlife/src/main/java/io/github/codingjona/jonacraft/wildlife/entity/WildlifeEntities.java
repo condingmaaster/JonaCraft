@@ -50,6 +50,7 @@ public final class WildlifeEntities {
     public static final EntityType<BirdEntity> SONGBIRD = bird(BirdKind.SONGBIRD);
     public static final EntityType<BirdEntity> WOODPECKER = bird(BirdKind.WOODPECKER);
     public static final EntityType<BirdEntity> OWL = bird(BirdKind.OWL);
+    public static final EntityType<BirdEntity> RAVEN = bird(BirdKind.RAVEN);
 
     /** Most deer allowed around a new spawn position (live spawns only; herds arrive as groups of 2-4). */
     public static final int DEER_LOCAL_CAP = 8;
@@ -63,6 +64,7 @@ public final class WildlifeEntities {
     public static final Item SONGBIRD_EGG = egg("songbird", SONGBIRD, 0x7B5A3C, 0xD8622A);
     public static final Item WOODPECKER_EGG = egg("woodpecker", WOODPECKER, 0x2B2B2B, 0xC8322A);
     public static final Item OWL_EGG = egg("owl", OWL, 0x6B4E32, 0xE8DCC0);
+    public static final Item RAVEN_EGG = egg("raven", RAVEN, 0x16181D, 0x3A4660);
 
     public static final Item DEER_EGG = egg("deer", DEER, 0x9A6A3F, 0xE9DCC3);
 
@@ -73,6 +75,7 @@ public final class WildlifeEntities {
             entries.accept(SONGBIRD_EGG);
             entries.accept(WOODPECKER_EGG);
             entries.accept(OWL_EGG);
+            entries.accept(RAVEN_EGG);
             entries.accept(DEER_EGG);
         });
         // Keyed by biome id: without the terra mod the selectors match nothing and nothing else changes.
@@ -82,6 +85,9 @@ public final class WildlifeEntities {
                 MobCategory.CREATURE, WOODPECKER, 2, 1, 1);
         BiomeModifications.addSpawn(BiomeSelectors.includeByKey(biome("old_growth_redwood")),
                 MobCategory.CREATURE, OWL, 1, 1, 1);
+        BiomeModifications.addSpawn(BiomeSelectors.includeByKey(biome("maple_wood"), biome("old_growth_redwood"),
+                biome("alpine_meadow")),
+                MobCategory.CREATURE, RAVEN, 2, 1, 2);
         BiomeModifications.addSpawn(BiomeSelectors.includeByKey(biome("maple_wood"), biome("alpine_meadow")),
                 MobCategory.CREATURE, DEER, 6, 2, 4);
     }
