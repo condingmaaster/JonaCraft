@@ -13,10 +13,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.fabric.api.registry.FlammableBlockRegistry;
 import net.fabricmc.fabric.api.registry.FuelRegistry;
-import net.minecraft.core.Direction;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
@@ -26,7 +26,6 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
-import net.minecraft.world.item.StandingAndWallBlockItem;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.SoundType;
@@ -43,7 +42,7 @@ import org.slf4j.LoggerFactory;
 /** Common entrypoint: registers pressboard, the laminated building set and the flat-pack furniture. */
 public final class JonaCraftFurniture implements ModInitializer {
     public static final String MOD_ID = FurnitureIds.MOD_ID;
-    private static final Logger LOGGER = LoggerFactory.getLogger("JonaCraft Furniture");
+    static final Logger LOGGER = LoggerFactory.getLogger("JonaCraft Furniture");
     /** Items that burn briefly in a furnace; holds Industry's sawdust as an optional entry. */
     public static final TagKey<Item> SAWDUST_FUEL = TagKey.create(Registries.ITEM, id("sawdust_fuel"));
     public static final int SAWDUST_BURN_TICKS = 100;
@@ -68,6 +67,7 @@ public final class JonaCraftFurniture implements ModInitializer {
     public void onInitialize() {
         config = loadConfig();
         FeatureCondition.register();
+        LampComponents.register();
         block(FurnitureIds.PRESSBOARD, new Block(board(MapColor.WOOD).strength(1.5f, 2.0f)));
         for (String finish : FurnitureIds.FINISHES) {
             MapColor color = color(finish);
@@ -92,7 +92,7 @@ public final class JonaCraftFurniture implements ModInitializer {
         // One item places both: on a top face the standing lamp, on the side of a block the wall lamp (Fabric's
         // registry maps both blocks to it, so pick block on a wall lamp gives the oil lamp).
         Registry.register(BuiltInRegistries.ITEM, id(FurnitureIds.OIL_LAMP),
-                new StandingAndWallBlockItem(lamp, wallLamp, new Item.Properties(), Direction.DOWN));
+                new OilLampItem(lamp, wallLamp, new Item.Properties()));
         if (!new ArrayList<>(BLOCKS.keySet()).equals(FurnitureIds.allBlocks())) {
             throw new IllegalStateException("Registered blocks differ from FurnitureIds.allBlocks()");
         }
@@ -112,6 +112,8 @@ public final class JonaCraftFurniture implements ModInitializer {
                 .forEach(block -> flammable.add(block, 5, 20));
         // Through a tag with an optional entry: independent of mod load order and absent without Industry.
         FuelRegistry.INSTANCE.add(SAWDUST_FUEL, SAWDUST_BURN_TICKS);
+
+        CommandRegistrationCallback.EVENT.register((dispatcher, registry, environment) -> FurnitureDebug.register(dispatcher));
 
         LOGGER.info("JonaCraft Furniture ready: {} blocks, seat entity, storage and oil lamp block entities; "
                 + "oil_lamp.enabled={}.", BLOCKS.size(), config.oilLamp());

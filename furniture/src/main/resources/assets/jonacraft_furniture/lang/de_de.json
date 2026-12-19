@@ -40,5 +40,10 @@
   "message.jonacraft_furniture.oil_lamp.empty": "Die Lampe hat kein Öl",
   "message.jonacraft_furniture.oil_lamp.wet": "Unter Wasser kann die Lampe nicht brennen",
   "message.jonacraft_furniture.oil_lamp.disabled": "Öllampen sind auf diesem Server ausgeschaltet",
-  "message.jonacraft_furniture.oil_lamp.how_to_light": "Mit Feuerzeug oder Feuerkugel anzünden"
+  "message.jonacraft_furniture.oil_lamp.how_to_light": "Mit Feuerzeug oder Feuerkugel anzünden",
+  "item.jonacraft_furniture.oil_lamp.oil": "Öl: %s Min. Licht",
+  "item.jonacraft_furniture.oil_lamp.no_oil": "Kein Öl",
+  "item.jonacraft_furniture.oil_lamp.lit": "Brennt",
+  "item.jonacraft_furniture.oil_lamp.hint": "Rechtsklick in die Luft: Öl in der anderen Hand füllt nach, Feuerzeug zündet an",
+  "message.jonacraft_furniture.oil_lamp.held_hint": "Öl in der anderen Hand füllt die Lampe, Feuerzeug zündet sie an"
 }
