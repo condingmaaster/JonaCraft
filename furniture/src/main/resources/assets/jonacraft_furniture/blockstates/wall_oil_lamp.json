@@ -1,0 +1,195 @@
+{
+  "multipart": [
+    {
+      "when": {
+        "facing": "north"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/wall_oil_lamp"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "oil": "1"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/wall_oil_lamp_oil_1"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "oil": "2"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/wall_oil_lamp_oil_2"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "oil": "3"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/wall_oil_lamp_oil_3"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "lit": "true"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/wall_oil_lamp_flame"
+      }
+    },
+    {
+      "when": {
+        "facing": "east"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/wall_oil_lamp",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "oil": "1"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/wall_oil_lamp_oil_1",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "oil": "2"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/wall_oil_lamp_oil_2",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "oil": "3"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/wall_oil_lamp_oil_3",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "lit": "true"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/wall_oil_lamp_flame",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/wall_oil_lamp",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "oil": "1"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/wall_oil_lamp_oil_1",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "oil": "2"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/wall_oil_lamp_oil_2",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "oil": "3"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/wall_oil_lamp_oil_3",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "lit": "true"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/wall_oil_lamp_flame",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/wall_oil_lamp",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "oil": "1"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/wall_oil_lamp_oil_1",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "oil": "2"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/wall_oil_lamp_oil_2",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "oil": "3"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/wall_oil_lamp_oil_3",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "lit": "true"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/wall_oil_lamp_flame",
+        "y": 270
+      }
+    }
+  ]
+}

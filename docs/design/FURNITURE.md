@@ -6,17 +6,18 @@ Purpose: more uses for the saw bench's sawdust. Sawdust is pressed into boards, 
 
 ## What exists
 
-31 blocks, each with a block item of the same id.
+33 blocks. Each has a block item of the same id, except the wall oil lamp, which is placed with the oil lamp item (see "Oil lamp").
 
 | Group | Ids |
 |---|---|
 | Raw material | `pressboard` |
 | Building set, per finish | `<finish>_laminated_pressboard`, `…_stairs`, `…_slab`, `…_panel` |
 | Furniture, per finish | `<finish>_shelf_unit`, `<finish>_side_table`, `<finish>_dining_table`, `<finish>_chair`, `<finish>_drawer_chest`, `<finish>_wall_shelf` |
+| Light | `oil_lamp`, `wall_oil_lamp` |
 
 Finishes: `white`, `birch` (a printed pale wood decor, named "Birch-Look" in game) and `charcoal`.
 
-Also registered: the entity type `jonacraft_furniture:seat` (invisible helper for sitting), the block entity type `jonacraft_furniture:storage`, and the item tags `jonacraft_furniture:sawdust_fuel` and `jonacraft_furniture:laminate_panels`.
+Also registered: the entity type `jonacraft_furniture:seat` (invisible helper for sitting), the block entity types `jonacraft_furniture:storage` and `jonacraft_furniture:oil_lamp`, the item tags `jonacraft_furniture:sawdust_fuel`, `jonacraft_furniture:laminate_panels` and `jonacraft_furniture:lamp_oil`, and the recipe load condition `jonacraft_furniture:feature_enabled`.
 
 Behaviour:
 
@@ -135,6 +136,86 @@ Not shown by the server: the update tag going to a client (no client; the code s
 Headless `:candidate:runServer` (flat world, forceloaded, no player), exact lines: wall shelves placed facing north, east, south and west (`execute if block ...[facing=...]`: 4 x `Test passed`); `item replace` into slots 0 and 4 → `0, -59, 4 has the following block data: [{count: 3, Slot: 0b, id: "minecraft:diamond"}, {count: 9, Slot: 4b, id: "minecraft:oak_planks"}]`; slot 5 → `The target does not have slot 5`; the east, south and west shelves read back `book` in slot 2, `apple` in slot 1 and (via `data merge`) `lantern` in slot 3; clearing slot 0 left `[{count: 9, Slot: 4b, id: "minecraft:oak_planks"}]`; `setblock ... air destroy` → `Test passed, count: 2` item entities, `{count: 9, id: "minecraft:oak_planks"}` and `{count: 1, id: "jonacraft_furniture:white_wall_shelf"}`. After a restart the three remaining shelves read back the same `Items`.
 
 Not shown by the server: the items drawn on the board (renderer), the update packet reaching a client, and the hopper screen (needs a player).
+
+## Oil lamp (branch `agent/furniture-oil-lamp`)
+
+A home use for Industry's seed oil. Furniture has no compile or hard runtime dependency on Industry: the fuel is the item tag `jonacraft_furniture:lamp_oil`, whose only entry is `{"id": "jonacraft_industry:seed_oil", "required": false}`. Without Industry the tag is empty: the lamp exists, can be crafted and placed, but there is nothing to fill it with. No vanilla fallback fuel was added on purpose: honey, potions or coal are not oils, and a fallback would make the press pointless for light. A data pack can add other oils to the tag; the lamp gives back whatever the item's crafting remainder is (seed oil: the glass bottle).
+
+### What exists
+
+- `oil_lamp`: a table lamp (iron foot and stem, glass font with the oil inside, iron burner collar, wick, glass chimney), 6x6 px footprint, 13 px high. It is a subclass of the vanilla `LanternBlock`, so it needs exactly a lantern's support (vanilla centre support; pops off when the support goes). With JonaCraft Building installed it is an optional entry of `jonacraft_building:low_support_objects` and uses that module's lantern rule and seating (switch `low_support.lantern`): bottom slabs, carpets, closed trapdoors, side tables. The inherited `hanging` property is never set by placement; a hanging state set by command draws the standing model.
+- `wall_oil_lamp`: the same lamp standing on an arm from a small wall plate (lamp 3 px higher and 2 px towards the wall). Like the wall shelf it does not need the wall to stay. It has no item: the `oil_lamp` item is a `StandingAndWallBlockItem` (like torches): on a top face it places the standing lamp, on the side of a block the wall lamp. Both drop the `oil_lamp` item.
+- Block entity type `jonacraft_furniture:oil_lamp` on both blocks: `Fuel` (ticks of light), `Burning`, `LastBurn`.
+- Block states: `lit`, `oil` 0..3 (visible level), `waterlogged`; the wall lamp also `facing`, the standing lamp also the inherited `hanging`.
+- Recipe (shaped, brass-free): glass pane over string over iron nugget, glass bottle, iron nugget → 1 oil lamp. Loot tables (survives explosion), `minecraft:mineable/pickaxe` (both lamps; like a lantern they need a pickaxe to drop, strength 2, lantern sound, broken by pistons), not flammable, English and German names and messages, creative tab (automatic, `jonacraft_` namespace).
+- Config `config/jonacraft_furniture.properties` (new, written with defaults on first start): `oil_lamp.enabled=true`. Off: the recipe is not loaded (load condition `jonacraft_furniture:feature_enabled`, feature `oil_lamp`), lamps cannot be filled or lit, lit lamps go out at their next check and keep their oil. The blocks stay registered so worlds keep loading.
+
+### Rules and numbers
+
+| What | Value |
+|---|---|
+| One bottle | 24000 ticks = 20 minutes of light |
+| Tank | 4 bottles = 80 minutes |
+| Filling | right-click with a `lamp_oil` item; accepted only if the whole bottle fits (so a lamp holding more than 3 bottles refuses one), the bottle comes back (creative: item kept). Works lit or unlit. |
+| Lighting | flint and steel (1 durability) or a fire charge (used up), like vanilla candles and campfires; refused with an action-bar message when empty, under water or switched off |
+| Putting out | right-click with an empty main hand (like candles); on an unlit lamp the same click shows "Light it with flint and steel or a fire charge" |
+| Light | 14 while lit, 0 otherwise |
+| Visible levels | `oil` 0 = empty, 1 = up to a third, 2 = up to two thirds, 3 = more (thirds rounded up): 1, 2, 3 bottles show 1, 2, 3 |
+| Water | a waterlogged lamp cannot be lit; water poured into a lit lamp puts it out (oil kept). Rain does nothing. |
+| Empty | goes out by itself at the check that uses the last tick |
+
+The empty-hand rule was chosen over "empty hand toggles both ways" because it is what vanilla candles do; flint and steel on a lit lamp is swallowed (no fire is placed next to it). With an empty main hand the click is taken by the main hand, so oil or flint in the off hand does nothing (vanilla quirk shared by other interactive blocks).
+
+Cost: no block entity ticker. A lit lamp has one scheduled block tick, every 200 ticks (10 s), or earlier when less oil than that is left. Each check charges `min(now − LastBurn, 200)` game ticks, so the tank lasts exactly 80 minutes of lit time (480 checks per tank, run through in the self-test). Scheduled ticks are saved with the chunk and pause while it is unloaded; game time does not, so the cap means a check after a reload charges at most one interval: time unloaded is never charged, and putting a lamp out right after a reload can over-charge by less than one interval (≤ 10 s). Unlit lamps are never scheduled. State changes: `lit` only on lighting or going out (the only light updates), `oil` at most three times per tank (sent to clients only, no neighbour updates, light unchanged). The client gets no block entity data; the model shows the level from the block state.
+
+Not built: flame particles and an ambient sound (the module has no particle or ambient-sound pattern to follow), redstone, hanging lamps, keeping the oil in the item when broken (breaking a lamp loses its oil, like emptying a cauldron), a fill-level tooltip, comparator output.
+
+### Textures and model
+
+Five new 16x16 RGBA textures in the module's flat style (few tones, light from the top left): `oil_lamp_iron` (blackened iron bands), `oil_lamp_glass` (translucent, faint blue-green with diagonal highlights and a denser rim), `oil_lamp_oil` (amber, darker downwards), `oil_lamp_flame` (a 4x8 flame drawn in the middle of an otherwise transparent texture, mapped by explicit UVs, unshaded) and `oil_lamp_wick` (cotton over char). The lamps use the translucent render layer (client entrypoint). Models are multipart: body, one oil part per level inside the glass font, the flame when lit; for the wall lamp per facing (y rotation). Checked as enlarged texture previews and flat front/side projections from a script outside the repository, not in a client. Honest quality: iron, oil and wick are fine for the style; the glass and the flame are placeholder quality: how the translucent glass reads in game (sorting against the oil, how dark the faint tint looks) and how the unlit-looking flame reads without emissive light are unknown.
+
+### Verification
+
+`./gradlew --no-daemon check build`: build successful, `FurnitureSelfTest passed: 44327 checks`, `BuildingSelfTest passed: 1811 checks`. New self-test parts: fuel constants, level mapping (0 only when empty, thirds, monotone, clamped), filling (4 bottles fit, a 5th and a partly fitting one are refused and change nothing), charging (never negative or backwards, at most one interval across a game-time gap), a full tank lit through the scheduled checks burns exactly 96000 ticks, conservation over 20000 random fill/light/out/time/unload steps (poured = left + burnt, always 0..capacity), config parse/fallback/round trip, both lamp multiparts (parts, levels, flame, wall rotations), body models = outline boxes, oil parts inside the glass font and rising, flame above the font, pickaxe tag = the lamps and axe tag without them, the wall lamp without item model and recipe dropping the oil lamp, the recipe's feature switch, every message key the code sends, the optional seed oil entry, and (from Furniture's side) the optional lamp entry in Building's tag. Building's self-test now accepts optional object entries in its tag and requires every non-vanilla entry to be optional.
+
+Headless dedicated server, `:candidate:runServer` (all modules) in a git-ignored `candidate/run`, flat world, forceloaded, driven through stdin. Lamps lit and put out with `setblock ...[lit=true]` / `[lit=false]` (the block entity is kept) and filled with `data merge ... {Fuel:...}`: **the right-click paths (filling from a bottle, flint and steel, empty hand) are not shown** — there is no debug command in this module and none was added.
+
+Run 1 (new world), exact console lines:
+- Placed: `execute if block 0 -60 0 jonacraft_furniture:oil_lamp[lit=false,oil=0,hanging=false,waterlogged=false]` → `Test passed`; data `{LastBurn: 0L, Fuel: 0, ..., Burning: 0b}`. Lit while empty → at the first check `[lit=false,oil=0]` `Test passed`.
+- Levels: `{Fuel:24000}` → `[oil=1]`, `{Fuel:48000}` → `[oil=2]`, `{Fuel:96000}` → `[oil=3]`, each `Test passed`; `{Fuel:999999}` reads back `96000`, `{Fuel:-5}` reads back `0` and `[oil=0]` `Test passed`.
+- Seed oil in the tag at runtime: chest slot with 3 `jonacraft_industry:seed_oil` → `execute if items block 0 -60 2 container.0 #jonacraft_furniture:lamp_oil` → `Test passed, count: 3`.
+- Burn down from `Fuel:300`: lit → `{LastBurn: 803L, Fuel: 299, ..., Burning: 1b}`, 10 s later `{LastBurn: 1003L, Fuel: 99, ...}`, 6 s later `{LastBurn: 1102L, Fuel: 0, ..., Burning: 0b}` and `[lit=false,oil=0]` `Test passed` (an intermediate `[lit=true]` test at ~16 s failed because it had just gone out).
+- Wall lamp facing north, `Fuel:96000`, lit: `[facing=north,lit=true,oil=3,waterlogged=false]` `Test passed`, `Fuel: 95999`; 2000 game ticks later `{LastBurn: 3343L, Fuel: 93999}`: exactly the elapsed time.
+- Light in a closed dirt cavity: before `lamptest:dark` (predicate light 0) `Test passed`; unlit lamp with oil still dark `Test passed`; lit → light 13 one block above and 12 two blocks away `Test passed` (14 at the lamp); put out → dark again `Test passed`, `Fuel: 23900`, `Burning: 0b`.
+- Under water: `[waterlogged=true,lit=true]` set by command → at the first check `[waterlogged=true,lit=false,oil=1]` `Test passed`, oil kept (`Fuel: 23999`).
+- Bottom slab with Building: lamp placed, `jonacraft_building seat 8, -59, 0 jonacraft_furniture:oil_lamp offset=-0.5`; slab removed → the lamp popped off (`execute if block` → `Test failed`).
+- Unloaded chunk: lamp at 300 -60 300 lit with `Fuel:24000` → `{LastBurn: 2283L, Fuel: 23999}`; `forceload remove`, 920 game ticks later (`The time is 2382` → `3302`) `forceload add`: still `{LastBurn: 2283L, Fuel: 23999}` and lit. In run 2 it read `Fuel: 23599` at game time 3644 and `23399` at 3844: about 440 loaded lit ticks charged 400 + 1, the 920 unloaded ticks not at all.
+
+Run 2 (restart, same world): wall lamp `{LastBurn: 3343L, Fuel: 93999, Burning: 1b}` exactly as saved, still `[facing=north,lit=true,oil=3]`; the cavity lamp `Fuel: 23900`, unlit, cavity dark; the burnt-out lamp `Fuel: 0`, `[lit=false,oil=0]`. 380 ticks later the wall lamp had been charged again (`Fuel: 93599`): the scheduled check survived the restart.
+
+Run 3 (`oil_lamp.enabled=false`): `oil_lamp.enabled=false` in the ready line, `Loaded 1528 recipes` (1529 before: the lamp recipe skipped); the lit wall lamp went out at its next check (`[lit=false,oil=3]` `Test passed`) and kept its oil (`Fuel: 93199`).
+
+Run 4 (`:furniture:runServer`, Furniture without Industry and Building, new world): `Loaded 1322 recipes`, lamp placed, filled by command, lit and burning (`Fuel: 23999, Burning: 1b`), wall lamp facing east placed. `setblock` keeps a lamp on a bottom slab even without Building (the command ignores survival), so vanilla refusal on a slab is not shown.
+
+All four runs: no `ERROR` or `Exception` line from any mod. Run 1 has one vanilla line `[main/ERROR] (Minecraft) No key layers in MapLike[{}]` from the empty `generator-settings` of the flat test world (run 4 used explicit layers and has none); run 4 warns `Missing data pack jonacraft_*` for the modules that were not loaded.
+
+### Not shown
+
+- The click paths: filling from a seed oil bottle (and the bottle coming back), flint and steel, fire charge, putting out by hand, and their action-bar messages.
+- Placing by hand with the item: standing on a top face, wall lamp on a side face, refusal on an unsupported spot, Building's low-support placement check (only survival and seating were shown).
+- Water flowing in or poured from a bucket into a lit lamp (`placeLiquid`); only a waterlogged state set by command was shown.
+- Everything visual: model, textures, translucent glass, fill levels on the model, flame, item icon and in-hand model, seated drawing on a slab.
+- A real player's day: whether 20 minutes per bottle feels right.
+
+### Decisions the owner might reverse
+
+- Lighting needs flint and steel or a fire charge (candle rule) instead of an empty hand toggling both ways.
+- No vanilla fallback fuel: without Industry the lamp cannot be lit.
+- Breaking a lamp loses its oil.
+- 20 minutes per bottle, 4 bottles, 3 visible levels, check every 10 s.
+- The standing lamp is a `LanternBlock` subclass (to share Building's lantern rule and switch) and carries an unused `hanging` property.
+- The wall lamp does not need its wall, like the wall shelf (vanilla wall torches pop off).
+- Lamps need a pickaxe to drop, like lanterns.
 
 ## To check in a client
 

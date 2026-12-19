@@ -1,7 +1,9 @@
 package io.github.codingjona.jonacraft.furniture;
 
 import io.github.codingjona.jonacraft.furniture.logic.Boxes;
+import io.github.codingjona.jonacraft.furniture.logic.FurnitureConfig;
 import io.github.codingjona.jonacraft.furniture.logic.FurnitureIds;
+import io.github.codingjona.jonacraft.furniture.logic.LampFuel;
 import io.github.codingjona.jonacraft.furniture.logic.ShelfGroups;
 import io.github.codingjona.jonacraft.furniture.logic.ShelfLayout;
 import java.io.IOException;
@@ -17,6 +19,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Properties;
 import java.util.Random;
 import java.util.Set;
 import java.util.stream.Stream;
@@ -36,6 +39,7 @@ public final class FurnitureSelfTest {
     public static void main(String[] args) throws IOException {
         boxes();
         shelfLogic();
+        lampLogic();
         resources();
         shelfModels();
         System.out.println("FurnitureSelfTest passed: " + checks + " checks");
@@ -52,7 +56,7 @@ public final class FurnitureSelfTest {
     private static void boxes() {
         double[][] all = Boxes.concat(Boxes.SHELF_UNIT, Boxes.DRAWER_CHEST, Boxes.SIDE_TABLE, Boxes.CHAIR,
                 Boxes.WALL_SHELF, Boxes.TABLE_TOP, Boxes.TABLE_RAIL, Boxes.TABLE_RAIL_END_A, Boxes.TABLE_RAIL_END_B,
-                Boxes.TABLE_LEG);
+                Boxes.TABLE_LEG, Boxes.OIL_LAMP, Boxes.WALL_OIL_LAMP);
         for (double[] b : all) {
             check(b.length == 6 && b[0] < b[3] && b[1] < b[4] && b[2] < b[5], "box is empty: " + Arrays.toString(b));
             check(b[0] >= 0 && b[3] <= 16 && b[2] >= 0 && b[5] <= 16 && b[1] >= 0 && b[4] <= 24,
@@ -107,8 +111,125 @@ public final class FurnitureSelfTest {
         check(legs == 4, "3x3 table has 4 legs");
         check(Arrays.deepEquals(Boxes.mirrorX(Boxes.mirrorX(all)), all), "mirror twice");
         check(Boxes.CHAIR_SEAT_HEIGHT == bounds(new double[][] {Boxes.CHAIR[0]})[4], "seat height is the seat top");
-        check(FurnitureIds.allBlocks().size() == 1 + 3 * 4 + 3 * 6, "block count");
+        check(FurnitureIds.allBlocks().size() == 1 + 3 * 4 + 3 * 6 + 2, "block count");
+        check(FurnitureIds.allItems().size() == FurnitureIds.allBlocks().size() - 1
+                && !FurnitureIds.allItems().contains(FurnitureIds.WALL_OIL_LAMP), "the wall lamp has no item");
+        // The standing lamp's footprint is centred (Building's low-support rule samples it), the wall lamp hangs at
+        // the back of its cell like the wall shelf.
+        double[] lamp = bounds(Boxes.OIL_LAMP);
+        check(lamp[0] + lamp[3] == 16 && lamp[2] + lamp[5] == 16 && lamp[1] == 0, "standing lamp is centred on the floor");
+        check(bounds(Boxes.WALL_OIL_LAMP)[5] == 16 && bounds(Boxes.WALL_OIL_LAMP)[1] > 0, "wall lamp is on the wall");
         check(new HashSet<>(FurnitureIds.allBlocks()).size() == FurnitureIds.allBlocks().size(), "duplicate ids");
+    }
+
+    // ------------------------------------------------------------------ oil lamp
+    private static void lampLogic() {
+        check(LampFuel.TICKS_PER_BOTTLE == 24000 && LampFuel.CAPACITY == 4 * 24000, "20 minutes per bottle, 4 bottles");
+        check(LampFuel.CHECK_INTERVAL >= 20 && LampFuel.CHECK_INTERVAL <= 1200, "coarse but not sluggish check");
+        // Level mapping: 0 only when empty, thirds rounded up, never decreasing with more oil.
+        check(LampFuel.level(0) == 0 && LampFuel.level(-5) == 0, "empty is level 0");
+        check(LampFuel.level(1) == 1 && LampFuel.level(LampFuel.CAPACITY / 3) == 1, "first third");
+        check(LampFuel.level(LampFuel.CAPACITY / 3 + 1) == 2 && LampFuel.level(2 * LampFuel.CAPACITY / 3) == 2, "second");
+        check(LampFuel.level(2 * LampFuel.CAPACITY / 3 + 1) == 3 && LampFuel.level(LampFuel.CAPACITY) == 3, "full");
+        check(LampFuel.level(Integer.MAX_VALUE) == 3, "overfull clamps to 3");
+        int previous = 0;
+        for (int f = 0; f <= LampFuel.CAPACITY; f += 97) {
+            int level = LampFuel.level(f);
+            check(level >= previous && level >= 0 && level <= LampFuel.LEVELS, "level mapping at " + f);
+            previous = level;
+        }
+        check(LampFuel.clamp(-1) == 0 && LampFuel.clamp(Long.MAX_VALUE) == LampFuel.CAPACITY, "clamp");
+        // Filling: whole bottles only, four fit into an empty lamp, a fifth is refused and loses nothing.
+        int fuel = 0;
+        for (int bottle = 1; bottle <= LampFuel.BOTTLES; bottle++) {
+            check(LampFuel.canFill(fuel), "bottle " + bottle + " fits");
+            fuel = LampFuel.fill(fuel);
+            check(fuel == bottle * LampFuel.TICKS_PER_BOTTLE, "fill adds one bottle");
+        }
+        check(!LampFuel.canFill(fuel) && LampFuel.fill(fuel) == fuel, "a full lamp refuses a bottle");
+        check(!LampFuel.canFill(LampFuel.CAPACITY - LampFuel.TICKS_PER_BOTTLE + 1), "a bottle that does not fit");
+        check(LampFuel.canFill(LampFuel.CAPACITY - LampFuel.TICKS_PER_BOTTLE), "a bottle that just fits");
+        check(LampFuel.level(LampFuel.TICKS_PER_BOTTLE) == 1 && LampFuel.level(2 * LampFuel.TICKS_PER_BOTTLE) == 2
+                && LampFuel.level(3 * LampFuel.TICKS_PER_BOTTLE) == 3, "1, 2 and 3 bottles show levels 1, 2, 3");
+        // Charging: never negative, never more than one interval, also across game-time gaps (unloaded chunks).
+        check(LampFuel.charge(100, 100) == 0 && LampFuel.charge(50, 100) == 0, "no charge backwards");
+        check(LampFuel.charge(1_000_000, 0) == LampFuel.CHECK_INTERVAL, "gap charged at most one interval");
+        check(LampFuel.burn(10, 1_000_000, 0) == 0, "burning stops at 0");
+        check(LampFuel.nextCheck(0) == 1 && LampFuel.nextCheck(5) == 5
+                && LampFuel.nextCheck(LampFuel.CAPACITY) == LampFuel.CHECK_INTERVAL, "next check");
+        // A full tank lit without interruption burns exactly 4 x 20 minutes through the scheduled checks.
+        long now = 0;
+        long last = 0;
+        fuel = LampFuel.CAPACITY;
+        int checksRun = 0;
+        while (LampFuel.canBurn(fuel, false)) {
+            now += LampFuel.nextCheck(fuel);
+            fuel = LampFuel.burn(fuel, now, last);
+            last = now;
+            checksRun++;
+        }
+        check(now == LampFuel.CAPACITY, "a full tank burns " + now + " ticks, expected " + LampFuel.CAPACITY);
+        check(checksRun == LampFuel.CAPACITY / LampFuel.CHECK_INTERVAL, "one check per interval");
+        check(!LampFuel.canBurn(1, true) && !LampFuel.canBurn(0, false) && LampFuel.canBurn(1, false), "can burn");
+        // Conservation over random play: poured in = left + charged; never negative, never over capacity.
+        Random random = new Random(42);
+        long poured = 0;
+        long charged = 0;
+        fuel = 0;
+        now = 0;
+        last = 0;
+        boolean burning = false;
+        for (int step = 0; step < 20_000; step++) {
+            int action = random.nextInt(10);
+            if (action == 0) {
+                int before = fuel;
+                fuel = LampFuel.fill(fuel);
+                poured += fuel - before;
+                check(fuel - before == 0 || fuel - before == LampFuel.TICKS_PER_BOTTLE, "whole bottles");
+            } else if (action == 1) {
+                if (!burning && fuel > 0) {
+                    burning = true;
+                    last = now;
+                } else if (burning) {
+                    int before = fuel;
+                    fuel = LampFuel.burn(fuel, now, last);
+                    charged += before - fuel;
+                    burning = false;
+                }
+            } else {
+                // Time passes, sometimes a long unloaded gap; a lit lamp is charged at its check.
+                now += action == 9 ? random.nextInt(100_000) : random.nextInt(LampFuel.CHECK_INTERVAL + 1);
+                if (burning) {
+                    int before = fuel;
+                    fuel = LampFuel.burn(fuel, now, last);
+                    check(before - fuel <= LampFuel.CHECK_INTERVAL, "one check charges at most an interval");
+                    charged += before - fuel;
+                    last = now;
+                    burning = fuel > 0;
+                }
+            }
+            check(fuel >= 0 && fuel <= LampFuel.CAPACITY, "fuel in range");
+        }
+        check(poured == fuel + charged, "oil is conserved: poured " + poured + ", left " + fuel + ", burnt " + charged);
+        check(poured > 0 && charged > 0, "the random run filled and burnt");
+        // Config: defaults, explicit off, nonsense falls back, the written file reads back.
+        check(FurnitureConfig.parse(new Properties()).equals(FurnitureConfig.DEFAULTS) && FurnitureConfig.DEFAULTS.oilLamp(),
+                "config defaults");
+        Properties off = new Properties();
+        off.setProperty("oil_lamp.enabled", " FALSE ");
+        check(!FurnitureConfig.parse(off).oilLamp() && !FurnitureConfig.parse(off).enabled("oil_lamp"), "config off");
+        off.setProperty("oil_lamp.enabled", "maybe");
+        check(FurnitureConfig.parse(off).oilLamp(), "nonsense value falls back");
+        check(!FurnitureConfig.DEFAULTS.enabled("unknown"), "unknown feature is off");
+        for (FurnitureConfig c : List.of(new FurnitureConfig(true), new FurnitureConfig(false))) {
+            Properties back = new Properties();
+            try {
+                back.load(new java.io.StringReader(c.toFileText()));
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+            check(FurnitureConfig.parse(back).equals(c), "config round trip " + c);
+        }
     }
 
     // ------------------------------------------------------------------ shelf groups
@@ -391,6 +512,12 @@ public final class FurnitureSelfTest {
                 long count = (Long) result.get("count");
                 check(all.contains(made), file + " makes unknown " + made);
                 check(count >= 1 && count <= 64, file + " count");
+                if (file.getFileName().toString().equals("oil_lamp.json")) {
+                    // The lamp recipe follows the switch oil_lamp.enabled and names vanilla items only.
+                    String text = Files.readString(file);
+                    check(foreign.isEmpty() && text.contains("\"" + NS + ":feature_enabled\"")
+                            && text.contains("\"feature\": \"oil_lamp\""), file + ": feature switch");
+                }
                 if (type.startsWith("minecraft:crafting_")) {
                     crafted.add(made);
                     if (type.equals("minecraft:crafting_shaped")) {
@@ -427,13 +554,21 @@ public final class FurnitureSelfTest {
             String full = NS + ":" + id;
             check(en.containsKey("block." + NS + "." + id), "lang for " + id);
             check(!DENY.contains(id), "id on deny list");
-            check(crafted.contains(full), "no crafting recipe makes " + id);
-            Map<String, Object> item = object(parseFile(ASSETS.resolve("models/item/" + id + ".json")));
-            check(MODELS.containsKey((String) item.get("parent")), "item model parent of " + id);
+            // The wall lamp is placed with the oil lamp item: no recipe or item model of its own, drops the oil lamp.
+            boolean hasItem = FurnitureIds.allItems().contains(id);
+            String drop = hasItem ? full : NS + ":" + FurnitureIds.OIL_LAMP;
+            if (hasItem) {
+                check(crafted.contains(full), "no crafting recipe makes " + id);
+                Map<String, Object> item = object(parseFile(ASSETS.resolve("models/item/" + id + ".json")));
+                check(MODELS.containsKey((String) item.get("parent")), "item model parent of " + id);
+            } else {
+                check(!crafted.contains(full), "the wall lamp has no recipe");
+                check(!Files.exists(ASSETS.resolve("models/item/" + id + ".json")), "the wall lamp has no item model");
+            }
             Map<String, Object> loot = object(parseFile(DATA.resolve("loot_table/blocks/" + id + ".json")));
             check("minecraft:block".equals(loot.get("type")), "loot type of " + id);
-            check(Files.readString(DATA.resolve("loot_table/blocks/" + id + ".json")).contains("\"" + full + "\""),
-                    "loot of " + id + " must drop itself");
+            check(Files.readString(DATA.resolve("loot_table/blocks/" + id + ".json")).contains("\"" + drop + "\""),
+                    "loot of " + id + " must drop " + drop);
             Map<String, Object> state = object(parseFile(ASSETS.resolve("blockstates/" + id + ".json")));
             Set<String> refs = new HashSet<>();
             collectIds(state, refs);
@@ -456,6 +591,8 @@ public final class FurnitureSelfTest {
                 }
             } else if (id.endsWith("_shelf_unit")) {
                 check(((List<?>) state.get("multipart")).size() == 4 * 7, "multipart " + id);
+            } else if (FurnitureIds.LAMPS.contains(id)) {
+                lampStates(id, (List<?>) state.get("multipart"));
             } else {
                 check(id.endsWith("_dining_table") && ((List<?>) state.get("multipart")).size() == 1 + 2 * 4 * 4,
                         "multipart " + id);
@@ -468,7 +605,7 @@ public final class FurnitureSelfTest {
             check(files.count() == FurnitureIds.allBlocks().size(), "stray loot table");
         }
         try (Stream<Path> files = Files.list(ASSETS.resolve("models/item"))) {
-            check(files.count() == FurnitureIds.allBlocks().size(), "stray item model");
+            check(files.count() == FurnitureIds.allItems().size(), "stray item model");
         }
 
         // Models of the furniture fill the same bounds as the collision boxes.
@@ -485,6 +622,7 @@ public final class FurnitureSelfTest {
             modelBounds(finish + "_dining_table_rail_end_b", Boxes.TABLE_RAIL_END_B);
             modelBounds(finish + "_dining_table_leg", Boxes.TABLE_LEG);
         }
+        lampModels();
 
         // Textures: 16x16 RGBA PNGs, each one used.
         try (Stream<Path> files = Files.list(ASSETS.resolve("textures/block"))) {
@@ -503,7 +641,8 @@ public final class FurnitureSelfTest {
         // Tags name existing ids only; the fuel tag's foreign entry is optional.
         for (String tag : List.of("data/minecraft/tags/block/mineable/axe.json", "data/minecraft/tags/block/stairs.json",
                 "data/minecraft/tags/block/slabs.json", "data/minecraft/tags/item/stairs.json",
-                "data/minecraft/tags/item/slabs.json", "data/" + NS + "/tags/item/laminate_panels.json")) {
+                "data/minecraft/tags/item/slabs.json", "data/" + NS + "/tags/item/laminate_panels.json",
+                "data/minecraft/tags/block/mineable/pickaxe.json")) {
             Map<String, Object> json = object(parseFile(RES.resolve(tag)));
             check(Boolean.FALSE.equals(json.get("replace")), tag + " must not replace");
             List<?> values = (List<?>) json.get("values");
@@ -511,19 +650,142 @@ public final class FurnitureSelfTest {
             for (Object value : values) {
                 check(all.contains(value), tag + " names unknown " + value);
             }
-            if (tag.endsWith("axe.json")) {
-                check(values.size() == all.size(), "every block must be mineable with an axe");
+            // Wood pieces with an axe, the metal lamps with a pickaxe (like a lantern); never both.
+            if (tag.endsWith("/axe.json")) {
+                check(values.size() == all.size() - FurnitureIds.LAMPS.size(), "every wooden block is mineable with an axe");
+                for (String lamp : FurnitureIds.LAMPS) {
+                    check(!values.contains(NS + ":" + lamp), "lamps are not axe blocks");
+                }
+            }
+            if (tag.endsWith("/pickaxe.json")) {
+                check(values.size() == FurnitureIds.LAMPS.size(), "only the lamps need a pickaxe");
+                for (String lamp : FurnitureIds.LAMPS) {
+                    check(values.contains(NS + ":" + lamp), lamp + " must be mineable with a pickaxe");
+                }
             }
         }
         Map<String, Object> fuel = object(parseFile(DATA.resolve("tags/item/sawdust_fuel.json")));
         Map<String, Object> entry = object(((List<?>) fuel.get("values")).get(0));
         check("jonacraft_industry:sawdust".equals(entry.get("id")) && Boolean.FALSE.equals(entry.get("required")),
                 "sawdust must be an optional tag entry");
+        // Lamp oil: Industry's seed oil, optional, so Furniture loads alone (the tag is then empty).
+        Map<String, Object> lampOil = object(parseFile(DATA.resolve("tags/item/lamp_oil.json")));
+        check(Boolean.FALSE.equals(lampOil.get("replace")), "lamp_oil must not replace");
+        List<?> oils = (List<?>) lampOil.get("values");
+        check(oils.size() == 1, "lamp_oil holds only seed oil (no vanilla fallback)");
+        Map<String, Object> seedOil = object(oils.get(0));
+        check("jonacraft_industry:seed_oil".equals(seedOil.get("id")) && Boolean.FALSE.equals(seedOil.get("required")),
+                "seed oil must be an optional lamp_oil entry");
+        check(en.containsKey("tag.item." + NS + ".lamp_oil"), "lamp_oil tag name");
+        // Every message the lamp sends exists (both languages have the same keys, checked above).
+        String lampCode = Files.readString(Path.of("src/main/java/io/github/codingjona/jonacraft/furniture/OilLamps.java"));
+        java.util.regex.Matcher refusal = java.util.regex.Pattern.compile("refuse\\(player, \"([a-z_]+)\"\\)")
+                .matcher(lampCode);
+        int messages = 0;
+        while (refusal.find()) {
+            messages++;
+            check(en.containsKey("message." + NS + ".oil_lamp." + refusal.group(1)), "message " + refusal.group(1));
+        }
+        check(messages == 4 && en.containsKey("message." + NS + ".oil_lamp.how_to_light")
+                && lampCode.contains("\"message.jonacraft_furniture.oil_lamp.how_to_light\""), "lamp messages");
+        // Building seats the standing lamp like a lantern; the entry is optional so Building loads without Furniture.
+        Path building = Path.of("../building/src/main/resources/data/jonacraft_building/tags/block/low_support_objects.json");
+        if (Files.isRegularFile(building)) {
+            check(building.toString().replace('\\', '/').endsWith("jonacraft_building/tags/block/low_support_objects.json"),
+                    "building tag path");
+            boolean listed = false;
+            for (Object value : (List<?>) object(parseFile(building)).get("values")) {
+                if (value instanceof Map<?, ?> m && (NS + ":" + FurnitureIds.OIL_LAMP).equals(m.get("id"))) {
+                    listed = Boolean.FALSE.equals(m.get("required"));
+                }
+                check(!(NS + ":" + FurnitureIds.WALL_OIL_LAMP).equals(value), "the wall lamp is not a floor object");
+            }
+            check(listed, "the oil lamp must be an optional entry of jonacraft_building:low_support_objects");
+        }
 
         Map<String, Object> mod = object(parseFile(RES.resolve("fabric.mod.json")));
         check(NS.equals(mod.get("id")) && "MIT".equals(mod.get("license")), "mod metadata");
         check(!object(mod.get("depends")).containsKey("jonacraft_industry")
                 && object(mod.get("suggests")).containsKey("jonacraft_industry"), "industry is suggested, not required");
+    }
+
+    /** Multipart of a lamp: body always, one oil part per visible level, the flame only when lit; per facing for the wall. */
+    private static void lampStates(String id, List<?> parts) {
+        boolean wall = id.equals(FurnitureIds.WALL_OIL_LAMP);
+        List<String> facings = wall ? List.of("north", "east", "south", "west") : List.of("");
+        check(parts.size() == facings.size() * (2 + LampFuel.LEVELS), "multipart size of " + id);
+        Set<String> seen = new HashSet<>();
+        for (Object part : parts) {
+            Map<String, Object> p = object(part);
+            Map<String, Object> apply = object(p.get("apply"));
+            String model = (String) apply.get("model");
+            Map<String, Object> when = p.containsKey("when") ? object(p.get("when")) : Map.of();
+            String facing = wall ? (String) when.get("facing") : "";
+            check(facings.contains(facing), id + ": facing " + facing);
+            if (wall) {
+                long y = apply.containsKey("y") ? (Long) apply.get("y") : 0L;
+                check(y == 90L * Boxes.turns(facing), id + ": rotation of " + facing);
+            }
+            String base = NS + ":block/" + id;
+            String key;
+            if (when.containsKey("oil")) {
+                String level = (String) when.get("oil");
+                check(model.equals(base + "_oil_" + level), id + ": oil part " + model);
+                check(Integer.parseInt(level) >= 1 && Integer.parseInt(level) <= LampFuel.LEVELS, id + ": level " + level);
+                key = "oil" + level;
+            } else if (when.containsKey("lit")) {
+                check("true".equals(when.get("lit")) && model.equals(base + "_flame"), id + ": flame part");
+                key = "flame";
+            } else {
+                check(model.equals(base) && when.size() == (wall ? 1 : 0), id + ": body part");
+                key = "body";
+            }
+            check(seen.add(facing + key), id + ": duplicate part " + facing + key);
+        }
+    }
+
+    /** The lamp body models fill the outline boxes; oil sits inside the glass font; textures are this module's. */
+    private static void lampModels() {
+        for (String id : FurnitureIds.LAMPS) {
+            double[][] shape = id.equals(FurnitureIds.OIL_LAMP) ? Boxes.OIL_LAMP : Boxes.WALL_OIL_LAMP;
+            double[] model = bounds(elements(id));
+            double[] expected = bounds(shape);
+            for (int i = 0; i < 6; i++) {
+                check(Math.abs(model[i] - expected[i]) <= 0.5, id + ": model bounds " + Arrays.toString(model)
+                        + " differ from shape bounds " + Arrays.toString(expected));
+            }
+            double[] glass = null;
+            for (Object element : (List<?>) MODELS.get(NS + ":block/" + id).get("elements")) {
+                Map<String, Object> e = object(element);
+                if ("#glass".equals(object(object(e.get("faces")).get("north")).get("texture")) && glass == null) {
+                    double[] from = vector(e.get("from"));
+                    double[] to = vector(e.get("to"));
+                    glass = new double[] {from[0], from[1], from[2], to[0], to[1], to[2]};
+                }
+            }
+            check(glass != null, id + ": glass font");
+            double previousTop = 0;
+            for (int level = 1; level <= LampFuel.LEVELS; level++) {
+                double[] oil = bounds(elements(id + "_oil_" + level));
+                for (int i = 0; i < 3; i++) {
+                    check(oil[i] > glass[i] && oil[i + 3] < glass[i + 3], id + ": oil " + level + " inside the font");
+                }
+                check(oil[4] > previousTop, id + ": oil level " + level + " is higher than the one below");
+                previousTop = oil[4];
+            }
+            double[] flame = bounds(elements(id + "_flame"));
+            check(flame[1] >= glass[4], id + ": flame above the font");
+        }
+    }
+
+    private static double[][] elements(String model) {
+        List<double[]> boxes = new ArrayList<>();
+        for (Object element : (List<?>) MODELS.get(NS + ":block/" + model).get("elements")) {
+            double[] from = vector(object(element).get("from"));
+            double[] to = vector(object(element).get("to"));
+            boxes.add(new double[] {from[0], from[1], from[2], to[0], to[1], to[2]});
+        }
+        return boxes.toArray(double[][]::new);
     }
 
     private static int intAt(byte[] b, int at) {

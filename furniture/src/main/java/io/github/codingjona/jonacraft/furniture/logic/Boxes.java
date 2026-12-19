@@ -54,6 +54,14 @@ public final class Boxes {
         return out.toArray(double[][]::new);
     }
 
+    /**
+     * Oil lamp: foot and glass font with the burner collar, and the glass chimney. The wall lamp is the same lamp moved
+     * 3 px up and 2 px towards the wall, standing on an arm from a plate on the wall (wall at z = 16, like the shelf).
+     */
+    public static final double[][] OIL_LAMP = {{5, 0, 5, 11, 8, 11}, {6.5, 8, 6.5, 9.5, 13, 9.5}};
+    public static final double[][] WALL_OIL_LAMP = {{6.5, 2, 15, 9.5, 9, 16}, {7.5, 2, 10, 8.5, 3, 15},
+            {5, 3, 7, 11, 11, 13}, {6.5, 11, 8.5, 9.5, 16, 11.5}};
+
     /** Seat surface of the chair in pixels above the block floor. */
     public static final double CHAIR_SEAT_HEIGHT = 10;
 

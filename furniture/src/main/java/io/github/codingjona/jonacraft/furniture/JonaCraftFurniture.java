@@ -1,14 +1,22 @@
 package io.github.codingjona.jonacraft.furniture;
 
 import io.github.codingjona.jonacraft.furniture.logic.Boxes;
+import io.github.codingjona.jonacraft.furniture.logic.FurnitureConfig;
 import io.github.codingjona.jonacraft.furniture.logic.FurnitureIds;
+import java.io.Reader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 import net.fabricmc.api.ModInitializer;
+import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.fabric.api.registry.FlammableBlockRegistry;
 import net.fabricmc.fabric.api.registry.FuelRegistry;
+import net.minecraft.core.Direction;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
@@ -18,6 +26,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.StandingAndWallBlockItem;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.SoundType;
@@ -27,6 +36,7 @@ import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.NoteBlockInstrument;
 import net.minecraft.world.level.material.MapColor;
+import net.minecraft.world.level.material.PushReaction;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -37,10 +47,18 @@ public final class JonaCraftFurniture implements ModInitializer {
     /** Items that burn briefly in a furnace; holds Industry's sawdust as an optional entry. */
     public static final TagKey<Item> SAWDUST_FUEL = TagKey.create(Registries.ITEM, id("sawdust_fuel"));
     public static final int SAWDUST_BURN_TICKS = 100;
+    /** Oils an oil lamp burns; holds Industry's seed oil as an optional entry, so it is empty without Industry. */
+    public static final TagKey<Item> LAMP_OIL = TagKey.create(Registries.ITEM, id("lamp_oil"));
 
     public static final Map<String, Block> BLOCKS = new LinkedHashMap<>();
     public static EntityType<SeatEntity> SEAT;
     public static BlockEntityType<StorageBlockEntity> STORAGE;
+    public static BlockEntityType<OilLampBlockEntity> OIL_LAMP;
+    private static volatile FurnitureConfig config = FurnitureConfig.DEFAULTS;
+
+    public static FurnitureConfig config() {
+        return config;
+    }
 
     public static ResourceLocation id(String path) {
         return ResourceLocation.fromNamespaceAndPath(MOD_ID, path);
@@ -48,6 +66,8 @@ public final class JonaCraftFurniture implements ModInitializer {
 
     @Override
     public void onInitialize() {
+        config = loadConfig();
+        FeatureCondition.register();
         block(FurnitureIds.PRESSBOARD, new Block(board(MapColor.WOOD).strength(1.5f, 2.0f)));
         for (String finish : FurnitureIds.FINISHES) {
             MapColor color = color(finish);
@@ -67,6 +87,12 @@ public final class JonaCraftFurniture implements ModInitializer {
             storage.add(block(finish + "_drawer_chest", new StorageBlock(piece(color), Boxes.DRAWER_CHEST, 3)));
             storage.add(block(finish + "_wall_shelf", new WallShelfBlock(piece(color), Boxes.WALL_SHELF)));
         }
+        Block lamp = lamp(FurnitureIds.OIL_LAMP, new OilLampBlock(lampProperties()));
+        Block wallLamp = lamp(FurnitureIds.WALL_OIL_LAMP, new WallOilLampBlock(lampProperties()));
+        // One item places both: on a top face the standing lamp, on the side of a block the wall lamp (Fabric's
+        // registry maps both blocks to it, so pick block on a wall lamp gives the oil lamp).
+        Registry.register(BuiltInRegistries.ITEM, id(FurnitureIds.OIL_LAMP),
+                new StandingAndWallBlockItem(lamp, wallLamp, new Item.Properties(), Direction.DOWN));
         if (!new ArrayList<>(BLOCKS.keySet()).equals(FurnitureIds.allBlocks())) {
             throw new IllegalStateException("Registered blocks differ from FurnitureIds.allBlocks()");
         }
@@ -77,13 +103,18 @@ public final class JonaCraftFurniture implements ModInitializer {
                 EntityType.Builder.<SeatEntity>of(SeatEntity::new, MobCategory.MISC)
                         .sized(0.375f, 0.125f).noSave().fireImmune().clientTrackingRange(8).updateInterval(20)
                         .build(FurnitureIds.SEAT));
+        OIL_LAMP = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id(FurnitureIds.LAMP_BLOCK_ENTITY),
+                BlockEntityType.Builder.of(OilLampBlockEntity::new, lamp, wallLamp).build(null));
 
         FlammableBlockRegistry flammable = FlammableBlockRegistry.getDefaultInstance();
-        BLOCKS.values().forEach(block -> flammable.add(block, 5, 20));
+        // Iron and glass lamps do not burn.
+        BLOCKS.values().stream().filter(block -> block != lamp && block != wallLamp)
+                .forEach(block -> flammable.add(block, 5, 20));
         // Through a tag with an optional entry: independent of mod load order and absent without Industry.
         FuelRegistry.INSTANCE.add(SAWDUST_FUEL, SAWDUST_BURN_TICKS);
 
-        LOGGER.info("JonaCraft Furniture ready: {} blocks, seat entity, storage block entity.", BLOCKS.size());
+        LOGGER.info("JonaCraft Furniture ready: {} blocks, seat entity, storage and oil lamp block entities; "
+                + "oil_lamp.enabled={}.", BLOCKS.size(), config.oilLamp());
     }
 
     private static Block block(String name, Block block) {
@@ -91,6 +122,45 @@ public final class JonaCraftFurniture implements ModInitializer {
         Registry.register(BuiltInRegistries.ITEM, id(name), new BlockItem(block, new Item.Properties()));
         BLOCKS.put(name, block);
         return block;
+    }
+
+    private static Block lamp(String name, Block block) {
+        Registry.register(BuiltInRegistries.BLOCK, id(name), block);
+        BLOCKS.put(name, block);
+        return block;
+    }
+
+    /** Like a lantern: metal, needs a pickaxe, broken by pistons; light 14 while lit. */
+    private static BlockBehaviour.Properties lampProperties() {
+        return BlockBehaviour.Properties.of().mapColor(MapColor.METAL).forceSolidOn().requiresCorrectToolForDrops()
+                .strength(2.0f).sound(SoundType.LANTERN).lightLevel(OilLamps::light).noOcclusion()
+                .pushReaction(PushReaction.DESTROY);
+    }
+
+    /** Reads {@code config/jonacraft_furniture.properties}, writing the defaults when it is missing. Never throws. */
+    private static FurnitureConfig loadConfig() {
+        Path file;
+        try {
+            file = FabricLoader.getInstance().getConfigDir().resolve(FurnitureConfig.FILE);
+        } catch (RuntimeException e) {
+            LOGGER.warn("No config directory, using defaults", e);
+            return FurnitureConfig.DEFAULTS;
+        }
+        Properties properties = new Properties();
+        try {
+            if (Files.isRegularFile(file)) {
+                try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+                    properties.load(reader);
+                }
+            } else {
+                Files.createDirectories(file.getParent());
+                Files.writeString(file, FurnitureConfig.DEFAULTS.toFileText(), StandardCharsets.UTF_8);
+            }
+        } catch (Exception e) {
+            LOGGER.warn("Could not read or write {}, using defaults", file, e);
+            properties.clear();
+        }
+        return FurnitureConfig.parse(properties);
     }
 
     private static MapColor color(String finish) {

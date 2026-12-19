@@ -376,7 +376,11 @@ public final class BuildingSelfTest {
         check(glue.contains("|| block instanceof SkullBlock") && glue.contains("return \"head\";"),
                 "floor heads pass the class pre-filter and use the head config switch");
         for (Object o : objects) {
-            check(!((String) o).contains("wall_"), "wall variants stay vanilla: " + o);
+            String id = o instanceof String s ? s : (String) object(o).get("id");
+            check(!id.contains("wall_"), "wall variants stay vanilla: " + o);
+            // Entries of other mods (the Furniture oil lamp) must be optional so Building loads without them.
+            check(id.startsWith("minecraft:") || id.startsWith("#minecraft:")
+                    || (o instanceof Map<?, ?> m && Boolean.FALSE.equals(m.get("required"))), "optional entry: " + o);
         }
         List<Object> never = list(object(parse(tags.resolve("never_support.json"))).get("values"));
         check(never.contains("minecraft:cake") && never.contains("#minecraft:candle_cakes"), "cake stays vanilla");
