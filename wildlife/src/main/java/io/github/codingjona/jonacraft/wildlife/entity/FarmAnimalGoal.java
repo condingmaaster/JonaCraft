@@ -61,7 +61,7 @@ public final class FarmAnimalGoal extends Goal {
     private double centroidDistance;
     private boolean leader = true;
     private boolean tempted;
-    private long temptCheckedAt = Long.MIN_VALUE;
+    private long temptCheckedAt = -TEMPT_CHECK_TICKS;
     private UUID watched;
     private double watchedDistance;
     private long watchedAt;
@@ -314,17 +314,19 @@ public final class FarmAnimalGoal extends Goal {
         watchedAt = now;
         if (now < waryUntil || plan == Plan.STEP_ASIDE) return false;
         if (!FarmLogic.wary(distance, approach, player.isSprinting(), holdsFood(player), animal.isLeashed())) return false;
-        waryUntil = now + FarmLogic.WARY_COOLDOWN_TICKS;
         double[][] candidates = FarmLogic.stepAsideCandidates(animal.getX(), animal.getZ(), player.getX(), player.getZ(),
                 (seed & 1L) == 0L);
         int pick = FarmLogic.firstFree(candidates, (x, z) -> standingCell(x, z) != null, candidates.length);
         if (pick < 0) {
+            waryUntil = now + FarmLogic.WARY_COOLDOWN_TICKS;
             stepAsideBlocked++;
             return false;
         }
         // A successful step replaces any drift path; a failed one leaves the current walk as it is.
         long before = pathsRejected;
         tryMove(now, candidates[pick][0], candidates[pick][1], Plan.STEP_ASIDE, false);
+        // A refusal by the path budget costs no cooldown: the animal may react on the next check.
+        if (plan == Plan.STEP_ASIDE || pathsRejected > before) waryUntil = now + FarmLogic.WARY_COOLDOWN_TICKS;
         if (plan == Plan.STEP_ASIDE) {
             stepAsides++;
             return true;
