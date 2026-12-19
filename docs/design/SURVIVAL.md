@@ -1,6 +1,9 @@
-# JonaCraft Survival — first package (design draft)
+# JonaCraft Survival — first package
 
-Status: draft for Jona's approval, nothing implemented.
+Status (2026-12-20, branch `agent/survival-basics`): all four mechanics implemented in module `survival/`
+(`jonacraft_survival`, part of the dev candidate). Verified by `SurvivalSelfTest` and by fake-player runs on a
+headless Highlands server; **not yet played in a client**. The decisions in section 6 were made by Claude and are
+config values. Sections 1–5 are the original draft; section 6 lists where the implementation differs.
 
 Planned module `survival/`, mod id `jonacraft_survival`. Builds on MASTERPLAN ("challenging but fair survival";
 module `survival`: survival rules, guidebook, optional quests). Every number below is a **proposal** to be tuned in
@@ -212,18 +215,116 @@ Slices, each ending with `./gradlew check build` green plus its acceptance check
 | S6 | Rest + Core stamina key + combat reading it (combat change in its own slice) | without survival combat unchanged; with it, Tired lowers regen in a GameTest |
 | S7 | Hint toasts, preset balance pass | Jona plays a new world on Standard for one session and reports |
 
-## 6. Decisions for Jona
+## 6. Implementation (2026-12-20)
 
-1. **First package = thirst, temperature, food variety, rest?** Recommend: yes, rest last — it is the smallest and only
-   matters with combat.
-2. **Can thirst and cold kill on Hard?** Recommend: yes — it mirrors vanilla starvation, which players already accept.
-3. **Murky water: fixed short Hunger effect instead of random sickness?** Recommend: fixed — predictable is fair.
-4. **Default preset Standard (not Gentle)?** Recommend: Standard — the masterplan asks for challenging survival, and
-   Gentle is one line away.
-5. **Extra altitude cold (−1 per 25 blocks above y 100)?** Recommend: yes — otherwise the Highlands barely feel colder.
-6. **Temperature in the Overworld only for now?** Recommend: yes — Nether heat needs its own answers (fire resistance,
-   gear) and is not tested.
-7. **Combat may optionally depend on Core to read survival's stamina modifiers?** Recommend: yes — it is the
-   masterplan's capability pattern and keeps both modules independent.
-8. **Settings in one global config file (not per world)?** Recommend: global file now — same as every other module;
-   per-world game rules can follow.
+### Decisions (by Claude, Jona can change them)
+
+Each decision is a config value in `config/jonacraft_survival.properties`.
+
+1. **Package = thirst, temperature, food variety, rest** (`thirst.enabled`, `temperature.enabled`,
+   `food_variety.enabled`, `rest.enabled`) — rest is small and only matters with combat, so it came last.
+2. **Thirst and cold kill only on Hard** (`damage.can_kill_on_hard=true`) — the exact vanilla starvation floors
+   (Easy stops at 10 HP, Normal at 1 HP, Peaceful never), which players already accept; `false` makes Hard stop at 1 HP.
+3. **Murky water = fixed short Hunger effect** (`water.murky_hunger_ticks`) — predictable is fair; no random sickness.
+4. **Default preset Gentle** (`preset=gentle`; deviates from the draft's Standard) — nobody has played it yet, so a new
+   world should not be able to hurt anyone through untuned numbers; Standard/Harsh are one line away.
+5. **Altitude cold above y 100** (`temperature.altitude_cold`, `altitude_start_y=100`,
+   `altitude_blocks_per_degree=25`) — otherwise the Highlands barely feel colder than the valleys.
+6. **Overworld only** (`temperature.overworld_only=true`) — Nether heat needs its own answers and is untested.
+7. **Combat reads survival's stamina modifier only through an optional Core capability** (`rest.stamina_bridge`) —
+   Core has the key `jonacraft:player_stamina_modifier`; combat looks it up by reflection at server start, so it has no
+   compile dependency and behaves exactly as before without Core or survival; survival works without combat.
+8. **One global config file** — same as every other module; per-world rules can follow.
+
+### Presets
+
+A preset picks the defaults; any knob set to a whole number is explicit and clamped to its range; missing, `auto` or
+text follows the preset. Independent of the preset: `enabled` (master switch: off means no mixins, no tick handler,
+no hooks, no commands, no HUD, no effects; one log line says so), one switch per mechanic, `hints.enabled`, the
+`hud.*` client switches.
+
+| | Gentle (default) | Standard | Harsh |
+|---|---|---|---|
+| Thirst drain (`thirst.drain_percent`) | 50 % — full to empty idle in 4 game days | 100 % — 2 game days | 150 % — 1.3 game days |
+| Damage from thirst/heat/cold (`damage.enabled`) | none: thirst 0 only blocks regeneration, zones only slow/block regen | 1 HP per 4 s (thirst) / 5 s (Freezing, Overheating) above the floor | as Standard |
+| Murky water Hunger (`water.murky_hunger_ticks`) | 5 s | 10 s | 20 s |
+| Body temperature rate (`temperature.rate_hundredths_per_second`) | 0.08 /s | 0.10 /s | 0.15 /s (wet doubles it) |
+| Food variety floor (`food_variety.floor_percent`) | 70 % | 40 % | 40 % |
+| Tiredness while awake (`rest.awake_ticks_per_point`) | 27 per game day | 40 per game day | 53 per game day |
+
+Fixed for all presets: hints at thirst 6 (no regeneration) and 2 (no sprint), zones at |T| 4/7/9, variety −20 % per
+repeat in the last 8 meals, Well fed +2 saturation from 3 food groups (prepared food counts double), sitting on a seat
+lowers tiredness (twice as fast with a lit campfire in the heat box).
+
+### What exists
+
+- **Thirst**: 0–20, drains with time and with the same exhaustion that drains hunger (8 exhaustion = 1 point),
+  ×1.5 Hot, ×2 Very hot. Drinking: sneak + empty main hand + use on water (source +2, flowing/stream +3), water bottles
+  +6, sneak on a water cauldron +2 (only when not full), other drinks from the data map
+  `data/*/jonacraft_survival/drinks/*.json` (milk 6, stews 3, honey 2, potions 2, melon 1). Water quality comes from
+  biome tags: `murky_water` (swamps), `salty_water` (oceans, beaches). Bottles filled there are marked; a marked
+  bottle is boiled by holding use on a lit campfire for 3 s; a salt-water bottle is refused instead of drunk.
+  Peaceful refills thirst like vanilla hunger.
+- **Body temperature**: T moves toward a target E at the preset rate (wet ×2). E = biome + altitude + night (sky
+  visible) + rain −2 / snow or thunder −3 + wet −2, capped at ±10, then leather (cancels up to 4 points of cold, never
+  warms above 0) or metal armour (+0.5 each in heat), a roof (halfway to 0), heat sources (lit campfire/fire/lava +5,
+  furnaces +2, never above +2). Fire Resistance and standing in water stop warming above 0. Effects: Cold = +25 % food
+  exhaustion, Very cold = −10 % speed, Very hot = no natural regeneration, Freezing (vanilla freeze damage) / Overheating
+  damage only with `damage` on. Reads per sample and player: 1 biome lookup, 2 sky-light reads, 1 heightmap read, 2
+  fluid reads, 4 armour slots; the heat scan (7×5×7 box, at most 245 block reads, only loaded chunks) runs at most
+  every 40 ticks and only when cold or sitting. Samples every 20 ticks (`sample_interval_ticks`, 20–40), staggered per
+  player; O(players).
+- **Food variety**: classified by item tags `food_group/{grain,meat,fish,plant,sweet,meal}` (with optional `c:foods/*`
+  entries), `prepared`, `no_well_fed` (raw meat and fish). Nutrition and saturation are scaled before `Player.eat`,
+  never below the floor and never below 1 nutrition; vanilla food numbers are untouched. Tooltip shows "tired of this".
+- **Rest**: tiredness 0–100 from awake time and exhaustion; Tired (60) slows stamina regeneration, Exhausted (85) caps
+  stamina at 80 % and slows mining by 10 %. Sleeping through a night (the server skips to morning) resets it to 0, being woken early does not; a furniture seat counts through
+  the optional entity tag `seats` (`jonacraft_furniture:seat`, no compile dependency).
+- **Stamina bridge** (combat): thirst ≤ 6 ×0.5, cold ×0.8, tired ×0.8 on regeneration and exhausted ×0.8 on the
+  maximum, clamped by combat to at least 0.5 (regen) / 0.6 (max), multiplied onto combat's own factors.
+- **Fairness**: every damage is announced first (HUD plus a one-time hint per mechanic per player, stored with the
+  player); first hit one interval after entering the zone; no instant deaths; creative/spectator untouched; Peaceful
+  pauses all effects.
+- **Persistence**: Fabric data attachment on the player, schema version 1, saved with the player (relog, restart),
+  bad values sanitised. **Death resets** thirst (full), temperature (0), wetness, tiredness and the meal memory;
+  the shown hints are kept.
+- **HUD (stand-in)**: one plain text line right of the hotbar above the hunger bar ("Water 14 · Cold · Tired · Well
+  fed"), all drawing in `client/SurvivalHud`, so the later interface module can replace it. No textures, no vignettes.
+- **Commands** (op level 2): `/jcsurvival config | show [player] | inspect [player] | set <player>
+  <thirst|temperature|tiredness> <value> | hints reset <player> | probe <pos>`, and fake-player debug runs `debug sim
+  <pos> <seconds> [keep]`, `debug drink <pos>`, `debug floor <pos> <health>`, `debug fake <value> <n>`.
+
+### Server evidence (headless, Highlands seed 12345, preset Standard unless noted)
+
+| Situation | E (target) | Result |
+|---|---|---|
+| Valley floodplain (-1440 88 152), day, clear | −1.29 | comfortable; thirst 20 → 17.50 in 300 s |
+| Savanna plateau (-1036 182 -100), day | +5.74 (base 9.02, altitude −3.28) | Hot; thirst 20 → 12.67 in 600 s (×1.5) |
+| Same valley spot in rain | −5.29 (rain −2, wet −2) | Cold within seconds, hint `cold`, no damage |
+| Frozen peak (190 216 -200), night, clear | −10 (base −10, altitude −4.64, night −2) | Freezing after 100 s; 19 hits stop at 1 HP (Normal) |
+| Same peak, night, snowing | −10 (snow −3) | T −2/20 s; hint `freezing` before the first hit |
+| Same peak with a lit campfire, night, snowing | −5 (heat +5, 130 block reads) | stays Cold, 0 damage; a body at −9.5 warms to −5 in 60 s |
+| Stream drinking (-988 97 -108 / -972 80 -132) | | flowing fresh +3 (5 → 8), source fresh +2 (8 → 10) |
+| Same water repainted swamp / ocean (`fillbiome`) | | murky +2 with Hunger; salty +0 |
+| Thirst 0 from 20 HP: Easy / Normal / Hard / Peaceful | | 10 HP / 1 HP / 0 HP (would die) / no damage, thirst refills |
+| Master switch off | | log "master switch off", mixins not applied, `/jcsurvival` unknown, combat stamina bridge off |
+
+Zero ERROR/Exception lines in all three server runs; with survival on, combat logs "stamina bridge on".
+
+### Not shown (needs a client)
+
+The HUD line, clicking water with an empty hand (client intercept), drinking bottles, boiling on a campfire, eating
+(variety scaling, tooltips), sleeping and sitting, the sprint block at thirst 2, the hint chat/action-bar messages.
+
+### Differences from the draft, limits and placeholders
+
+- Default preset Gentle instead of Standard (decision 4).
+- Dehydration damage: 1 HP per 4 s at thirst 0 (draft did not fix it); the draft's "≥ 90 s from comfortable to
+  freezing damage" holds when dry (0.10/s), wet it is about 45 s.
+- The environment is capped at ±10 before clothing, roof and heat, so a campfire always helps by its full amount.
+- Rest's "near a campfire" uses the 7×5×7 heat box, not the draft's 4 blocks.
+- The HUD is a text stand-in; vignettes and hint toasts are not built (hints use chat plus the action bar).
+- Placeholders: all numbers are untested in play; English and German texts only; no own textures or sounds
+  (vanilla drink and brewing sounds).
+- Limits: the cake block is not counted for variety; sneaking with an empty main hand on water drinks, so an off-hand
+  bucket cannot be filled while sneaking; HUD food prediction mods over-predict reduced meals.

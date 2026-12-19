@@ -56,7 +56,17 @@ public final class JonaCraftSurvival implements ModInitializer {
         ServerPlayNetworking.registerGlobalReceiver(SurvivalPayloads.DrinkRequest.TYPE,
                 (payload, context) -> Drinking.onRequest(context.player()));
         UseBlockCallback.EVENT.register(Drinking::onUseBlock);
+        net.fabricmc.fabric.api.event.player.UseItemCallback.EVENT.register(Drinking::onUseItem);
         ServerPlayerEvents.AFTER_RESPAWN.register(SurvivalServer::afterRespawn);
+        // A night slept through (the server skipped to morning) fully rests the player; being woken early does not.
+        net.fabricmc.fabric.api.entity.event.v1.EntitySleepEvents.STOP_SLEEPING.register((entity, bedPos) -> {
+            if (entity instanceof net.minecraft.server.level.ServerPlayer p && SurvivalServer.config.restOn()
+                    && Math.floorMod(p.level().getDayTime(), 24000L) < 1000L) {
+                PlayerSurvival s = SurvivalData.of(p);
+                s.tiredness = 0f;
+                SurvivalServer.sync(p, s, true);
+            }
+        });
         ServerEntityWorldChangeEvents.AFTER_PLAYER_CHANGE_WORLD.register((player, from, to) ->
                 SurvivalServer.sync(player, SurvivalData.of(player), true));
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {

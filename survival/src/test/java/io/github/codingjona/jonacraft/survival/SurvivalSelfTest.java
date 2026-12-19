@@ -276,6 +276,10 @@ public final class SurvivalSelfTest {
         check(near(b.heat(), 5) && near(b.target(), 1), "campfire +5");
         b = TemperatureModel.target(in(-0.7f, 64, true, false, false, false, false, false, TemperatureModel.HEAT_STRONG, 0, 0, false), c);
         check(near(b.target(), -5), "campfire on a frozen peak: -10 + 5");
+        b = TemperatureModel.target(in(-0.87f, 216, true, true, false, true, false, false, TemperatureModel.HEAT_STRONG, 0, 0, false), c);
+        check(near(b.target(), -5), "campfire on a summit at night in a snowstorm: environment capped at -10, then +5");
+        b = TemperatureModel.target(in(-0.87f, 216, true, true, false, false, false, false, 0, 4, 0, false), c);
+        check(near(b.target(), -6), "full leather on the summit: -10 + 4");
         b = TemperatureModel.target(in(0.6f, 64, true, false, false, false, false, false, TemperatureModel.HEAT_STRONG, 0, 0, false), c);
         check(near(b.target(), 2), "heat never above +2");
         check(near(TemperatureModel.target(in(2f, 64, true, false, false, false, false, false, TemperatureModel.HEAT_STRONG, 0, 0, false), c).heat(), 0),

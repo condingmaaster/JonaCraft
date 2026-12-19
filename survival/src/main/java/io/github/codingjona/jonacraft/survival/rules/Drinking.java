@@ -173,6 +173,29 @@ public final class Drinking {
         }
     }
 
+    /**
+     * A salt-water bottle is refused instead of being drunk for nothing, so it can still be boiled. Runs on both
+     * sides (the quality marker is synced item data); the client shows the reason and sends nothing.
+     */
+    public static net.minecraft.world.InteractionResultHolder<ItemStack> onUseItem(Player player, Level level,
+            InteractionHand hand) {
+        ItemStack stack = player.getItemInHand(hand);
+        if (player.isSpectator() || player.isCreative() || !isWaterBottle(stack)
+                || bottleQuality(stack) != WaterQuality.SALTY) {
+            return net.minecraft.world.InteractionResultHolder.pass(stack);
+        }
+        if (level.isClientSide()) {
+            if (!clientThirstActive) {
+                return net.minecraft.world.InteractionResultHolder.pass(stack);
+            }
+        } else if (!SurvivalServer.config.thirstOn()) {
+            return net.minecraft.world.InteractionResultHolder.pass(stack);
+        }
+        player.displayClientMessage(Component.translatableWithFallback("message.jonacraft_survival.salty",
+                "Salt water - boil it first"), true);
+        return net.minecraft.world.InteractionResultHolder.fail(stack);
+    }
+
     /** Sneak + empty main hand on a water cauldron (fresh, collected rain), and boiling a marked bottle on a campfire. */
     public static InteractionResult onUseBlock(Player player, Level level, InteractionHand hand, BlockHitResult hit) {
         if (hand != InteractionHand.MAIN_HAND || player.isSpectator()) {
@@ -196,7 +219,7 @@ public final class Drinking {
         }
         PlayerSurvival s = SurvivalData.of(p);
         if (cauldron) {
-            if (level.getGameTime() - s.lastDrinkTick >= ThirstRules.DRINK_COOLDOWN) {
+            if (s.thirst < ThirstRules.MAX && level.getGameTime() - s.lastDrinkTick >= ThirstRules.DRINK_COOLDOWN) {
                 apply(p, s, WaterQuality.FRESH, ThirstRules.CAULDRON, false);
                 LayeredCauldronBlock.lowerFillLevel(state, level, pos);
             }

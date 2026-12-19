@@ -20,8 +20,8 @@ public final class StaminaBridge {
     public static final String CORE_MOD_ID = "jonacraft_core";
     public static final String MODIFIER_CLASS = "io.github.codingjona.jonacraft.core.PlayerStaminaModifier";
     public static final String CORE_CLASS = "io.github.codingjona.jonacraft.core.JonaCraftCore";
-    public static final float MIN_REGEN = 0.25f;
-    public static final float MIN_MAX = 0.5f;
+    public static final float MIN_REGEN = 0.5f;
+    public static final float MIN_MAX = 0.6f;
 
     /** Bridge that never calls anything. */
     public static final StaminaBridge OFF = new StaminaBridge(null, null, null, s -> {});

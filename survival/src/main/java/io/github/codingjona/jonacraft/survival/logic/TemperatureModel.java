@@ -51,7 +51,7 @@ public final class TemperatureModel {
                     "E=%.2f = base %.2f + altitude %.2f + night %.2f + weather %.2f + wet %.2f + clothing %.2f"
                             + " + shelter %.2f + heat %.2f%s%s",
                     target, base, altitude, night, weather, wet, clothing, shelter, heat,
-                    fireResistanceCapped ? " (fire resistance: heat ignored)" : "",
+                    fireResistanceCapped ? " (fire resistance: no warming above 0)" : "",
                     waterCapped ? " (in water: capped at 0)" : "");
         }
     }
@@ -104,7 +104,9 @@ public final class TemperatureModel {
         float night = in.night() && in.skyVisible() ? -2f : 0f;
         float weather = in.heavyWeather() ? -3f : in.rainingOnPlayer() ? -2f : 0f;
         float wet = in.wet() ? -2f : 0f;
-        float raw = base + altitude + night + weather + wet;
+        // The environment is capped at the zone limit before protection, so clothing, a roof or a campfire always
+        // help by their full amount (a summit at night with a campfire is very cold, not freezing).
+        float raw = clamp(base + altitude + night + weather + wet);
         float clothing = 0f;
         if (raw < 0) {
             clothing = Math.min(Math.max(0, in.leatherPieces()), -raw); // leather never warms above 0
