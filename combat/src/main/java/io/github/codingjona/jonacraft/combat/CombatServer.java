@@ -8,6 +8,7 @@ import io.github.codingjona.jonacraft.combat.logic.Move;
 import io.github.codingjona.jonacraft.combat.logic.MoveCatalog;
 import io.github.codingjona.jonacraft.combat.logic.MoveSpec;
 import io.github.codingjona.jonacraft.combat.logic.Reaction;
+import io.github.codingjona.jonacraft.combat.logic.ThrowArc;
 import io.github.codingjona.jonacraft.combat.logic.Reject;
 import io.github.codingjona.jonacraft.combat.net.CombatPayloads;
 import java.util.ArrayList;
@@ -22,6 +23,7 @@ import java.util.UUID;
 import net.fabricmc.fabric.api.entity.FakePlayer;
 import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.resources.ResourceLocation;
@@ -89,6 +91,12 @@ public final class CombatServer {
     }
 
     record Thrown(LivingEntity target, ServerPlayer thrower, long start, float damage, int stagger) {}
+
+    /** Debug evidence of the last hip throw: how it went ("ARC ..." or "SLAM ...") and where it landed. */
+    static String lastThrow = "";
+    static Vec3 lastLanding;
+    static int arcThrows;
+    static int slams;
 
     record Finisher(LivingEntity target, ServerPlayer attacker, float knockback, int stagger) {}
 
@@ -331,23 +339,38 @@ public final class CombatServer {
         a.shieldWas = shield;
     }
 
+    /**
+     * Keeps the grabbed mob in the player's hands: in front during the grab, hoisted up beside the shoulder during
+     * the wind-up of the throw. Only velocity is used (no teleport, no passenger): the mob is pulled towards the
+     * hold point and the reaction layer keeps it from walking, looking or attacking.
+     */
     private static void holdGrabbed(Actor a, long now) {
         LivingEntity t = a.held;
-        if (t == null || a.state.move() != Move.GRAB) {
+        Move m = a.state.move();
+        if (t == null || (m != Move.GRAB && m != Move.THROW && m != Move.TAKEDOWN)) {
             return;
         }
         if (!t.isAlive() || t.level() != a.player.level() || t.distanceTo(a.player) > 4) {
+            Reactions.unhold(t);
             a.held = null;
             return;
         }
-        if (a.state.phase(now) == CombatState.Phase.ACTIVE) {
-            Vec3 look = a.player.getLookAngle();
-            Vec3 hold = a.player.position().add(look.x * 1.2, 0.1, look.z * 1.2);
-            Vec3 pull = hold.subtract(t.position()).scale(0.5);
-            t.setDeltaMovement(pull.x, Math.min(0.2, pull.y), pull.z);
-            t.hurtMarked = true;
-            stagger(t, 4, now);
+        CombatState.Phase ph = a.state.phase(now);
+        boolean pin = (m == Move.GRAB && ph == CombatState.Phase.ACTIVE)
+                || (m != Move.GRAB && ph == CombatState.Phase.WINDUP);
+        if (!pin) {
+            return;
         }
+        Vec3 look = a.player.getLookAngle();
+        Vec3 flat = new Vec3(look.x, 0, look.z);
+        flat = flat.lengthSqr() < 1e-6 ? new Vec3(0, 0, 1) : flat.normalize();
+        boolean hoist = m == Move.THROW;
+        double ahead = hoist ? 0.5 : 1.2;
+        Vec3 hold = a.player.position().add(flat.x * ahead, hoist ? 1.0 : 0.1, flat.z * ahead);
+        Vec3 pull = hold.subtract(t.position()).scale(0.5);
+        t.setDeltaMovement(pull.x, Math.max(-0.3, Math.min(0.35, pull.y)), pull.z);
+        t.hurtMarked = true;
+        Reactions.hold(t, now);
     }
 
     private static void tickThrown(MinecraftServer server) {
@@ -361,10 +384,15 @@ public final class CombatServer {
                 it.remove();
                 continue;
             }
-            if (age >= 3 && t.onGround()) {
+            if (age >= 4 && t.onGround()) {
                 DamageSource src = t.damageSources().playerAttack(th.thrower);
-                t.hurt(src, th.damage);
-                stagger(t, th.stagger, now);
+                hurtQuiet(t, src, th.damage);
+                if (t.isAlive()) {
+                    t.setDeltaMovement(Vec3.ZERO); // the impact is the end of the throw, hurt() must not move it again
+                    t.hurtMarked = true;
+                    Reactions.apply(t, Reaction.KNOCKDOWN, th.stagger, now);
+                }
+                lastLanding = t.position();
                 if (t.level() instanceof ServerLevel sl) {
                     sl.sendParticles(ParticleTypes.POOF, t.getX(), t.getY() + 0.1, t.getZ(), 8, 0.3, 0.05, 0.3, 0.02);
                     sl.playSound(null, t.getX(), t.getY(), t.getZ(), SoundEvents.PLAYER_SMALL_FALL, SoundSource.PLAYERS, 1f, 0.8f);
@@ -413,7 +441,7 @@ public final class CombatServer {
                     a.held = null;
                     sound(p, SoundEvents.PLAYER_ATTACK_NODAMAGE, 0.6f, 1.2f);
                 } else {
-                    stagger(t, 6, now);
+                    Reactions.hold(t, now);
                     sound(p, SoundEvents.PLAYER_ATTACK_WEAK, 0.8f, 0.8f);
                 }
             }
@@ -421,29 +449,16 @@ public final class CombatServer {
                 LivingEntity t = a.held;
                 a.held = null;
                 if (t != null && t.isAlive()) {
-                    Vec3 look = p.getLookAngle();
-                    Vec3 flat = new Vec3(look.x, 0, look.z);
-                    flat = flat.lengthSqr() < 1e-6 ? new Vec3(0, 0, 1) : flat.normalize();
-                    double v = spec.knockback();
-                    t.setDeltaMovement(flat.x * v, 0.45, flat.z * v);
-                    t.hurtMarked = true;
-                    float dmg = spec.damage() * a.state.consumeCounter(now);
-                    THROWN.add(new Thrown(t, p, now, dmg, spec.stagger()));
-                    sound(p, SoundEvents.PLAYER_ATTACK_STRONG, 0.8f, 0.9f);
+                    Reactions.unhold(t);
+                    hipThrow(p, t, spec, spec.damage() * a.state.consumeCounter(now), now);
                 }
             }
             case TAKEDOWN -> {
                 LivingEntity t = a.held;
                 a.held = null;
                 if (t != null && t.isAlive()) {
-                    t.setDeltaMovement(0, -0.6, 0);
-                    t.hurtMarked = true;
-                    t.hurt(p.damageSources().playerAttack(p), spec.damage() * a.state.consumeCounter(now));
-                    stagger(t, spec.stagger(), now);
-                    if (p.level() instanceof ServerLevel sl) {
-                        sl.sendParticles(ParticleTypes.POOF, t.getX(), t.getY() + 0.1, t.getZ(), 8, 0.3, 0.05, 0.3, 0.02);
-                    }
-                    sound(p, SoundEvents.PLAYER_ATTACK_STRONG, 1f, 0.7f);
+                    Reactions.unhold(t);
+                    slam(p, t, spec, spec.damage() * a.state.consumeCounter(now), now);
                 }
             }
             default -> {
@@ -502,6 +517,68 @@ public final class CombatServer {
             sound(p, SoundEvents.PLAYER_ATTACK_SWEEP, 1f, 1f);
         }
         p.resetAttackStrengthTicker();
+    }
+
+    /**
+     * The hip throw: the opponent flies in an arc over the hip and lands behind the player (see {@link ThrowArc}).
+     * Before launching the arc is sampled for collisions and the landing chunk checked; if anything blocks it
+     * (a low ceiling, a wall, an unloaded chunk, the world border) the opponent is slammed down in place instead.
+     */
+    private static void hipThrow(ServerPlayer p, LivingEntity t, MoveSpec spec, float damage, long now) {
+        double drop = Math.max(0, Math.min(1.5, t.getY() - p.getY()));
+        ThrowArc.Plan plan = ThrowArc.plan(t.getX(), t.getZ(), p.getX(), p.getZ(), p.getYRot(),
+                spec.x("behind", 2f), spec.lift(), spec.knockback(), drop);
+        String blocked = arcBlocked(p.level(), t, plan, Math.round(spec.x("samples", 6)));
+        if (blocked != null) {
+            slams++;
+            lastThrow = "SLAM (" + blocked + ")";
+            slam(p, t, catalog.get(Move.TAKEDOWN), damage, now);
+            return;
+        }
+        arcThrows++;
+        lastThrow = String.format(java.util.Locale.ROOT, "ARC v=(%.3f, %.3f, %.3f) air=%d ticks apex=%.2f predicted landing=(%.2f, %.2f)",
+                plan.vx(), plan.vy(), plan.vz(), plan.airTicks(), plan.apex(), plan.landX(), plan.landZ());
+        t.setDeltaMovement(plan.vx(), plan.vy(), plan.vz());
+        t.setOnGround(false);
+        t.hurtMarked = true;
+        Reactions.apply(t, Reaction.STUN, plan.airTicks() + 6, now); // no steering in the air
+        THROWN.add(new Thrown(t, p, now, damage, spec.stagger()));
+        sound(p, SoundEvents.PLAYER_ATTACK_STRONG, 0.8f, 0.9f);
+    }
+
+    /** Null if the planned arc is free, otherwise why it is not. Samples {@code samples} points with noCollision. */
+    private static String arcBlocked(Level level, LivingEntity t, ThrowArc.Plan plan, int samples) {
+        BlockPos land = BlockPos.containing(plan.landX(), t.getY(), plan.landZ());
+        if (!level.hasChunkAt(land)) {
+            return "landing chunk not loaded";
+        }
+        if (!level.getWorldBorder().isWithinBounds(land)) {
+            return "landing outside the world border";
+        }
+        AABB box = t.getBoundingBox();
+        int n = Math.max(2, plan.airTicks());
+        for (int i = 1; i <= Math.max(1, samples); i++) {
+            int tick = Math.max(1, Math.round(i * (n - 1) / (float) Math.max(1, samples)));
+            double[] o = ThrowArc.offset(plan, tick);
+            if (!level.noCollision(t, box.move(o[0], o[1], o[2]))) {
+                return "blocked at flight tick " + tick + " of " + n;
+            }
+        }
+        return null;
+    }
+
+    /** The takedown (also the fallback of a blocked hip throw): the opponent is driven to the ground in place. */
+    private static void slam(ServerPlayer p, LivingEntity t, MoveSpec spec, float damage, long now) {
+        hurtQuiet(t, p.damageSources().playerAttack(p), damage);
+        if (t.isAlive()) {
+            t.setDeltaMovement(0, -0.6, 0);
+            t.hurtMarked = true;
+            react(t, spec, now);
+        }
+        if (p.level() instanceof ServerLevel sl) {
+            sl.sendParticles(ParticleTypes.POOF, t.getX(), t.getY() + 0.1, t.getZ(), 8, 0.3, 0.05, 0.3, 0.02);
+        }
+        sound(p, SoundEvents.PLAYER_ATTACK_STRONG, 1f, 0.7f);
     }
 
     /** Tackle: the target is thrown a short way and knocked down, the player loses sprint and recovers slowly. */

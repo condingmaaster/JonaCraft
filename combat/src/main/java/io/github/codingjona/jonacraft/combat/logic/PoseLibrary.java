@@ -110,8 +110,8 @@ public final class PoseLibrary {
                 new Key(1f, NEUTRAL)));
         ANIMS.put(Move.GRAB, List.of(
                 new Key(0f, NEUTRAL),
-                new Key(3f / 39f, GRAB_HOLD),
-                new Key(33f / 39f, GRAB_HOLD),
+                new Key(2f / 12f, GRAB_HOLD),
+                new Key(8f / 12f, GRAB_HOLD),
                 new Key(1f, NEUTRAL)));
         // Throw from the hold: load to one side, heave across the body, release high, recover.
         ANIMS.put(Move.THROW, List.of(

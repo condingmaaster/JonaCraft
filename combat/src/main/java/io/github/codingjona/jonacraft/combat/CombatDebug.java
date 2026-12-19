@@ -148,18 +148,50 @@ final class CombatDebug {
                     CombatServer.debugRemove(fake);
                 });
             }
-            case "throw", "takedown" -> {
+            case "throw", "takedown", "throwceiling" -> {
+                List<Runnable> restore = new ArrayList<>();
+                if (move.equals("throwceiling")) {
+                    // a ceiling two blocks above the floor over the whole area: the arc cannot fly
+                    int y = target.blockPosition().getY() + 2;
+                    for (int x = target.blockPosition().getX() - 6; x <= target.blockPosition().getX() + 6; x++) {
+                        for (int z = target.blockPosition().getZ() - 4; z <= target.blockPosition().getZ() + 4; z++) {
+                            net.minecraft.core.BlockPos bp = new net.minecraft.core.BlockPos(x, y, z);
+                            var old = level.getBlockState(bp);
+                            level.setBlock(bp, net.minecraft.world.level.block.Blocks.BARRIER.defaultBlockState(), 3);
+                            restore.add(() -> level.setBlock(bp, old, 3));
+                        }
+                    }
+                    say(src, "ceiling of barriers placed at y=" + y);
+                }
+                Vec3 actorPos = fake.position();
+                Vec3 facing = fake.getLookAngle();
+                double fx = facing.x;
+                double fz = facing.z;
+                double flen = Math.hypot(fx, fz);
+                faceActor(target, fake);
                 Reject r = CombatServer.handle(fake, new MoveRequest(MoveRequest.GRAB, (byte) 0, id));
                 say(src, "grab request -> " + r);
+                for (int k : new int[] {3, 5}) {
+                    later(now + k, () -> say(src, move + " HELD(+" + k + ") " + probe(target)));
+                }
                 later(now + 6, () -> {
-                    say(src, move + " HELD(+6) " + probe(target));
                     Reject r2 = CombatServer.handle(fake, new MoveRequest(
-                            move.equals("throw") ? MoveRequest.GRAB : MoveRequest.KICK, (byte) 0, id));
+                            move.equals("takedown") ? MoveRequest.KICK : MoveRequest.GRAB, (byte) 0, id));
                     say(src, move + " request -> " + r2 + " move=" + CombatServer.stateOf(fake).move());
                 });
-                later(now + 12, () -> say(src, move + " AIRBORNE(+12) " + probe(target)));
-                later(now + 50, () -> {
-                    say(src, move + " AFTER(+50) " + probe(target));
+                later(now + 8, () -> say(src, move + " HOISTED(+8) " + probe(target)));
+                later(now + 12, () -> say(src, move + " AIRBORNE(+12) " + probe(target) + " | " + CombatServer.lastThrow));
+                later(now + 45, () -> {
+                    Vec3 rel = target.position().subtract(actorPos);
+                    double dot = (rel.x * fx + rel.z * fz) / flen;
+                    say(src, move + " AFTER(+45) " + probe(target));
+                    say(src, move + " CHECK " + CombatServer.lastThrow + " | landed at " + fmt(target.position())
+                            + " relative to the player " + fmt(rel) + " dot with facing=" + String.format(Locale.ROOT, "%.2f", dot)
+                            + " (negative = behind) arcs=" + CombatServer.arcThrows + " slams=" + CombatServer.slams);
+                });
+                later(now + 70, () -> {
+                    say(src, move + " AFTER(+70) " + probe(target));
+                    restore.forEach(Runnable::run);
                     CombatServer.debugRemove(fake);
                 });
             }
@@ -235,7 +267,8 @@ final class CombatDebug {
                 int ticks = CombatServer.catalog.reactionTicks(r);
                 if (target instanceof net.minecraft.world.entity.Mob mob) {
                     mob.setTarget(fake);
-                    say(src, move + " target set to the fake player; goals running first: " + Reactions.describe(target, now));
+                    fake.moveTo(target.getX() - 8, target.getY(), target.getZ(), -90f, 0f);
+                    say(src, move + " target set to the fake player 8 blocks away; goals: " + Reactions.describe(target, now));
                 }
                 var outcome = Reactions.apply(target, r, ticks, now);
                 say(src, move + " applied for " + ticks + " ticks -> " + outcome + " " + probe(target));
@@ -251,7 +284,7 @@ final class CombatDebug {
                         + " calls=" + CombatServer.wildlife.calls() + " " + probe(target));
             }
             default -> {
-                say(src, "unknown move '" + move + "' (kick, roundhouse, throw, takedown, tackle, reject, dodge, heavy, stagger, stumble, stun, knockdown)");
+                say(src, "unknown move '" + move + "' (kick, roundhouse, throw, throwceiling, takedown, tackle, reject, dodge, heavy, stagger, stumble, stun, knockdown)");
                 CombatServer.debugRemove(fake);
                 return 0;
             }

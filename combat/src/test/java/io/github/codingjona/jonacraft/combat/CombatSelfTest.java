@@ -15,6 +15,7 @@ import io.github.codingjona.jonacraft.combat.logic.ReactionBook;
 import io.github.codingjona.jonacraft.combat.logic.ReactionBook.Outcome;
 import java.util.UUID;
 import io.github.codingjona.jonacraft.combat.logic.Reject;
+import io.github.codingjona.jonacraft.combat.logic.ThrowArc;
 import java.io.IOException;
 import java.io.Reader;
 import java.io.StringReader;
@@ -46,6 +47,7 @@ public final class CombatSelfTest {
         damageRules();
         keys();
         reactions();
+        throwArc();
         BridgeSelfTest.run();
         PoseSelfTest.run();
         resources();
@@ -334,8 +336,7 @@ public final class CombatSelfTest {
         check(s.request(Move.THROW, 1, false, true) == Reject.BUSY, "throw not during grab wind-up");
         s.tick(0, 1, 1, false);
         s.tick(1, 1, 1, false);
-        s.tick(2, 1, 1, false);
-        check(s.tick(3, 1, 1, false) == Move.GRAB, "grab active after wind-up");
+        check(s.tick(2, 1, 1, false) == Move.GRAB, "grab active after wind-up");
         check(s.request(Move.THROW, 5, false, true) == Reject.OK, "throw chains from grab");
         check(s.move() == Move.THROW, "now throwing");
         // auto-throw at the end of the hold
@@ -453,6 +454,49 @@ public final class CombatSelfTest {
         check(!DamageRules.sweepHits(2.5, 3, 1.5, 0, 1, 1, 2, true), "no sweep a floor up");
         check(!DamageRules.sweepHits(2.5, 3, -1.5, 0, 1, 1, 2, true), "no sweep a floor down");
         check(!DamageRules.sweepHits(2.5, 3, 0, 0, 1, 2, -0.5, true), "no sweep behind");
+    }
+
+    /** The hip throw arc: vanilla air rules, landing behind the player for every facing and opponent position. */
+    private static void throwArc() {
+        MoveSpec th = defaults().get(Move.THROW);
+        MoveSpec gr = defaults().get(Move.GRAB);
+        check(gr.active() == 6, "the grab pins for about 6 ticks");
+        check(th.lift() == 0.55f && th.x("behind", 0) == 2f && th.reaction() == Reaction.KNOCKDOWN && th.stagger() == 30,
+                "throw numbers from the data file");
+        int air = ThrowArc.airTicks(th.lift());
+        check(air >= 13 && air <= 16, "air time of vy 0.55 is about 14 ticks: " + air);
+        check(ThrowArc.apex(th.lift()) > 1.5 && ThrowArc.apex(th.lift()) < 2.5, "apex " + ThrowArc.apex(th.lift()));
+        check(Math.abs(ThrowArc.height(th.lift(), air + 1)) < 1.0, "flight ends near the launch height");
+        // hand-computed vanilla step: tick 1 moves by vy, then vy = (vy - 0.08) * 0.98
+        check(Math.abs(ThrowArc.height(0.55, 1) - 0.55) < 1e-9 && Math.abs(ThrowArc.height(0.55, 2) - (0.55 + 0.47 * 0.98)) < 1e-9,
+                "vertical motion follows (vy - 0.08) * 0.98");
+        check(Math.abs(ThrowArc.travelled(0.4, 2) - (0.4 + 0.4 * 0.91)) < 1e-9, "horizontal motion decays by 0.91 per tick");
+        for (int yaw = -180; yaw <= 180; yaw += 15) {
+            double[] fwd = {-Math.sin(Math.toRadians(yaw)), Math.cos(Math.toRadians(yaw))};
+            for (double ahead : new double[] {0.6, 1.2, 2.0}) {
+                for (double side : new double[] {-0.8, 0, 0.8}) {
+                    double px = 10;
+                    double pz = -4;
+                    double mx = px + fwd[0] * ahead + fwd[1] * side;
+                    double mz = pz + fwd[1] * ahead - fwd[0] * side;
+                    ThrowArc.Plan p = ThrowArc.plan(mx, mz, px, pz, yaw, 2.0, th.lift(), th.knockback(), 0);
+                    double dot = (p.landX() - px) * fwd[0] + (p.landZ() - pz) * fwd[1];
+                    check(dot < -0.5, "landing is behind the player (dot " + dot + ") yaw " + yaw + " ahead " + ahead + " side " + side);
+                    check(Math.hypot(p.vx(), p.vz()) <= th.knockback() + 1e-9, "horizontal speed is capped");
+                    check(Math.abs(p.vy() - th.lift()) < 1e-9 && p.airTicks() == air, "launch uses the data lift");
+                    double[] off = ThrowArc.offset(p, p.airTicks());
+                    check(Math.abs(mx + off[0] - p.landX()) < 1e-6 && Math.abs(mz + off[2] - p.landZ()) < 1e-6,
+                            "sampled arc ends at the predicted landing");
+                }
+            }
+        }
+        // the standard case (opponent 1.2 in front) lands very close to 2 blocks behind and needs about 0.4 per tick
+        ThrowArc.Plan std = ThrowArc.plan(0, 1.2, 0, 0, 0, 2.0, 0.55, 0.6, 0);
+        check(Math.abs(std.landZ() + 2.0) < 0.05 && Math.abs(Math.hypot(std.vx(), std.vz()) - 0.4) < 0.1,
+                "standard throw: lands " + std.landZ() + " horizontal " + Math.hypot(std.vx(), std.vz()));
+        // hoisted opponent: falls further, the plan still lands on the target
+        ThrowArc.Plan hoisted = ThrowArc.plan(0, 0.5, 0, 0, 0, 2.0, 0.55, 0.6, 1.0);
+        check(hoisted.airTicks() > ThrowArc.airTicks(0.55) && hoisted.landZ() < -1.5, "a hoisted opponent still lands behind");
     }
 
     /** Reaction kinds, durations from the data file, priority and the "never stays frozen" bookkeeping. */

@@ -64,6 +64,8 @@ final class Reactions {
     private static final ReactionBook BOOK = new ReactionBook();
     private static final Map<UUID, Live> LIVE = new HashMap<>();
     private static final Map<UUID, Armor> ARMOR = new HashMap<>();
+    /** Mobs held by a grab: their velocity is driven by the grab, the reaction layer must not zero it. */
+    private static final java.util.Set<UUID> HELD = new java.util.HashSet<>();
     static int started;
     static int released;
     static int sweeps;
@@ -113,6 +115,19 @@ final class Reactions {
         return o;
     }
 
+    /** The mob is held in a grab: stunned for a few ticks (refreshed every tick) and not slowed to a stop. */
+    static void hold(LivingEntity t, long now) {
+        if (apply(t, Reaction.STUN, 4, now) != ReactionBook.Outcome.IGNORED || LIVE.containsKey(t.getUUID())) {
+            HELD.add(t.getUUID());
+        } else if (!(t instanceof net.minecraft.world.entity.Mob)) {
+            CombatServer.stagger(t, 4, now);
+        }
+    }
+
+    static void unhold(LivingEntity t) {
+        HELD.remove(t.getUUID());
+    }
+
     private static void engage(Live live, Mob mob, Reaction r) {
         EnumSet<Goal.Flag> want = flagsOf(r);
         for (Goal.Flag f : live.flags) {
@@ -138,6 +153,7 @@ final class Reactions {
     /** Ends the reaction of {@code id} now: flags back on, modifier off, clients told. Safe to call twice. */
     static void release(UUID id) {
         BOOK.remove(id);
+        HELD.remove(id);
         Live live = LIVE.remove(id);
         if (live == null) {
             return;
@@ -175,7 +191,8 @@ final class Reactions {
                     mob.goalSelector.disableControlFlag(f);
                 }
                 mob.getNavigation().stop();
-                if (e.reaction().disablesMove() && mob.onGround() && now - e.start() >= SETTLE_TICKS) {
+                if (e.reaction().disablesMove() && mob.onGround() && now - e.start() >= SETTLE_TICKS
+                        && !HELD.contains(id)) {
                     Vec3 v = mob.getDeltaMovement();
                     mob.setDeltaMovement(0, v.y, 0);
                 }
