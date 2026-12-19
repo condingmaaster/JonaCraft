@@ -5,6 +5,7 @@
   "compatibilityLevel": "JAVA_21",
   "refmap": "jonacraft_terra.refmap.json",
   "mixins": [
+    "ChunkStatusTasksMixin",
     "TreeFeatureMixin"
   ],
   "injectors": {

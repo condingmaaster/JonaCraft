@@ -50,4 +50,6 @@ val worldgenDataSelfTest = selfTest("worldgenDataSelfTest", "WorldgenDataSelfTes
     "Parses the bundled worldgen and lang JSON and checks its structure (the game is not launched).")
 val streamSelfTest = selfTest("streamSelfTest", "StreamSelfTest",
     "Runs the mountain stream planner on synthetic terrain (not Minecraft world generation).")
-tasks.check { dependsOn(terrainSelfTest, biomeSelfTest, worldgenDataSelfTest, streamSelfTest) }
+val crystalGrottoSelfTest = selfTest("crystalGrottoSelfTest", "CrystalGrottoSelfTest",
+    "Checks that the citrine grotto rule reads and writes only its own chunk (not Minecraft world generation).")
+tasks.check { dependsOn(terrainSelfTest, biomeSelfTest, worldgenDataSelfTest, streamSelfTest, crystalGrottoSelfTest) }

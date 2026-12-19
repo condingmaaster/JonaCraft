@@ -179,6 +179,20 @@ Highlands runs, two per profile:
     and sculk change. The draw order was not the main cause; what is left follows vanilla's order dependence;
   - stream numbers unchanged: region A 20 springs, ends WATER 15 / POND 4 / LENGTH 1, `streamcheck` 0 of 11 475
     recorded cells changed.
+- **Citrine after carvers.** The grottos now run right after each chunk's carvers and see only their own chunk
+  (TERRA.md, citrine grottos). `candidate/perf/determinism.py <worktree> <outdir>` runs two fresh worlds and compares
+  them block by block (`/jonacraft_terra blockdump`, `blockdiff.py`). Two runs, structures on, 256 chunks:
+  - before: 181 chunks and 107 714 blocks differ; mod blocks 55 in 28 chunks (54 citrine, 1 river pebble);
+    water 112 blocks in 7 chunks;
+  - after: 211 chunks and 121 386 blocks differ, **mod blocks 0**; all differences are vanilla sculk, sculk veins,
+    stone and ore blobs, and flowing water (431 blocks in 8 chunks: cave springs falling past differing sculk veins
+    at y 10-72, aquifer water against glow lichen; no stream column); the vanilla share varies from run to run;
+  - stream numbers again unchanged (20 springs, 15/4/1, 0 of 11 475 cells). The timings of that run are not
+    comparable: other builds loaded the laptop (load average 15-20), so even the unchanged noise sampling took
+    0.078 ms instead of 0.042 ms; streams 6.5-7.1 ms per chunk, decoration 41-43 ms per chunk.
+  - `perf digest` hashes numeric block-state ids, and those are not stable between two server starts in the dev
+    setup (every jonacraft_terra id once shifted by 780). Identical blocks can give another digest; `blockdiff.py`
+    compares state names.
 - **Static check.** `WorldgenDataSelfTest.profileIndependence` scans every terra `.java` and `.json` source. It fails
   if any of them mentions the profile (`PerformanceProfile`, `performance_profile`, `JonaCraftCore.profile`) or the
   probe. Path separators are normalised to `/`.
