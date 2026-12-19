@@ -3,6 +3,7 @@ package io.github.codingjona.jonacraft.combat;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
+import io.github.codingjona.jonacraft.combat.logic.Reaction;
 import io.github.codingjona.jonacraft.combat.logic.Reject;
 import io.github.codingjona.jonacraft.combat.net.CombatPayloads.MoveRequest;
 import java.util.ArrayList;
@@ -73,9 +74,10 @@ final class CombatDebug {
     }
 
     private static String probe(LivingEntity t) {
-        return String.format(Locale.ROOT, "pos=%s vel=%s health=%.1f slowness=%s staggered=%s onGround=%s",
+        return String.format(Locale.ROOT, "pos=%s vel=%s health=%.1f slowness=%s staggered=%s onGround=%s yaw=%.1f | %s",
                 fmt(t.position()), fmt(t.getDeltaMovement()), t.getHealth(), t.hasEffect(MobEffects.MOVEMENT_SLOWDOWN),
-                CombatServer.staggered(t, t.level().getGameTime()), t.onGround());
+                CombatServer.staggered(t, t.level().getGameTime()), t.onGround(), t.getYRot(),
+                Reactions.describe(t, t.level().getGameTime()));
     }
 
     private static int test(CommandContext<CommandSourceStack> ctx) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
@@ -166,6 +168,17 @@ final class CombatDebug {
                     CombatServer.debugRemove(fake);
                 });
             }
+            case "stumble", "stun", "knockdown" -> {
+                // no actor needed: applies the reaction directly and shows the flags, navigation and the restore
+                CombatServer.debugRemove(fake);
+                Reaction r = Reaction.byId(move);
+                int ticks = CombatServer.catalog.reactionTicks(r);
+                var outcome = Reactions.apply(target, r, ticks, now);
+                say(src, move + " applied for " + ticks + " ticks -> " + outcome + " " + probe(target));
+                later(now + 2, () -> say(src, move + " +2 " + probe(target)));
+                later(now + ticks / 2, () -> say(src, move + " +" + ticks / 2 + " " + probe(target)));
+                later(now + ticks + 2, () -> say(src, move + " AFTER(+" + (ticks + 2) + ") " + probe(target)));
+            }
             case "stagger" -> {
                 // no actor needed: applies a 60-tick stagger directly (explosion / wildlife bridge checks)
                 CombatServer.debugRemove(fake);
@@ -174,7 +187,7 @@ final class CombatDebug {
                         + " calls=" + CombatServer.wildlife.calls() + " " + probe(target));
             }
             default -> {
-                say(src, "unknown move '" + move + "' (kick, roundhouse, throw, takedown, reject, dodge, heavy, stagger)");
+                say(src, "unknown move '" + move + "' (kick, roundhouse, throw, takedown, reject, dodge, heavy, stagger, stumble, stun, knockdown)");
                 CombatServer.debugRemove(fake);
                 return 0;
             }

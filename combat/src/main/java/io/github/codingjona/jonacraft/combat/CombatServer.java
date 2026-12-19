@@ -512,6 +512,11 @@ public final class CombatServer {
             return;
         }
         t.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, ticks, 3, false, false, true));
+        cancelAttacks(t, ticks, now);
+    }
+
+    /** The melee blows of {@code t} are cancelled for {@code ticks} (and the wildlife module pauses its tactics). */
+    static void cancelAttacks(LivingEntity t, int ticks, long now) {
         STAGGERED.merge(t.getUUID(), now + ticks, Math::max);
         if (!(t instanceof Player)) {
             wildlife.stagger(t, ticks);

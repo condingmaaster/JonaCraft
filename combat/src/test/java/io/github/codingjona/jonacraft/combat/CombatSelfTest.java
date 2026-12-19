@@ -10,6 +10,10 @@ import io.github.codingjona.jonacraft.combat.logic.KeyDefaults;
 import io.github.codingjona.jonacraft.combat.logic.Move;
 import io.github.codingjona.jonacraft.combat.logic.MoveCatalog;
 import io.github.codingjona.jonacraft.combat.logic.MoveSpec;
+import io.github.codingjona.jonacraft.combat.logic.Reaction;
+import io.github.codingjona.jonacraft.combat.logic.ReactionBook;
+import io.github.codingjona.jonacraft.combat.logic.ReactionBook.Outcome;
+import java.util.UUID;
 import io.github.codingjona.jonacraft.combat.logic.Reject;
 import java.io.IOException;
 import java.io.Reader;
@@ -41,6 +45,7 @@ public final class CombatSelfTest {
         geometry();
         damageRules();
         keys();
+        reactions();
         BridgeSelfTest.run();
         PoseSelfTest.run();
         resources();
@@ -438,6 +443,66 @@ public final class CombatSelfTest {
         check(!DamageRules.sweepHits(2.5, 3, 0, 0, 1, 2, -0.5, true), "no sweep behind");
     }
 
+    /** Reaction kinds, durations from the data file, priority and the "never stays frozen" bookkeeping. */
+    private static void reactions() {
+        MoveCatalog c = defaults();
+        check(c.reactionTicks(Reaction.STUMBLE) == 12 && c.reactionTicks(Reaction.STUN) == 15
+                && c.reactionTicks(Reaction.KNOCKDOWN) == 30, "reaction durations come from the data file");
+        for (Reaction r : Reaction.values()) {
+            if (r != Reaction.NONE) {
+                check(c.reactionSlow(r) > 0 && c.reactionSlow(r) <= 1, "reaction slows the mob: " + r);
+                check(r.cancelsAttacks() && r.disablesMove() && r.disablesLook(), "every reaction stops moving and looking: " + r);
+            }
+        }
+        check(!Reaction.STUMBLE.disablesJump() && Reaction.STUN.disablesJump() && Reaction.KNOCKDOWN.disablesJump(),
+                "stumble may jump, stun and knockdown may not");
+        check(Reaction.KNOCKDOWN.renderDown() && !Reaction.STUN.renderDown() && !Reaction.STUMBLE.renderDown(),
+                "only knockdown lies down");
+        check(Reaction.KNOCKDOWN.priority() > Reaction.STUN.priority() && Reaction.STUN.priority() > Reaction.STUMBLE.priority()
+                && Reaction.STUMBLE.priority() > Reaction.NONE.priority(), "priority knockdown > stun > stumble");
+        Properties o = new Properties();
+        o.setProperty("move.reaction.stun.ticks", "20");
+        o.setProperty("move.reaction.stumble.slow", "nope");
+        MoveCatalog t = MoveCatalog.parse(MoveCatalog.bundledDefaults(), o);
+        check(t.reactionTicks(Reaction.STUN) == 20 && t.reactionSlow(Reaction.STUMBLE) == 0.6f, "reaction overrides, bad value keeps data");
+
+        ReactionBook book = new ReactionBook();
+        UUID id = UUID.randomUUID();
+        check(book.apply(id, Reaction.STUMBLE, 100, 12) == Outcome.STARTED && book.current(id, 111) == Reaction.STUMBLE,
+                "stumble starts");
+        check(book.current(id, 112) == Reaction.NONE, "stumble is over exactly after 12 ticks");
+        check(book.apply(id, Reaction.STUN, 105, 15) == Outcome.REPLACED && book.current(id, 106) == Reaction.STUN,
+                "stun replaces stumble");
+        check(book.entry(id).until() == 120, "replacing never shortens the end tick (stun 105+15)");
+        check(book.apply(id, Reaction.STUMBLE, 106, 12) == Outcome.IGNORED && book.current(id, 106) == Reaction.STUN,
+                "stumble cannot replace a running stun");
+        check(book.apply(id, Reaction.KNOCKDOWN, 107, 30) == Outcome.REPLACED && book.current(id, 108) == Reaction.KNOCKDOWN,
+                "knockdown replaces stun");
+        check(book.apply(id, Reaction.STUN, 108, 15) == Outcome.IGNORED, "stun cannot replace knockdown");
+        check(book.apply(id, Reaction.KNOCKDOWN, 120, 30) == Outcome.EXTENDED && book.entry(id).until() == 150,
+                "same kind extends to the later end");
+        check(book.apply(id, Reaction.NONE, 120, 30) == Outcome.IGNORED && book.apply(id, Reaction.STUN, 120, 0) == Outcome.IGNORED,
+                "empty requests change nothing");
+        // never frozen: every booked reaction is reported expired once its end tick has passed
+        check(book.expired(149).isEmpty() && book.expired(150).size() == 1, "expiry list reports the entry at its end tick");
+        book.remove(id);
+        check(book.size() == 0 && book.current(id, 0) == Reaction.NONE, "removed entry is gone");
+        UUID late = UUID.randomUUID();
+        book.apply(late, Reaction.STUN, 0, 10_000);
+        check(book.entry(late).until() == ReactionBook.MAX_TICKS, "durations are capped at " + ReactionBook.MAX_TICKS);
+        book.apply(late, Reaction.STUN, 300, 15); // the old one ran out unnoticed: a new one starts cleanly
+        check(book.entry(late).start() == 300 || book.entry(late).until() >= 315, "an overdue entry does not block a new one");
+        for (int i = 0; i < 1000; i++) {
+            UUID u = UUID.randomUUID();
+            book.apply(u, Reaction.byOrdinal(1 + i % 3), i, 1 + i % 40);
+        }
+        int left = book.size();
+        for (UUID u : book.expired(5000)) {
+            book.remove(u);
+        }
+        check(book.size() == 0 && left > 900, "after the end tick nothing stays booked");
+    }
+
     /** Default keys: no collision with vanilla or Simple Voice Chat, no two combat bindings on one key, ids renamed. */
     private static void keys() throws IOException {
         int[] defaults = {KeyDefaults.DODGE, KeyDefaults.KICK, KeyDefaults.HEAVY, KeyDefaults.GRAB};
@@ -503,6 +568,11 @@ public final class CombatSelfTest {
         }
         for (String key : data.stringPropertyNames()) {
             String id = key.substring(0, key.indexOf('.'));
+            if (id.equals("reaction")) {
+                String r = key.substring("reaction.".length(), key.indexOf('.', "reaction.".length()));
+                check(Reaction.byId(r) != Reaction.NONE, "reaction key names a reaction: " + key);
+                continue;
+            }
             check(Move.byId(id) != null, "data key names a move: " + key);
         }
         // the common package must not reference client classes

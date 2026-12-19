@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.EnumMap;
 import java.util.Map;
 import java.util.Properties;
+import java.util.TreeMap;
 
 /**
  * Move data: defaults from the bundled {@code jonacraft_combat/moves.properties}, then optional
@@ -17,9 +18,24 @@ import java.util.Properties;
 public final class MoveCatalog {
     public static final String RESOURCE = "/jonacraft_combat/moves.properties";
     private final Map<Move, MoveSpec> specs;
+    private final Map<Reaction, Integer> reactionTicks;
+    private final Map<Reaction, Float> reactionSlow;
 
-    private MoveCatalog(Map<Move, MoveSpec> specs) {
+    private MoveCatalog(Map<Move, MoveSpec> specs, Map<Reaction, Integer> reactionTicks,
+            Map<Reaction, Float> reactionSlow) {
         this.specs = specs;
+        this.reactionTicks = reactionTicks;
+        this.reactionSlow = reactionSlow;
+    }
+
+    /** Default duration of a reaction in ticks ({@code reaction.<id>.ticks}). */
+    public int reactionTicks(Reaction r) {
+        return reactionTicks.getOrDefault(r, 0);
+    }
+
+    /** Movement speed removed while the reaction runs, as a fraction 0..1 ({@code reaction.<id>.slow}). */
+    public float reactionSlow(Reaction r) {
+        return reactionSlow.getOrDefault(r, 0f);
     }
 
     public MoveSpec get(Move move) {
@@ -62,9 +78,42 @@ public final class MoveCatalog {
                     integer(defaults, overrides, id, "stagger", 0, 0, 400),
                     real(defaults, overrides, id, "reach", 3, 0.5f, 6),
                     real(defaults, overrides, id, "exhaustion", 0, 0, 10),
-                    text(defaults, overrides, id, "group", id)));
+                    text(defaults, overrides, id, "group", id),
+                    text(defaults, overrides, id, "react", ""),
+                    real(defaults, overrides, id, "turn", 0, 0, 180),
+                    real(defaults, overrides, id, "lift", 0, 0, 3),
+                    extras(defaults, overrides, id)));
         }
-        return new MoveCatalog(map);
+        Map<Reaction, Integer> ticks = new EnumMap<>(Reaction.class);
+        Map<Reaction, Float> slow = new EnumMap<>(Reaction.class);
+        for (Reaction r : Reaction.values()) {
+            if (r != Reaction.NONE) {
+                ticks.put(r, integer(defaults, overrides, "reaction." + r.id(), "ticks", 0, 0, ReactionBook.MAX_TICKS));
+                slow.put(r, real(defaults, overrides, "reaction." + r.id(), "slow", 0, 0, 1));
+            }
+        }
+        return new MoveCatalog(map, ticks, slow);
+    }
+
+    /** All {@code <id>.x_<name>} numbers (data file, then config overrides); bad numbers are skipped. */
+    private static Map<String, Float> extras(Properties d, Properties o, String id) {
+        Map<String, Float> out = new TreeMap<>();
+        String prefix = id + ".x_";
+        for (Properties src : new Properties[] {d, o}) {
+            if (src == null) {
+                continue;
+            }
+            String p = src == o ? "move." + prefix : prefix;
+            for (String key : src.stringPropertyNames()) {
+                if (key.startsWith(p) && key.length() > p.length()) {
+                    Float f = parseFloat(src.getProperty(key).trim());
+                    if (f != null) {
+                        out.put(key.substring(p.length()), Math.max(-1000f, Math.min(100000f, f)));
+                    }
+                }
+            }
+        }
+        return out;
     }
 
     private static String raw(Properties d, Properties o, String id, String field) {
