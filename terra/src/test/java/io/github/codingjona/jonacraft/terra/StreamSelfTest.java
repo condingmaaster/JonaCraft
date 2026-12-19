@@ -69,6 +69,12 @@ public final class StreamSelfTest {
 
         columns(params, cone);
 
+        // The rules the feature codec checks at load time (MountainStreamFeature.Config.validate).
+        check(rejected(() -> new StreamPlanner.Params(64, 0.5, 200, 100, 64, 8, 12, SEA)), "spring band min > max");
+        check(rejected(() -> new StreamPlanner.Params(64, 0.5, 100, 230, 8, 64, 12, SEA)), "nodes min > max");
+        check(rejected(() -> new StreamPlanner.Params(66, 0.5, 100, 230, 64, 8, 12, SEA)), "cell off the lattice");
+        check(!rejected(() -> new StreamPlanner.Params(64, 0.45, 100, 230, 64, 8, 12, SEA)), "shipped values pass");
+
         System.out.println("StreamSelfTest passed: " + checks + " checks, " + streams + " streams (synthetic terrain)");
     }
 
@@ -149,6 +155,15 @@ public final class StreamSelfTest {
         }
         check(steps > 20 && blockedColumns > 50 && interruptions > 5,
                 "test covers steps, blocked columns and interruptions: " + steps + " " + blockedColumns + " " + interruptions);
+    }
+
+    private static boolean rejected(Runnable create) {
+        try {
+            create.run();
+            return false;
+        } catch (IllegalArgumentException e) {
+            return true;
+        }
     }
 
     private static java.util.Map<Long, Integer> window(java.util.Map<Long, Integer> planned, int x0, int z0, int x1, int z1) {

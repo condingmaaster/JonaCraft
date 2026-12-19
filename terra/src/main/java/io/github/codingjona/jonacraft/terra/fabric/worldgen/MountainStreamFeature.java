@@ -1,6 +1,7 @@
 package io.github.codingjona.jonacraft.terra.fabric.worldgen;
 
 import com.mojang.serialization.Codec;
+import com.mojang.serialization.DataResult;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import io.github.codingjona.jonacraft.terra.StreamColumns;
 import io.github.codingjona.jonacraft.terra.StreamPlanner;
@@ -42,15 +43,30 @@ public final class MountainStreamFeature extends Feature<MountainStreamFeature.C
     /** Data-driven tuning, see {@link StreamPlanner.Params}; the sea level comes from the generator. */
     public record Config(int cellSize, float springChance, int minSpringY, int maxSpringY, int maxNodes,
             int minNodes, int minDrop) implements FeatureConfiguration {
-        public static final Codec<Config> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+        private static final Codec<Config> FIELDS = RecordCodecBuilder.create(instance -> instance.group(
                 Codec.intRange(16, 1024).fieldOf("cell_size").forGetter(Config::cellSize),
                 Codec.floatRange(0, 1).fieldOf("spring_chance").forGetter(Config::springChance),
                 Codec.intRange(-64, 400).fieldOf("min_spring_y").forGetter(Config::minSpringY),
                 Codec.intRange(-64, 400).fieldOf("max_spring_y").forGetter(Config::maxSpringY),
-                Codec.intRange(2, 256).fieldOf("max_nodes").forGetter(Config::maxNodes),
-                Codec.intRange(2, 256).fieldOf("min_nodes").forGetter(Config::minNodes),
+                Codec.intRange(2, 128).fieldOf("max_nodes").forGetter(Config::maxNodes),
+                Codec.intRange(2, 128).fieldOf("min_nodes").forGetter(Config::minNodes),
                 Codec.intRange(0, 256).fieldOf("min_drop").forGetter(Config::minDrop)
         ).apply(instance, Config::new));
+        public static final Codec<Config> CODEC = FIELDS.validate(Config::validate);
+
+        /**
+         * Cross-field rules of {@link StreamPlanner.Params} (min not above max, cell size a multiple of the
+         * lattice spacing) checked when the data pack loads, so a bad file is a load error and not an exception
+         * in every chunk. The sea level does not take part in the rules.
+         */
+        private static DataResult<Config> validate(Config config) {
+            try {
+                config.params(63);
+                return DataResult.success(config);
+            } catch (IllegalArgumentException e) {
+                return DataResult.error(() -> "Invalid mountain_stream config: " + e.getMessage());
+            }
+        }
 
         StreamPlanner.Params params(int seaLevel) {
             return new StreamPlanner.Params(cellSize, springChance, minSpringY, maxSpringY, maxNodes, minNodes,
