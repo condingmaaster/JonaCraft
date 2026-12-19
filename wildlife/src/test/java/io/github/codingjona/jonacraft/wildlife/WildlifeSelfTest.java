@@ -1615,13 +1615,29 @@ public final class WildlifeSelfTest {
         // Over a long fight with a hit every 10 ticks a villager is sent at most once per cooldown.
         long lastHide = none;
         int sent = 0;
-        for (long t = 0; t < 4000; t += 10) {
+        for (long t = 0; t < 20000; t += 10) {
             if (VillagerLogic.react(NoiseBuffer.Source.FIGHT, 0.8f, true, t, lastHide) == VillagerLogic.Reaction.HIDE) {
                 lastHide = t;
                 sent++;
             }
         }
-        check(sent == 4000 / VillagerLogic.HIDE_COOLDOWN_TICKS);
+        check(sent == (20000 - 1) / VillagerLogic.HIDE_COOLDOWN_TICKS + 1);
+        // After hiding a villager works for a good while: at least two minutes beyond the vanilla hide time.
+        check(VillagerLogic.HIDE_COOLDOWN_TICKS - VillagerLogic.VANILLA_HIDE_TICKS >= 2400);
+        // No hiding place (no bed within 32, no home): only a glance, never the bell memory.
+        check(VillagerLogic.confirmHide(VillagerLogic.Reaction.HIDE, false) == VillagerLogic.Reaction.LOOK);
+        check(VillagerLogic.confirmHide(VillagerLogic.Reaction.HIDE, true) == VillagerLogic.Reaction.HIDE);
+        check(VillagerLogic.confirmHide(VillagerLogic.Reaction.LOOK, false) == VillagerLogic.Reaction.LOOK);
+        check(VillagerLogic.confirmHide(VillagerLogic.Reaction.NONE, true) == VillagerLogic.Reaction.NONE);
+        // Safety net: our own stale bell memory is released after the vanilla hide time plus slack, never earlier,
+        // never a newer (real bell) value, nothing when we wrote nothing; a clock that went back releases at once.
+        check(VillagerLogic.BELL_RELEASE_TICKS > VillagerLogic.VANILLA_HIDE_TICKS);
+        check(!VillagerLogic.releaseBell(1000 + VillagerLogic.BELL_RELEASE_TICKS, 1000, 1000));
+        check(VillagerLogic.releaseBell(1001 + VillagerLogic.BELL_RELEASE_TICKS, 1000, 1000));
+        check(!VillagerLogic.releaseBell(1000 + 10 * VillagerLogic.BELL_RELEASE_TICKS, 1000, 1500));
+        check(!VillagerLogic.releaseBell(5000, none, 1000));
+        check(VillagerLogic.releaseBell(500, 1000, 1000));
+        for (long t = 1000; t <= 1000 + VillagerLogic.VANILLA_HIDE_TICKS; t++) check(!VillagerLogic.releaseBell(t, 1000, 1000));
         // Gait only while calm.
         check(VillagerLogic.smoothGait(true, null) && !VillagerLogic.smoothGait(false, null)
                 && !VillagerLogic.smoothGait(true, "trading") && !VillagerLogic.smoothGait(true, "-"));
