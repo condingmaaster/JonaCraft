@@ -101,6 +101,7 @@ Each part: worker in its own worktree, read-only QA with a second-opinion scan (
 - Not seen in a client: everything above, and rounds 2 and 3.
 
 ## Next gates
+0. Owner's order (2026-12-19): the own interface replaces vanilla completely but is built as nearly the last step; keep interim displays plain. Autonomous shifts continue through the plan and do not wait for client testing.
 1. Inspect latest CI; resolve any failures before adding features. Verify wrapper and TerrainSelfTest across both OSes.
 2. Actual Minecraft client/server startup, Core + example commands, world close/reopen and state-store lifecycle; Fabric GameTest integration with explicit test environment and EULA handled by tester. Verify GeckoLib/Sodium/Lithium versions and combinations; compare Fabric vs NeoForge using actual evidence before final platform lock.
 3. Implement Terra world preset and connect preview to actual terrain/biome generation only after integration tests; inspect fixed seeds and generation-order seams. Add original three forest assets and bounded Climate/hydrology tests.

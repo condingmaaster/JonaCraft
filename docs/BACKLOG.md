@@ -38,6 +38,8 @@ Planning backlog. Items are not marked done until validated. The masterplan and 
 | V-07 | Integration | Repeat playthrough, save/load, benchmarks and regression tests pass provisional gates |
 
 ## Priority 3 — content production
+Order set by the owner on 2026-12-19: the interface module (own menus, HUD and inventory replacing vanilla entirely) comes as nearly the last step, after the gameplay modules that add displays. Until then every new display (for example thirst and temperature) stays plain and functional, drawn by one small replaceable class.
+
 Scale only after vertical slice is validated: Terra biomes/geology, full graphics overhaul, wildlife species and ecology, industrial progression, automation, skill trees/magic, survival and UI. Add or refine backlog tasks in the corresponding design document and preserve acceptance criteria.
 
 ## Working rules
