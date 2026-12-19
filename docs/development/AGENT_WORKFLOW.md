@@ -18,11 +18,12 @@ The idea is the one behind Claude Code's adviser feature: a cheaper model does t
 | Adviser | `.claude/agents/advisor.md` | Opus, medium effort, read-only tools | judges plans, hard decisions, finished work, blocked work; writes no code |
 | Implementation workers | `core-worldgen`, `industry-automation`, `visual-content`, `wildlife-ai` | Sonnet, medium effort | build one assigned task in their own worktree and branch |
 | Review | `qa-review` | Sonnet, medium effort | reads the diff for defects; the adviser joins only for tricky diffs |
+| Bug hunt | `.claude/agents/bug-hunter.md` | Haiku, read-only tools | mechanical scan for bug patterns and gaps (missing recipes, lang keys, textures, registrations, tests); lists findings with file and line, fixes nothing |
 
 The flow for one feature:
 1. **Plan.** The coordinator drafts the task (scope, files, acceptance check) and asks the adviser. The adviser answers briefly: recommendation, risks, next steps. The coordinator adjusts the task.
 2. **Build.** A Sonnet worker implements the task and reports branch, commits, test evidence and what is not shown.
-3. **Review.** `qa-review` reads the diff; confirmed findings go back to the same worker.
+3. **Bug hunt and review.** `bug-hunter` scans the diff mechanically and returns a short list. Small models are good at this pattern scan and regularly find what a top-down read misses, but they also report false positives, so every finding is checked against the code before anyone acts on it. Clear, small fixes go to a Sonnet worker; deep or unclear findings go to the adviser. `qa-review` reads the diff for larger or riskier changes; confirmed findings go back to the same worker.
 4. **Acceptance.** Before the feature is called done, the adviser reads the diff and the evidence and says whether it meets the acceptance check and what is claimed but not shown.
 5. **Blocked.** If a worker fails twice on the same problem, the coordinator asks the adviser for a different approach instead of sending a third attempt. For a hard design decision in the middle of a task the coordinator asks the adviser as well.
 
