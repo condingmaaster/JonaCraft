@@ -41,7 +41,7 @@ final class WitchGoal extends MonsterGoal {
     private long lastRecover = Long.MIN_VALUE;
     private double distance = Double.NaN;
     private boolean ally;
-    private long backOffs, recovers, repositions, noSpot;
+    private long backOffs, recovers, repositions, noSpot, noPath;
 
     WitchGoal(Witch witch, SmoothMoveControl control) {
         super(witch, control);
@@ -141,16 +141,24 @@ final class WitchGoal extends MonsterGoal {
         boolean turnAway = mode == WitchMove.RECOVER;
         boolean glance = !turnAway || Math.floorMod(now + witch.getId(), (long) LOOK_BACK_PERIOD_TICKS) < LOOK_BACK_TICKS;
         if (target != null && glance) witch.getLookControl().setLookAt(target, 30f, 30f);
-        if (!pathStarted && destination != null) {
-            pathStarted = walkTo(destination, 1.0, mode != WitchMove.REPOSITION, now);
+        if (!pathStarted && destination != null && mode != WitchMove.VANILLA) {
+            Walk walk = walk(destination, 1.0, mode != WitchMove.REPOSITION, now);
+            pathStarted = walk == Walk.STARTED;
+            if (walk == Walk.NO_PATH) {
+                // A granted attempt found no way: end the move (and pause) instead of re-pathfinding every tick.
+                noPath++;
+                mode = WitchMove.VANILLA;
+                pauseUntil = now + RaiderLogic.WITCH_PAUSE_TICKS;
+                forgive();
+            }
         }
     }
 
     @Override
     protected String tacticSummary() {
         return String.format(Locale.ROOT, "ally=%s health=%.0f%% drinking=%s backOffs=%d recovers=%d repositions=%d"
-                        + " noSpot=%d", ally, 100.0 * witch.getHealth() / witch.getMaxHealth(), witch.isDrinkingPotion(),
-                backOffs, recovers, repositions, noSpot);
+                        + " noSpot=%d noPath=%d", ally, 100.0 * witch.getHealth() / witch.getMaxHealth(), witch.isDrinkingPotion(),
+                backOffs, recovers, repositions, noSpot, noPath);
     }
 
     @Override

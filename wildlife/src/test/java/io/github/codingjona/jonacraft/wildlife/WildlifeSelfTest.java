@@ -1615,13 +1615,29 @@ public final class WildlifeSelfTest {
         // Over a long fight with a hit every 10 ticks a villager is sent at most once per cooldown.
         long lastHide = none;
         int sent = 0;
-        for (long t = 0; t < 4000; t += 10) {
+        for (long t = 0; t < 20000; t += 10) {
             if (VillagerLogic.react(NoiseBuffer.Source.FIGHT, 0.8f, true, t, lastHide) == VillagerLogic.Reaction.HIDE) {
                 lastHide = t;
                 sent++;
             }
         }
-        check(sent == 4000 / VillagerLogic.HIDE_COOLDOWN_TICKS);
+        check(sent == (20000 - 1) / VillagerLogic.HIDE_COOLDOWN_TICKS + 1);
+        // After hiding a villager works for a good while: at least two minutes beyond the vanilla hide time.
+        check(VillagerLogic.HIDE_COOLDOWN_TICKS - VillagerLogic.VANILLA_HIDE_TICKS >= 2400);
+        // No hiding place (no bed within 32, no home): only a glance, never the bell memory.
+        check(VillagerLogic.confirmHide(VillagerLogic.Reaction.HIDE, false) == VillagerLogic.Reaction.LOOK);
+        check(VillagerLogic.confirmHide(VillagerLogic.Reaction.HIDE, true) == VillagerLogic.Reaction.HIDE);
+        check(VillagerLogic.confirmHide(VillagerLogic.Reaction.LOOK, false) == VillagerLogic.Reaction.LOOK);
+        check(VillagerLogic.confirmHide(VillagerLogic.Reaction.NONE, true) == VillagerLogic.Reaction.NONE);
+        // Safety net: our own stale bell memory is released after the vanilla hide time plus slack, never earlier,
+        // never a newer (real bell) value, nothing when we wrote nothing; a clock that went back releases at once.
+        check(VillagerLogic.BELL_RELEASE_TICKS > VillagerLogic.VANILLA_HIDE_TICKS);
+        check(!VillagerLogic.releaseBell(1000 + VillagerLogic.BELL_RELEASE_TICKS, 1000, 1000));
+        check(VillagerLogic.releaseBell(1001 + VillagerLogic.BELL_RELEASE_TICKS, 1000, 1000));
+        check(!VillagerLogic.releaseBell(1000 + 10 * VillagerLogic.BELL_RELEASE_TICKS, 1000, 1500));
+        check(!VillagerLogic.releaseBell(5000, none, 1000));
+        check(VillagerLogic.releaseBell(500, 1000, 1000));
+        for (long t = 1000; t <= 1000 + VillagerLogic.VANILLA_HIDE_TICKS; t++) check(!VillagerLogic.releaseBell(t, 1000, 1000));
         // Gait only while calm.
         check(VillagerLogic.smoothGait(true, null) && !VillagerLogic.smoothGait(false, null)
                 && !VillagerLogic.smoothGait(true, "trading") && !VillagerLogic.smoothGait(true, "-"));
@@ -1631,6 +1647,35 @@ public final class WildlifeSelfTest {
             for (long t = 1000; t < 1000 + VillagerLogic.LISTEN_INTERVAL; t++) if (VillagerLogic.listenTick(t, id)) hits++;
             check(hits == 1);
         }
+        // Fight noises can never push out monster-relevant noises and hold at most FIGHT_CAPACITY slots.
+        NoiseBuffer full = new NoiseBuffer();
+        for (int i = 0; i < NoiseBuffer.CAPACITY; i++) {
+            full.post(new NoiseBuffer.Noise(i * 10, 64, 0, 16f, NoiseBuffer.Source.BLOCK_BREAK, null, 100 + i));
+        }
+        for (int i = 0; i < 20; i++) full.post(new NoiseBuffer.Noise(i * 10, 64, 50, 12f, NoiseBuffer.Source.FIGHT, null, 140 + i));
+        int breaks = 0, fightSlots = 0;
+        for (NoiseBuffer.Noise n : full.snapshot(160)) {
+            if (n.source() == NoiseBuffer.Source.BLOCK_BREAK) breaks++;
+            if (n.source() == NoiseBuffer.Source.FIGHT) fightSlots++;
+        }
+        check(breaks == NoiseBuffer.CAPACITY && fightSlots == 0);
+        NoiseBuffer mixed = new NoiseBuffer();
+        for (int i = 0; i < 10; i++) mixed.post(new NoiseBuffer.Noise(i * 10, 64, 0, 16f, NoiseBuffer.Source.BLOCK_BREAK, null, 100 + i));
+        for (int i = 0; i < 40; i++) mixed.post(new NoiseBuffer.Noise(i * 10, 64, 50, 12f, NoiseBuffer.Source.FIGHT, null, 120 + i));
+        breaks = 0;
+        fightSlots = 0;
+        long newestFight = Long.MIN_VALUE;
+        for (NoiseBuffer.Noise n : mixed.snapshot(170)) {
+            if (n.source() == NoiseBuffer.Source.BLOCK_BREAK) breaks++;
+            if (n.source() == NoiseBuffer.Source.FIGHT) {
+                fightSlots++;
+                newestFight = Math.max(newestFight, n.time());
+            }
+        }
+        check(breaks == 10 && fightSlots == NoiseBuffer.FIGHT_CAPACITY && newestFight == 159);
+        // A new block break still gets in after a flood of fights (free slots remain).
+        mixed.post(new NoiseBuffer.Noise(500, 64, 0, 16f, NoiseBuffer.Source.BLOCK_BREAK, null, 171));
+        check(mixed.loudestAt(500, 64, 0, 172, Long.MIN_VALUE, NoiseBuffer.MONSTER_MASK).time() == 171);
         // Noise masks: monsters never hear fights, villagers hear everything.
         NoiseBuffer buffer = new NoiseBuffer();
         buffer.post(new NoiseBuffer.Noise(0, 64, 0, 12f, NoiseBuffer.Source.FIGHT, null, 10));
@@ -1664,6 +1709,10 @@ public final class WildlifeSelfTest {
 
     private static void raiders() {
         // The group search box covers the whole flank start range, so a flanker always finds itself in its group.
+        // Flank timing: never within the vanilla melee cooldown after a hit (no damage-rate gain), never-hit is fine.
+        check(RaiderLogic.MELEE_COOLDOWN_TICKS == 20);
+        for (long t = -5; t < RaiderLogic.MELEE_COOLDOWN_TICKS; t++) check(!RaiderLogic.flankTimingOk(t));
+        check(RaiderLogic.flankTimingOk(RaiderLogic.MELEE_COOLDOWN_TICKS) && RaiderLogic.flankTimingOk(Long.MAX_VALUE));
         check(RaiderLogic.GROUP_RANGE >= RaiderLogic.FLANK_MAX);
         RaiderLogic.PillagerMove hold = RaiderLogic.PillagerMove.HOLD;
         RaiderLogic.PillagerMove back = RaiderLogic.PillagerMove.BACK_OFF;

@@ -98,6 +98,20 @@ public final class RaiderLogic {
         return lastFlankEnd == Long.MIN_VALUE || now < lastFlankEnd || now - lastFlankEnd >= FLANK_COOLDOWN_TICKS;
     }
 
+    /** Vanilla melee cooldown ({@code MeleeAttackGoal.resetAttackCooldown}: 20 ticks between hits). */
+    public static final int MELEE_COOLDOWN_TICKS = 20;
+
+    /**
+     * Whether flanking may start, as far as attack timing goes. Interrupting the vanilla melee goal resets its attack
+     * cooldown when it starts again ({@code start()} sets it to 0), so a flank only starts once the vanilla cooldown
+     * would have run out anyway (no hit for {@link #MELEE_COOLDOWN_TICKS}); the hit after the flank is then never
+     * earlier than in vanilla. {@code ticksSinceLastHit} is Long.MAX_VALUE when it never hit; a negative value (a
+     * reset clock) counts as not cooled.
+     */
+    public static boolean flankTimingOk(long ticksSinceLastHit) {
+        return ticksSinceLastHit >= MELEE_COOLDOWN_TICKS;
+    }
+
     /** Whether a flanker standing at relative bearing {@code current} has reached its slot. */
     public static boolean flankArrived(double current, double slot) {
         return Math.abs(TacticsLogic.wrap(current - slot)) <= FLANK_ARRIVE_DEGREES;

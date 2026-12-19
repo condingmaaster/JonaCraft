@@ -39,6 +39,11 @@ public final class NoiseBuffer {
     }
 
     public static final int CAPACITY = 32;
+    /**
+     * At most this many slots hold fight noises, and a fight noise only ever replaces another fight noise or a free
+     * slot: a mob farm or a big fight can never push out the block-break and sprint noises monsters rely on.
+     */
+    public static final int FIGHT_CAPACITY = 6;
     public static final int LIFETIME_TICKS = 200;
     public static final double MERGE_DISTANCE = 3.0;
     public static final float MAX_RANGE = 48f;
@@ -54,7 +59,8 @@ public final class NoiseBuffer {
             return;
         }
         posted++;
-        int free = -1, oldest = 0;
+        int free = -1, oldest = 0, oldestFight = -1, fights = 0;
+        boolean fight = noise.source() == Source.FIGHT;
         for (int i = 0; i < CAPACITY; i++) {
             Noise n = slots[i];
             if (n == null || expired(n, noise.time())) {
@@ -70,6 +76,16 @@ public final class NoiseBuffer {
                 return;
             }
             if (slots[oldest] == null || n.time() < slots[oldest].time()) oldest = i;
+            if (n.source() == Source.FIGHT) {
+                fights++;
+                if (oldestFight < 0 || n.time() < slots[oldestFight].time()) oldestFight = i;
+            }
+        }
+        if (fight) {
+            if (fights >= FIGHT_CAPACITY || (free < 0 && oldestFight >= 0)) slots[oldestFight] = noise;
+            else if (free >= 0) slots[free] = noise;
+            // else: the buffer is full of other noises; the fight noise is dropped, nothing is evicted.
+            return;
         }
         slots[free >= 0 ? free : oldest] = noise;
     }

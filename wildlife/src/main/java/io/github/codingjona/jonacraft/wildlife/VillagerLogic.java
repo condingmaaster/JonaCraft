@@ -22,8 +22,24 @@ public final class VillagerLogic {
     public static final int LOOK_TICKS = 50;
     /** Listening is staggered: one check per villager every this many ticks. */
     public static final int LISTEN_INTERVAL = 10;
-    /** A villager that hid is not sent again for this long after it was sent (vanilla hiding lasts 300 ticks). */
-    public static final int HIDE_COOLDOWN_TICKS = 400;
+    /**
+     * A villager that hid is not sent again for this long after it was sent: vanilla hiding lasts 300 ticks, so it
+     * then gets at least two and a half minutes of normal work, however much noise (machines, voice) goes on.
+     */
+    public static final int HIDE_COOLDOWN_TICKS = 3600;
+    /**
+     * Vanilla's hide search radius ({@code LocateHidingPlace.create(32, ...)} in the villager core package): only a
+     * home (bed) POI within this radius or a remembered home gives the brain a hiding place.
+     */
+    public static final int HIDING_PLACE_RADIUS = 32;
+    /** Vanilla hiding duration ({@code SetHiddenState}: ends once the bell is more than 300 ticks old). */
+    public static final int VANILLA_HIDE_TICKS = 300;
+    /**
+     * Our bell memory is removed by us once it is this old and still there. Vanilla only erases the memory together
+     * with a hiding place ({@code SetHiddenState} needs {@code HIDING_PLACE}); without one {@code ReactToBell} would
+     * keep the villager in HIDE for good.
+     */
+    public static final int BELL_RELEASE_TICKS = VANILLA_HIDE_TICKS + 100;
 
     /** Brain activities during which nothing of ours may happen (vanilla names, see {@code Activity}). */
     private static final String[] BUSY_ACTIVITIES = {"panic", "raid", "pre_raid", "hide", "celebrate"};
@@ -59,6 +75,24 @@ public final class VillagerLogic {
         boolean cooled = lastHide == Long.MIN_VALUE || now < lastHide || now - lastHide >= HIDE_COOLDOWN_TICKS;
         if (hideEnabled && loud && cooled) return Reaction.HIDE;
         return Reaction.LOOK;
+    }
+
+    /**
+     * A HIDE is only carried out when the brain can find a hiding place (a remembered home or a home POI within
+     * {@link #HIDING_PLACE_RADIUS}); otherwise the villager just looks.
+     */
+    public static Reaction confirmHide(Reaction reaction, boolean hidingPlace) {
+        return reaction == Reaction.HIDE && !hidingPlace ? Reaction.LOOK : reaction;
+    }
+
+    /**
+     * Whether our bell memory must be removed now: it is still exactly the value we wrote ({@code memoryTime}; a real
+     * bell writes a newer one and is left to vanilla) and older than {@link #BELL_RELEASE_TICKS}. A clock that went
+     * backwards releases at once.
+     */
+    public static boolean releaseBell(long now, long ourBellTime, long memoryTime) {
+        if (ourBellTime == Long.MIN_VALUE || memoryTime != ourBellTime) return false;
+        return now < ourBellTime || now - ourBellTime > BELL_RELEASE_TICKS;
     }
 
     /** Smoothed gait only while calm: switched on, and nothing makes the villager busy. */
