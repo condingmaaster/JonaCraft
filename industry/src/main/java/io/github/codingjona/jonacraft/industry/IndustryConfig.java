@@ -54,9 +54,9 @@ public final class IndustryConfig {
         debris = DebrisRule.Settings.from(values);
         features = FeatureSwitches.from(values);
         JonaCraftCore.LOGGER.info("JonaCraft Industry config: debris.accumulation={}, debris.max_layers={}, debris.logs_per_layer={}, "
-                        + "press.enabled={}, gauge.enabled={}, chute.enabled={}, belt.enabled={}",
+                        + "press.enabled={}, gauge.enabled={}, chute.enabled={}, belt.enabled={}, belt_carry.enabled={}",
                 debris.accumulation(), debris.maxLayers(), debris.logsPerLayer(), features.press(), features.gauge(),
-                features.chute(), features.belt());
+                features.chute(), features.belt(), features.beltCarry());
     }
 
     private static void writeDefaults(Path path) {
@@ -77,7 +77,9 @@ public final class IndustryConfig {
                         + "# Wooden chute: moves single items downwards from containers or dropped items (true/false).\n"
                         + "chute.enabled=" + FeatureSwitches.DEFAULTS.chute() + "\n"
                         + "# Conveyor belt: shaft-driven horizontal item transport (true/false).\n"
-                        + "belt.enabled=" + FeatureSwitches.DEFAULTS.belt() + "\n");
+                        + "belt.enabled=" + FeatureSwitches.DEFAULTS.belt() + "\n"
+                        + "# Running belts carry mobs and players standing on them, slower than walking (true/false).\n"
+                        + "belt_carry.enabled=" + FeatureSwitches.DEFAULTS.beltCarry() + "\n");
             }
         } catch (Exception exception) {
             JonaCraftCore.LOGGER.warn("JonaCraft Industry: could not write default config {}", path, exception);

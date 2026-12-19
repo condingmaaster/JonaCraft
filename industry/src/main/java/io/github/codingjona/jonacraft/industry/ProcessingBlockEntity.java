@@ -417,9 +417,20 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
         return state.status(recipes(), intake.lastRate(), machine.minPower());
     }
 
-    /** {@link #machineStatus()} as text; "too slow" names the power arriving and the power needed. */
+    /**
+     * {@link #machineStatus()} as text; "too slow" names the power arriving and the power needed. A full
+     * output with no chute below to take it away adds a hint how to carry it off.
+     */
     MutableComponent reason() {
-        return reason(machineStatus(), intake.lastRate(), machine.minPower());
+        MutableComponent text = reason(machineStatus(), intake.lastRate(), machine.minPower());
+        if (outputHint()) text.append(" - ").append(Component.translatable("status." + JonaCraftIndustry.MOD_ID + ".output_full.hint"));
+        return text;
+    }
+
+    /** Output full and no chute below that could take it out (onto a belt or into a chest). */
+    boolean outputHint() {
+        return level != null && machineStatus() == MachineStatus.OUTPUT_FULL
+                && !(level.getBlockEntity(worldPosition.below()) instanceof ChuteBlockEntity);
     }
 
     public static MutableComponent reason(MachineStatus status, int power, int minPower) {
@@ -482,6 +493,7 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
         // status it leads to; never loaded.
         tag.putInt("Power", intake.lastRate());
         if (level != null) tag.putString("Status", machineStatus().key());
+        if (level != null && outputHint()) tag.putBoolean("OutputHint", true);
         if (!spill.isEmpty()) {
             // Saved before it could be dropped: keep it for the next load.
             ListTag list = new ListTag();

@@ -61,7 +61,13 @@ public final class IndustryIds {
     public static final String SOUND_SAW = "block.saw_bench.saw";
     public static final String SOUND_GRIND = "block.hand_mill.grind";
     public static final String SOUND_PRESS = "block.screw_press.press";
-    public static final List<String> SOUND_EVENTS = List.of(SOUND_SAW, SOUND_GRIND, SOUND_PRESS);
+    public static final String SOUND_BELT = "block.belt.run";
+    public static final String SOUND_CHUTE = "block.chute.drop";
+    public static final String SOUND_GAUGE = "block.power_gauge.click";
+    public static final List<String> SOUND_EVENTS = List.of(SOUND_SAW, SOUND_GRIND, SOUND_PRESS, SOUND_BELT, SOUND_CHUTE,
+            SOUND_GAUGE);
+    /** Sound events made of one seamless loop (one file, replayed at its own length) instead of variants. */
+    public static final List<String> LOOP_SOUNDS = List.of(SOUND_BELT);
 
     /** Load condition type that keeps a recipe out while its feature is switched off in the config. */
     public static final String CONDITION_FEATURE = "feature_enabled";
@@ -71,6 +77,8 @@ public final class IndustryIds {
     public static final String FEATURE_CHUTE = "chute";
     public static final String FEATURE_BELT = "belt";
     public static final List<String> FEATURES = List.of(FEATURE_PRESS, FEATURE_GAUGE, FEATURE_CHUTE, FEATURE_BELT);
+    /** Switch (key {@code belt_carry.enabled}) for running belts carrying mobs and players; no recipe uses it. */
+    public static final String SWITCH_BELT_CARRY = "belt_carry";
 
     public static String id(String path) { return MOD_ID + ":" + path; }
 

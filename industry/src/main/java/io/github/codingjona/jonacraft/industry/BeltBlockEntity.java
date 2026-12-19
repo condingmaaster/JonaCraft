@@ -7,6 +7,7 @@ import io.github.codingjona.jonacraft.industry.logic.RotationIntake;
 import io.github.codingjona.jonacraft.industry.logic.RotationNetwork;
 import io.github.codingjona.jonacraft.industry.logic.TransportRules;
 import net.minecraft.core.BlockPos;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -109,13 +110,40 @@ public final class BeltBlockEntity extends BlockEntity implements RotationReceiv
 
     public static void clientTick(Level level, BlockPos pos, BlockState state, BeltBlockEntity belt) {
         belt.spill.clear();   // only the server drops anything
-        if (belt.speed > 0) belt.track.step(belt.speed);
+        if (belt.speed > 0) {
+            belt.track.step(belt.speed);
+            runningSound(level, pos, belt.speed);
+        }
+    }
+
+    /** Client: the tick of the last belt loop start, and how many loops started in it (the voice cap). */
+    private static long soundTick = -1;
+    private static int soundVoices;
+
+    /**
+     * Client only: every few belts of a running line restart the seamless belt loop once per loop period,
+     * all on the same tick, at most {@link TransportRules#BELT_SOUND_VOICES} per client. Played locally, so
+     * nothing goes over the network.
+     */
+    private static void runningSound(Level level, BlockPos pos, int speed) {
+        long now = level.getGameTime();
+        if (now % TransportRules.BELT_SOUND_LOOP != 0 || !TransportRules.beltEmits(pos.getX(), pos.getZ())) return;
+        if (soundTick != now) {
+            soundTick = now;
+            soundVoices = 0;
+        }
+        if (soundVoices >= TransportRules.BELT_SOUND_VOICES) return;
+        double x = pos.getX() + 0.5, y = pos.getY() + 0.4, z = pos.getZ() + 0.5;
+        if (level.getNearestPlayer(x, y, z, TransportRules.BELT_SOUND_RANGE, false) == null) return;
+        soundVoices++;
+        level.playLocalSound(x, y, z, JonaCraftIndustry.BELT_SOUND, SoundSource.BLOCKS, 0.45f,
+                TransportRules.beltPitch(speed), false);
     }
 
     /** Hands the front item to the block in front: simulate, commit there, then remove here. */
     private void deliver(Level level, BlockPos pos, BlockState state, long now) {
         Direction facing = state.getValue(BeltBlock.FACING);
-        BlockPos target = pos.relative(facing);
+        BlockPos target = BeltBlock.frontTarget(level, pos, state);
         ItemStack front = track.front();
         Direction face = facing.getOpposite();
         if (ItemTransfer.insert(level, target, face, front, true) && ItemTransfer.insert(level, target, face, front, false)) {

@@ -110,6 +110,7 @@ public final class IndustrySelfTest {
         chuteRules();
         beltNetwork();
         transportFiles();
+        beltSlopes();
         System.out.println("IndustrySelfTest passed: " + checks + " checks");
     }
 
@@ -651,6 +652,19 @@ public final class IndustrySelfTest {
         check(!noChute.enabled(IndustryIds.FEATURE_CHUTE) && noChute.enabled(IndustryIds.FEATURE_BELT));
         equal(FeatureSwitches.DEFAULTS, FeatureSwitches.from(Map.of("chute.enabled", "maybe", "belt.enabled", "1")));
         equal(new FeatureSwitches(true, false), new FeatureSwitches(true, false, true, true));
+        equal(new FeatureSwitches(true, false), new FeatureSwitches(true, false, true, true, true));
+        check(FeatureSwitches.DEFAULTS.beltCarry());
+        FeatureSwitches noCarry = FeatureSwitches.from(Map.of("belt_carry.enabled", "false"));
+        check(!noCarry.beltCarry() && noCarry.belt() && !noCarry.enabled(IndustryIds.SWITCH_BELT_CARRY));
+        check(!IndustryIds.FEATURES.contains(IndustryIds.SWITCH_BELT_CARRY));
+        // Carrying: the push settles at the items' speed under ground drag, and stays far below walking.
+        for (int speed : new int[]{BeltTrack.SLOW, BeltTrack.FAST}) {
+            double v = 0;
+            for (int tick = 0; tick < 200; tick++) v = (v + TransportRules.carryPush(speed)) * TransportRules.GROUND_KEEP;
+            check(Math.abs(v - TransportRules.carrySpeed(speed)) < 1e-9);
+            check(TransportRules.carrySpeed(speed) < 0.1);           // a walking player moves about 0.22 blocks per tick
+        }
+        equal(0.0, TransportRules.carryPush(0));
         check(IndustryIds.BLOCKS.contains(IndustryIds.CHUTE) && IndustryIds.BLOCKS.contains(IndustryIds.BELT));
         check(IndustryIds.AXE_BLOCKS.contains(IndustryIds.CHUTE) && IndustryIds.AXE_BLOCKS.contains(IndustryIds.BELT));
         check(!IndustryIds.ROTOR_BLOCKS.contains(IndustryIds.CHUTE) && !IndustryIds.ROTOR_BLOCKS.contains(IndustryIds.BELT));
@@ -1006,6 +1020,99 @@ public final class IndustrySelfTest {
     }
 
     /** Recipes of chute and belt follow their switches; the belt needs a shaft, the chute none. */
+    /**
+     * Sloped belts in the rotation network: a slope joins what lies at its low end (same level) and at its
+     * high end (one up), slopes climbing the same way chain, nothing joins sideways or diagonally otherwise,
+     * and the joining rule is symmetric. A valley-to-platform line runs as one with the same power rule.
+     */
+    private static void beltSlopes() throws IOException {
+        RotationNetwork.Part flat = RotationNetwork.Part.BELT;
+        RotationNetwork.Part east = RotationNetwork.Part.slope(1, 0);     // climbs towards +x
+        RotationNetwork.Part west = RotationNetwork.Part.slope(-1, 0);
+        RotationNetwork.Part north = RotationNetwork.Part.slope(0, -1);
+        equal(RotationNetwork.Kind.SLOPE_POS, east.kind());
+        equal(RotationNetwork.Kind.SLOPE_NEG, west.kind());
+        equal(RotationNetwork.AXIS_Z, north.axis());
+        check(east.belt() && flat.belt() && !RotationNetwork.Part.GEARBOX.belt());
+        throwsIae(() -> RotationNetwork.Part.slope(1, 1));
+        throwsIae(() -> RotationNetwork.Part.slope(0, 0));
+        throwsIae(() -> new RotationNetwork.Part(RotationNetwork.Kind.SLOPE_POS, RotationNetwork.AXIS_Y));
+        // Flat to slope: the low end (flat one step behind the climb, same level) and the high end (one step
+        // ahead, one up) join; everything else does not.
+        check(RotationNetwork.beltsJoin(flat, east, 1, 0, 0));         // flat at x-1 feeds the low end
+        check(RotationNetwork.beltsJoin(east, flat, 1, 1, 0));         // flat at the high end
+        check(!RotationNetwork.beltsJoin(east, flat, 1, 0, 0));        // under the high end: no
+        check(!RotationNetwork.beltsJoin(east, flat, 0, 0, 1));        // beside: no
+        check(!RotationNetwork.beltsJoin(east, flat, -1, 1, 0));
+        check(!RotationNetwork.beltsJoin(flat, flat, 1, 1, 0));        // flat belts on different levels: no
+        check(RotationNetwork.beltsJoin(east, east, 1, 1, 0));         // a climbing chain
+        check(RotationNetwork.beltsJoin(east, east, -1, -1, 0));
+        check(!RotationNetwork.beltsJoin(east, east, 1, 0, 0));
+        check(!RotationNetwork.beltsJoin(east, west, 1, 1, 0));
+        check(!RotationNetwork.beltsJoin(east, flat, 2, 1, 0));
+        RotationNetwork.Part[] all = {flat, east, west, north, RotationNetwork.Part.slope(0, 1)};
+        for (RotationNetwork.Part a : all) {
+            for (RotationNetwork.Part b : all) {
+                for (int[] step : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                    for (int dy = -1; dy <= 1; dy++) {
+                        equal(RotationNetwork.beltsJoin(a, b, step[0], dy, step[1]),
+                                RotationNetwork.beltsJoin(b, a, -step[0], -dy, -step[1]));
+                    }
+                }
+            }
+        }
+
+        // Valley to platform: source, shaft, gearbox, 2 flat belts, 3 slopes climbing east, 2 flat belts on top,
+        // then a mill at the top; one more slope standing beside the line does not join.
+        Map<String, RotationNetwork.Part> cells = new HashMap<>();
+        cells.put("0,0,0", RotationNetwork.Part.source(RotationNetwork.AXIS_X));
+        cells.put("1,0,0", RotationNetwork.Part.shaft(RotationNetwork.AXIS_X));
+        cells.put("2,0,0", flat);
+        cells.put("3,0,0", flat);
+        cells.put("4,0,0", east);
+        cells.put("5,1,0", east);
+        cells.put("6,2,0", east);
+        cells.put("7,3,0", flat);
+        cells.put("8,3,0", flat);
+        cells.put("9,3,0", RotationNetwork.Part.consumer(RotationNetwork.ANY_AXIS));
+        cells.put("5,1,1", east);                                       // beside the ramp
+        RotationNetwork.Result result = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 10, 0);
+        equal(7, result.belts());
+        equal(1, result.machines());
+        equal(-1, result.find(5, 1, 1));
+        for (String cell : new String[]{"2,0,0", "4,0,0", "5,1,0", "6,2,0", "8,3,0"}) {
+            String[] c = cell.split(",");
+            equal(1, result.power(result.find(Integer.parseInt(c[0]), Integer.parseInt(c[1]), Integer.parseInt(c[2]))));
+        }
+        equal(3, result.power(result.find(9, 3, 0)));
+        equal(RotationNetwork.BeltLine.RUNNING, result.beltLine());
+        // The same line from the top: identical belt set (rotation passes down the ramp too).
+        cells.remove("0,0,0");
+        cells.remove("1,0,0");
+        cells.put("8,3,1", RotationNetwork.Part.GEARBOX);
+        cells.put("8,3,2", RotationNetwork.Part.source(RotationNetwork.AXIS_Z));
+        result = RotationNetwork.evaluate(grid(cells), 8, 3, 2, 10, 0);
+        equal(7, result.belts());
+        // Too little for the ramp: the whole line stands still, slopes included.
+        result = RotationNetwork.evaluate(grid(cells), 8, 3, 2, 5, 0);
+        equal(RotationNetwork.BeltLine.TOO_SLOW, result.beltLine());
+        equal(0, result.power(result.find(5, 1, 0)));
+        // A gap in the ramp splits the line.
+        cells.remove("5,1,0");
+        result = RotationNetwork.evaluate(grid(cells), 8, 3, 2, 10, 0);
+        equal(3, result.belts());                                       // 6,2,0 and the two flat ones on top
+
+        // Blockstate: twelve variants; slopes use the tilted model, a descending belt is the climbing model
+        // turned round.
+        Map<String, Object> variants = object(object(json(ASSETS + "blockstates/belt.json")).get("variants"));
+        equal(12, variants.size());
+        equal(IndustryIds.id("block/belt_slope"), object(variants.get("facing=north,slope=up")).get("model"));
+        equal(180.0, object(variants.get("facing=north,slope=down")).get("y"));
+        equal(IndustryIds.id("block/belt"), object(variants.get("facing=east,slope=flat")).get("model"));
+        Map<String, Object> slopeModel = object(json(ASSETS + "models/block/belt_slope.json"));
+        check(object(slopeModel.get("textures")).containsKey("particle"));
+    }
+
     private static void transportFiles() throws IOException {
         Map<String, Object> chute = object(json(DATA + "recipe/chute.json"));
         featureCondition(chute, IndustryIds.FEATURE_CHUTE);
@@ -3613,6 +3720,17 @@ public final class IndustrySelfTest {
 
     /** sounds.json parses, matches the registered events both ways, every file is Ogg, subtitles in both languages. */
     private static void sounds() throws IOException {
+        // Belt sound rule: one emitter in every BELT_SOUND_SPACING belts of a straight line, either axis.
+        int alongX = 0, alongZ = 0;
+        for (int i = -8; i < 8; i++) {
+            if (TransportRules.beltEmits(i, 5)) alongX++;
+            if (TransportRules.beltEmits(-3, i)) alongZ++;
+        }
+        equal(16 / TransportRules.BELT_SOUND_SPACING, alongX);
+        equal(16 / TransportRules.BELT_SOUND_SPACING, alongZ);
+        equal(1.0f, TransportRules.beltPitch(BeltTrack.SLOW));
+        check(Math.abs(TransportRules.beltPitch(BeltTrack.FAST) - 1.2f) < 1e-6);
+        check(TransportRules.BELT_SOUND_VOICES > 0 && TransportRules.BELT_SOUND_VOICES <= 8);
         Map<String, Object> sounds = object(json(ASSETS + "sounds.json"));
         equal(Set.copyOf(IndustryIds.SOUND_EVENTS), sounds.keySet());
         Map<String, Object> en = object(json(ASSETS + "lang/en_us.json"));
@@ -3624,9 +3742,18 @@ public final class IndustrySelfTest {
             check(en.get(subtitle) instanceof String s && !s.isBlank());
             check(de.get(subtitle) instanceof String s && !s.isBlank());
             List<Object> files = list(entry.get("sounds"));
-            check(files.size() >= 3);
+            if (IndustryIds.LOOP_SOUNDS.contains(event)) equal(1, files.size());
+            else check(files.size() >= 3);
             for (Object file : files) {
-                String name = (String) file;
+                String name;
+                if (file instanceof String plain) {
+                    name = plain;
+                } else {
+                    Map<String, Object> described = object(file);
+                    name = (String) described.get("name");
+                    Object distance = described.get("attenuation_distance");
+                    check(distance == null || ((Number) distance).intValue() > 0 && ((Number) distance).intValue() <= 16);
+                }
                 check(name.startsWith(IndustryIds.MOD_ID + ":"));
                 try (InputStream in = open(ASSETS + "sounds/" + name.substring(IndustryIds.MOD_ID.length() + 1) + ".ogg")) {
                     byte[] head = in.readNBytes(4);

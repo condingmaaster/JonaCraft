@@ -11,19 +11,26 @@ import java.util.Map;
  * inert: a press does not work and reports {@link MachineStatus#DISABLED}, a gauge shows nothing. A gauge
  * still passes rotation on, so switching it off never cuts a shaft line. A switched-off chute or belt keeps
  * the items it holds and moves nothing; a belt then also passes no rotation and takes no power.
+ *
+ * <p>{@code beltCarry} ({@code belt_carry.enabled}) is not a feature with recipes: off, running belts no
+ * longer carry mobs and players standing on them.
  */
-public record FeatureSwitches(boolean press, boolean gauge, boolean chute, boolean belt) {
-    public static final FeatureSwitches DEFAULTS = new FeatureSwitches(true, true, true, true);
+public record FeatureSwitches(boolean press, boolean gauge, boolean chute, boolean belt, boolean beltCarry) {
+    public static final FeatureSwitches DEFAULTS = new FeatureSwitches(true, true, true, true, true);
 
-    /** Feature switches for the screw press and power gauge only; chute and belt keep their defaults. */
-    public FeatureSwitches(boolean press, boolean gauge) { this(press, gauge, true, true); }
+    /** Feature switches for the screw press and power gauge only; the rest keep their defaults. */
+    public FeatureSwitches(boolean press, boolean gauge) { this(press, gauge, true, true, true); }
+
+    /** The four feature switches; belts carry entities (the default). */
+    public FeatureSwitches(boolean press, boolean gauge, boolean chute, boolean belt) { this(press, gauge, chute, belt, true); }
 
     /** Reads {@code <feature>.enabled} for every feature; anything but true/false keeps the default. */
     public static FeatureSwitches from(Map<String, String> values) {
         return new FeatureSwitches(flag(values.get(IndustryIds.FEATURE_PRESS + ".enabled"), DEFAULTS.press),
                 flag(values.get(IndustryIds.FEATURE_GAUGE + ".enabled"), DEFAULTS.gauge),
                 flag(values.get(IndustryIds.FEATURE_CHUTE + ".enabled"), DEFAULTS.chute),
-                flag(values.get(IndustryIds.FEATURE_BELT + ".enabled"), DEFAULTS.belt));
+                flag(values.get(IndustryIds.FEATURE_BELT + ".enabled"), DEFAULTS.belt),
+                flag(values.get(IndustryIds.SWITCH_BELT_CARRY + ".enabled"), DEFAULTS.beltCarry));
     }
 
     /** Whether the named feature is on; unknown names are off, so a typo in a recipe never enables anything. */
