@@ -4,9 +4,19 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import io.github.codingjona.jonacraft.terra.StreamColumns;
 import io.github.codingjona.jonacraft.terra.StreamPlanner;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.WorldGenRegion;
+import net.minecraft.world.level.StructureManager;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
+import net.minecraft.world.level.levelgen.structure.StructurePiece;
+import net.minecraft.world.level.levelgen.structure.StructureStart;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.WorldGenLevel;
@@ -49,6 +59,12 @@ public final class MountainStreamFeature extends Feature<MountainStreamFeature.C
     }
 
     private static final int CLEARANCE = 4;
+    /**
+     * Distance kept from structure pieces, horizontally and vertically: the reach of the terrain adaptation
+     * around structures (12 blocks). Must stay below 15 so the pieces near a chunk's border columns are
+     * referenced by its 3x3 chunks.
+     */
+    static final int STRUCTURE_MARGIN = 12;
 
     public MountainStreamFeature() {
         super(Config.CODEC);
@@ -85,9 +101,41 @@ public final class MountainStreamFeature extends Feature<MountainStreamFeature.C
         return !plan.water().isEmpty();
     }
 
-    /** Columns that must stay dry. */
-    private static StreamColumns.Blocked blocked(WorldGenLevel level, ChunkPos chunk) {
-        return (x, z, water) -> false;
+    /**
+     * Columns that must stay dry: within {@link #STRUCTURE_MARGIN} blocks of any structure piece whose height
+     * range comes near the water. The margin covers the terrain the game reshapes around villages and similar
+     * structures (the noise heights of the plan do not know that), and banks of an interrupted stream stay
+     * outside every piece. Structure starts and their pieces are fixed by the seed before any feature runs, so
+     * this is a pure function of position; pieces within the margin of a column of this chunk or its one-block
+     * border all reference one of the 3x3 chunks around it, which every chunk on that border also reads.
+     */
+    static StreamColumns.Blocked blocked(WorldGenLevel level, ChunkPos chunk) {
+        StructureManager structures = level instanceof WorldGenRegion region
+                ? level.getLevel().structureManager().forWorldGenRegion(region)
+                : level.getLevel().structureManager();
+        Set<StructureStart> starts = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                starts.addAll(structures.startsForStructure(new ChunkPos(chunk.x + dx, chunk.z + dz), s -> true));
+            }
+        }
+        List<BoundingBox> boxes = new ArrayList<>();
+        for (StructureStart start : starts) {
+            if (!start.isValid()) continue;
+            for (StructurePiece piece : start.getPieces()) {
+                boxes.add(piece.getBoundingBox().inflatedBy(STRUCTURE_MARGIN));
+            }
+        }
+        if (boxes.isEmpty()) return (x, z, water) -> false;
+        return (x, z, water) -> {
+            for (BoundingBox box : boxes) {
+                if (x >= box.minX() && x <= box.maxX() && z >= box.minZ() && z <= box.maxZ()
+                        && water - 1 <= box.maxY() && water + CLEARANCE >= box.minY()) {
+                    return true;
+                }
+            }
+            return false;
+        };
     }
 
     /**

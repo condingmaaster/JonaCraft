@@ -143,6 +143,17 @@ public final class TerraDebugCommand {
         return true;
     }
 
+    /** The column's chunk and its eight neighbours are loaded (reading their structures loads nothing). */
+    private static boolean loadedAround(ServerLevel level, int x, int z) {
+        int cx = SectionPos.blockToSectionCoord(x), cz = SectionPos.blockToSectionCoord(z);
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (level.getChunkSource().getChunkNow(cx + dx, cz + dz) == null) return false;
+            }
+        }
+        return true;
+    }
+
     private static int streamCheckResult(CommandContext<CommandSourceStack> context) {
         ServerLevel level = context.getSource().getLevel();
         int changed = 0, water = 0;
@@ -205,6 +216,9 @@ public final class TerraDebugCommand {
                 BlockPos pos = new BlockPos(column.x(), column.water(), column.z());
                 if (level.getFluidState(pos).is(Fluids.WATER)) {
                     wet++;
+                } else if (loadedAround(level, column.x(), column.z()) && MountainStreamFeature.blocked(level,
+                        new net.minecraft.world.level.ChunkPos(pos)).test(column.x(), column.z(), column.water())) {
+                    dry.merge("near a structure", 1, Integer::sum);
                 } else {
                     int surface = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE,
                             column.x(), column.z());
