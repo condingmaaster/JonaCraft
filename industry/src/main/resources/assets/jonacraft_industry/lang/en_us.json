@@ -69,7 +69,7 @@
   "block.jonacraft_industry.power_gauge": "Power Gauge",
   "tooltip.jonacraft_industry.power_gauge": "Set into a shaft line: the needle shows the power on the line (red mark: 8, what a press needs)",
   "tooltip.jonacraft_industry.power_gauge.read": "Right-click with an empty hand for the exact numbers",
-  "message.jonacraft_industry.power_gauge.reading": "Power %s (%s rotation/tick, %s rpm) - %s source(s), %s machine(s), about %s each",
+  "message.jonacraft_industry.power_gauge.reading": "Power %s (%s rotation/tick, %s rpm) - %s source(s), %s machine(s) at about %s each, %s belt(s) at %s each",
   "message.jonacraft_industry.power_gauge.disabled": "The power gauge is switched off in the config",
   "status.jonacraft_industry.running": "Running",
   "status.jonacraft_industry.no_input": "Empty",
@@ -86,5 +86,7 @@
   "block.jonacraft_industry.belt": "Conveyor Belt",
   "tooltip.jonacraft_industry.belt": "Carries items to the block in front: another belt, a chute, a machine or a container",
   "tooltip.jonacraft_industry.belt.power": "Needs a turning shaft at any belt of the line; takes 1 power per belt",
-  "message.jonacraft_industry.belt.status": "Belt: %s item(s) - %s"
+  "message.jonacraft_industry.belt.status": "Belt: %s item(s) - %s",
+  "status.jonacraft_industry.line_too_long": "Line too long (more than %s belts)",
+  "status.jonacraft_industry.belt_too_slow": "Too slow: the line needs %s power, gets %s"
 }

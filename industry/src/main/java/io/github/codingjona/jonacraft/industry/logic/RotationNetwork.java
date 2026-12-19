@@ -7,21 +7,31 @@ package io.github.codingjona.jonacraft.industry.logic;
  * pass rotation through) transmit it along their own axis only. <em>Gearboxes</em> transmit it to all six
  * sides, so a network may branch, turn corners and close into loops. <em>Consumers</em> end a line and draw
  * what reaches them. <em>Belts</em> are small consumers that also pass rotation on to both horizontal axes,
- * so one shaft drives a whole belt line: every belt reached takes one unit first, the machines share the
- * rest equally, and only on a line without machines do belts take a second unit (and run faster). {@link #evaluate} walks outwards from one source over a {@link Grid} lookup and
- * splits that source's supply among the consumers it reaches.
+ * so one shaft drives a whole belt line. A belt line runs as one: every belt reached takes one unit (two
+ * on a line without machines, when the supply allows it for all of them) and the machines share the rest
+ * equally; when the supply cannot give every belt one unit, or the line is longer than the walk may follow,
+ * no belt gets anything and the machines share the whole supply ({@link #beltPower}, {@link BeltLine}).
+ * {@link #evaluate} walks outwards from one source over a {@link Grid} lookup and splits that source's
+ * supply among the consumers it reaches.
  *
  * <p>Guarantees: the walk is iterative, visits every cell at most once (so a loop is one network, walked
  * once, and gives no more power than a line), follows a fixed order (axes X, Y, Z, negative direction
- * before positive, first found first served) and never holds more than
- * {@link #MAX_NODES} cells; whatever lies beyond that is simply not reached. The shares of all consumers
- * add up to exactly the supply when at least one machine is reached, to at most two units per belt on a
- * line of belts only, and to nothing otherwise: power is never created. Several sources on one line are evaluated one by one and their shares add up at the
+ * before positive, first found first served) and never holds more than {@link #MAX_NODES} cells other
+ * than belts plus {@link #MAX_BELTS} belts; whatever lies beyond that is simply not reached. The shares of
+ * all consumers add up to exactly the supply when at least one machine is reached, to at most two units
+ * per belt on a line of belts only, and to nothing otherwise: power is never created. Several sources on one line are evaluated one by one and their shares add up at the
  * consumer (see {@link RotationIntake}).
  */
 public final class RotationNetwork {
-    /** Upper bound of cells in one evaluation, the source included. */
+    /** Upper bound of cells other than belts in one evaluation, the source included. */
     public static final int MAX_NODES = 64;
+    /**
+     * Upper bound of belts in one evaluation, a budget of its own on top of {@link #MAX_NODES}. More belts
+     * could never run anyway: each needs one unit and one source offers at most {@link #MAX_POWER}.
+     */
+    public static final int MAX_BELTS = 64;
+    /** Array size of one evaluation. */
+    public static final int MAX_CELLS = MAX_NODES + MAX_BELTS;
     /** Upper bound of the power one source may offer per tick. */
     public static final int MAX_POWER = 64;
     /** Most a belt takes from one source: one unit always first, a second one only on a line without machines. */
@@ -34,6 +44,27 @@ public final class RotationNetwork {
     public static final int ANY_AXIS = -1;
 
     public enum Kind { NONE, SHAFT, SOURCE, CONSUMER, GEARBOX, BELT }
+
+    /** How the belts of one evaluation fare; the same for every belt of the line. */
+    public enum BeltLine {
+        /** No belts, or every belt gets its unit. */
+        RUNNING,
+        /** The supply is less than one unit per belt: the whole belt line stands still. */
+        TOO_SLOW,
+        /** The walk could not follow the whole line (one of the budgets ran out): the belt line stands still. */
+        TOO_LONG
+    }
+
+    /**
+     * Power each belt of a line gets from one source: 2 on a line without machines when the supply covers
+     * two per belt, otherwise 1 when it covers one per belt, otherwise 0 for all of them. The same for every
+     * belt, so a line never runs half and never flips between belts.
+     */
+    public static int beltPower(int supply, int belts, int machines) {
+        if (belts <= 0) return 0;
+        if (machines <= 0 && supply >= belts * BELT_DEMAND) return BELT_DEMAND;
+        return supply >= belts ? 1 : 0;
+    }
 
     /** What occupies one cell. Shafts and sources have a real axis; consumers may use {@link #ANY_AXIS}. */
     public record Part(Kind kind, int axis) {
@@ -79,16 +110,17 @@ public final class RotationNetwork {
 
     /** Outcome of one evaluation. Index 0 is the starting source; the rest follow in discovery order. */
     public static final class Result {
-        private final int[] xs = new int[MAX_NODES];
-        private final int[] ys = new int[MAX_NODES];
-        private final int[] zs = new int[MAX_NODES];
-        private final Part[] parts = new Part[MAX_NODES];
-        private final int[] power = new int[MAX_NODES];
+        private final int[] xs = new int[MAX_CELLS];
+        private final int[] ys = new int[MAX_CELLS];
+        private final int[] zs = new int[MAX_CELLS];
+        private final Part[] parts = new Part[MAX_CELLS];
+        private final int[] power = new int[MAX_CELLS];
         private int count;
         private int consumers;
         private int belts;
         private int supply;
         private boolean truncated;
+        private BeltLine beltLine = BeltLine.RUNNING;
 
         public int count() { return count; }
         public int x(int node) { return xs[node]; }
@@ -97,14 +129,20 @@ public final class RotationNetwork {
         public Kind kind(int node) { return parts[node].kind(); }
         /** Consumers and belts: their share. Shafts, gearboxes and sources: the supply turning them. */
         public int power(int node) { return power[node]; }
-        /** Machines and belts reached (the power gauge shows this as its machine count). */
+        /** Machines and belts reached. */
         public int consumers() { return consumers; }
         /** Belts among {@link #consumers}. */
         public int belts() { return belts; }
         /** The supply after clamping to 0..{@link #MAX_POWER}. */
         public int supply() { return supply; }
-        /** True when more connected parts existed than {@link #MAX_NODES} allows. */
+        /** True when more connected parts existed than {@link #MAX_NODES} or {@link #MAX_BELTS} allows. */
         public boolean truncated() { return truncated; }
+        /** Machines reached (consumers that are not belts). */
+        public int machines() { return consumers - belts; }
+        /** How the belt line fares; {@link BeltLine#RUNNING} also without belts. */
+        public BeltLine beltLine() { return beltLine; }
+        /** Power the belt line needs to run at all: one unit per belt. */
+        public int beltNeed() { return belts; }
 
         /** Sum of all consumer shares. */
         public int delivered() {
@@ -158,7 +196,12 @@ public final class RotationNetwork {
                     boolean joins = neighbour.transmits() ? neighbour.transmitsAlong(axis)
                             : neighbour.kind() == Kind.CONSUMER && (neighbour.axis() == ANY_AXIS || neighbour.axis() == axis);
                     if (!joins) continue;
-                    if (result.count >= MAX_NODES) {
+                    if (neighbour.kind() == Kind.BELT) {
+                        if (result.belts >= MAX_BELTS) {
+                            result.truncated = true;          // belts beyond the budget: skip them, keep walking
+                            continue;
+                        }
+                    } else if (result.count - result.belts >= MAX_NODES) {
                         result.truncated = true;
                         break search;
                     }
@@ -169,28 +212,23 @@ public final class RotationNetwork {
             }
         }
 
-        // Belts first: one unit each while it lasts, the turn deciding who waits when there is too little.
+        // The belt line runs as one: the same power for every belt, or none at all.
         int belts = result.belts;
         int machines = result.consumers - belts;
-        int left = result.supply;
-        int beltUnits = belts == 0 ? 0 : Math.min(left, belts * (machines == 0 ? BELT_DEMAND : 1));
-        left -= beltUnits;
-        int beltShare = belts == 0 ? 0 : beltUnits / belts;
-        int beltRemainder = belts == 0 ? 0 : beltUnits % belts;
-        int beltOffset = belts == 0 ? 0 : Math.floorMod(turn, belts);
+        int perBelt = result.truncated ? 0 : beltPower(result.supply, belts, machines);
+        if (belts > 0 && perBelt == 0) result.beltLine = result.truncated ? BeltLine.TOO_LONG : BeltLine.TOO_SLOW;
+        int left = result.supply - perBelt * belts;
         int share = machines == 0 ? 0 : left / machines;
         int remainder = machines == 0 ? 0 : left % machines;
         int offset = machines == 0 ? 0 : Math.floorMod(turn, machines);
         int seenMachines = 0;
-        int seenBelts = 0;
         for (int node = 0; node < result.count; node++) {
             Kind kind = result.parts[node].kind();
             if (kind == Kind.CONSUMER) {
                 result.power[node] = share + (Math.floorMod(seenMachines - offset, machines) < remainder ? 1 : 0);
                 seenMachines++;
             } else if (kind == Kind.BELT) {
-                result.power[node] = beltShare + (Math.floorMod(seenBelts - beltOffset, belts) < beltRemainder ? 1 : 0);
-                seenBelts++;
+                result.power[node] = perBelt;
             } else {
                 result.power[node] = result.supply;
             }

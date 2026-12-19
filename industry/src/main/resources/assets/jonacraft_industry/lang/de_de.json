@@ -69,7 +69,7 @@
   "block.jonacraft_industry.power_gauge": "Leistungsanzeige",
   "tooltip.jonacraft_industry.power_gauge": "In eine Wellenstrecke setzen: Die Nadel zeigt die Leistung (rote Marke: 8, was eine Presse braucht)",
   "tooltip.jonacraft_industry.power_gauge.read": "Rechtsklick mit leerer Hand für die genauen Zahlen",
-  "message.jonacraft_industry.power_gauge.reading": "Leistung %s (%s Drehung/Tick, %s U/min) - %s Quelle(n), %s Maschine(n), je etwa %s",
+  "message.jonacraft_industry.power_gauge.reading": "Leistung %s (%s Drehung/Tick, %s U/min) - %s Quelle(n), %s Maschine(n) mit je etwa %s, %s Band/Bänder mit je %s",
   "message.jonacraft_industry.power_gauge.disabled": "Die Leistungsanzeige ist in der Konfiguration abgeschaltet",
   "status.jonacraft_industry.running": "Läuft",
   "status.jonacraft_industry.no_input": "Leer",
@@ -86,5 +86,7 @@
   "block.jonacraft_industry.belt": "Förderband",
   "tooltip.jonacraft_industry.belt": "Trägt Gegenstände zum Block davor: ein weiteres Band, eine Rutsche, eine Maschine oder einen Behälter",
   "tooltip.jonacraft_industry.belt.power": "Braucht eine drehende Welle an irgendeinem Band der Strecke; nimmt 1 Leistung je Band",
-  "message.jonacraft_industry.belt.status": "Band: %s Gegenstand/Gegenstände - %s"
+  "message.jonacraft_industry.belt.status": "Band: %s Gegenstand/Gegenstände - %s",
+  "status.jonacraft_industry.line_too_long": "Strecke zu lang (mehr als %s Bänder)",
+  "status.jonacraft_industry.belt_too_slow": "Zu langsam: die Strecke braucht %s Leistung, bekommt %s"
 }

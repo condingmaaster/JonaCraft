@@ -404,10 +404,11 @@ public final class IndustrySelfTest {
             equal(status.name().toLowerCase(java.util.Locale.ROOT), status.key());
             String key = "status." + IndustryIds.MOD_ID + "." + status.key();
             check(en.containsKey(key) && de.containsKey(key));
-            int expected = status == MachineStatus.TOO_SLOW ? 2 : 0;
+            int expected = status == MachineStatus.TOO_SLOW ? 2 : status == MachineStatus.LINE_TOO_LONG ? 1 : 0;
             equal(expected, placeholders((String) en.get(key)));
             equal(expected, placeholders((String) de.get(key)));
-            equal(status == MachineStatus.NO_ROTATION || status == MachineStatus.TOO_SLOW, status.isRotation());
+            equal(status == MachineStatus.NO_ROTATION || status == MachineStatus.TOO_SLOW
+                    || status == MachineStatus.LINE_TOO_LONG, status.isRotation());
         }
         equal(MachineStatus.NO_INPUT, MachineStatus.byIndex(-1));
         equal(MachineStatus.NO_INPUT, MachineStatus.byIndex(MachineStatus.values().length));
@@ -415,13 +416,16 @@ public final class IndustrySelfTest {
         // Order is append-only: the screen receives ordinals.
         equal(0, MachineStatus.RUNNING.ordinal());
         equal(8, MachineStatus.DISABLED.ordinal());
+        equal(9, MachineStatus.LINE_TOO_LONG.ordinal());
+        equal(2, placeholders((String) en.get("status." + IndustryIds.MOD_ID + ".belt_too_slow")));
+        equal(2, placeholders((String) de.get("status." + IndustryIds.MOD_ID + ".belt_too_slow")));
         for (String gaugeKey : new String[]{"message.%s.power_gauge.reading", "message.%s.power_gauge.disabled",
                 "tooltip.%s.power_gauge.read"}) {
             String key = String.format(gaugeKey, IndustryIds.MOD_ID);
             check(en.containsKey(key) && de.containsKey(key));
         }
-        equal(6, placeholders((String) en.get("message." + IndustryIds.MOD_ID + ".power_gauge.reading")));
-        equal(6, placeholders((String) de.get("message." + IndustryIds.MOD_ID + ".power_gauge.reading")));
+        equal(8, placeholders((String) en.get("message." + IndustryIds.MOD_ID + ".power_gauge.reading")));
+        equal(8, placeholders((String) de.get("message." + IndustryIds.MOD_ID + ".power_gauge.reading")));
         check(en.containsKey("subtitles." + IndustryIds.MOD_ID + ".block.screw_press.press"));
     }
 
@@ -554,6 +558,33 @@ public final class IndustrySelfTest {
         PowerGauge.Reading huge = new PowerGauge.Reading(10_000, 1, 10_000);
         equal(RotationNetwork.MAX_POWER, huge.power());
         equal(RotationNetwork.MAX_NODES, huge.machines());
+        // Belts on the line: the doc's case, power 8 for one mill and three belts: belts 1 each, the mill 5.
+        RotationIntake withBelts = new RotationIntake();
+        check(withBelts.offer(5L, 8, 300, 30, 1, 3));
+        PowerGauge.Reading mixed = PowerGauge.Reading.of(withBelts, 301);
+        equal(1, mixed.machines());
+        equal(3, mixed.belts());
+        equal(1, mixed.beltShare());
+        equal(5, mixed.share());
+        // Too little for the belts: they stand still and the machine gets everything.
+        equal(2, new PowerGauge.Reading(2, 1, 1, 3).share());
+        equal(0, new PowerGauge.Reading(2, 1, 1, 3).beltShare());
+        // Belts only: two each when the power allows, no machine share.
+        equal(2, new PowerGauge.Reading(8, 1, 0, 3).beltShare());
+        equal(0, new PowerGauge.Reading(8, 1, 0, 3).share());
+        equal(RotationNetwork.MAX_BELTS, new PowerGauge.Reading(8, 1, 0, 9999).belts());
+        // The same numbers come out of a real network evaluation passed on through a lease.
+        Map<String, RotationNetwork.Part> docLine = new HashMap<>();
+        docLine.put("0,0,0", RotationNetwork.Part.source(RotationNetwork.AXIS_X));
+        docLine.put("1,0,0", RotationNetwork.Part.shaft(RotationNetwork.AXIS_X));
+        line(docLine, 2, 4, RotationNetwork.Part.BELT);
+        docLine.put("5,0,0", RotationNetwork.Part.consumer(RotationNetwork.ANY_AXIS));
+        RotationNetwork.Result docResult = RotationNetwork.evaluate(grid(docLine), 0, 0, 0, 8, 0);
+        RotationIntake gaugeIntake = new RotationIntake();
+        gaugeIntake.offer(0L, docResult.power(docResult.find(1, 0, 0)), 0, 30, docResult.machines(), docResult.belts());
+        PowerGauge.Reading docReading = PowerGauge.Reading.of(gaugeIntake, 1);
+        equal(docResult.power(docResult.find(5, 0, 0)), docReading.share());
+        equal(docResult.power(docResult.find(2, 0, 0)), docReading.beltShare());
         // Bounded info even from a forged offer.
         RotationIntake forged = new RotationIntake();
         forged.offer(3L, 8, 0, 30, 1_000_000);
@@ -878,18 +909,67 @@ public final class IndustrySelfTest {
         for (int x = 2; x <= 4; x++) equal(RotationNetwork.BELT_DEMAND, result.power(result.find(x, 0, 0)));
         equal(3 * RotationNetwork.BELT_DEMAND, result.delivered());
 
-        // Too little power: some belts get nothing, and the turn rotates who waits.
-        Set<Integer> starved = new HashSet<>();
+        equal(RotationNetwork.BeltLine.RUNNING, result.beltLine());
+        // Between one and two units per belt: all run at 1, the same on every turn (no belt flips).
         for (int turn = 0; turn < 3; turn++) {
-            result = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 2, turn);
-            equal(2, result.delivered());
-            for (int x = 2; x <= 4; x++) {
-                int power = result.power(result.find(x, 0, 0));
-                check(power == 1 || power == 2 || power == 0);
-                if (power == 0) starved.add(x);
-            }
+            result = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 5, turn);
+            for (int x = 2; x <= 4; x++) equal(1, result.power(result.find(x, 0, 0)));
+            equal(RotationNetwork.BeltLine.RUNNING, result.beltLine());
         }
-        check(starved.size() > 1);
+        // Too little power for one unit per belt: the whole belt line stands still, on every turn, and says
+        // how much it needs; nothing is delivered.
+        for (int turn = 0; turn < 5; turn++) {
+            result = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 2, turn);
+            equal(0, result.delivered());
+            for (int x = 2; x <= 4; x++) equal(0, result.power(result.find(x, 0, 0)));
+            equal(RotationNetwork.BeltLine.TOO_SLOW, result.beltLine());
+            equal(3, result.beltNeed());
+            equal(2, result.supply());
+        }
+        // With a machine on a starved line, the machine gets the whole supply.
+        cells.put("5,0,0", machine);
+        result = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 2, 0);
+        equal(2, result.power(result.find(5, 0, 0)));
+        equal(0, result.power(result.find(2, 0, 0)));
+        equal(RotationNetwork.BeltLine.TOO_SLOW, result.beltLine());
+        cells.remove("5,0,0");
+        equal(0, RotationNetwork.beltPower(10, 0, 3));
+        equal(2, RotationNetwork.beltPower(6, 3, 0));
+        equal(1, RotationNetwork.beltPower(5, 3, 0));
+        equal(1, RotationNetwork.beltPower(64, 3, 1));
+        equal(0, RotationNetwork.beltPower(2, 3, 1));
+
+        // Long lines: belts have a budget of their own on top of the other parts' budget.
+        Map<String, RotationNetwork.Part> longLine = new HashMap<>();
+        longLine.put("0,0,0", RotationNetwork.Part.source(RotationNetwork.AXIS_X));
+        for (int x = 1; x <= RotationNetwork.MAX_NODES; x++) longLine.put(x + ",0,1", belt);   // beside, along Z
+        line(longLine, 2, 11, RotationNetwork.Part.shaft(RotationNetwork.AXIS_X));            // 10 shafts as well
+        longLine.put("1,0,0", RotationNetwork.Part.GEARBOX);                                   // turns onto the belts
+        result = RotationNetwork.evaluate(grid(longLine), 0, 0, 0, RotationNetwork.MAX_POWER, 0);
+        equal(RotationNetwork.MAX_BELTS, result.belts());
+        check(!result.truncated());
+        equal(RotationNetwork.BeltLine.RUNNING, result.beltLine());
+        for (int x = 1; x <= RotationNetwork.MAX_NODES; x++) equal(1, result.power(result.find(x, 0, 1)) > 0 ? 1 : 0);
+        equal(RotationNetwork.MAX_BELTS, result.delivered());
+        // One belt more than the budget: the walk stops there and the whole belt line stands still.
+        longLine.put((RotationNetwork.MAX_BELTS + 1) + ",0,1", belt);
+        result = RotationNetwork.evaluate(grid(longLine), 0, 0, 0, RotationNetwork.MAX_POWER, 0);
+        check(result.truncated());
+        equal(RotationNetwork.MAX_BELTS, result.belts());
+        equal(RotationNetwork.BeltLine.TOO_LONG, result.beltLine());
+        equal(0, result.delivered());
+        equal(-1, result.find(RotationNetwork.MAX_BELTS + 1, 0, 1));
+        check(result.count() <= RotationNetwork.MAX_CELLS);
+        // Belts never use up the other parts' budget: 63 shafts and 64 belts are all reached.
+        Map<String, RotationNetwork.Part> both = new HashMap<>();
+        both.put("0,0,0", RotationNetwork.Part.source(RotationNetwork.AXIS_X));
+        line(both, 1, RotationNetwork.MAX_NODES - 2, RotationNetwork.Part.shaft(RotationNetwork.AXIS_X));
+        both.put((RotationNetwork.MAX_NODES - 1) + ",0,0", RotationNetwork.Part.GEARBOX);
+        for (int z = 1; z <= RotationNetwork.MAX_BELTS; z++) both.put((RotationNetwork.MAX_NODES - 1) + ",0," + z, belt);
+        result = RotationNetwork.evaluate(grid(both), 0, 0, 0, RotationNetwork.MAX_POWER, 0);
+        check(!result.truncated());
+        equal(RotationNetwork.MAX_NODES + RotationNetwork.MAX_BELTS, result.count());
+        equal(RotationNetwork.BeltLine.RUNNING, result.beltLine());
 
         // A corner of belts (X then Z) still carries rotation; a belt above or below does not join.
         cells.put("4,0,1", belt);
@@ -913,15 +993,15 @@ public final class IndustrySelfTest {
             result = RotationNetwork.evaluate(grid(mix), 0, 0, 0, supply, random.nextInt(5));
             check(result.delivered() <= supply);
             int belts = result.belts();
-            int machines = result.consumers() - belts;
+            int machines = result.machines();
+            equal(result.consumers() - belts, machines);
+            int expected = RotationNetwork.beltPower(supply, belts, machines);
             for (int node = 0; node < result.count(); node++) {
-                if (result.kind(node) == RotationNetwork.Kind.BELT) {
-                    check(result.power(node) <= (machines == 0 ? RotationNetwork.BELT_DEMAND : 1));
-                    if (supply >= belts * (machines == 0 ? RotationNetwork.BELT_DEMAND : 1)) {
-                        equal(machines == 0 ? RotationNetwork.BELT_DEMAND : 1, result.power(node));
-                    }
-                }
+                if (result.kind(node) == RotationNetwork.Kind.BELT) equal(expected, result.power(node));
             }
+            if (machines > 0) equal(supply, result.delivered());
+            equal(belts > 0 && expected == 0 ? RotationNetwork.BeltLine.TOO_SLOW : RotationNetwork.BeltLine.RUNNING,
+                    result.beltLine());
         }
     }
 

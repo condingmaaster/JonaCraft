@@ -4,6 +4,7 @@ import io.github.codingjona.jonacraft.industry.logic.BeltTrack;
 import io.github.codingjona.jonacraft.industry.logic.IndustryIds;
 import io.github.codingjona.jonacraft.industry.logic.MachineStatus;
 import io.github.codingjona.jonacraft.industry.logic.RotationIntake;
+import io.github.codingjona.jonacraft.industry.logic.RotationNetwork;
 import io.github.codingjona.jonacraft.industry.logic.TransportRules;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -62,6 +63,11 @@ public final class BeltBlockEntity extends BlockEntity implements RotationReceiv
     private boolean blocked;
     private long retryAt;
     private boolean dirty;
+    /** Why the line stands still, as the last rotation evaluation said, valid until {@link #noticeUntil}. */
+    private RotationNetwork.BeltLine notice = RotationNetwork.BeltLine.RUNNING;
+    private int noticeNeed;
+    private int noticeSupply;
+    private long noticeUntil;
 
     public BeltBlockEntity(BlockPos pos, BlockState state) {
         super(JonaCraftIndustry.BELT_ENTITY, pos, state);
@@ -94,7 +100,8 @@ public final class BeltBlockEntity extends BlockEntity implements RotationReceiv
             belt.setChanged();
         }
         if (belt.speed > 0) {
-            belt.track.step(belt.speed);
+            // Positions are saved: mark the chunk unsaved when items moved (no comparator or neighbour update).
+            if (belt.track.step(belt.speed)) level.blockEntityChanged(pos);
             if (belt.track.front() != null && now >= belt.retryAt) belt.deliver(level, pos, state, now);
         }
         belt.flush(level, pos, state);
@@ -151,19 +158,76 @@ public final class BeltBlockEntity extends BlockEntity implements RotationReceiv
     public BeltTrack<ItemStack> track() { return track; }
     public int speed() { return speed; }
 
-    public MachineStatus status() {
+    /**
+     * The rotation evaluation's word about the whole belt line (server side, renewed with every evaluation).
+     * The line stands still as one when the supply cannot give every belt a unit or the line is too long.
+     */
+    void lineNotice(RotationNetwork.BeltLine line, int need, int supply, long until) {
+        notice = line;
+        noticeNeed = need;
+        noticeSupply = supply;
+        noticeUntil = until;
+    }
+
+    private RotationNetwork.BeltLine liveNotice() {
+        return level != null && level.getGameTime() < noticeUntil ? notice : RotationNetwork.BeltLine.RUNNING;
+    }
+
+    public MachineStatus status() { return status(false); }
+
+    /**
+     * {@code lookAround}: an unpowered belt that has no word from an evaluation also checks the connected
+     * belts for a line cut off as too long (only when a player reads the status, not when saving).
+     */
+    public MachineStatus status(boolean lookAround) {
         if (!enabled()) return MachineStatus.DISABLED;
         if (track.isEmpty() && intake.isEmpty()) return MachineStatus.NO_INPUT;
-        if (speed <= 0) return MachineStatus.NO_ROTATION;
+        if (speed <= 0) {
+            return switch (liveNotice()) {
+                case TOO_SLOW -> MachineStatus.TOO_SLOW;
+                case TOO_LONG -> MachineStatus.LINE_TOO_LONG;
+                case RUNNING -> lookAround && beyondLongLine() ? MachineStatus.LINE_TOO_LONG : MachineStatus.NO_ROTATION;
+            };
+        }
         if (blocked) return MachineStatus.OUTPUT_FULL;
         return MachineStatus.RUNNING;
+    }
+
+    /**
+     * A belt the evaluation never reached: is it part of a line that was cut off for being too long? Looks
+     * along the connected belts (bounded by {@link RotationNetwork#MAX_BELTS} positions) for one that was told
+     * so. Only asked for an unpowered, loaded belt when its status is read, never per tick.
+     */
+    private boolean beyondLongLine() {
+        if (level == null || level.isClientSide) return false;
+        java.util.ArrayDeque<BlockPos> open = new java.util.ArrayDeque<>();
+        java.util.HashSet<BlockPos> seen = new java.util.HashSet<>();
+        open.add(worldPosition);
+        seen.add(worldPosition);
+        while (!open.isEmpty() && seen.size() <= RotationNetwork.MAX_BELTS) {
+            BlockPos at = open.poll();
+            for (Direction side : Direction.Plane.HORIZONTAL) {
+                BlockPos next = at.relative(side);
+                if (seen.contains(next) || !level.isLoaded(next)) continue;
+                if (!(level.getBlockEntity(next) instanceof BeltBlockEntity other)) continue;
+                if (other.liveNotice() == RotationNetwork.BeltLine.TOO_LONG) return true;
+                seen.add(next);
+                open.add(next);
+            }
+        }
+        return false;
     }
 
     /** "Belt: 3 item(s) - Output full" for the action bar. */
     MutableComponent statusText() {
         int items = track.size() + intake.getCount();
-        return Component.translatable("message.jonacraft_industry.belt.status", items,
-                ProcessingBlockEntity.reason(status(), rotation.lastRate(), 1));
+        MachineStatus status = status(true);
+        MutableComponent reason = switch (status) {
+            case TOO_SLOW -> Component.translatable("status.jonacraft_industry.belt_too_slow", noticeNeed, noticeSupply);
+            case LINE_TOO_LONG -> Component.translatable("status.jonacraft_industry.line_too_long", RotationNetwork.MAX_BELTS);
+            default -> ProcessingBlockEntity.reason(status, rotation.lastRate(), 1);
+        };
+        return Component.translatable("message.jonacraft_industry.belt.status", items, reason);
     }
 
     // ----- Receiver: from a chute, another belt or a machine line -----
@@ -251,7 +315,7 @@ public final class BeltBlockEntity extends BlockEntity implements RotationReceiv
         }
         if (level != null && !level.isClientSide) {
             tag.putInt(POWER_KEY, rotation.lastRate());
-            tag.putString(STATUS_KEY, status().key());
+            tag.putString(STATUS_KEY, status(false).key());
         }
     }
 
