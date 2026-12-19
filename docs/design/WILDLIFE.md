@@ -789,3 +789,6 @@ Branch `agent/wildlife-water-mobs` (base `agent/core-dev-candidate-3`). Exact va
   - Squid: `drifting=true threat=drowned`.
   - Guardian: `VANILLA` without noises.
   - Counts unchanged: 12 cod, 4 dolphins, 1 squid, 2 drowned, 1 guardian.
+
+### QA fixes (water mobs)
+- **Fish think stagger.** When a goal starts, its first think is staggered by entity id (`AdapterMath.firstDecisionTick`), and so is the first tier refresh. Before, every fish of a freshly loaded chunk thought on the same tick from then on. Self-test: consecutive ids cover every tick of one interval.

@@ -74,7 +74,7 @@ final class FishSchoolGoal extends Goal {
     private final Predicate<Entity> predators;
 
     private Locomotion.Tier tier = Locomotion.Tier.FAR;
-    private long nextTierCheck;
+    private long nextTierCheck = Long.MIN_VALUE;
     private long nextThink;
     private boolean running;
     private Mode mode = Mode.VANILLA;
@@ -148,7 +148,9 @@ final class FishSchoolGoal extends Goal {
         cmd[1] = delta.y;
         cmd[2] = delta.z;
         long now = fish.level().getGameTime();
-        nextThink = now;
+        // Staggered by entity id: all fish of a freshly loaded chunk start on the same tick, but must not all think
+        // on the same tick from then on.
+        nextThink = AdapterMath.firstDecisionTick(now, fish.getId(), Math.max(1, SchoolLogic.thinkInterval(tier)));
         mode = Mode.SCHOOL;
     }
 
@@ -174,7 +176,11 @@ final class FishSchoolGoal extends Goal {
 
     /** Cheap gate checked by the selector: switch, tier, water, and nothing vanilla-critical going on. */
     private boolean allowed(long now) {
-        if (now >= nextTierCheck || nextTierCheck - now > TIER_REFRESH_TICKS) {
+        if (nextTierCheck == Long.MIN_VALUE) {
+            // First call: tier now, later refreshes spread by entity id instead of all in the same tick.
+            refreshTier();
+            nextTierCheck = AdapterMath.firstDecisionTick(now + 1, fish.getId(), TIER_REFRESH_TICKS);
+        } else if (now >= nextTierCheck || nextTierCheck - now > TIER_REFRESH_TICKS) {
             refreshTier();
             nextTierCheck = now + TIER_REFRESH_TICKS + Math.floorMod(fish.getId(), 5);
         }

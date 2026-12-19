@@ -41,6 +41,7 @@ public final class WildlifeSelfTest {
         fishSchools();
         dolphinsAndSquid();
         drownedAndGuardian();
+        waterQaFixes();
         System.out.println("WildlifeSelfTest passed: " + checks + " checks (pure logic, not Minecraft entities)");
     }
 
@@ -2778,6 +2779,20 @@ public final class WildlifeSelfTest {
         // from a fast 0.45 b/t.
         check(WaterLogic.GUARDIAN_BRAKE > 0 && WaterLogic.GUARDIAN_BRAKE < 1
                 && 0.45 * WaterLogic.GUARDIAN_BRAKE / (1 - 0.9) < 1.5);
+    }
+
+    private static void waterQaFixes() {
+        // Stagger: fish loaded together (consecutive ids, same tick) start thinking on different ticks, all within
+        // one interval, so a fresh chunk does not think in lockstep.
+        for (int interval : new int[] {5, 10}) {
+            boolean[] used = new boolean[interval];
+            for (int id = 100; id < 100 + interval; id++) {
+                long first = AdapterMath.firstDecisionTick(1000, id, interval);
+                check(first >= 1000 && first < 1000 + interval);
+                used[(int) (first - 1000)] = true;
+            }
+            for (boolean u : used) check(u);
+        }
     }
 
     private static void check(boolean value) {
