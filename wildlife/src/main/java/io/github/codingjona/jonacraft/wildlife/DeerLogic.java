@@ -31,10 +31,15 @@ public final class DeerLogic {
     /** Flight: a calf this far behind slows the adult to a trot; beyond WAIT_LAG the adult stops and waits. */
     public static final double KEEP_LAG = 3.0;
     public static final double WAIT_LAG = 7.0;
-    /** An adult never waits with the threat this close; it keeps going at a trot instead. */
+    /** With the threat this close an adult never holds back for a calf: full run. */
     public static final double THREAT_CLOSE = 4.0;
-    /** Without its mother for this long, an orphan calf looks for a foster mother. */
+    /**
+     * A calf whose mother is known dead (or that never had one) looks for a foster mother after this long, and
+     * retries this often while nobody suitable is near.
+     */
     public static final int MOTHER_LOST_TICKS = 100;
+    /** A calf whose mother is merely out of reach (unloaded, other dimension) waits this long before adopting. */
+    public static final int MOTHER_ABSENT_ADOPT_TICKS = 6000;
     /** Search range for a mother or foster mother. */
     public static final double MOTHER_RANGE = 24.0;
     /** Natural herds: chance per eligible member to be a calf; calves start between these ages. */
@@ -98,11 +103,21 @@ public final class DeerLogic {
         return motherDistance > FOLLOW_TROT ? Locomotion.Gait.TROT : Locomotion.Gait.WALK;
     }
 
-    /** Whether a calf calls for its mother: calm, separated, and its own call cooldown has passed. */
-    public static boolean calfCalls(CalfMode mode, double motherDistance, long ticksSinceLastCall) {
-        return (mode == CalfMode.FOLLOW || mode == CalfMode.NO_MOTHER)
-                && (mode == CalfMode.NO_MOTHER || motherDistance > CALL_DISTANCE)
-                && ticksSinceLastCall >= CALL_COOLDOWN_TICKS;
+    /** An orphan calls this many times (gaps doubling from CALL_COOLDOWN_TICKS), then only its normal ambient. */
+    public static final int ORPHAN_CALLS = 3;
+
+    /**
+     * Whether a calf calls for its mother. A calf following a mother farther than CALL_DISTANCE calls every
+     * CALL_COOLDOWN_TICKS (she answers and comes). An orphan ({@code NO_MOTHER}) calls only ORPHAN_CALLS times in
+     * total, the gap doubling each time ({@code orphanCalls} = calls made since it lost its mother; the adapter
+     * resets it when a mother is found again).
+     */
+    public static boolean calfCalls(CalfMode mode, double motherDistance, long ticksSinceLastCall, int orphanCalls) {
+        if (mode == CalfMode.NO_MOTHER) {
+            if (orphanCalls < 0 || orphanCalls >= ORPHAN_CALLS) return false;
+            return ticksSinceLastCall >= (long) CALL_COOLDOWN_TICKS << orphanCalls;
+        }
+        return mode == CalfMode.FOLLOW && motherDistance > CALL_DISTANCE && ticksSinceLastCall >= CALL_COOLDOWN_TICKS;
     }
 
     /**
@@ -118,15 +133,62 @@ public final class DeerLogic {
         return calfToThreat < adultToThreat ? d : 0.0;
     }
 
+    /** Hard cap of one wait of a mother for her calf, and the pause after a hold that ended without the calf. */
+    public static final int WAIT_CAP_TICKS = 60;
+    public static final int HOLD_COOLDOWN_TICKS = 200;
+    /** Herd members slow down for somebody else's calf only this long (they never stop for it). */
+    public static final int OTHER_SLOW_TICKS = 40;
+    /** A hold ends at once when the threat came this much closer since the hold began. */
+    public static final double CLOSING_DELTA = 1.5;
+    /** A calf that did not get this much nearer to the adult within PROGRESS_WINDOW_TICKS holds nobody. */
+    public static final double PROGRESS_MIN = 0.5;
+    public static final int PROGRESS_WINDOW_TICKS = 20;
+
+    /** Why an adult does (or no longer does) hold back for a calf; shown by inspect. */
+    public enum HoldReason { NO_CALF, HURT, CALF_HELD, COOLDOWN, THREAT_CLOSE, CLOSING, OTHERS_CALF_TIME, WAIT_CAP,
+        WAITING, SLOWING }
+
+    /** Result of {@link #fleeStep}. */
+    public record Flee(FleeStep step, HoldReason reason) {}
+
     /**
-     * Flight step of an adult. A calf more than WAIT_LAG behind makes it stop and wait unless the threat is within
-     * THREAT_CLOSE; more than KEEP_LAG behind slows it to a trot. Mothers and other herd members use the same rule,
-     * mothers with their own calf, the others with the herd's calf furthest behind.
+     * Flight step of an adult while a calf of its herd is behind it (re-evaluated every tick of a flight).
+     *
+     * <p>A full run whenever: no calf is more than KEEP_LAG behind; the adult or a herd member near it was hurt
+     * during this flight ({@code herdHurt}); the calf cannot come ({@code calfFree} false: leashed, riding, or not
+     * getting nearer); the post-hold cooldown runs; the threat is within THREAT_CLOSE or came CLOSING_DELTA closer
+     * since the hold began ({@code threatAtHoldStart}, NaN if unknown). Otherwise: only the calf's own mother
+     * ({@code ownCalf}) stops and waits, for at most WAIT_CAP_TICKS in total ({@code waitTicks}) and only beyond
+     * WAIT_LAG, otherwise she trots; any other adult trots for at most OTHER_SLOW_TICKS ({@code holdTicks}).
      */
-    public static FleeStep fleeStep(double calfLag, double threatDistance) {
-        if (!(calfLag > KEEP_LAG)) return FleeStep.RUN;
-        if (calfLag > WAIT_LAG && !(threatDistance <= THREAT_CLOSE)) return FleeStep.WAIT;
-        return FleeStep.SLOW;
+    public static Flee fleeStep(double calfLag, double threatDistance, boolean ownCalf, boolean calfFree,
+                                boolean herdHurt, boolean cooldown, double threatAtHoldStart, long holdTicks,
+                                long waitTicks) {
+        if (!(calfLag > KEEP_LAG)) return new Flee(FleeStep.RUN, HoldReason.NO_CALF);
+        if (herdHurt) return new Flee(FleeStep.RUN, HoldReason.HURT);
+        if (!calfFree) return new Flee(FleeStep.RUN, HoldReason.CALF_HELD);
+        if (cooldown) return new Flee(FleeStep.RUN, HoldReason.COOLDOWN);
+        if (threatDistance <= THREAT_CLOSE) return new Flee(FleeStep.RUN, HoldReason.THREAT_CLOSE);
+        if (threatAtHoldStart - threatDistance >= CLOSING_DELTA) return new Flee(FleeStep.RUN, HoldReason.CLOSING);
+        if (!ownCalf) {
+            return holdTicks < OTHER_SLOW_TICKS ? new Flee(FleeStep.SLOW, HoldReason.SLOWING)
+                    : new Flee(FleeStep.RUN, HoldReason.OTHERS_CALF_TIME);
+        }
+        if (calfLag > WAIT_LAG) {
+            return waitTicks < WAIT_CAP_TICKS ? new Flee(FleeStep.WAIT, HoldReason.WAITING)
+                    : new Flee(FleeStep.RUN, HoldReason.WAIT_CAP);
+        }
+        return new Flee(FleeStep.SLOW, HoldReason.SLOWING);
+    }
+
+    /** A hold that ends while the calf is still behind (not because it caught up) starts the cooldown. */
+    public static boolean startsCooldown(FleeStep before, Flee now) {
+        return before != FleeStep.RUN && now.step() == FleeStep.RUN && now.reason() != HoldReason.NO_CALF;
+    }
+
+    /** Whether a calf got nearer to the adult over one progress window (lag sampled at its start and now). */
+    public static boolean progressing(double lagAtWindowStart, double lagNow) {
+        return lagAtWindowStart - lagNow >= PROGRESS_MIN;
     }
 
     /** Speed modifier of an adult for a flight step; WAIT is 0 (stand and look back). */
@@ -136,6 +198,17 @@ public final class DeerLogic {
             case SLOW -> Math.min(runSpeed, Locomotion.Gait.TROT.speed());
             case WAIT -> 0.0;
         };
+    }
+
+    /**
+     * Whether a calf without a reachable mother adopts now. {@code hasMotherId}: it still knows a mother;
+     * {@code motherDead}: she was seen dying or killed; {@code absentTicks}: how long she has been out of reach.
+     * A known, living mother keeps her calf for MOTHER_ABSENT_ADOPT_TICKS; a dead or unknown one for
+     * MOTHER_LOST_TICKS.
+     */
+    public static boolean shouldAdopt(boolean hasMotherId, boolean motherDead, long absentTicks) {
+        long limit = hasMotherId && !motherDead ? MOTHER_ABSENT_ADOPT_TICKS : MOTHER_LOST_TICKS;
+        return absentTicks >= limit;
     }
 
     /** A calm mother walks back to her calf when it is farther than RETURN_DISTANCE. */
@@ -159,18 +232,22 @@ public final class DeerLogic {
     }
 
     /**
-     * Foster mother for an orphan: the nearest adult without antlers within MOTHER_RANGE, otherwise the nearest
-     * adult within range. Returns the index or -1. Arrays are read up to {@code count}.
+     * Foster mother for an orphan, among all candidates within MOTHER_RANGE (in any order): the nearest doe (adult
+     * without antlers) that has no calf of her own, else the nearest doe, else the nearest adult without a calf,
+     * else the nearest adult. Returns the index or -1. Arrays are read up to {@code count}.
      */
-    public static int pickFoster(double[] distance, boolean[] adult, boolean[] antlers, int count) {
-        int doe = -1, any = -1;
-        int n = Math.min(count, Math.min(distance.length, Math.min(adult.length, antlers.length)));
+    public static int pickFoster(double[] distance, boolean[] adult, boolean[] antlers, boolean[] hasCalf, int count) {
+        int freeDoe = -1, doe = -1, freeAny = -1, any = -1;
+        int n = Math.min(Math.min(count, distance.length), Math.min(adult.length, Math.min(antlers.length, hasCalf.length)));
         for (int i = 0; i < n; i++) {
             double d = distance[i];
             if (!adult[i] || !(d <= MOTHER_RANGE)) continue;
             if (any < 0 || d < distance[any]) any = i;
-            if (!antlers[i] && (doe < 0 || d < distance[doe])) doe = i;
+            if (!hasCalf[i] && (freeAny < 0 || d < distance[freeAny])) freeAny = i;
+            if (antlers[i]) continue;
+            if (doe < 0 || d < distance[doe]) doe = i;
+            if (!hasCalf[i] && (freeDoe < 0 || d < distance[freeDoe])) freeDoe = i;
         }
-        return doe >= 0 ? doe : any;
+        return freeDoe >= 0 ? freeDoe : doe >= 0 ? doe : freeAny >= 0 ? freeAny : any;
     }
 }

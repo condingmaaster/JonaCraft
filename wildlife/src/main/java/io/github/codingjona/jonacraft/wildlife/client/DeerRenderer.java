@@ -29,10 +29,17 @@ public final class DeerRenderer extends MobRenderer<DeerEntity, DeerModel> {
     @Override
     public void render(DeerEntity entity, float yaw, float partialTick, PoseStack poseStack, MultiBufferSource buffers,
                        int light) {
-        boolean baby = entity.isBaby();
-        model = baby ? fawn : adult;
-        shadowRadius = baby ? ADULT_SHADOW * DeerLogic.fawnScale(entity.growth()) : ADULT_SHADOW;
+        model = entity.isBaby() ? fawn : adult;
         super.render(entity, yaw, partialTick, poseStack, buffers, light);
+    }
+
+    /**
+     * The shadow follows the drawn fawn size. Replaces (not multiplies) vanilla's {@code MobRenderer} rule, which
+     * would scale {@code shadowRadius} by the hitbox age scale on top of our own growth scale.
+     */
+    @Override
+    protected float getShadowRadius(DeerEntity entity) {
+        return entity.isBaby() ? ADULT_SHADOW * DeerLogic.fawnScale(entity.growth()) : ADULT_SHADOW;
     }
 
     @Override
