@@ -283,7 +283,7 @@ def gauge():
 
 PRESS_TEX = {'particle': NS + 'screw_press_frame', 'frame': NS + 'screw_press_frame', 'basin': NS + 'screw_press_basin',
              'metal': NS + 'hand_mill_metal', 'collar': NS + 'shaft_collar', 'oil': NS + 'screw_press_oil',
-             'thread': NS + 'screw_press_thread'}
+             'thread': NS + 'screw_press_thread', 'gear': NS + 'screw_press_gear', 'plate': NS + 'screw_press_plate'}
 MACHINE_DISPLAY = {
     'gui': {'rotation': [30, 225, 0], 'translation': [0, 0, 0], 'scale': [0.625, 0.625, 0.625]},
     'ground': {'rotation': [0, 0, 0], 'translation': [0, 3, 0], 'scale': [0.25, 0.25, 0.25]},
@@ -322,6 +322,50 @@ def octagon(prefix, y0, y1, half_long, half_short, tex, top=True, bottom=True, s
     a, b = [c + S, y0, c - S], [c + L, y1, c + S]
     parts.append(box(prefix + '_east', a, b, faces(a, b, ('west',))))
     return parts
+
+
+# thread: STARTS parallel helices of LEAD px rise per turn; bars BAR px high standing OUT px off the spindle,
+# centres from Y0 up to Y1
+STARTS, LEAD, BAR, OUT, Y0, Y1 = 3, 5.0, 0.75, 0.6, 6.2, 12.0
+
+
+def press_screw():
+    """The iron screw: a 3-px square spindle with a three-start right-hand thread. Each thread is wound as one
+    bar per face, turned 22.5 degrees so that it climbs 1.25 px across its face (east, north, west, south,
+    east again: a 5-px lead); the three starts lie 5/3 px apart, so every face shows a bar every 1.67 px.
+    Bars overlap at the corners, so the helix reads unbroken from every side; turning clockwise seen from
+    above (as the renderer drives it), the thread appears to run downwards, the screw pressing. The bars'
+    outer faces stay in x or z planes 0.6 px off the spindle, so no bar face shares a plane with another
+    face. Spindle faces start 1.25 texture rows apart, matching the rise (the root texture has no lines)."""
+    els = [box('screw', [6.5, 6, 6.5], [9.5, 16.5, 9.5], {
+        'east': ('thread', [0, 0, 3, 10.5]), 'north': ('thread', [3, 1.25, 6, 11.75]),
+        'west': ('thread', [0, 2.5, 3, 13]), 'south': ('thread', [3, 3.75, 6, 14.25]),
+        'up': ('thread', [12, 12, 15, 15])})]
+    lo, hi, out, h = 6.25, 9.75, OUT, BAR / 2
+    crest = {'up': [7, 0, 10.5, OUT], 'down': [7, 4, 10.5, 4 + OUT], 'end': [11, 2, 11 + OUT, 2 + BAR],
+             'out': [7, 2, 10.5, 2 + BAR]}
+    bars = sorted((6.3 + j * LEAD / STARTS + 1.25 * k, k % 4) for j in range(STARTS) for k in range(-8, 12))
+    for k, (c, side) in enumerate(b for b in bars if Y0 <= b[0] <= Y1):
+        face = ('east', 'north', 'west', 'south')[side]
+        if face == 'north':
+            a, b, axis, angle, outer, inner = [lo, c - h, 6.5 - out], [hi, c + h, 6.5], 'z', -22.5, 'north', 'south'
+            origin = [8, c, 6.5]
+        elif face == 'south':
+            a, b, axis, angle, outer, inner = [lo, c - h, 9.5], [hi, c + h, 9.5 + out], 'z', 22.5, 'south', 'north'
+            origin = [8, c, 9.5]
+        elif face == 'west':
+            a, b, axis, angle, outer, inner = [6.5 - out, c - h, lo], [6.5, c + h, hi], 'x', -22.5, 'west', 'east'
+            origin = [6.5, c, 8]
+        else:
+            a, b, axis, angle, outer, inner = [9.5, c - h, lo], [9.5 + out, c + h, hi], 'x', 22.5, 'east', 'west'
+            origin = [9.5, c, 8]
+        ends = ('east', 'west') if axis == 'z' else ('north', 'south')
+        faces = {outer: ('thread', crest['out']), 'up': ('thread', crest['up'], {'rotation': 0 if axis == 'z' else 90}),
+                 'down': ('thread', crest['down'], {'rotation': 0 if axis == 'z' else 90})}
+        for e in ends:
+            faces[e] = ('thread', crest['end'])
+        els.append(box('thread_%d' % k, a, b, faces, {'angle': angle, 'axis': axis, 'origin': origin}))
+    return els
 
 
 def press():
@@ -368,35 +412,33 @@ def press():
             'north': ('collar', [0, 6, 1, 10]), 'south': ('collar', [15, 6, 16, 10]),
             'up': ('collar', [15, 6, 16, 10]), 'down': ('collar', [15, 6, 16, 10])}),
     ]
-    rotor = [
-        box('screw', [7, 6, 7], [9, 16.5, 9], {
-            'north': ('thread', [7, 0, 9, 10.5]), 'south': ('thread', [7, 0, 9, 10.5]),
-            'west': ('thread', [7, 0, 9, 10.5]), 'east': ('thread', [7, 0, 9, 10.5]),
-            'up': ('metal', [7, 7, 9, 9])}),
-    ]
-    # pressing plate: a 7-px stepped octagon of iron
-    rotor += octagon('plate', 5, 6, 3.5, 2.5, 'metal', side_v=(10, 11))
-    # wooden drive gear: 6-px octagon with eight teeth (four of them turned by 45 degrees)
-    rotor += octagon('gear', 11, 12, 3, 2, 'frame', side_v=(4, 5))
+    rotor = press_screw()
+    # pressing plate (the follower): an 8-px stepped octagon of oak boards in an iron hoop, 2 px thick,
+    # hanging in the tub above the oil; top and bottom are one top-view texture, the sides its row 13..15
+    rotor += octagon('plate', 3.75, 5.5, 4, 3, 'plate', side_v=(13, 14.75))
+    # boss: the iron socket where the screw meets the plate
+    rotor.append(box('plate_boss', [6, 5.5, 6], [10, 6, 10], {
+        d: ('plate', [6, 12, 10, 12.5]) for d in ('north', 'south', 'west', 'east')} | {'up': ('plate', [6, 6, 10, 10])}))
+    # drive gear: the screw is turned by the shaft through this crown wheel, not by hand. A 6-px oak disc in
+    # an iron rim with eight teeth (four of them turned by 45 degrees); top and bottom are one top-view
+    # texture, the rim is its rows 14-15.
+    rotor += octagon('gear', 10.5, 12, 3, 2, 'gear', side_v=(14, 15.5))
     # each tooth leaves out the face that sits on the gear rim
-    for name, a, b, inner in (('tooth_north', [7.5, 11, 4], [8.5, 12, 5], 'south'),
-                              ('tooth_south', [7.5, 11, 11], [8.5, 12, 12], 'north'),
-                              ('tooth_west', [4, 11, 7.5], [5, 12, 8.5], 'east'),
-                              ('tooth_east', [11, 11, 7.5], [12, 12, 8.5], 'west')):
-        rotor.append(box(name, a, b, {d: ('frame', None) for d in ('north', 'south', 'west', 'east', 'up', 'down')
-                                      if d != inner}))
+    for name, a, b, inner in (('tooth_north', [7.5, 10.5, 4], [8.5, 12, 5], 'south'),
+                              ('tooth_south', [7.5, 10.5, 11], [8.5, 12, 12], 'north'),
+                              ('tooth_west', [4, 10.5, 7.5], [5, 12, 8.5], 'east'),
+                              ('tooth_east', [11, 10.5, 7.5], [12, 12, 8.5], 'west')):
+        rotor.append(box(name, a, b, {d: ('gear', None if d in ('up', 'down') else [1, 14, 2, 15.5])
+                                      for d in ('north', 'south', 'west', 'east', 'up', 'down') if d != inner}))
     # the diagonal teeth reach into the gear (their inner end is hidden inside it); 0.05 px thinner than the
     # gear so their top and bottom never share a plane with it
-    rot45 = {'angle': 45, 'axis': 'y', 'origin': [8, 11.5, 8]}
-    for name, a, b, inner in (('tooth_ne', [7.5, 11.05, 4], [8.5, 11.95, 5.3], 'south'),
-                              ('tooth_sw', [7.5, 11.05, 10.7], [8.5, 11.95, 12], 'north'),
-                              ('tooth_nw', [4, 11.05, 7.5], [5.3, 11.95, 8.5], 'east'),
-                              ('tooth_se', [10.7, 11.05, 7.5], [12, 11.95, 8.5], 'west')):
-        rotor.append(box(name, a, b, {d: ('frame', None) for d in ('north', 'south', 'west', 'east', 'up', 'down')
-                                      if d != inner}, rot45))
-    rotor.append(box('nut', [6.5, 12, 6.5], [9.5, 13, 9.5], {
-        'north': ('metal', [6.5, 3, 9.5, 4]), 'south': ('metal', [6.5, 3, 9.5, 4]),
-        'west': ('metal', [6.5, 3, 9.5, 4]), 'east': ('metal', [6.5, 3, 9.5, 4])}))
+    rot45 = {'angle': 45, 'axis': 'y', 'origin': [8, 11.25, 8]}
+    for name, a, b, inner in (('tooth_ne', [7.5, 10.55, 4], [8.5, 11.95, 5.3], 'south'),
+                              ('tooth_sw', [7.5, 10.55, 10.7], [8.5, 11.95, 12], 'north'),
+                              ('tooth_nw', [4, 10.55, 7.5], [5.3, 11.95, 8.5], 'east'),
+                              ('tooth_se', [10.7, 10.55, 7.5], [12, 11.95, 8.5], 'west')):
+        rotor.append(box(name, a, b, {d: ('gear', None if d in ('up', 'down') else [1, 14.05, 2, 15.45])
+                                      for d in ('north', 'south', 'west', 'east', 'up', 'down') if d != inner}, rot45))
     dump('block/screw_press.json', {'parent': 'minecraft:block/block', 'ambientocclusion': False,
                                     'textures': PRESS_TEX, 'elements': static})
     dump('block/screw_press_rotor.json', {'parent': 'minecraft:block/block', 'ambientocclusion': False,
