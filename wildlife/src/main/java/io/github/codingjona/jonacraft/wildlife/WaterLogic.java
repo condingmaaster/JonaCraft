@@ -6,7 +6,11 @@ package io.github.codingjona.jonacraft.wildlife;
  * trident drowned backs off). No Minecraft types; the entity goals only gather the numbers.
  */
 public final class WaterLogic {
-    /** Dolphins within this radius count as the pod; the nearest {@link #POD_MEMBERS} define its centre. */
+    /**
+     * Dolphins within this radius count as the pod; the nearest {@link #POD_MEMBERS} of at most
+     * {@link #POD_CANDIDATES} found define its centre (with more than eight dolphins in range the candidates are
+     * whichever the query returns first).
+     */
     public static final double POD_RADIUS = 24.0;
     public static final int POD_MEMBERS = 4;
     public static final int POD_CANDIDATES = 8;

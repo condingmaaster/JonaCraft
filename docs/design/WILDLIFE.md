@@ -637,7 +637,8 @@ Branch `agent/wildlife-water-mobs` (base `agent/core-dev-candidate-3`). Exact va
 - **Dolphin pod return (`water.dolphin`, `entity/DolphinPodGoal`, priority 3, MOVE).** A dolphin that has strayed more than 10 blocks from the centre of the other dolphins within 24 blocks (up to 4 nearest, at least one mate) swims back towards that centre plus a small personal offset (1.5–3 blocks), at 1.2× speed, via the dolphin's own path navigation and its vanilla `SmoothSwimmingMoveControl`. It stops when it is within 5 blocks, after 100 ticks, or when anything vanilla wants to act, then waits 200 ticks.
   - It only starts when no vanilla MOVE goal other than random swimming is running. Breathing (priority 0), treasure (1) and swimming with a player (2) outrank it anyway.
   - Further start conditions: no target, empty mouth (item play stays vanilla), air at least 1200 (breathing stays vanilla), no guardian within 10 blocks, not FAR.
-  - Jumps, item play, boat following and fighting are not touched. Paths are shared with the land budget (`PathBudget`).
+  - Item play, boat following and fighting are not touched. Paths are shared with the land budget (`PathBudget`).
+  - Known cost: the vanilla jump goal (priority 5, MOVE+JUMP) cannot start while a return runs (at most 5 s, then a 10 s cooldown). Jumps are delayed, not changed.
 - **Squid and glow squid drift (`water.squid`, `water.glow_squid`, `entity/SquidDriftGoal`, priority 2, flagless).**
   - A squid with a player within 6 blocks (3 while the player sneaks; spectators ignored) or a guardian, elder guardian, drowned or axolotl within 8 blocks drifts away at 0.12 b/t, gentler than vanilla's own random swim (0.2).
   - If the water 2 blocks ahead is blocked, it tries turning 60° either way.
@@ -721,3 +722,19 @@ Branch `agent/wildlife-water-mobs` (base `agent/core-dev-candidate-3`). Exact va
 2. Swim at a trident drowned: it backs off a little when you get close and keeps throwing; melee drowned charge as before.
 3. Ocean monument: mine near a guardian without being seen; it turns, drifts closer and stops some blocks away. Once it spots you, the laser works exactly as before. Elder guardians behave exactly as before.
 4. `monsters.drowned=false`, `monsters.tactics.drowned=false`, `monsters.guardian=false`: completely vanilla again.
+
+### Second-opinion bug hunt and final combined run (water mobs)
+- **An independent scan by a smaller model found three real faults.** Each was checked against the code before it was fixed.
+  - The static goal maps (`WeakHashMap`) of fish, dolphins and squid held the goal strongly. The goal points back at its entity, so removed mobs were never collected. Fixed with weak values.
+  - The capped neighbour query counted every living entity, so a big school or other mobs could crowd a predator or a pod mate out of the 24 (or 8 or 16) slots. Fixed:
+    - fish query their own species, and predators in a separate small query;
+    - dolphins only count dolphins inside the pod sphere;
+    - squid only count possible threats.
+  - The dolphin javadoc claimed jumps stay vanilla, but the jump goal cannot start during a return. This is now documented as a known cost.
+- **Final combined run (all of it in one world, after the fixes):**
+  - 12 cod: `spread=1.48` after 20 s. A NoAI axolotl among them gave `modes={SCATTER=5, REGROUP=7} spread=6.67`, and 25 s after it was removed `spread=2.14`.
+  - Straggler dolphin: `returns=1 arrivals=1 centreDistance=4.8`.
+  - Trident drowned: backed off from 3 to 7.2 blocks (`swimTicks=39`).
+  - Squid: `drifting=true threat=drowned`.
+  - Guardian: `VANILLA` without noises.
+  - Counts unchanged: 12 cod, 4 dolphins, 1 squid, 2 drowned, 1 guardian.

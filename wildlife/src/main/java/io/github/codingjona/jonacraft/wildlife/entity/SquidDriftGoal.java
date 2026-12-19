@@ -9,10 +9,11 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.WeakHashMap;
+import java.util.function.Predicate;
+import java.lang.ref.WeakReference;
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntitySelector;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.goal.Goal;
@@ -35,7 +36,11 @@ final class SquidDriftGoal extends Goal {
     private static final double PROBE_DISTANCE = 2.0;
     private static final double[] ROTATIONS = {0.0, 60.0, -60.0};
     private static final EntityTypeTest<Entity, LivingEntity> LIVING = EntityTypeTest.forClass(LivingEntity.class);
-    private static final Map<Squid, SquidDriftGoal> GOALS = new WeakHashMap<>();
+    // Weak values too: the goal points back at its squid, a strong value would keep removed squid alive.
+    private static final Map<Squid, WeakReference<SquidDriftGoal>> GOALS = new WeakHashMap<>();
+    /** Only possible threats count against the query cap (other squid or fish can never crowd them out). */
+    private static final Predicate<Entity> THREATS = e -> e.isAlive() && (isPredator(e.getType())
+            || e instanceof Player p && !p.isSpectator());
     private static final List<LivingEntity> SCRATCH = new ArrayList<>(16);
 
     private final Squid squid;
@@ -55,11 +60,12 @@ final class SquidDriftGoal extends Goal {
         this.squid = squid;
         this.seed = AdapterMath.seed(squid.getUUID());
         setFlags(EnumSet.noneOf(Flag.class));
-        GOALS.put(squid, this);
+        GOALS.put(squid, new WeakReference<>(this));
     }
 
     static SquidDriftGoal find(Squid squid) {
-        return GOALS.get(squid);
+        WeakReference<SquidDriftGoal> ref = GOALS.get(squid);
+        return ref == null ? null : ref.get();
     }
 
     static boolean enabledFor(Squid squid) {
@@ -133,13 +139,11 @@ final class SquidDriftGoal extends Goal {
         LivingEntity nearest = null;
         double best = Double.MAX_VALUE;
         SCRATCH.clear();
-        level.getEntities(LIVING, new AABB(px - r, py - r, pz - r, px + r, py + r, pz + r), EntitySelector.ENTITY_STILL_ALIVE,
-                SCRATCH, 16);
+        level.getEntities(LIVING, new AABB(px - r, py - r, pz - r, px + r, py + r, pz + r), THREATS, SCRATCH, 16);
         for (int i = 0; i < SCRATCH.size(); i++) {
             LivingEntity other = SCRATCH.get(i);
             EntityType<?> type = other.getType();
-            boolean predator = type == EntityType.GUARDIAN || type == EntityType.ELDER_GUARDIAN
-                    || type == EntityType.DROWNED || type == EntityType.AXOLOTL;
+            boolean predator = isPredator(type);
             boolean player = other instanceof Player p && !p.isSpectator();
             if (!predator && !player) continue;
             double d = Math.sqrt(other.distanceToSqr(px, py, pz));
@@ -171,6 +175,11 @@ final class SquidDriftGoal extends Goal {
         }
         blockedAll++;
         reason = "no free water away from threat";
+    }
+
+    private static boolean isPredator(EntityType<?> type) {
+        return type == EntityType.GUARDIAN || type == EntityType.ELDER_GUARDIAN || type == EntityType.DROWNED
+                || type == EntityType.AXOLOTL;
     }
 
     private boolean water(Level level, double x, double y, double z) {

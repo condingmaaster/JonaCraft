@@ -9,7 +9,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.WeakHashMap;
-import net.minecraft.world.entity.EntitySelector;
+import java.util.function.Predicate;
+import java.lang.ref.WeakReference;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ai.goal.Goal;
@@ -25,8 +26,9 @@ import net.minecraft.world.phys.AABB;
  * to them (budgeted path at the vanilla chase speed, at most 5 s, then 10 s cooldown). Priority 3 with the MOVE flag,
  * so breathing and finding water (0), treasure leading (1) and swimming with a player (2) always win, and it only
  * starts while no vanilla MOVE goal other than the random swim is running, the dolphin has no target, holds nothing
- * (play with items), has plenty of air and no guardian is near (vanilla avoidance). Jumping, combat, item play
- * and boat following stay vanilla. FAR tier: never starts.
+ * (play with items), has plenty of air and no guardian is near (vanilla avoidance). Combat, item play and boat
+ * following stay vanilla. Known cost: the vanilla jump goal (priority 5, MOVE+JUMP) cannot start during a return
+ * (at most 5 s, then 10 s cooldown), so jumps are delayed, not changed. FAR tier: never starts.
  */
 final class DolphinPodGoal extends Goal {
     static final int PRIORITY = 3;
@@ -35,10 +37,13 @@ final class DolphinPodGoal extends Goal {
     private static final int AIM_INTERVAL = 20;
     private static final EntityTypeTest<net.minecraft.world.entity.Entity, Dolphin> DOLPHINS =
             EntityTypeTest.forClass(Dolphin.class);
-    private static final Map<Dolphin, DolphinPodGoal> GOALS = new WeakHashMap<>();
+    // Weak values too: the goal points back at its dolphin, a strong value would keep removed dolphins alive.
+    private static final Map<Dolphin, WeakReference<DolphinPodGoal>> GOALS = new WeakHashMap<>();
     private static final List<Dolphin> SCRATCH = new ArrayList<>(WaterLogic.POD_CANDIDATES);
 
     private final Dolphin dolphin;
+    /** Other live dolphins inside the pod sphere (not just the query cube), so far corners never take the slots. */
+    private final Predicate<Dolphin> podMate;
     private final long seed;
     private final double[] offset = new double[2];
     private final double[] d2 = new double[WaterLogic.POD_CANDIDATES];
@@ -63,11 +68,14 @@ final class DolphinPodGoal extends Goal {
         this.seed = AdapterMath.seed(dolphin.getUUID());
         WaterLogic.podOffset(seed, offset);
         setFlags(EnumSet.of(Flag.MOVE));
-        GOALS.put(dolphin, this);
+        this.podMate = other -> other != dolphin && other.isAlive() && other.getType() == EntityType.DOLPHIN
+                && other.distanceToSqr(dolphin) <= WaterLogic.POD_RADIUS * WaterLogic.POD_RADIUS;
+        GOALS.put(dolphin, new WeakReference<>(this));
     }
 
     static DolphinPodGoal find(Dolphin dolphin) {
-        return GOALS.get(dolphin);
+        WeakReference<DolphinPodGoal> ref = GOALS.get(dolphin);
+        return ref == null ? null : ref.get();
     }
 
     @Override
@@ -189,7 +197,7 @@ final class DolphinPodGoal extends Goal {
         double px = dolphin.getX(), py = dolphin.getY(), pz = dolphin.getZ();
         SCRATCH.clear();
         dolphin.level().getEntities(DOLPHINS, new AABB(px - r, py - r, pz - r, px + r, py + r, pz + r),
-                EntitySelector.ENTITY_STILL_ALIVE, SCRATCH, WaterLogic.POD_CANDIDATES);
+                podMate, SCRATCH, WaterLogic.POD_CANDIDATES);
         int count = 0;
         for (int i = 0; i < SCRATCH.size(); i++) {
             Dolphin other = SCRATCH.get(i);

@@ -9,6 +9,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.WeakHashMap;
+import java.util.function.Predicate;
+import java.lang.ref.WeakReference;
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
@@ -45,8 +47,11 @@ final class FishSchoolGoal extends Goal {
     private static final float YAW_DEGREES_PER_TICK = 14f;
     private static final EntityTypeTest<Entity, LivingEntity> LIVING = EntityTypeTest.forClass(LivingEntity.class);
 
-    // Server thread only. Weak keys: removed fish are never kept alive. Used for the alarm hop and inspect.
-    private static final Map<AbstractFish, FishSchoolGoal> GOALS = new WeakHashMap<>();
+    // Server thread only. Used for the alarm hop and inspect. Weak keys AND weak values: the goal points back at its
+    // fish, so a strong value would keep every removed fish alive in this static map.
+    private static final Map<AbstractFish, WeakReference<FishSchoolGoal>> GOALS = new WeakHashMap<>();
+    /** Predators are looked for in their own small query, so a big school can never crowd them out of the cap. */
+    private static final int MAX_PREDATORS = 4;
     // Shared scratch for the bounded neighbour query; only ever used inside one think call.
     private static final List<LivingEntity> SCRATCH = new ArrayList<>(SchoolLogic.MAX_CANDIDATES);
 
@@ -64,6 +69,9 @@ final class FishSchoolGoal extends Goal {
     private final LivingEntity[] cand = new LivingEntity[SchoolLogic.MAX_CANDIDATES];
     private final int[] pick = new int[SchoolLogic.MAX_NEIGHBOURS];
     private final BlockPos.MutableBlockPos probe = new BlockPos.MutableBlockPos();
+    // Created once per goal (no per-think allocation): own species only, and predators only.
+    private final Predicate<Entity> sameSpecies;
+    private final Predicate<Entity> predators;
 
     private Locomotion.Tier tier = Locomotion.Tier.FAR;
     private long nextTierCheck;
@@ -92,7 +100,9 @@ final class FishSchoolGoal extends Goal {
         this.species = species;
         this.ownSeed = AdapterMath.seed(fish.getUUID());
         setFlags(EnumSet.of(Flag.MOVE));
-        GOALS.put(fish, this);
+        this.sameSpecies = e -> e != fish && e.isAlive() && e.getType() == fish.getType();
+        this.predators = e -> e.isAlive() && isPredator(e.getType());
+        GOALS.put(fish, new WeakReference<>(this));
     }
 
     /** Species handled by this goal, or null for any other fish type (exact vanilla types only). */
@@ -105,7 +115,8 @@ final class FishSchoolGoal extends Goal {
     }
 
     static FishSchoolGoal find(AbstractFish fish) {
-        return GOALS.get(fish);
+        WeakReference<FishSchoolGoal> ref = GOALS.get(fish);
+        return ref == null ? null : ref.get();
     }
 
     boolean steering() { return running; }
@@ -206,11 +217,14 @@ final class FishSchoolGoal extends Goal {
     private void think(long now) {
         Level level = fish.level();
         double px = fish.getX(), py = fish.getY() + fish.getBbHeight() * 0.5, pz = fish.getZ();
-        // Neighbours and predators: one bounded query into the shared scratch list.
-        double reach = Math.max(SchoolLogic.searchRadius(species, now < regroupUntil), SchoolLogic.PREDATOR_RADIUS);
+        // Neighbours (own species, capped) and predators (separate small query): bounded, into the shared scratch list.
+        double reach = SchoolLogic.searchRadius(species, now < regroupUntil);
+        double pr = SchoolLogic.PREDATOR_RADIUS;
         SCRATCH.clear();
         level.getEntities(LIVING, new AABB(px - reach, py - reach, pz - reach, px + reach, py + reach, pz + reach),
-                EntitySelector.ENTITY_STILL_ALIVE, SCRATCH, SchoolLogic.MAX_CANDIDATES);
+                sameSpecies, SCRATCH, SchoolLogic.MAX_CANDIDATES);
+        level.getEntities(LIVING, new AABB(px - pr, py - pr, pz - pr, px + pr, py + pr, pz + pr), predators, SCRATCH,
+                SchoolLogic.MAX_CANDIDATES + MAX_PREDATORS);
         int count = 0;
         LivingEntity predator = null;
         FishSchoolGoal alarm = null;
@@ -223,7 +237,7 @@ final class FishSchoolGoal extends Goal {
                 cand[count] = other;
                 candD2[count] = sq(other.getX() - px) + sq(other.getY() + other.getBbHeight() * 0.5 - py) + sq(other.getZ() - pz);
                 count++;
-                FishSchoolGoal goal = other instanceof AbstractFish f ? GOALS.get(f) : null;
+                FishSchoolGoal goal = other instanceof AbstractFish f ? find(f) : null;
                 // Only a fish within the social radius passes its alarm on, not one seen by the wider search.
                 if (alarm == null && goal != null && goal.running && goal.mode == Mode.SCATTER
                         && candD2[count - 1] <= species.radius() * species.radius()
@@ -247,7 +261,7 @@ final class FishSchoolGoal extends Goal {
             in.nx[i] = other.getX();
             in.ny[i] = other.getY() + other.getBbHeight() * 0.5;
             in.nz[i] = other.getZ();
-            FishSchoolGoal goal = other instanceof AbstractFish f ? GOALS.get(f) : null;
+            FishSchoolGoal goal = other instanceof AbstractFish f ? find(f) : null;
             if (goal != null && goal.running) {
                 in.nvx[i] = goal.cmd[0];
                 in.nvy[i] = goal.cmd[1];
