@@ -11,6 +11,7 @@ import io.github.codingjona.jonacraft.atmosphere.logic.EmitterRules.Candidate;
 import io.github.codingjona.jonacraft.atmosphere.logic.EmitterRules.Conditions;
 import io.github.codingjona.jonacraft.atmosphere.logic.EmitterScheduler;
 import io.github.codingjona.jonacraft.atmosphere.logic.EmitterType;
+import io.github.codingjona.jonacraft.atmosphere.logic.StreamField;
 import io.github.codingjona.jonacraft.atmosphere.logic.VolumeGroup;
 
 import java.io.IOException;
@@ -35,6 +36,7 @@ public final class AtmosphereSelfTest {
     private static final String ASSETS = "assets/" + AtmosphereIds.MOD_ID + "/";
     private static final int MAX_ONE_SHOT_BYTES = 80_000;
     private static final int MAX_LOOP_BYTES = 1_000_000;
+    private static final int MAX_POSITIONAL_LOOP_BYTES = 200_000;
     private static final long MAX_TOTAL_BYTES = 8_000_000L;
 
     public static void main(String[] args) throws Exception {
@@ -49,6 +51,7 @@ public final class AtmosphereSelfTest {
         bedMixer();
         bedLifecycle();
         wildlifeHandover();
+        checks += NatureSelfTest.run();         // streams, mountain wind, meadow insects, their config and budgets
         soundResources();
         languages();
         metadata();
@@ -358,7 +361,7 @@ public final class AtmosphereSelfTest {
         for (VolumeGroup group : VolumeGroup.values()) {
             equal(group == VolumeGroup.WIND ? 40 : 100, group.defaultPercent());
             equal(group.defaultPercent(), defaults.volumePercent(group));
-            check(group.key().matches("[a-z]+"));
+            check(group.key().matches("[a-z_]+"));
         }
         // Every emitter belongs to exactly one category slider, never to master or wind.
         for (EmitterType type : EmitterType.values()) {
@@ -386,14 +389,14 @@ public final class AtmosphereSelfTest {
         int value = 3;
         for (VolumeGroup group : VolumeGroup.values()) {
             custom = custom.withVolume(group, value);
-            value += 13;
+            value = (value + 13) % 101;
         }
         EmitterConfig read = EmitterConfig.parse(custom.toText());
         equal(custom.toText(), read.toText());
         value = 3;
         for (VolumeGroup group : VolumeGroup.values()) {
             equal(value, read.volumePercent(group));
-            value += 13;
+            value = (value + 13) % 101;
         }
         check(!read.enabled(EmitterType.DRIP) && read.enabled(EmitterType.OWL) && read.masterEnabled());
         for (int percent = 0; percent <= 100; percent++) {
@@ -771,7 +774,9 @@ public final class AtmosphereSelfTest {
             List<Object> variants = list(definition.get("sounds"));
             boolean loop = event.endsWith(".loop");
             boolean block = event.startsWith("block.");
-            check(loop ? variants.size() == 1 : variants.size() >= 2);
+            // Positional loops (stream voices): one mono variant, not streamed, range equal to the logic's range.
+            boolean positionalLoop = event.startsWith("loop.");
+            check(loop || positionalLoop ? variants.size() == 1 : variants.size() >= 2);
             Set<String> names = new HashSet<>();
             for (Object entry : variants) {
                 Map<String, Object> variant = object(entry);
@@ -786,7 +791,11 @@ public final class AtmosphereSelfTest {
                 String path = ASSETS + "sounds/" + name.substring(name.indexOf(':') + 1) + ".ogg";
                 int[] header = oggHeader(path);
                 int size = header[0];
-                check(size > 1000 && size <= (loop ? MAX_LOOP_BYTES : MAX_ONE_SHOT_BYTES));
+                check(size > 1000 && size <= (loop ? MAX_LOOP_BYTES : positionalLoop ? MAX_POSITIONAL_LOOP_BYTES : MAX_ONE_SHOT_BYTES));
+                if (positionalLoop) {
+                    int range = event.equals(AtmosphereIds.STREAM_RUSH) ? StreamField.RUSH_RANGE : StreamField.BABBLE_RANGE;
+                    equal((double) range, variant.get("attenuation_distance"));
+                }
                 equal(loop ? 2 : 1, header[1]);        // positional sounds must be mono; only the beds are stereo
                 equal(44100, header[2]);
                 if (files.add(path)) totalBytes += size;
@@ -801,11 +810,25 @@ public final class AtmosphereSelfTest {
         check(Files.isRegularFile(sources));
         String provenance = Files.readString(sources, StandardCharsets.UTF_8);
         for (String path : files) {
-            String relative = path.substring((ASSETS + "sounds/").length());
+            String relative = path.replace('\\', '/').substring((ASSETS + "sounds/").length());
             if (!provenance.contains("`" + relative + "`")) throw new AssertionError("Undocumented sound: " + relative);
             checks++;
         }
         check(provenance.contains("Public domain") && provenance.contains("CC0") && provenance.contains("2026-12-18"));
+        // The Highlands sounds are synthesized by a generator kept in the repository as provenance: it is named in
+        // SOUND_SOURCES.md and produces every file of their events.
+        Path generator = Path.of("tools", "nature_sounds.py");
+        check(Files.isRegularFile(generator));
+        check(provenance.contains(generator.toString().replace('\\', '/')));
+        String script = Files.readString(generator, StandardCharsets.UTF_8);
+        for (String event : List.of(AtmosphereIds.STREAM_BABBLE, AtmosphereIds.STREAM_RUSH, AtmosphereIds.MOUNTAIN_WIND_LOOP,
+                AtmosphereIds.CRICKET, AtmosphereIds.GRASSHOPPER)) {
+            for (Object entry : list(object(sounds.get(event)).get("sounds"))) {
+                String name = (String) object(entry).get("name");
+                String stem = name.substring(name.indexOf(':') + 1).replace('\\', '/').replaceAll("\\d+$", "");
+                check(script.contains("'" + stem));
+            }
+        }
     }
 
     /** Returns {file size, channels, sample rate} after validating the Ogg page and Vorbis identification header. */

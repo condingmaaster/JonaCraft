@@ -150,3 +150,51 @@ The first purely synthesized wind and leaf sounds were spectrally close to white
 Downloaded (Public domain / CC0 on their Commons pages) but not shipped because the content was too noisy, too quiet or unclear without listening: `Woodpecker.ogg` (Rolypolyman), `Geräuschkulisse Liesner Wald, Stadtlohn-Büren 01/02.ogg` (Tetzemann), `Yellowstone sound library - Mountain Bluebird - 001.mp3`, `Yellowstone sound library - Ruffed Grouse - 001.mp3`, `Northern Flicker Yosemite National Park.ogg`, `Red breasted Nuthatch Yosemite National Park.ogg`, `American Robin Yellowstone National Park.ogg`, `Carolina Chickadee.ogg` (G. McGrane).
 
 Not downloaded: `Light Rain Distant Thunder July 5th 2016.wav` (tagged CC0 on Commons but imported from freesound.org, a source excluded by the project rules); `Forest track*.ogg`, `Drip coffee maker dripping.ogg` and `Uneasy rustling ambience.ogg` (Public domain via pdsounds.org; unsuitable or unclear content). A second search (wind in trees, rustling leaves, aspen, walking on leaves, footsteps) found no further CC0/public-domain nature recording. Search results under CC BY, CC BY-SA or any other licence were never considered.
+
+## Highlands nature sounds (synthesized, generator in the repository)
+
+Streams, waterfalls, mountain wind, crickets and grasshoppers are **synthesized** from seeded random numbers by `tools/nature_sounds.py` (numpy only). No recording, sample or third-party sound and nothing from Minecraft is involved; original JonaCraft work under the repository's MIT licence. Unlike the older files above, this generator is committed: `python3 atmosphere/tools/nature_sounds.py generate` rewrites all ten files deterministically, `... check` prints the table below (needs numpy and an ffmpeg with libvorbis). The self-test fails if a file of these events is not named in the generator.
+
+**Nobody has listened to these files.** Everything below comes from measurements and from looking at spectrograms; whether they sound pleasant, natural or annoying needs a human ear.
+
+Recipes, in short:
+
+- `loop/stream_babble.ogg`: a low, slowly breathing noise bed (pink-ish, 150 Hz - 2 kHz) plus three layers of decaying "bubble" sines with a small upward chirp (median 450 / 750 / 1100 Hz, densities modulated by slow LFOs).
+- `loop/stream_rush.ogg`: dense low-weighted noise (most energy 100-900 Hz) with a slow amplitude swell and a thin layer of fast, small bubbles on top.
+- `ambient/mountain_wind_loop.ogg`: stereo; noise shaped frame by frame (overlap-add) by a gust envelope with pauses, plus a faint howl (two wandering resonant bands at 300-600 Hz); the right channel follows the gusts 0.28 s later for width.
+- `emitter/cricket1.ogg` - `emitter/cricket4.ogg`: 2-3 chirps of 3-4 pulses of a pure tone (carriers 3990 / 4167 / 4343 / 4490 Hz measured), soft pulse edges, band-passed 1.5-7 kHz, dry.
+- `emitter/grasshopper1.ogg` - `emitter/grasshopper3.ogg`: a swelling train of 12-20 ms noise bursts at 18-30 per second, band-passed 3-7.5 kHz, dry.
+
+The three loops are built circularly (all filtering in the FFT domain on the whole period, events wrap around the end), so they repeat without a seam and without a crossfade. Positional sounds are mono; the wind bed is stereo and non-positional. 44.1 kHz, OGG Vorbis quality 3. Loudness was set with ffmpeg `ebur128` (short files measured looped), with a sample-peak ceiling of -1 dBFS.
+
+Measured on the decoded OGG files (seam: the jump across the loop point divided by the median sample-to-sample step inside the file; about 1-3 means the wrap is indistinguishable from any other sample step, a click would be 50+):
+
+| File | Ch | Length | Peak | RMS | LUFS | Centroid | > 4 kHz | Seam | Size |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `loop/stream_babble.ogg` | 1 | 12.00 s | -16.3 dBFS | -35.0 dBFS | -32.2 | 713 Hz | 0.00 | 1.83 | 90 KB |
+| `loop/stream_rush.ogg` | 1 | 10.00 s | -18.6 dBFS | -31.6 dBFS | -29.2 | 578 Hz | 0.00 | 1.70 | 79 KB |
+| `ambient/mountain_wind_loop.ogg` | 2 | 40.00 s | -17.0 dBFS | -33.8 dBFS | -32.1 | 332 Hz | 0.00 | 2.51 | 455 KB |
+| `emitter/cricket1.ogg` | 1 | 1.25 s | -19.3 dBFS | -39.7 dBFS | -32.3 | 4020 Hz | 0.54 | - | 5 KB |
+| `emitter/cricket2.ogg` | 1 | 1.92 s | -18.7 dBFS | -39.8 dBFS | -32.2 | 4190 Hz | 1.00 | - | 6 KB |
+| `emitter/cricket3.ogg` | 1 | 1.29 s | -20.5 dBFS | -39.7 dBFS | -32.3 | 4346 Hz | 1.00 | - | 6 KB |
+| `emitter/cricket4.ogg` | 1 | 1.75 s | -19.3 dBFS | -39.2 dBFS | -32.3 | 4516 Hz | 1.00 | - | 7 KB |
+| `emitter/grasshopper1.ogg` | 1 | 1.20 s | -16.9 dBFS | -41.1 dBFS | -34.4 | 6063 Hz | 0.77 | - | 9 KB |
+| `emitter/grasshopper2.ogg` | 1 | 1.50 s | -18.0 dBFS | -41.2 dBFS | -34.3 | 6034 Hz | 0.80 | - | 12 KB |
+| `emitter/grasshopper3.ogg` | 1 | 1.80 s | -20.0 dBFS | -41.2 dBFS | -34.4 | 6098 Hz | 0.78 | - | 16 KB |
+
+Against vanilla (measured the same way on the 1.21.1 client assets; "played" = file loudness plus the playback volume in vanilla code or our `sounds.json`, at full in-game level and distance 0):
+
+| Sound | File LUFS | Playback volume | Played, about |
+|---|---:|---:|---:|
+| vanilla `liquid/water` (block water ambient) | -43.0 | 0.75-1.0 | -44 |
+| vanilla `ambient/underwater/underwater_ambience` | -41.3 | 0.65 | -45 |
+| vanilla `ambient/weather/rain1` | -25.2 | about 0.2 | -39 |
+| vanilla `ambient/cave/cave1` (mood one-shot) | -26.0 | not checked | -26 or lower |
+| vanilla `mob/bee/loop1` | -21.7 | 0.6 | -26 |
+| `loop/stream_babble.ogg` | -32.2 | 0.4 x voice level (sum of voices capped at 1.6) | -40 |
+| `loop/stream_rush.ogg` | -29.2 | 0.5 x voice level | -35 |
+| `ambient/mountain_wind_loop.ogg` | -32.1 | 0.5 x wind level | -38 |
+| `emitter/cricket*.ogg` | -32.3 | 0.25 x 0.8 | -46 |
+| `emitter/grasshopper*.ogg` | -34.4 | 0.25 x 0.8 | -48 |
+
+So a nearby stream sits a little above vanilla's water ambience and below rain, a waterfall near rain level, the wind at full strength (only on exposed peaks) about at rain level, and insects well below everything else. Spectrograms were looked at for every file: babble shows separate bubble chirps between 300 and 1200 Hz over a soft bed, the rush is a steady low band, the wind shows gusts with pauses and a slowly drifting howl, no file shows a vertical line (click) at the loop point or a tone above 8 kHz.

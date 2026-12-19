@@ -7,6 +7,9 @@ package io.github.codingjona.jonacraft.atmosphere.logic;
  * Guarantees: at most one instance per bed is held at any time; an instance is always released (the client
  * stops it in the sound engine) before its handle is dropped; a new instance is never started in the same
  * step in which the old one is released, and not before the retry delay since the previous start has passed.
+ * <p>
+ * Slots are numbered; the no-argument constructor has one slot per {@link BedMixer.Bed}. The stream voices and the
+ * mountain wind use their own instances with their own slot counts and the same guarantees.
  */
 public final class BedLifecycle {
     /** Minimum number of client ticks between two starts of the same bed. */
@@ -21,8 +24,24 @@ public final class BedLifecycle {
         RELEASE
     }
 
-    private final boolean[] held = new boolean[BedMixer.Bed.values().length];
-    private final long[] retryAt = new long[BedMixer.Bed.values().length];
+    private final boolean[] held;
+    private final long[] retryAt;
+
+    /** One slot per biome bed. */
+    public BedLifecycle() {
+        this(BedMixer.Bed.values().length);
+    }
+
+    /** {@code slots} independent looping sounds (at least one). */
+    public BedLifecycle(int slots) {
+        if (slots < 1) throw new IllegalArgumentException("slots");
+        held = new boolean[slots];
+        retryAt = new long[slots];
+    }
+
+    public int slots() {
+        return held.length;
+    }
 
     /**
      * One decision per bed and client tick.
@@ -34,7 +53,12 @@ public final class BedLifecycle {
      *                    while no instance is held
      */
     public Action step(BedMixer.Bed bed, long now, boolean audible, boolean engineReady, boolean alive) {
-        int i = bed.ordinal();
+        return step(bed.ordinal(), now, audible, engineReady, alive);
+    }
+
+    /** Same as {@link #step(BedMixer.Bed, long, boolean, boolean, boolean)} for a numbered slot. */
+    public Action step(int slot, long now, boolean audible, boolean engineReady, boolean alive) {
+        int i = slot;
         if (held[i]) {
             if (audible && engineReady && alive) return Action.NONE;
             held[i] = false;                                  // faded out, engine dropped it or would drop it
@@ -51,6 +75,11 @@ public final class BedLifecycle {
     /** True while the client holds an instance for this bed. */
     public boolean held(BedMixer.Bed bed) {
         return held[bed.ordinal()];
+    }
+
+    /** True while the client holds an instance for this slot. */
+    public boolean held(int slot) {
+        return held[slot];
     }
 
     /** Level unloaded: the client has released every instance; forget everything including retry delays. */

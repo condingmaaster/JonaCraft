@@ -58,6 +58,8 @@ import java.nio.file.StandardCopyOption;
  * pure {@link EmitterScheduler} agrees, the matching sound is played AT that block through the normal sound
  * engine, so distance attenuation, the vanilla volume sliders and sound mods apply.</li>
  * <li>Wind beds: one looping non-positional {@link BedSoundInstance} per biome, faded by the pure {@link BedMixer}.</li>
+ * <li>Highlands nature sounds, independent of the biome: stream babble and waterfall rush ({@link StreamSounds}),
+ * the mountain wind bed ({@link MountainWindSound}) and rare meadow insects ({@link MeadowSounds}).</li>
  * <li>Settings: the JonaCraft volume sliders ({@link AtmosphereSoundsScreen}), reachable from a button on the
  * vanilla Music &amp; Sounds screen and from an (unbound) key mapping; stored in the config directory.</li>
  * </ul>
@@ -78,6 +80,9 @@ public final class JonaCraftAtmosphereClient implements ClientModInitializer {
     private final BedSoundInstance[] beds = new BedSoundInstance[BedMixer.Bed.values().length];
     private final BedLifecycle bedLifecycle = new BedLifecycle();
     private final RandomSource random = RandomSource.create();
+    private final StreamSounds streams = new StreamSounds();
+    private final MountainWindSound mountainWind = new MountainWindSound();
+    private final MeadowSounds meadow = new MeadowSounds();
     private KeyMapping openKey;
     private ClientLevel lastLevel;
     private long ticks;
@@ -210,6 +215,7 @@ public final class JonaCraftAtmosphereClient implements ClientModInitializer {
         if (level == null || client.player == null) {
             lastLevel = null;
             stopBeds(client.getSoundManager());
+            stopNature(client.getSoundManager());
             return;
         }
         if (client.isPaused()) return;
@@ -219,6 +225,7 @@ public final class JonaCraftAtmosphereClient implements ClientModInitializer {
             lastLevel = level;
             biome = BiomeKind.OTHER;
             scheduler.reset(ticks, random::nextDouble);
+            stopNature(client.getSoundManager());
         }
         scheduler.observeWeather(level.isRaining());
         Vec3 camera = client.gameRenderer.getMainCamera().getPosition();
@@ -227,6 +234,7 @@ public final class JonaCraftAtmosphereClient implements ClientModInitializer {
             biome = biomeKind(level.getBiome(cameraPos));
         }
         tickBeds(client.getSoundManager(), client.options, config);
+        tickNature(client, level, config);
         int budget = scheduler.sampleBudget(config, biome);
         if (budget == 0) return;
         EmitterRules.Conditions conditions = new EmitterRules.Conditions(biome, level.getDayTime(), level.isRaining(),
@@ -244,8 +252,7 @@ public final class JonaCraftAtmosphereClient implements ClientModInitializer {
      */
     private void tickBeds(SoundManager sounds, Options options, EmitterConfig config) {
         mixer.tick(biome, config.masterEnabled());
-        boolean engineReady = options.getSoundSourceVolume(SoundSource.MASTER) > 0.0f
-                && options.getSoundSourceVolume(SoundSource.AMBIENT) > 0.0f;
+        boolean engineReady = engineReady(options);
         for (BedMixer.Bed bed : BedMixer.Bed.values()) {
             int i = bed.ordinal();
             BedSoundInstance instance = beds[i];
@@ -269,6 +276,28 @@ public final class JonaCraftAtmosphereClient implements ClientModInitializer {
         instance.end();
         sounds.stop(instance);
         beds[index] = null;
+    }
+
+    /** Streams, mountain wind and insects; each does nothing at all while its switch is off. */
+    private void tickNature(Minecraft client, ClientLevel level, EmitterConfig config) {
+        SoundManager sounds = client.getSoundManager();
+        boolean engineReady = engineReady(client.options);
+        Vec3 camera = client.gameRenderer.getMainCamera().getPosition();
+        streams.tick(level, camera, sounds, config, engineReady, ticks);
+        mountainWind.tick(level, client.gameRenderer.getMainCamera(), sounds, config, engineReady, ticks);
+        meadow.tick(level, camera, config, mountainWind.target(), ticks);
+    }
+
+    private void stopNature(SoundManager sounds) {
+        streams.stop(sounds);
+        mountainWind.stop(sounds);
+        meadow.reset();
+    }
+
+    /** The engine would keep a new Ambient/Environment sound: master and Ambient sliders above zero. */
+    private static boolean engineReady(Options options) {
+        return options.getSoundSourceVolume(SoundSource.MASTER) > 0.0f
+                && options.getSoundSourceVolume(SoundSource.AMBIENT) > 0.0f;
     }
 
     private void stopBeds(SoundManager sounds) {

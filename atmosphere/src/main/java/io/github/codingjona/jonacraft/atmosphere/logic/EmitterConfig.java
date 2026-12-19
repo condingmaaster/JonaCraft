@@ -20,6 +20,10 @@ public final class EmitterConfig {
     public static final String FILE_NAME = "jonacraft_atmosphere.properties";
     public static final String KEY_MASTER = "enabled";
     public static final String KEY_PARTICLES = "woodpecker_particles";
+    /** Feature switches of the Highlands nature sounds (plain true/false, default true). */
+    public static final String KEY_STREAMS = "streams";
+    public static final String KEY_MOUNTAIN_WIND = "mountain_wind";
+    public static final String KEY_MEADOW_LIFE = "meadow_life";
     public static final String KEY_EMITTER_PREFIX = "emitter.";
     public static final String KEY_VOLUME_PREFIX = "volume.";
     public static final String KEY_FORMAT = "format";
@@ -40,16 +44,22 @@ public final class EmitterConfig {
 
     private final boolean master;
     private final boolean particles;
+    private final boolean streams;
+    private final boolean mountainWind;
+    private final boolean meadowLife;
     /** Explicit switches only; a missing entry means "auto". Never modified after construction. */
     private final Map<EmitterType, Boolean> explicit;
     private final int[] volumes;
     private final boolean wildlifePresent;
     private final boolean legacyFormat;
 
-    private EmitterConfig(boolean master, boolean particles, Map<EmitterType, Boolean> explicit, int[] volumes,
-                          boolean wildlifePresent, boolean legacyFormat) {
+    private EmitterConfig(boolean master, boolean particles, boolean streams, boolean mountainWind, boolean meadowLife,
+                          Map<EmitterType, Boolean> explicit, int[] volumes, boolean wildlifePresent, boolean legacyFormat) {
         this.master = master;
         this.particles = particles;
+        this.streams = streams;
+        this.mountainWind = mountainWind;
+        this.meadowLife = meadowLife;
         this.explicit = explicit;
         this.volumes = volumes;
         this.wildlifePresent = wildlifePresent;
@@ -70,7 +80,8 @@ public final class EmitterConfig {
     }
 
     public static EmitterConfig defaults(boolean wildlifePresent) {
-        return new EmitterConfig(true, true, new EnumMap<>(EmitterType.class), defaultVolumes(), wildlifePresent, false);
+        return new EmitterConfig(true, true, true, true, true, new EnumMap<>(EmitterType.class), defaultVolumes(),
+                wildlifePresent, false);
     }
 
     private static int[] defaultVolumes() {
@@ -92,6 +103,9 @@ public final class EmitterConfig {
     public static EmitterConfig parse(String text, boolean wildlifePresent) {
         boolean master = true;
         boolean particles = true;
+        boolean streams = true;
+        boolean mountainWind = true;
+        boolean meadowLife = true;
         int format = 1;
         EnumMap<EmitterType, Boolean> explicit = new EnumMap<>(EmitterType.class);
         int[] volumes = defaultVolumes();
@@ -134,11 +148,17 @@ public final class EmitterConfig {
                 master = value;
             } else if (key.equals(KEY_PARTICLES)) {
                 particles = value;
+            } else if (key.equals(KEY_STREAMS)) {
+                streams = value;
+            } else if (key.equals(KEY_MOUNTAIN_WIND)) {
+                mountainWind = value;
+            } else if (key.equals(KEY_MEADOW_LIFE)) {
+                meadowLife = value;
             }
         }
         boolean legacy = format < FORMAT;
         if (legacy) explicit.values().removeIf(Boolean.TRUE::equals);
-        return new EmitterConfig(master, particles, explicit, volumes, wildlifePresent, legacy);
+        return new EmitterConfig(master, particles, streams, mountainWind, meadowLife, explicit, volumes, wildlifePresent, legacy);
     }
 
     private static Boolean bool(String raw) {
@@ -165,6 +185,12 @@ public final class EmitterConfig {
 
     public boolean masterEnabled() { return master; }
     public boolean particlesEnabled() { return particles; }
+    /** Stream babble and waterfall rush near moving water (the master switch also applies). */
+    public boolean streamsEnabled() { return streams; }
+    /** Wind bed on ridges and peaks (the master switch also applies). */
+    public boolean mountainWindEnabled() { return mountainWind; }
+    /** Grasshoppers and crickets in sheltered grass (the master switch also applies). */
+    public boolean meadowLifeEnabled() { return meadowLife; }
 
     /** Effective switch: the explicit setting if there is one, otherwise {@link #defaultEnabled}. */
     public boolean enabled(EmitterType type) {
@@ -196,12 +222,14 @@ public final class EmitterConfig {
     public EmitterConfig withVolume(VolumeGroup group, int percent) {
         int[] copy = volumes.clone();
         copy[group.ordinal()] = VolumeGroup.clampPercent(percent);
-        return new EmitterConfig(master, particles, explicit, copy, wildlifePresent, legacyFormat);
+        return new EmitterConfig(master, particles, streams, mountainWind, meadowLife, explicit, copy, wildlifePresent,
+                legacyFormat);
     }
 
     /** Copy with every slider back at its default; switches are kept. */
     public EmitterConfig withDefaultVolumes() {
-        return new EmitterConfig(master, particles, explicit, defaultVolumes(), wildlifePresent, legacyFormat);
+        return new EmitterConfig(master, particles, streams, mountainWind, meadowLife, explicit, defaultVolumes(),
+                wildlifePresent, legacyFormat);
     }
 
     /** Slider factor of a group including the master slider, 0..1. */
@@ -230,6 +258,10 @@ public final class EmitterConfig {
         out.append(KEY_FORMAT).append('=').append(FORMAT).append('\n');
         out.append(KEY_MASTER).append('=').append(master).append('\n');
         out.append(KEY_PARTICLES).append('=').append(particles).append('\n');
+        out.append("# Highlands nature sounds: streams and waterfalls, wind on ridges and peaks, meadow insects.\n");
+        out.append(KEY_STREAMS).append('=').append(streams).append('\n');
+        out.append(KEY_MOUNTAIN_WIND).append('=').append(mountainWind).append('\n');
+        out.append(KEY_MEADOW_LIFE).append('=').append(meadowLife).append('\n');
         for (EmitterType type : EmitterType.values()) {
             out.append(KEY_EMITTER_PREFIX).append(type.key()).append('=')
                     .append(explicit.containsKey(type) ? explicit.get(type).toString() : VALUE_AUTO).append('\n');
