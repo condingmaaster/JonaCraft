@@ -227,6 +227,8 @@ public final class WaterSearch {
         public int limit() { return limit; }
         public int failures() { return failures; }
         public long retryAt() { return retryAt; }
+        /** Ticks until the next search may run; 0 when none is pending (no overflow on the initial value). */
+        public long backoffLeft(long now) { return retryAt > now ? retryAt - now : 0L; }
         public long probes() { return probes; }
         public long found() { return found; }
         public long sweeps() { return sweeps; }

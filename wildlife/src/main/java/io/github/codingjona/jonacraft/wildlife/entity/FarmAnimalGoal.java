@@ -548,7 +548,7 @@ public final class FarmAnimalGoal extends Goal {
                                 + " sweep(probes=%d failures=%d backoff=%dt) | sleep: asleep=%s sleeps=%d wakes=%d",
                         thirst, water == null ? "-" : water.x() + "," + water.y() + "," + water.z(),
                         drinkUntil != Long.MIN_VALUE, drinks, waterTrips, waterRejected, sweep.probes(), sweep.failures(),
-                        Math.max(0L, sweep.retryAt() - now), asleep, sleeps, wakes),
+                        sweep.backoffLeft(now), asleep, sleeps, wakes),
                 control == null ? "movement: vanilla control (not replaced)" : control.describe()
         };
     }

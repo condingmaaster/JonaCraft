@@ -89,13 +89,14 @@ public final class AnimalMind {
         return out;
     }
 
-    /** The most confident remembered water spot, or null. */
+    /** The most confident remembered water spot the selector would still act on, or null. */
     public Spot bestWater(long now) {
         Spot best = null;
         float conf = 0f;
         for (MemoryStore.Entry e : memory.recall(MemoryStore.Type.WATER_LOCATION, now)) {
             float c = e.confidenceAt(now);
-            if (c > conf) {
+            // Same floor as the selector: a memory too faint to be chosen must not stop a fresh search either.
+            if (c >= UtilitySelector.MIN_RECALL_CONFIDENCE && c > conf) {
                 conf = c;
                 best = e.spot();
             }

@@ -20,6 +20,16 @@ public record HomeRange(int x, int y, int z) {
     /** Idle shifts head home instead of anywhere once beyond this share of the radius. */
     public static final double SHIFT_HOME_SHARE = 0.7;
     public static final double RETURN_LEG = 12.0;
+    /** A leg counts as progress when it brought the animal at least this much closer. */
+    public static final double LEG_PROGRESS = 2.0;
+    /** After this many legs without progress (river, cliff, fence in the way) the anchor moves to the animal. */
+    public static final int MAX_STUCK_LEGS = 6;
+
+    /** Stuck-leg count after a new leg starts at {@code distance}; {@code previous} is NaN before the first leg. */
+    public static int stuckLegs(int stuck, double previous, double distance) {
+        if (!(previous == previous) || distance <= previous - LEG_PROGRESS) return 0;
+        return stuck + 1;
+    }
 
     public static boolean validXZ(int x, int z) {
         // Not Math.abs: it stays negative for Integer.MIN_VALUE.

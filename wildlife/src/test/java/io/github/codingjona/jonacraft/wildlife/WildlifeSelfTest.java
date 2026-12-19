@@ -3401,6 +3401,15 @@ public final class WildlifeSelfTest {
         }
         check(scares == 8 && back == scares);
         check(maxCalm <= radius + 12);
+        // Blocked walk back: legs without progress are counted, progress resets the count.
+        int stuck = 0;
+        double prev = Double.NaN;
+        for (int i = 0; i < HomeRange.MAX_STUCK_LEGS; i++) {
+            stuck = HomeRange.stuckLegs(stuck, prev, 60.0);
+            prev = 60.0;
+        }
+        check(stuck == HomeRange.MAX_STUCK_LEGS - 1 && HomeRange.stuckLegs(stuck, 60.0, 60.0) == HomeRange.MAX_STUCK_LEGS);
+        check(HomeRange.stuckLegs(5, 60.0, 50.0) == 0 && HomeRange.stuckLegs(5, Double.NaN, 60.0) == 0);
         // Saved anchors: garbage is dropped.
         check(new HomeRange(1, 2, 3).equals(HomeRange.decode(new HomeRange(1, 2, 3).encode(), -64, 320)));
         check(HomeRange.decode(null, -64, 320) == null && HomeRange.decode(new int[] {1, 2}, -64, 320) == null);
@@ -3498,6 +3507,14 @@ public final class WildlifeSelfTest {
         for (int i = 0; i < 6; i++) loaded.rememberWater(new Spot(i * 3, 64, 40), 3000 + i * 100);
         List<WaterSearch.Known> top = loaded.knownWater(now);
         check(top.size() == WaterSearch.SAVED_CAP && top.get(0).confidence() >= top.get(2).confidence());
+        // A memory too faint for the selector does not count as known water (the sweep may run again).
+        AnimalMind faint = new AnimalMind(SpeciesProfile.deer(), Personality.NEUTRAL, Needs.CALM);
+        faint.rememberWater(new Spot(1, 64, 1), 0);
+        check(faint.bestWater(0) != null && faint.bestWater(MemoryStore.DURABLE_HALF_LIFE_TICKS * 2) == null);
+        WaterSearch.Sweep fresh = new WaterSearch.Sweep();
+        check(fresh.backoffLeft(1000) == 0 && !fresh.waiting(0));
+        fresh.failed(new Spot(0, 0, 0), 100);
+        check(fresh.backoffLeft(100) == WaterSearch.backoff(1) && fresh.backoffLeft(100_000) == 0);
         // Farm thirst: grows slowly, falls while drinking, never jumps to death on a long gap.
         check(FarmLogic.thirst(0f, 24000, false) <= Needs.CATCH_UP_CEILING);
         check(FarmLogic.thirst(0.2f, 1200, false) > 0.2f && FarmLogic.thirst(0.5f, 40, true) < 0.5f);

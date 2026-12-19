@@ -109,6 +109,8 @@ public final class WildWolfGoal extends Goal {
     private Locomotion.Tier lastTier;
     private HomeRange home;
     private boolean returningHome;
+    private int stuckLegs;
+    private double lastLegDistance = Double.NaN;
     private long lastSave = Long.MIN_VALUE;
     private int drinks, waterPaths, waterUnreachable, wakes, homeLegs, anchors;
 
@@ -229,6 +231,17 @@ public final class WildWolfGoal extends Goal {
             double homeDistance = home.distanceTo(wolf.getX(), wolf.getZ());
             returningHome = HomeRange.returning(returningHome, homeDistance, HomeRange.WOLF_RADIUS);
             if (returningHome) {
+                stuckLegs = HomeRange.stuckLegs(stuckLegs, lastLegDistance, homeDistance);
+                lastLegDistance = homeDistance;
+                if (stuckLegs >= HomeRange.MAX_STUCK_LEGS) {
+                    // No way back: the anchor moves here instead of an endless walk against an obstacle.
+                    home = new HomeRange(wolf.getBlockX(), wolf.getBlockY(), wolf.getBlockZ());
+                    anchors++;
+                    returningHome = false;
+                    stuckLegs = 0;
+                    lastLegDistance = Double.NaN;
+                    return false;
+                }
                 // Out of the home range (chased off, wandered after prey): trot back in legs.
                 if (!WildlifeRuntime.budget().tryAcquire(now, wolf.getId(), true)) {
                     idleSlot = Long.MIN_VALUE;
@@ -247,6 +260,8 @@ public final class WildWolfGoal extends Goal {
                 idleMode = true;
                 return true;
             }
+            stuckLegs = 0;
+            lastLegDistance = Double.NaN;
         }
         packSize = Math.min(pack.size(), HerdLogic.MAX_NEIGHBOURS);
         double[] xs = new double[packSize], zs = new double[packSize];
@@ -331,7 +346,7 @@ public final class WildWolfGoal extends Goal {
             resetExecution();
             restSince = now;
         }
-        if (now - lastSave >= SAVE_INTERVAL_TICKS || lastSave > now) save();
+        if (lastSave == Long.MIN_VALUE || lastSave > now || now - lastSave >= SAVE_INTERVAL_TICKS) save();
     }
 
     // Resting: a noise or a player close by gets the wolf up (and keeps it up for a while).
@@ -654,7 +669,7 @@ public final class WildWolfGoal extends Goal {
                         + " | rest: drive=%.2f resting=%s wakes=%d lastWake=%s | home: %s dist=%.1f returning=%s legs=%d"
                         + " anchors=%d saved=%dt ago",
                 mind.waterMemories(now), best == null ? "-" : best.x() + "," + best.y() + "," + best.z(), drinks,
-                waterPaths, waterUnreachable, sweep.probes(), sweep.failures(), Math.max(0L, sweep.retryAt() - now),
+                waterPaths, waterUnreachable, sweep.probes(), sweep.failures(), sweep.backoffLeft(now),
                 sleepDrive, action == WildlifeAction.REST, wakes, wakeReason,
                 home == null ? "-" : home.x() + "," + home.y() + "," + home.z(),
                 home == null ? 0.0 : home.distanceTo(wolf.getX(), wolf.getZ()), returningHome, homeLegs, anchors,

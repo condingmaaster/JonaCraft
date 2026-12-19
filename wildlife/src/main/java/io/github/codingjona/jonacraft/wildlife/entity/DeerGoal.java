@@ -163,6 +163,8 @@ final class DeerGoal extends Goal {
     private long wakeHoldUntil = Long.MIN_VALUE;
     private String wakeReason = "-";
     private boolean returningHome;
+    private int stuckLegs;
+    private double lastLegDistance = Double.NaN;
     private boolean calfAtWater;
     private Locomotion.Tier lastTier;
     private int waterPaths, waterUnreachable, drinks, wakes, watchSlots, homeLegs, anchors, shelters;
@@ -760,12 +762,25 @@ final class DeerGoal extends Goal {
             // Driven out of the home range (a flight): walk back in legs; the herd shares the anchor and comes along.
             idleAct = IdleAct.SHIFT;
             if (deer.getNavigation().isDone()) {
+                stuckLegs = HomeRange.stuckLegs(stuckLegs, lastLegDistance, homeDistance);
+                lastLegDistance = homeDistance;
+                if (stuckLegs >= HomeRange.MAX_STUCK_LEGS) {
+                    // No way back (river, cliff, fence): this becomes home instead of trying forever.
+                    deer.setHome(new HomeRange(deer.getBlockX(), deer.getBlockY(), deer.getBlockZ()));
+                    anchors++;
+                    returningHome = false;
+                    stuckLegs = 0;
+                    lastLegDistance = Double.NaN;
+                    return;
+                }
                 double[] leg = home.legToward(deer.getX(), deer.getZ(), HomeRange.RETURN_LEG);
                 if (walkTo(leg[0], groundY(leg[0], leg[1]), leg[1], Locomotion.Gait.WALK.speed(), false, now)) homeLegs++;
                 else idleSlot = Long.MIN_VALUE;
             }
             return;
         }
+        stuckLegs = 0;
+        lastLegDistance = Double.NaN;
         float sociability = deer.mind().personality().sociability();
         double[] group = Locomotion.groupVector(deer.getX(), deer.getZ(), herdX, herdZ, herdSize,
                 COHESION_RADIUS * (1.0 - sociability / 3.0), SEPARATION_RADIUS);
@@ -1153,7 +1168,7 @@ final class DeerGoal extends Goal {
                         + " lastWake=%s shelters=%d | home: %s dist=%.1f returning=%s legs=%d anchors=%d",
                 deer.mind().waterMemories(now), best == null ? "-" : best.x() + "," + best.y() + "," + best.z(),
                 socialDrink, drinks, waterPaths, waterUnreachable, sweep.cursor(), sweep.limit(), sweep.probes(),
-                sweep.found(), sweep.failures(), Math.max(0L, sweep.retryAt() - now), sleepDrive, asleep, sentinel,
+                sweep.found(), sweep.failures(), sweep.backoffLeft(now), sleepDrive, asleep, sentinel,
                 watchSlots, wakes, wakeReason, shelters,
                 home == null ? "-" : home.x() + "," + home.y() + "," + home.z(),
                 home == null ? 0.0 : home.distanceTo(deer.getX(), deer.getZ()), returningHome, homeLegs, anchors);
