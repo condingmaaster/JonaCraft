@@ -42,9 +42,12 @@ def prepare(run, port, seed, structures):
 
 
 def summary(log):
-    keep = re.compile(r"blockdump:|crystals:|streams:|streams profile|streamcheck|perf digest:|worldgen decorate|"
-                      r"ERROR|Exception")
-    return [l for l in log.read_text(errors="replace").splitlines() if keep.search(l)]
+    keep = re.compile(r"blockdump:|crystals:|streams:|streams summary|streams cost|streams profile|streamcheck|"
+                      r"perf digest:|ERROR|Exception")
+    lines = log.read_text(errors="replace").splitlines()
+    # The perf report repeats the decorate line every few seconds; only the last one is the final figure.
+    decorate = [l for l in lines if "worldgen decorate" in l]
+    return [l for l in lines if keep.search(l)] + decorate[-1:]
 
 
 def main():

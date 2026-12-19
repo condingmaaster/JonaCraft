@@ -95,18 +95,24 @@ def main():
     if (a.min_section, a.sections) != (b.min_section, b.sections):
         raise SystemExit("dumps have different heights")
     common = sorted(set(a.chunks) & set(b.chunks))
+    # Numeric state ids are not stable between two server starts: the JonaCraft modules may register their blocks
+    # in another order (seen: every jonacraft_terra id shifted by 780). So states are compared by name; equal
+    # bytes count as equal only where every id in them names the same state in both runs.
+    stable = {i for i, name in a.palette.items() if b.palette.get(i) == name}
+    shifted = len(set(a.palette.values()) & set(b.palette.values())) - len(stable)
     diffs = []
     for key in common:
-        if a.chunks[key] == b.chunks[key]:
-            continue
         for s in range(a.sections):
             lo, hi = s * 16384, (s + 1) * 16384
-            if a.chunks[key][lo:hi] == b.chunks[key][lo:hi]:
-                continue
             sa, sb = a.section(key, s), b.section(key, s)
+            if a.chunks[key][lo:hi] == b.chunks[key][lo:hi] and set(sa) <= stable:
+                continue
             y0 = (a.min_section + s) * 16
+            pa, pb = a.palette, b.palette
             for i in range(4096):
-                if sa[i] != sb[i]:
+                if sa[i] != sb[i] or sa[i] not in stable:
+                    if pa[sa[i]] == pb[sb[i]]:
+                        continue
                     diffs.append((key[0] * 16 + (i & 15), y0 + (i >> 8), key[1] * 16 + ((i >> 4) & 15),
                                   a.palette[sa[i]], b.palette[sb[i]]))
     chunks = defaultdict(int)
@@ -126,6 +132,7 @@ def main():
     water_chunks = {(x >> 4, z >> 4) for x, y, z, _, _ in water}
     print(f"chunks compared: {len(common)} (only in A: {len(set(a.chunks) - set(b.chunks))},"
           f" only in B: {len(set(b.chunks) - set(a.chunks))})")
+    print(f"state ids that name another state in the other run (compared by name): {shifted}")
     print(f"chunks differing: {len(chunks)}")
     print(f"blocks differing: {len(diffs)}")
     print(f"mod blocks differing: {len(mod)} in {len(mod_chunks)} chunks")
