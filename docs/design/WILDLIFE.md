@@ -913,3 +913,98 @@ Branch `agent/wildlife-water-mobs` (base `agent/core-dev-candidate-3`). Exact va
   - In an earlier run with the scenes only 20 blocks apart, calves adopted does of the neighbouring scene. That run is not counted.
 - **Not shown:** a calf behind a boat or a minecart; a real herd in a natural biome; a sidestep along a wall or a slope (if the sidestep point has no path, the side switches and the next stuck check tries again); the look on a client.
 - **Test set-up note:** `spawn-animals=false` in `server.properties` makes the server discard every animal within seconds, deer included. Deer tests need `spawn-animals=true` with `doMobSpawning false`.
+
+## Needs in behaviour: water, daily rhythm, home range
+
+Thirst, fatigue and a home range now change what deer, wild wolves and farm animals do. Everything is in the wildlife module: pure logic in `WaterSearch`, `RhythmLogic` and `HomeRange` (plus `UtilitySelector`, `FarmLogic` and `DeerLogic`), and the adapters in `DeerGoal`, `WildWolfGoal`, `FarmAnimalGoal` and `entity/WaterProbe`.
+
+### What was built
+- **Water search (`WaterSearch`).**
+  - A sweep of rings around the animal (radius 1, 2, 4, ... 32, probes about 4 blocks apart, 448 columns in all). Each decision checks at most 24 columns. Columns in unloaded chunks are skipped; nothing loads a chunk.
+  - Drinking spot rule: a walkable cell next to water whose surface is at most one block below the feet, and at most 8 blocks above or below the animal.
+  - Path rule: one path per attempt through `PathBudget`. A complete path is walked. If the water lies beyond the mob's path range (follow range: deer 24, wolf vanilla) and the partial path ends at least 6 blocks closer, that path is walked as a leg and a new path is asked for at its end (at most 4 legs). Any other partial path counts as unreachable.
+  - An unreachable spot is never offered again by that sweep (up to 4 per sweep). Further attempts back off: 200 ticks doubling to 4800. A sweep that found nothing waits 1200 ticks.
+  - Known water: up to 3 records per deer and wolf, saved with the entity, sanitised on load, forgotten when a path fails or the water is gone. A memory is used only from confidence 0.3 up.
+  - Herd sharing is coarse: a deer drinking makes its spot the herd's target, and herd members can use a neighbour's best memory.
+- **Drinking.**
+  - Deer drink until thirst is quenched (0.05) or for at most 200 ticks, in posture DRINK. Members joining a herd drink may stop within 3 blocks when water is beside them.
+  - A calf drinks beside its drinking mother. If it missed her drink and its thirst is 0.4 or more, it walks to her known water itself, but only while she is within 16 blocks.
+  - Wolves use the same sweep and path rules.
+  - Farm animals look for water within 12 blocks, take only complete paths of at most 24 nodes and give up after 200 ticks. They never press against a fence. Their thirst is transient (not saved): it starts at 0 after a reload, and that is deliberate.
+- **Selector.** Thirst beats mild hunger (urgent from 0.4). Fear beats everything. A started drink is held down to 0.05. The social drink gate was raised to 0.08 so that an animal does not drink again straight after quenching. REST needs fatigue 0.1 or a sleep drive of 0.3; its score is (fatigue + 0.5 × drive) × rest preference − threat.
+- **Daily rhythm (`RhythmLogic`).**
+  - Deer are crepuscular: drive 0.5 around midday and 1.0 from 14500 to 21500.
+  - Wolves rest by day (drive 0.6 by day, 0.25 at night).
+  - Farm animals sleep from 13000 to 23000.
+  - A sleeping deer decides every 80 ticks at least and checks for waking every 10 ticks. It wakes on: being hurt; a noise at least 0.15 loud (`NoiseBuffer`) newer than its rest; a fleeing herd member; a non-creative player within 8 blocks. A noise from 0.5 also startles it. After waking, a hold of 600 ticks keeps it awake. A tier change triggers an immediate decision.
+  - One sentinel per herd: rendezvous hashing over up to 8 adults, rotating every 2400 ticks. The sentinel stands ALERT and glances around.
+  - A short walk under leaves before night sleep: 6 samples within 8 blocks, at most 100 ticks.
+  - Farm animals sleep in place and wake in the morning, on noise, or for a non-sneaking player within 6 blocks.
+- **Home range (`HomeRange`).**
+  - An anchor (x, y, z): deer radius 40, wolf radius 64. It is saved, sanitised, and dropped when more than 512 blocks away.
+  - Calves take their mother's anchor and herd members a neighbour's (wolves a pack mate's).
+  - Walking back starts beyond the radius and ends inside 0.6 × radius, in legs of 12 blocks. After 6 legs without at least 2 blocks of progress, the anchor moves to the animal.
+  - Idle shifts lean homewards beyond 0.7 × radius. Water may lie up to 16 blocks outside the radius. Fleeing ignores the range.
+- **Herd alarm fix.** A fleeing deer spreads alarm only within 100 ticks of perceiving the threat itself (`DeerLogic.firstHandAlarm`).
+  - Before the fix, a herd that a noise had woken and startled all at once kept every member "first-hand" for the whole flight. They held each other at fear 0.70 for minutes (seen in the first server run).
+- **Calf grazing.** A calf that copies its mother's grazing now eats (activity EATING). Before, the pose was copied but hunger kept rising.
+- **Config.** All keys default to true: `animals.water`, `animals.sleep`, `deer.water`, `deer.sleep`, `deer.home`, `wolves.water`, `wolves.sleep`, `wolves.home`. No performance-profile knob was added: the measured cost below gives no reason for one.
+- **Debug.** `/jonacraft_wildlife needs <hunger> <thirst> <fatigue> [radius]` and `/jonacraft_wildlife herd [radius]` (totals line plus one line per animal). Inspect has a `water: … | sleep: … | home: …` line.
+- **Self-test.** WildlifeSelfTest covers:
+  - search geometry, the sweep, unreachable water and back-off;
+  - path legs: the verdict table, plus termination over 2000 random runs;
+  - herd alarm ending;
+  - selector decisions, the rhythm, the home range and stuck legs;
+  - a two-day drink/pasture oscillation check (no quick returns);
+  - persistence and sanitising.
+
+### Server evidence (headless, no client, no player, everything FAR tier)
+All numbers come from `herd` and `inspect` lines in the server log. There were 0 ERROR/Exception lines in every run.
+- **Herd to water** (flat world, morning, day cycle off).
+  - Set-up: 5 deer and a calf 25 to 30 blocks east of a 6×7 pond, set to thirst 0.70.
+  - Mean thirst: 0.700 (t 643) → 0.646 (t 1143) → 0.242 (t 1383) → 0.046 (t 1503) → 0.011 (t 1623). That took 10 water paths, 0 unreachable and 8 drinks; the calf drank too (thirst 0.051).
+  - Afterwards IDLE/GRAZE beside the pond, thirst creeping up (0.059 at t 2484).
+  - Two cows 11 to 13 blocks from the pond each drank twice (0.70 → 0.000).
+  - Before the leg rule, the same scene showed 13 of the first 14 paths "unreachable": the pond lay beyond the deer's 24-block path range. The herd only drank after drifting closer.
+- **Wolves.** Two wild wolves 20 blocks from a pond: 4 paths, 0 unreachable, 2 drinks by t 2604 and 10 by t 15703. Thirst stayed at 0.01 to 0.15. Before the leg rule they had 5 paths and 5 unreachable, and never drank.
+- **Water behind an obstacle.** A pond inside a closed, 4-high glass ring with a grass rim inside, so the drinking spots exist but cannot be reached. 4 deer at thirst 0.70:
+  - t 2604: 16 paths, 12 unreachable.
+  - t 15703 (about 15000 ticks, 7200 of them in `tick sprint`): 26 paths, 22 unreachable, thirst 1.000, no drinking.
+  - Inspect: `sweep=448/448 failures=2 backoff=1187t`. The probe reads stay bounded (7704 for 4 deer over about 15000 ticks).
+- **Night, sentinel, rotation, noise.** Day time 18000, `tick sprint 2400` between polls.
+  - Every poll had exactly 1 sentinel: `3ac0b3e5` (t 3824 and 3984), `8815da4e` (t 7011), `3a2702c6` (t 9891), `3ac0b3e5` (t 12783). The others were asleep (4 to 5 of 6) or drinking.
+  - A test noise (range 24) posted at the herd at t 12783: asleep 4 → 0, wakes=4, `lastWake=noise`. All fled at fear 0.70 to 0.87.
+  - After the alarm fix, fear fell to 0 within about 8 s once the flight ended.
+- **Home drift.** One deer was startled, then the whole herd was teleported to x 86 (about 54 blocks from the anchor, standing in for a long flight).
+  - Fear 0.43 to 0.57 → 0 within about 8 s, then `returning=5`.
+  - The deer walked back in legs: a sample deer went 43.0 → 33.9 → 28.4 → 25.2 → 23.4 from the anchor. `returning` went 5 → 4 → 3 → 1 → 0 by t 15043, about 1300 ticks after the teleport. The herd then grazed or rested at 16 to 25 blocks from the anchor (under 0.6 × 40 = 24 for most).
+- **Restart.** `save-all flush`, `stop`, start again.
+  - Before the stop, deer `3ac0b3e5` had `t=0.129 h=0.19 f=0.30 home=23.4 water=1`. After the start it had `t=0.133 h=0.20 f=0.30 home=23.4 water=1`, and inspect showed `best=8,-60,13` (the pond).
+  - Wolves kept `water=1`, `home=21.1/18.0` and their thirst.
+  - The run counters (drinks, paths) and the sweep back-off are not saved, by design. So the obstacle herd tried 3 paths again right after the restart.
+- **Highlands** (`jonacraft_terra:highlands`, seed 12345, stream region near −1000/−80). 8 deer were summoned onto the surface, set to thirst 0.80.
+  - 5 drank real terrain water. In a first run, spots at −998,151,−70 and about −980,104,−91. In the second run, the 4 deer of the group at −1020/−100 drank twice each (thirst 0.80 → 0.01 to 0.06).
+  - 3 of the other group stayed thirsty (0.98): their found spots were unreachable down the slopes (2 to 5 unreachable of 5 to 8 paths), and they kept retrying with back-off.
+  - All 12 deer in the area ended at full health (12.0).
+  - A valley group near −1500/140 found no water within the 32-block sweep (448 probes, `found=0`).
+  - Test set-up note: deer summoned at y 200 and moved with `spreadplayers` take fall damage. In the first Highlands run, 2 of 4 died and the other 2 were left at 1 HP, which has nothing to do with the needs code. Summon with `execute positioned over motion_blocking_no_leaves`.
+- **AI cost** (perf hooks on, flat world, `/jonacraft perf`, 30 s windows, balanced profile). Two server runs:
+  - `land100` as in PERFORMANCE.md: wildlife 0.636 / 0.321 and 0.293 / 0.315 ms/t. The 0.636 window had a whole-server MSPT of 5.37 (2.9 in the next window; other builds were running on the PC), so it is noise. The other windows are at the top of the documented 0.27 (0.24–0.32).
+  - The same arena with a pond, all animals thirsty, by day: 0.246 / 0.215 and 0.457 / 0.308 (the 0.457 window again had MSPT 5.21).
+  - The same arena at night after drinking (sleep, sentinel): 0.187 / 0.214 and 0.176 / 0.150.
+  - No measurable extra cost beyond the run-to-run spread, so no profile knob.
+
+### Numbers and rules worth knowing
+- Deer thirst rises by about 1/18000 per tick, and one drink removes 0.15 to 0.7. In the pure two-day check that gives 2 to 24 drink episodes (10 seen) with no quick returns. On the server, each deer of a herd camping next to water drank about once per 7000 to 8000 ticks.
+- Wolves rest by day by rhythm, but on the server they stood IDLE by their pond. Rest also needs fatigue, and theirs stayed low.
+- Thirst 1.0 does no damage (there is no dehydration damage); the obstacle herd simply stayed thirsty.
+
+### Not shown
+- Anything a client shows: the drinking, lying and alert poses, glances, the walk under leaves, how a sleeping herd and the sentinel look. Animation is untested.
+- A real player: waking by a player nearby, the ACTIVE/NEAR tiers, and the immediate decision on a tier change.
+- Sleeping under leaves (the flat world has no trees; `shelters=0`).
+- Farm animals waking on a player or a noise at night. Only the night sleep itself (`asleep=2`) and drinking were seen.
+- Wolves resting by day, and wolves adopting a pack mate's anchor in a real pack.
+- Valley water in the Highlands, and water further than 32 blocks.
+- Calves going hungry while their mother does not graze (they eat only while copying her grazing).
+- A laptop benchmark.

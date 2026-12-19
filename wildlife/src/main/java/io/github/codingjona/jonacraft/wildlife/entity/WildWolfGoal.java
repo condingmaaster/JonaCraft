@@ -30,6 +30,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.navigation.PathNavigation;
 import net.minecraft.world.entity.ai.util.DefaultRandomPos;
@@ -37,6 +38,7 @@ import net.minecraft.world.entity.animal.Wolf;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.pathfinder.Node;
 import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.world.phys.Vec3;
 
@@ -93,6 +95,8 @@ public final class WildWolfGoal extends Goal {
     private Spot target;
     private Phase phase = Phase.TRAVEL;
     private boolean needsPath = true;
+    private int waterLegs;
+    private boolean onLeg;
     private long phaseUntil;
     private Vec3 threatPos;
     private long threatSeenTick;
@@ -531,17 +535,31 @@ public final class WildWolfGoal extends Goal {
             needsPath = false;
             waterPaths++;
             Path path = navigation.createPath(pos, 0);
-            if (path == null || !path.canReach()) {
+            Node end = path == null ? null : path.getEndNode();
+            WaterSearch.PathVerdict verdict = path == null ? WaterSearch.PathVerdict.UNREACHABLE
+                    : WaterSearch.pathVerdict(true, path.canReach(),
+                            Math.sqrt(wolf.distanceToSqr(target.x() + 0.5, target.y(), target.z() + 0.5)),
+                            end == null ? Double.NaN : Math.sqrt(end.distanceToSqr(pos)),
+                            wolf.getAttributeValue(Attributes.FOLLOW_RANGE), waterLegs);
+            if (verdict == WaterSearch.PathVerdict.UNREACHABLE) {
                 waterUnreachable++;
                 sweep.failed(target, now);
                 mind.forgetWater(target);
                 report(Status.BLOCKED, now);
                 return;
             }
+            // A leg (water beyond the path range): walk it, then ask again from its end.
+            onLeg = verdict == WaterSearch.PathVerdict.LEG;
+            if (onLeg) waterLegs++;
             navigation.moveTo(path, gaitSpeed());
             activity = Activity.MOVING;
         } else if (navigation.isDone()) {
-            report(Status.BLOCKED, now);
+            if (onLeg) {
+                onLeg = false;
+                needsPath = true;
+            } else {
+                report(Status.BLOCKED, now);
+            }
         }
     }
 
@@ -614,6 +632,8 @@ public final class WildWolfGoal extends Goal {
     private void resetExecution() {
         phase = Phase.TRAVEL;
         needsPath = true;
+        waterLegs = 0;
+        onLeg = false;
         activity = Activity.IDLE;
         if (sittingByUs) {
             sittingByUs = false;

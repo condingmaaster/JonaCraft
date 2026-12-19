@@ -37,6 +37,32 @@ public final class WaterSearch {
     public static final int FAILED_CAP = 4;
     /** Water records saved per animal. */
     public static final int SAVED_CAP = 3;
+    /**
+     * Water beyond the mob's path range (follow range) only gets a partial path. Such a path is walked as a leg
+     * when it ends at least this much closer; a fresh path is asked for at its end.
+     */
+    public static final double LEG_GAIN = 6.0;
+    /** Water this close to the path range counts as "beyond" it (the search region ends a little short). */
+    public static final double LEG_RANGE_MARGIN = 4.0;
+    public static final int MAX_LEGS = 4;
+
+    /** What to do with a path to a water stand cell. */
+    public enum PathVerdict { REACH, LEG, UNREACHABLE }
+
+    /**
+     * A complete path reaches the water; a partial one is a leg only when the water lies beyond the path range and
+     * the path ends at least {@link #LEG_GAIN} closer, and only for {@link #MAX_LEGS} legs; anything else means
+     * unreachable (a fence, a glass ring, a cliff: the partial path then ends no closer, or the water is in range).
+     */
+    public static PathVerdict pathVerdict(boolean exists, boolean reaches, double distance, double endToTarget,
+                                          double range, int legsDone) {
+        if (!exists) return PathVerdict.UNREACHABLE;
+        if (reaches) return PathVerdict.REACH;
+        if (legsDone >= MAX_LEGS || !(distance >= range - LEG_RANGE_MARGIN) || !(endToTarget <= distance - LEG_GAIN)) {
+            return PathVerdict.UNREACHABLE;
+        }
+        return PathVerdict.LEG;
+    }
 
     private static final double GOLDEN_ANGLE = Math.PI * (3.0 - Math.sqrt(5.0));
     private static final int[] RADII;

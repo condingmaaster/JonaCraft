@@ -3056,11 +3056,77 @@ public final class WildlifeSelfTest {
         waterSearchGeometry();
         waterSweep();
         unreachableWater();
+        waterPathLegs();
+        herdAlarmEnds();
         needsDecisions();
         sleepRhythm();
         homeRange();
         drinkPastureOscillation();
         needsPersistence();
+    }
+
+    // A herd startled all at once (a noise woke everyone) must calm down: alarm spreads only from fresh first-hand
+    // perception. Before the limit every member counted as first-hand for the whole flight and they kept each
+    // other at fear 0.7 for ever (seen on the server).
+    private static void herdAlarmEnds() {
+        check(!DeerLogic.firstHandAlarm(Long.MIN_VALUE, 100));
+        check(DeerLogic.firstHandAlarm(100, 100));
+        check(DeerLogic.firstHandAlarm(100, 100 + DeerLogic.FIRST_HAND_TICKS));
+        check(!DeerLogic.firstHandAlarm(100, 101 + DeerLogic.FIRST_HAND_TICKS));
+        check(!DeerLogic.firstHandAlarm(200, 100)); // a future tick (clock reset) is not fresh
+        int n = 6;
+        long[] direct = new long[n];
+        boolean[] fleeing = new boolean[n];
+        java.util.Arrays.fill(direct, 0L);
+        java.util.Arrays.fill(fleeing, true);
+        long calm = -1;
+        for (long now = 1; now < 2000 && calm < 0; now++) {
+            boolean[] next = new boolean[n];
+            for (int i = 0; i < n; i++) {
+                for (int j = 0; j < n; j++) {
+                    if (j != i && fleeing[j] && DeerLogic.firstHandAlarm(direct[j], now)) next[i] = true;
+                }
+            }
+            fleeing = next;
+            boolean any = false;
+            for (boolean f : fleeing) any |= f;
+            if (!any) calm = now;
+        }
+        check(calm > 0 && calm <= DeerLogic.FIRST_HAND_TICKS + 1);
+    }
+
+    // Partial paths: a leg only for water beyond the path range that the path brings clearly closer, capped.
+    private static void waterPathLegs() {
+        WaterSearch.PathVerdict reach = WaterSearch.PathVerdict.REACH, leg = WaterSearch.PathVerdict.LEG,
+                no = WaterSearch.PathVerdict.UNREACHABLE;
+        check(WaterSearch.pathVerdict(false, false, 28, 4, 24, 0) == no);
+        check(WaterSearch.pathVerdict(true, true, 28, 0, 24, 0) == reach);
+        check(WaterSearch.pathVerdict(true, true, 10, 0, 24, WaterSearch.MAX_LEGS) == reach);
+        check(WaterSearch.pathVerdict(true, false, 28, 6, 24, 0) == leg);
+        check(WaterSearch.pathVerdict(true, false, 21, 14, 24, 0) == leg); // just inside the margin
+        // In range but incomplete: a fence or ring, never a leg.
+        check(WaterSearch.pathVerdict(true, false, 15, 2, 24, 0) == no);
+        // Beyond range but the path ends no closer (a wall across the way).
+        check(WaterSearch.pathVerdict(true, false, 30, 26, 24, 0) == no);
+        check(WaterSearch.pathVerdict(true, false, 30, 6, 24, WaterSearch.MAX_LEGS) == no);
+        check(WaterSearch.pathVerdict(true, false, Double.NaN, 6, 24, 0) == no);
+        check(WaterSearch.pathVerdict(true, false, 30, Double.NaN, 24, 0) == no);
+        check(WaterSearch.pathVerdict(true, false, 30, 6, Double.NaN, 0) == no);
+        // Walking legs always ends: each leg is >= LEG_GAIN closer and there are at most MAX_LEGS.
+        java.util.Random random = new java.util.Random(7);
+        for (int run = 0; run < 2000; run++) {
+            double distance = 20 + random.nextDouble() * 40, range = 8 + random.nextDouble() * 32;
+            int legs = 0;
+            for (int step = 0; step < 100; step++) {
+                double end = random.nextDouble() * distance * 1.2;
+                WaterSearch.PathVerdict v = WaterSearch.pathVerdict(true, end < 1, distance, end, range, legs);
+                if (v != leg) break;
+                check(end <= distance - WaterSearch.LEG_GAIN);
+                legs++;
+                distance = end;
+            }
+            check(legs <= WaterSearch.MAX_LEGS);
+        }
     }
 
     private static void waterSearchGeometry() {

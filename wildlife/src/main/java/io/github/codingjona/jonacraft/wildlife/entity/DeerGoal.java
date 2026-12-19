@@ -36,6 +36,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.util.DefaultRandomPos;
 import net.minecraft.world.entity.animal.Wolf;
@@ -45,6 +46,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.pathfinder.Node;
 import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -80,6 +82,10 @@ final class DeerGoal extends Goal {
     private static final int SHELTER_RADIUS = 8;
     private static final int SHELTER_WALK_TICKS = 100;
     private static final float DESPERATE_THIRST = 0.8f;
+    /** A calf that missed its mother's drink walks to her water itself from this thirst on... */
+    private static final float CALF_OWN_DRINK = 0.4f;
+    /** ...and only while she is this close (otherwise it follows her first). */
+    private static final double CALF_DRINK_LEASH = 16.0;
 
     private final DeerEntity deer;
     private boolean scheduled;
@@ -155,6 +161,8 @@ final class DeerGoal extends Goal {
     private boolean socialTarget;
     private int[] waterAt;
     private int shortStops;
+    private int waterLegs;
+    private boolean onLeg;
     private boolean sentinel;
     private float sleepDrive;
     private boolean asleep;
@@ -217,7 +225,7 @@ final class DeerGoal extends Goal {
             think(now);
             if (deer.isBaby()) decideCalf(now);
         }
-        if (deer.isBaby() && calfMode != CalfMode.NO_MOTHER) {
+        if (deer.isBaby() && calfMode != CalfMode.NO_MOTHER && !calfOwnDrink()) {
             calf(now);
             return;
         }
@@ -229,6 +237,15 @@ final class DeerGoal extends Goal {
             case FLEE -> flee(now);
             default -> idle(now);
         }
+    }
+
+    // A calf on its own drink trip (see findWater): the drink behaviour runs instead of the calf behaviour, unless
+    // its mother flees or has moved away.
+    private boolean calfOwnDrink() {
+        if (action != WildlifeAction.DRINK || target == null || pending != Status.RUNNING) return false;
+        if (calfMode == CalfMode.RUN_TO_MOTHER || !WildlifeRuntime.deerWater()) return false;
+        DeerEntity mother = deer.mother();
+        return mother != null && deer.distanceTo(mother) <= CALF_DRINK_LEASH && !target.equals(sharedWater);
     }
 
     private void think(long now) {
@@ -260,6 +277,8 @@ final class DeerGoal extends Goal {
             restSettled = false;
             restSince = now;
             shortStops = 0;
+            waterLegs = 0;
+            onLeg = false;
             socialTarget = action == WildlifeAction.DRINK && socialDrink && target != null && target.equals(sharedWater);
         }
         asleep = action == WildlifeAction.REST && WildlifeRuntime.deerSleep();
@@ -311,7 +330,7 @@ final class DeerGoal extends Goal {
             if (theirs != null && theirs.action == WildlifeAction.FLEE && theirs.threatPos != null) {
                 // Only a deer that perceived the threat itself during this flight spreads alarm; second-hand
                 // alarm is not passed on again, otherwise a herd would frighten itself forever.
-                boolean firstHand = theirs.directThreatSeen != Long.MIN_VALUE;
+                boolean firstHand = DeerLogic.firstHandAlarm(theirs.directThreatSeen, now);
                 if (firstHand && threat < HERD_ALARM && seen == null) {
                     threat = Math.max(threat, HERD_ALARM);
                     seen = theirs.threatPos;
@@ -376,7 +395,14 @@ final class DeerGoal extends Goal {
         float gate = socialDrink ? UtilitySelector.SOCIAL_DRINK_GATE : UtilitySelector.MIN_NEED;
         if (needs.thirst() < gate) return null;
         if (sharedWater != null) return sharedWater;
-        if (deer.isBaby() && deer.mother() != null) return null; // a calf drinks where its mother drinks
+        if (deer.isBaby() && deer.mother() != null) {
+            // A calf drinks beside its drinking mother; when it missed her drink and is still thirsty it walks to
+            // the water she knows, but only while she is close (calfOwnDrink).
+            DeerEntity mother = deer.mother();
+            if (needs.thirst() < CALF_OWN_DRINK || deer.distanceTo(mother) > CALF_DRINK_LEASH) return null;
+            Spot hers = mother.mind().bestWater(now);
+            return hers != null && !sweep.isFailed(hers) ? hers : null;
+        }
         if (action == WildlifeAction.DRINK && target != null) return null;
         if (sweep.waiting(now) || deer.mind().bestWater(now) != null) return null;
         double reach = HomeRange.DEER_RADIUS + HomeRange.WATER_MARGIN;
@@ -629,7 +655,18 @@ final class DeerGoal extends Goal {
             refusals = 0;
             waterPaths++;
             Path path = deer.getNavigation().createPath(new BlockPos(target.x(), target.y(), target.z()), 0);
-            if (path == null || !path.canReach()) {
+            WaterSearch.PathVerdict verdict = verdict(path, cx, cy, cz, waterLegs);
+            if (verdict == WaterSearch.PathVerdict.LEG) {
+                // Water beyond the path range: walk the partial path, then ask again from its end.
+                waterLegs++;
+                onLeg = true;
+                deer.getNavigation().moveTo(path, gaitSpeed());
+                needsPath = false;
+                activity = Activity.MOVING;
+                return;
+            }
+            onLeg = false;
+            if (verdict == WaterSearch.PathVerdict.UNREACHABLE) {
                 waterUnreachable++;
                 if (!socialTarget) {
                     sweep.failed(target, now);
@@ -642,10 +679,20 @@ final class DeerGoal extends Goal {
             needsPath = false;
             activity = Activity.MOVING;
         } else if (deer.getNavigation().isDone()) {
-            // Stopped short (pushed, the cell taken): a fresh path, counted against the budget again; not forever.
+            // End of a leg, or stopped short (pushed, the cell taken): a fresh path, counted against the budget
+            // again; short stops not forever, legs capped by MAX_LEGS.
             needsPath = true;
-            if (++shortStops > 3) report(Status.BLOCKED, now);
+            if (onLeg) onLeg = false;
+            else if (++shortStops > 3) report(Status.BLOCKED, now);
         }
+    }
+
+    private WaterSearch.PathVerdict verdict(Path path, double cx, double cy, double cz, int legsDone) {
+        if (path == null) return WaterSearch.PathVerdict.UNREACHABLE;
+        Node end = path.getEndNode();
+        double endToTarget = end == null ? Double.NaN : Math.sqrt(end.distanceToSqr(BlockPos.containing(cx, cy, cz)));
+        return WaterSearch.pathVerdict(true, path.canReach(), Math.sqrt(deer.distanceToSqr(cx, cy, cz)), endToTarget,
+                deer.getAttributeValue(Attributes.FOLLOW_RANGE), legsDone);
     }
 
     // Water one or two blocks down in the 3x3 ring around a cell (a herd member drinking beside the lead).
@@ -1053,8 +1100,13 @@ final class DeerGoal extends Goal {
                     // Drinks beside its mother when there is water within reach.
                     deer.setPosture(Posture.DRINK);
                     activity = Activity.DRINKING;
+                } else if (mother.posture() == Posture.GRAZE
+                        && grazable(deer.level().getBlockState(deer.blockPosition().below()))) {
+                    // Grazes with her, and that feeds it (before, the copied pose left its hunger rising).
+                    deer.setPosture(Posture.GRAZE);
+                    activity = Activity.EATING;
                 } else {
-                    deer.setPosture(mother.posture() == Posture.GRAZE ? Posture.GRAZE : Posture.STAND);
+                    deer.setPosture(Posture.STAND);
                 }
                 long slot = Locomotion.idleSlot(now, deer.getId());
                 if (slot != idleSlot) {
