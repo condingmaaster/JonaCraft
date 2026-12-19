@@ -34,7 +34,7 @@ Rules (proposal):
 - Thirst 0–20 (shown as 10 drops), starts and respawns at 20. Persisted per player.
 - Drain: 1 point per 2400 ticks (2 min) always, plus 1 point per 8.0 vanilla food exhaustion (vanilla: 4.0 = one food
   point, so thirst drains at half the activity rate of hunger). Hot zones multiply drain (see 2.2).
-- Drinking from a water block: sneak + use with empty main hand on water within reach, 20-tick cooldown, vanilla
+- Drinking from a water block: sneak + use with both hands empty on water within reach, 20-tick cooldown, vanilla
   drink sound. Source water +2, flowing (non-source) water +3, so streams are the best wild water.
 - Water quality by biome tag at the water block, deterministic, no random illness:
   fresh (default) — as above; murky (`#jonacraft_survival:murky_water`: swamp, mangrove swamp) — +2 and vanilla
@@ -259,7 +259,7 @@ lowers tiredness (twice as fast with a lit campfire in the heat box).
 ### What exists
 
 - **Thirst**: 0–20, drains with time and with the same exhaustion that drains hunger (8 exhaustion = 1 point),
-  ×1.5 Hot, ×2 Very hot. Drinking: sneak + empty main hand + use on water (source +2, flowing/stream +3), water bottles
+  ×1.5 Hot, ×2 Very hot. Drinking: sneak + both hands empty + use on water (source +2, flowing/stream +3), water bottles
   +6, sneak on a water cauldron +2 (only when not full), other drinks from the data map
   `data/*/jonacraft_survival/drinks/*.json` (milk 6, stews 3, honey 2, potions 2, melon 1). Water quality comes from
   biome tags: `murky_water` (swamps), `salty_water` (oceans, beaches). Bottles filled there are marked; a marked
@@ -326,5 +326,5 @@ The HUD line, clicking water with an empty hand (client intercept), drinking bot
 - The HUD is a text stand-in; vignettes and hint toasts are not built (hints use chat plus the action bar).
 - Placeholders: all numbers are untested in play; English and German texts only; no own textures or sounds
   (vanilla drink and brewing sounds).
-- Limits: the cake block is not counted for variety; sneaking with an empty main hand on water drinks, so an off-hand
-  bucket cannot be filled while sneaking; HUD food prediction mods over-predict reduced meals.
+- Limits: the cake block is not counted for variety; drinking from water needs both hands empty (an item in the off hand keeps its own use), and a block under the crosshair keeps its own use unless open water lies in front of it;
+  HUD food prediction mods over-predict reduced meals.

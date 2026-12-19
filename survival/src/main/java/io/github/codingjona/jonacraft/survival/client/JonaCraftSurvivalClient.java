@@ -82,6 +82,8 @@ public final class JonaCraftSurvivalClient implements ClientModInitializer {
     public static boolean tryDrink(Minecraft mc) {
         if (!Drinking.clientThirstActive || mc.player == null || mc.level == null || mc.player.isSpectator()
                 || mc.player.isCreative() || !mc.player.isShiftKeyDown() || !mc.player.getMainHandItem().isEmpty()
+                // An item in the off hand keeps its own use: shield, torch, bucket, food, fishing rod.
+                || !mc.player.getOffhandItem().isEmpty()
                 || (mc.hitResult != null && mc.hitResult.getType() == HitResult.Type.ENTITY)
                 || !ClientPlayNetworking.canSend(SurvivalPayloads.DrinkRequest.TYPE)) {
             return false;
@@ -90,6 +92,14 @@ public final class JonaCraftSurvivalClient implements ClientModInitializer {
         if (!(hit instanceof BlockHitResult block) || hit.getType() != HitResult.Type.BLOCK
                 || !mc.level.getFluidState(block.getBlockPos()).is(FluidTags.WATER)) {
             return false;
+        }
+        // A block the crosshair is on keeps its own use (a waterlogged chest or trapdoor) unless open
+        // water lies clearly in front of it.
+        if (mc.hitResult != null && mc.hitResult.getType() == HitResult.Type.BLOCK) {
+            var eye = mc.player.getEyePosition(1f);
+            if (hit.getLocation().distanceToSqr(eye) + 0.01 >= mc.hitResult.getLocation().distanceToSqr(eye)) {
+                return false;
+            }
         }
         ClientPlayNetworking.send(SurvivalPayloads.DrinkRequest.INSTANCE);
         mc.player.swing(InteractionHand.MAIN_HAND);
