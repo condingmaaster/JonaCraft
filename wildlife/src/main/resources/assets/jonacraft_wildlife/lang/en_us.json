@@ -8,5 +8,10 @@
   "entity.jonacraft_wildlife.owl": "Owl",
   "item.jonacraft_wildlife.owl_spawn_egg": "Owl Spawn Egg",
   "entity.jonacraft_wildlife.raven": "Raven",
-  "item.jonacraft_wildlife.raven_spawn_egg": "Raven Spawn Egg"
+  "item.jonacraft_wildlife.raven_spawn_egg": "Raven Spawn Egg",
+  "subtitles.jonacraft_wildlife.entity.deer.ambient": "Deer grunts",
+  "subtitles.jonacraft_wildlife.entity.deer.alarm": "Deer snorts in alarm",
+  "subtitles.jonacraft_wildlife.entity.deer.hurt": "Deer hurts",
+  "subtitles.jonacraft_wildlife.entity.deer.death": "Deer dies",
+  "subtitles.jonacraft_wildlife.entity.deer.calf": "Fawn bleats"
 }

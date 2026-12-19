@@ -8,12 +8,15 @@ import io.github.codingjona.jonacraft.wildlife.SpeciesProfile;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.UUID;
+import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundEvent;
 import net.minecraft.util.Mth;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.DifficultyInstance;
 import net.minecraft.world.entity.AgeableMob;
 import net.minecraft.world.entity.Entity;
@@ -31,12 +34,13 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.ServerLevelAccessor;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 
 /**
  * Original neutral herd animal. All behaviour is in {@link DeerGoal} (needs/utility decisions, idle life, herd
  * movement, calves keeping to their mother); this class holds identity, the synced pose and growth, the mother
- * link, breeding and natural calves.
+ * link, breeding, natural calves and the sounds.
  *
  * <p>Breeding food: apples and sweet berries (fruit deer browse in the wild); a player holding either is no threat
  * and is followed. Feeding a calf speeds up its growth as in vanilla.
@@ -242,6 +246,50 @@ public class DeerEntity extends Animal {
         final Deque<UUID> freeDoes = new ArrayDeque<>();
 
         HerdData() { super(false); }
+    }
+
+    // ---- Sounds (NEUTRAL, like every vanilla animal) ------------------------------------------------------------
+
+    @Override
+    protected SoundEvent getAmbientSound() {
+        return isBaby() ? WildlifeSounds.DEER_CALF : WildlifeSounds.DEER_AMBIENT;
+    }
+
+    @Override
+    protected SoundEvent getHurtSound(DamageSource source) {
+        return isBaby() ? WildlifeSounds.DEER_CALF : WildlifeSounds.DEER_HURT;
+    }
+
+    @Override
+    protected SoundEvent getDeathSound() {
+        return WildlifeSounds.DEER_DEATH;
+    }
+
+    /** Deer are quiet animals: about one call every 20 s on average (vanilla default is 4 s). */
+    @Override
+    public int getAmbientSoundInterval() {
+        return 400;
+    }
+
+    @Override
+    protected float getSoundVolume() {
+        return isBaby() ? 0.7f : 0.8f;
+    }
+
+    /** A dying calf sounds higher; otherwise a small random spread around the file's own pitch. */
+    @Override
+    public float getVoicePitch() {
+        return (isBaby() && isDeadOrDying() ? 1.25f : 1f) + (random.nextFloat() - random.nextFloat()) * 0.08f;
+    }
+
+    @Override
+    protected void playStepSound(BlockPos pos, BlockState state) {
+        playSound(WildlifeSounds.DEER_STEP, isBaby() ? 0.1f : 0.15f, isBaby() ? 1.3f : 1f);
+    }
+
+    /** A call made by the behaviour goal (calf bleat, mother's answer, alarm snort), heard by everyone nearby. */
+    void call(SoundEvent sound) {
+        playSound(sound, getSoundVolume(), getVoicePitch());
     }
 
     // ---- Persistence ------------------------------------------------------------------------------------------

@@ -440,4 +440,26 @@ Pure rules in `DeerLogic` (checked in `WildlifeSelfTest.deerFamily`); adapter in
 - **Herd protects calves** (`fleeStep`): in a flight each adult looks at its own calves and every calf of the herd within 10 blocks; a calf counts as lagging only if it is on the threat side of the adult. Lag over 3 blocks: the adult slows to a trot; over 7: it stops, turns to the calf in the alert posture and waits, unless the threat is within 4 blocks (then it trots on).
 - **Orphans**: a calf without a loaded living mother for 5 s adopts the nearest doe within 24 blocks, else the nearest adult.
 - **Model** (`DeerModel.createFawnLayer`, texture `deer_fawn.png`, original, 64x32): its own build, not the adult scaled down: shorter 7-pixel barrel, relatively larger 5x4x5 skull, big ears, short muzzle, long thin legs (9 pixels against a 5-pixel-tall body), no antlers; rufous coat with a darker dorsal line and rows of cream spots along the back and flanks, pale throat, belly and tail underside, same hoof and nose colours as the adult. Graze, alert, flight and lying poses use the same pose code with fawn-specific constants.
+### Sounds (`entity/WildlifeSounds`, files and provenance in `wildlife/SOUND_SOURCES.md`)
+- All 18 files are original syntheses, labelled as such. No CC0/PD deer recording was found: Commons deer recordings are CC BY-SA only, and the only PD hit is an elk bugle. The files are mono OGG, level-matched to measured vanilla animal loudness.
+- Events, each with an en_us/de_de subtitle:
+
+  | Event | Files | Subtitle (en_us / de_de) |
+  |---|---|---|
+  | `entity.deer.ambient` | 3 | "Deer grunts" / "Hirsch brummt" |
+  | `entity.deer.alarm` | 2 snorts, 1 bark | "Deer snorts in alarm" / "Hirsch schreckt" |
+  | `entity.deer.hurt` | 3 | "Deer hurts" / "Hirsch nimmt Schaden" |
+  | `entity.deer.death` | 2 | "Deer dies" / "Hirsch stirbt" |
+  | `entity.deer.calf` | 3 | "Fawn bleats" / "Kitz fiept" |
+  | `entity.deer.step` | 4 | vanilla "Footsteps" |
+- When each sound plays:
+  - The vanilla ambient timer is set to an average of 20 s (deer are quiet). Calves use the calf bleat for ambient and hurt.
+  - The alarm snort plays when an adult that saw the threat itself starts to flee, at most every 10 s.
+  - A calf bleats when it calls for its mother, and the mother answers with a contact grunt, at most every 4 s.
+  - A dying calf is pitched up.
+  - Step volume is 0.15 for adults and 0.1 for calves (calves also at pitch 1.3).
+- Category NEUTRAL, like vanilla animals. The atmosphere mod's `volume.animals` slider only scales its own emitters, not entity sounds, so it does not apply here.
+- `inspect` (adult) counts `alarms=`.
+
+### Diagnostics
 - `inspect` shows a `family:` line, for a calf `family: calf age=.. growth=.. mother=<uuid8> motherLoaded=.. motherDist=.. mode=.. calls=.. adoptions=..`, for an adult `family: adult age=.. inLove=.. calves=.. nearestCalf=.. calfLag=.. fleeStep=.. waits=.. slowed=.. returns=.. answers=..`.

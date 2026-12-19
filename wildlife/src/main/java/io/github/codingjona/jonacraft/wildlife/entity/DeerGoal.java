@@ -93,6 +93,8 @@ final class DeerGoal extends Goal {
     private long motherLostSince = Long.MIN_VALUE;
     private long nextCalfPath;
     private long lastCall = -1_000_000L;
+    private long lastAlarm = -1_000_000L;
+    private int alarms;
     private DeerEntity ownCalf;
     private double ownCalfDistance;
     private int calves;
@@ -154,6 +156,14 @@ final class DeerGoal extends Goal {
         Decision decision = mind.think(now, activity, perceive(now), pending);
         pending = Status.RUNNING;
         if (decision.action() != WildlifeAction.FLEE) directThreatSeen = Long.MIN_VALUE;
+        if (decision.action() == WildlifeAction.FLEE && action != WildlifeAction.FLEE && !deer.isBaby()
+                && directThreatSeen != Long.MIN_VALUE
+                && AdapterMath.elapsedTicks(now, lastAlarm) >= DeerLogic.ALARM_COOLDOWN_TICKS) {
+            // Only a deer that saw the threat itself snorts; the herd hears it and follows the flight.
+            lastAlarm = now;
+            alarms++;
+            deer.call(WildlifeSounds.DEER_ALARM);
+        }
         if (reported || decision.action() != action || !Objects.equals(decision.target(), target)) {
             deer.getNavigation().stop();
             action = decision.action();
@@ -504,6 +514,7 @@ final class DeerGoal extends Goal {
         if (DeerLogic.calfCalls(mode, motherDistance, AdapterMath.elapsedTicks(now, lastCall))) {
             lastCall = now;
             calls++;
+            deer.call(WildlifeSounds.DEER_CALF);
             if (hers != null) hers.hearCalf(deer, now);
         }
     }
@@ -514,6 +525,11 @@ final class DeerGoal extends Goal {
         ownCalf = calf;
         ownCalfDistance = deer.distanceTo(calf);
         idleSlot = Long.MIN_VALUE;
+        if (action != WildlifeAction.FLEE && AdapterMath.elapsedTicks(now, lastCall) >= DeerLogic.CALL_COOLDOWN_TICKS) {
+            // A soft contact grunt back, so the calf (and the player) can hear where she is.
+            lastCall = now;
+            deer.call(WildlifeSounds.DEER_AMBIENT);
+        }
         if (action == WildlifeAction.IDLE) deer.getLookControl().setLookAt(calf, 30f, 30f);
     }
 
@@ -627,8 +643,8 @@ final class DeerGoal extends Goal {
                     deer.mother() != null, motherDistance, calfMode, calls, adoptions);
         }
         return String.format(Locale.ROOT,
-                "family: adult age=%d inLove=%s calves=%d nearestCalf=%s calfLag=%.1f fleeStep=%s waits=%d slowed=%d returns=%d answers=%d",
+                "family: adult age=%d inLove=%s calves=%d nearestCalf=%s calfLag=%.1f fleeStep=%s waits=%d slowed=%d returns=%d answers=%d alarms=%d",
                 deer.getAge(), deer.isInLove(), calves, ownCalf == null ? "-" : String.format(Locale.ROOT, "%.1f", ownCalfDistance),
-                calfLag, fleeStep, waits, slowed, returns, answers);
+                calfLag, fleeStep, waits, slowed, returns, answers, alarms);
     }
 }
