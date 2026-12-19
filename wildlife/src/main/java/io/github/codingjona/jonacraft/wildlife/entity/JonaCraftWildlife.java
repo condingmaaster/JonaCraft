@@ -21,6 +21,8 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.goal.WrappedGoal;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.animal.Wolf;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.monster.Creeper;
@@ -54,7 +56,7 @@ public final class JonaCraftWildlife implements ModInitializer {
     static org.slf4j.Logger logger() { return LOGGER; }
     private static final org.slf4j.Logger LOGGER = org.slf4j.LoggerFactory.getLogger(MOD_ID);
     private static final int TRACE_STEP_TICKS = 2;
-    private static Monster traced;
+    private static Mob traced;
     private static long traceUntil;
     private static Vec3 tracePos;
 
@@ -68,6 +70,8 @@ public final class JonaCraftWildlife implements ModInitializer {
             } else if (entity instanceof Monster monster) {
                 MonsterGoal goal = attach(monster);
                 if (goal != null) MONSTERS.add(goal);
+            } else if (entity instanceof Animal animal) {
+                attachFarm(animal);
             }
         });
         ServerEntityEvents.ENTITY_UNLOAD.register((entity, level) -> {
@@ -167,6 +171,25 @@ public final class JonaCraftWildlife implements ModInitializer {
         return goal;
     }
 
+    /**
+     * Exactly the vanilla cow, mooshroom, sheep, pig and chicken types, behind their config switches: at most one
+     * goal, at the priority of the vanilla random stroll (so every other vanilla goal outranks it). With the switch
+     * off nothing is added and the move control is not replaced, i.e. the animal is completely vanilla.
+     */
+    private static void attachFarm(Animal animal) {
+        io.github.codingjona.jonacraft.wildlife.FarmLogic.Species species = FarmAnimalGoal.speciesOf(animal.getType());
+        if (species == null || !WildlifeRuntime.animalEnabled(species) || FarmAnimalGoal.find(animal) != null) return;
+        int priority = FarmAnimalGoal.strollPriority(animal);
+        if (priority < 0) return;
+        SmoothMoveControl control = SmoothMoveControl.install(animal);
+        if (control != null) {
+            // Smoothing only for our own walks; panic, tempt, breed, follow-parent and leads stay vanilla.
+            control.setOwnMoveOnly(true);
+            control.setSmooth(true);
+        }
+        animal.goalSelector.addGoal(priority, new FarmAnimalGoal(animal, species, control));
+    }
+
     private static WildWolfGoal find(Wolf wolf) {
         for (WrappedGoal wrapped : wolf.goalSelector.getAvailableGoals()) {
             if (wrapped.getGoal() instanceof WildWolfGoal goal) return goal;
@@ -212,6 +235,7 @@ public final class JonaCraftWildlife implements ModInitializer {
             return goal != null && goal.wild();
         }
         if (entity instanceof Monster monster) return MonsterGoal.find(monster) != null;
+        if (entity instanceof Animal animal && FarmAnimalGoal.speciesOf(animal.getType()) != null) return true;
         return entity instanceof BirdEntity || entity instanceof DeerEntity;
     }
 
@@ -220,6 +244,11 @@ public final class JonaCraftWildlife implements ModInitializer {
         if (entity instanceof Monster monster) return MonsterGoal.find(monster).describe();
         if (entity instanceof BirdEntity bird) return bird.describe();
         if (entity instanceof DeerEntity deer && deer.goal() != null) return deer.goal().describe();
+        if (entity instanceof Animal animal) {
+            FarmAnimalGoal goal = FarmAnimalGoal.find(animal);
+            return goal != null ? goal.describe() : new String[] {"farm animal: no wildlife goal attached (switch off),"
+                    + " completely VANILLA; move control " + animal.getMoveControl().getClass().getSimpleName()};
+        }
         return new String[0];
     }
 
@@ -292,13 +321,14 @@ public final class JonaCraftWildlife implements ModInitializer {
     private static int trace(CommandSourceStack source, int ticks) {
         Vec3 origin = source.getPosition();
         AABB box = AABB.ofSize(origin, INSPECT_RANGE * 2, INSPECT_RANGE * 2, INSPECT_RANGE * 2);
-        Monster nearest = null;
-        for (Monster monster : source.getLevel().getEntitiesOfClass(Monster.class, box,
-                m -> m.isAlive() && MonsterGoal.find(m) != null)) {
-            if (nearest == null || monster.distanceToSqr(origin) < nearest.distanceToSqr(origin)) nearest = monster;
+        Mob nearest = null;
+        for (Mob candidate : source.getLevel().getEntitiesOfClass(Mob.class, box, m -> m.isAlive()
+                && ((m instanceof Monster monster && MonsterGoal.find(monster) != null)
+                || (m instanceof Animal animal && FarmAnimalGoal.find(animal) != null)))) {
+            if (nearest == null || candidate.distanceToSqr(origin) < nearest.distanceToSqr(origin)) nearest = candidate;
         }
         if (nearest == null) {
-            source.sendFailure(Component.literal("No affected monster within " + (int) INSPECT_RANGE + " blocks."));
+            source.sendFailure(Component.literal("No affected monster or farm animal within " + (int) INSPECT_RANGE + " blocks."));
             return 0;
         }
         traced = nearest;
@@ -310,10 +340,13 @@ public final class JonaCraftWildlife implements ModInitializer {
     }
 
     private static void trace() {
-        Monster mob = traced;
+        Mob mob = traced;
         long now = mob.level().getGameTime();
-        MonsterGoal goal = MonsterGoal.find(mob);
-        if (!mob.isAlive() || mob.isRemoved() || goal == null || now > traceUntil) {
+        String modeName = mob instanceof Monster monster && MonsterGoal.find(monster) != null
+                ? MonsterGoal.find(monster).modeName()
+                : mob instanceof Animal animal && FarmAnimalGoal.find(animal) != null
+                ? FarmAnimalGoal.find(animal).traceInfo() + " " + farmMovement(animal) : null;
+        if (!mob.isAlive() || mob.isRemoved() || modeName == null || now > traceUntil) {
             traced = null;
             return;
         }
@@ -326,9 +359,23 @@ public final class JonaCraftWildlife implements ModInitializer {
         tracePos = pos;
         LOGGER.info(String.format(java.util.Locale.ROOT, "trace %s t=%d mode=%s pos=%.2f,%.2f,%.2f speed=%.3f b/t"
                         + " moveHeading=%s bodyYaw=%.0f headYaw=%.0f target=%s", mob.getType().toShortString(), now,
-                goal.modeName(), pos.x, pos.y, pos.z, speed, heading, net.minecraft.util.Mth.wrapDegrees(mob.yBodyRot),
+                modeName, pos.x, pos.y, pos.z, speed, heading, net.minecraft.util.Mth.wrapDegrees(mob.yBodyRot),
                 net.minecraft.util.Mth.wrapDegrees(mob.getYHeadRot()),
                 mob.getTarget() == null ? "-" : mob.getTarget().getType().toShortString()));
+    }
+
+    // Ramped speed of the smooth control and, for a baby, the distance to the nearest adult of its kind.
+    private static String farmMovement(Animal animal) {
+        String speed = animal.getMoveControl() instanceof SmoothMoveControl smooth
+                ? String.format(java.util.Locale.ROOT, "ramp=%.3f", smooth.currentSpeed()) : "ramp=-";
+        if (!animal.isBaby()) return speed;
+        double best = Double.NaN;
+        for (Animal adult : animal.level().getEntitiesOfClass(Animal.class, animal.getBoundingBox().inflate(8.0, 4.0, 8.0),
+                a -> a != animal && a.getType() == animal.getType() && !a.isBaby())) {
+            double d = animal.distanceTo(adult);
+            if (!(d >= best)) best = d;
+        }
+        return speed + String.format(java.util.Locale.ROOT, " parentDist=%.2f", best);
     }
 
     /** Diagnostics: every unexpired noise within reach of the command position, newest first. */

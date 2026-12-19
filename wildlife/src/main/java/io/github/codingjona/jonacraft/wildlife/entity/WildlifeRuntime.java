@@ -35,6 +35,11 @@ public final class WildlifeRuntime {
     private static boolean skeletonTactics = true;
     private static boolean spiderTactics = true;
     private static boolean creeperTactics = true;
+    private static boolean cows = true;
+    private static boolean sheep = true;
+    private static boolean pigs = true;
+    private static boolean chickens = true;
+    private static boolean wariness = true;
     // Server thread only. Weak keys: a removed entity or a logged-out player never stays referenced.
     private static final Map<Entity, Long> STAGGER = new WeakHashMap<>();
     private static final Map<Entity, Long> PARRY = new WeakHashMap<>();
@@ -52,6 +57,17 @@ public final class WildlifeRuntime {
     public static boolean skeletonTactics() { return skeletonTactics; }
     public static boolean spiderTactics() { return spiderTactics; }
     public static boolean creeperTactics() { return creeperTactics; }
+    public static boolean wariness() { return wariness; }
+
+    /** Whether the farm-animal goal may be attached to this species (config switch). */
+    public static boolean animalEnabled(io.github.codingjona.jonacraft.wildlife.FarmLogic.Species species) {
+        return switch (species) {
+            case COW -> cows;
+            case SHEEP -> sheep;
+            case PIG -> pigs;
+            case CHICKEN -> chickens;
+        };
+    }
 
     /** Kinds of player action a combat module can report through {@link #postPlayerAction}. */
     public enum PlayerAction { PARRY }
@@ -130,8 +146,15 @@ public final class WildlifeRuntime {
         skeletonTactics = ConfigLogic.tactic(properties, ConfigLogic.TACTICS_SKELETON);
         spiderTactics = ConfigLogic.tactic(properties, ConfigLogic.TACTICS_SPIDER);
         creeperTactics = ConfigLogic.tactic(properties, ConfigLogic.TACTICS_CREEPER);
+        cows = ConfigLogic.animal(properties, ConfigLogic.ANIMAL_COW);
+        sheep = ConfigLogic.animal(properties, ConfigLogic.ANIMAL_SHEEP);
+        pigs = ConfigLogic.animal(properties, ConfigLogic.ANIMAL_PIG);
+        chickens = ConfigLogic.animal(properties, ConfigLogic.ANIMAL_CHICKEN);
+        wariness = ConfigLogic.animal(properties, ConfigLogic.ANIMAL_WARINESS);
         LOGGER.info("Wildlife config: monsters.zombie={} monsters.skeleton={} monsters.hearing={} monsters.roam={}"
                         + " tactics(zombie={} skeleton={} spider={} creeper={})", zombies, skeletons, hearing, roam,
                 zombieTactics, skeletonTactics, spiderTactics, creeperTactics);
+        LOGGER.info("Wildlife config: animals(cow={} sheep={} pig={} chicken={} wariness={})", cows, sheep, pigs,
+                chickens, wariness);
     }
 }

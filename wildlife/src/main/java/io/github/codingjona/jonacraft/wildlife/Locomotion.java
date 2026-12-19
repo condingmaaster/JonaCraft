@@ -53,6 +53,17 @@ public final class Locomotion {
         return ownMove ? Smoothing.COMBAT : Smoothing.OFF;
     }
 
+    /**
+     * Same as {@link #smoothing(boolean, boolean, boolean, boolean)}, plus: for mobs whose calm movement is
+     * driven by vanilla goals that must stay exact (farm animals: panic, tempt, breed, follow parent, eat grass,
+     * leads) {@code ownMoveOnly} restricts smoothing to our own moves; whenever a vanilla goal drives, it is OFF.
+     */
+    public static Smoothing smoothing(boolean enabled, boolean hasTarget, boolean ownMove, boolean exempt,
+                                      boolean ownMoveOnly) {
+        if (ownMoveOnly && !ownMove) return Smoothing.OFF;
+        return smoothing(enabled, hasTarget, ownMove, exempt);
+    }
+
     public enum IdleAct { STAND, LOOK_LEFT, LOOK_RIGHT, LOOK_BACK, SNIFF, SHIFT }
 
     public static final double ACTIVE_RANGE = 16.0;

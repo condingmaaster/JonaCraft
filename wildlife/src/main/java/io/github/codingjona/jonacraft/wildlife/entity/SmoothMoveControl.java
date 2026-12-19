@@ -23,6 +23,7 @@ public final class SmoothMoveControl extends MoveControl {
 
     private boolean smooth;
     private boolean ownMove;
+    private boolean ownMoveOnly;
     private Locomotion.Smoothing mode = Locomotion.Smoothing.OFF;
     private double sway;
     private double speedScale = 1.0;
@@ -49,6 +50,8 @@ public final class SmoothMoveControl extends MoveControl {
     public boolean smooth() { return smooth; }
     /** Set while one of our own goals (not a vanilla goal) is steering the mob. */
     public void setOwnMove(boolean ownMove) { this.ownMove = ownMove; }
+    /** Smooth only our own moves; every vanilla-driven move is the unmodified vanilla control (farm animals). */
+    public void setOwnMoveOnly(boolean ownMoveOnly) { this.ownMoveOnly = ownMoveOnly; }
     /** Lateral sway amplitude in blocks applied to the steering target (0 = none). */
     public void setSway(double amplitude) { this.sway = Math.max(0.0, Math.min(0.6, amplitude)); }
     /** Extra factor on whatever speed the running goal asked for, e.g. a slower aimless wander. */
@@ -65,7 +68,7 @@ public final class SmoothMoveControl extends MoveControl {
             tier = Locomotion.tier(tier, player == null ? Double.NaN : mob.distanceTo(player));
         }
         boolean exempt = mob.isPassenger() || mob.isVehicle() || mob.isLeashed() || mob.isBaby() || mob.isNoAi();
-        mode = Locomotion.smoothing(smooth, mob.getTarget() != null, ownMove, exempt);
+        mode = Locomotion.smoothing(smooth, mob.getTarget() != null, ownMove, exempt, ownMoveOnly);
         if (mode == Locomotion.Smoothing.OFF) {
             ramp = 0.0;
             steerValid = false;

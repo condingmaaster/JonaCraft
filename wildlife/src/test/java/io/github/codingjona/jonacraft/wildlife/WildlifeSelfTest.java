@@ -33,6 +33,7 @@ public final class WildlifeSelfTest {
         hearing();
         herdAndDeer();
         zombieTactics();
+        farmAnimals();
         System.out.println("WildlifeSelfTest passed: " + checks + " checks (pure logic, not Minecraft entities)");
     }
 
@@ -979,7 +980,7 @@ public final class WildlifeSelfTest {
         } catch (java.io.IOException e) {
             throw new AssertionError(e);
         }
-        check(written.size() == 10 && ConfigLogic.monster(written, ConfigLogic.ROAM) && ConfigLogic.monster(written, ConfigLogic.ZOMBIE) && ConfigLogic.monster(written, ConfigLogic.SKELETON));
+        check(written.size() == 16 && ConfigLogic.monster(written, ConfigLogic.ROAM) && ConfigLogic.monster(written, ConfigLogic.ZOMBIE) && ConfigLogic.monster(written, ConfigLogic.SKELETON));
         // Hearing switch: on by default (also when the key is missing in an older file), off with the master switch.
         check(ConfigLogic.monster(written, ConfigLogic.HEARING) && ConfigLogic.monster(new java.util.Properties(), ConfigLogic.HEARING));
         written.setProperty(ConfigLogic.HEARING, "false");
@@ -1447,6 +1448,132 @@ public final class WildlifeSelfTest {
         props.setProperty(ConfigLogic.TACTICS, "true");
         props.setProperty(ConfigLogic.MONSTERS, "false");
         check(!ConfigLogic.tactic(props, ConfigLogic.TACTICS_SKELETON));
+    }
+
+    private static void farmAnimals() {
+        // Smoothing for farm animals: only our own moves, every vanilla-driven move is OFF.
+        check(Locomotion.smoothing(true, false, false, false, true) == Locomotion.Smoothing.OFF);
+        check(Locomotion.smoothing(true, false, true, false, true) == Locomotion.Smoothing.FULL);
+        check(Locomotion.smoothing(true, false, true, true, true) == Locomotion.Smoothing.OFF);
+        check(Locomotion.smoothing(false, false, true, false, true) == Locomotion.Smoothing.OFF);
+        check(Locomotion.smoothing(true, false, false, false, false) == Locomotion.Smoothing.FULL);
+        for (int mask = 0; mask < 16; mask++) {
+            boolean e = (mask & 1) != 0, t = (mask & 2) != 0, o = (mask & 4) != 0, x = (mask & 8) != 0;
+            check(Locomotion.smoothing(e, t, o, x, false) == Locomotion.smoothing(e, t, o, x));
+            if (!o) check(Locomotion.smoothing(e, t, o, x, true) == Locomotion.Smoothing.OFF);
+        }
+
+        for (FarmLogic.Species sp : FarmLogic.Species.values()) {
+            // Idle schedule: deterministic, all acts occur, no glance twice in a row, grazing is common.
+            java.util.EnumMap<FarmLogic.Act, Integer> seen = new java.util.EnumMap<>(FarmLogic.Act.class);
+            for (long seed = 1; seed <= 20; seed++) {
+                FarmLogic.Act prev = null;
+                for (long slot = 0; slot < 200; slot++) {
+                    FarmLogic.Act a = FarmLogic.idleAct(sp, seed * 7919, slot);
+                    check(a == FarmLogic.idleAct(sp, seed * 7919, slot));
+                    boolean glance = a == FarmLogic.Act.LOOK_LEFT || a == FarmLogic.Act.LOOK_RIGHT || a == FarmLogic.Act.LOOK_BACK;
+                    if (glance) check(a != prev);
+                    seen.merge(a, 1, Integer::sum);
+                    prev = a;
+                }
+            }
+            check(seen.size() == FarmLogic.Act.values().length);
+            check(seen.get(FarmLogic.Act.GRAZE) > seen.get(FarmLogic.Act.LOOK_PLAYER));
+            check(sp.slotTicks() >= 20 && sp.cohesion() > sp.separation() && sp.herdRange() >= sp.cohesion());
+            // Slots are staggered per entity id and advance once per slot length.
+            check(FarmLogic.slot(sp, 0, 3) != FarmLogic.slot(sp, sp.slotTicks(), 3));
+            check(FarmLogic.slot(sp, 1000, 3) == FarmLogic.slot(sp, 1000, 3));
+
+            // Drift: a straggler 15 blocks away walks toward the herd, never more than MAX_DRIFT_STEP.
+            double[] xs = {15, 16, 15.5}, zs = {0, 1, -1};
+            double[] d = FarmLogic.driftTarget(0, 0, xs, zs, 3, sp);
+            check(d != null && d[0] > 0 && Math.hypot(d[0], d[1]) <= FarmLogic.MAX_DRIFT_STEP + 1e-9);
+            // Within the cohesion radius and well spaced: no move.
+            double[] xs2 = {2.5, -2.5}, zs2 = {0, 0};
+            check(FarmLogic.driftTarget(0, 0, xs2, zs2, 2, sp) == null);
+            // Stacked on a neighbour: a short step away, not toward it.
+            double[] xs3 = {0.3}, zs3 = {0};
+            double[] sep = FarmLogic.driftTarget(0, 0, xs3, zs3, 1, sp);
+            check(sep != null && sep[0] < 0 && Math.abs(Math.hypot(sep[0], sep[1]) - FarmLogic.SEPARATION_STEP) < 1e-9);
+            // Alone: nothing to drift to; the bounded neighbour count is respected (extra members ignored).
+            check(FarmLogic.driftTarget(0, 0, new double[0], new double[0], 0, sp) == null);
+            double[] many = {20, 20, 20, 20, -500}, manyZ = {0, 0, 0, 0, 0};
+            double[] dm = FarmLogic.driftTarget(0, 0, many, manyZ, 5, sp);
+            check(dm != null && dm[0] > 0);
+
+            // Group shift: only on some slots, the lone animal half as often, targets within range.
+            int shiftsHerd = 0, shiftsAlone = 0;
+            for (long slot = 0; slot < 4000; slot++) {
+                if (FarmLogic.shiftSlot(sp, 42, slot, false)) shiftsHerd++;
+                if (FarmLogic.shiftSlot(sp, 42, slot, true)) shiftsAlone++;
+                double[] t = FarmLogic.shiftTarget(10, 10, 42, slot, sp);
+                double len = Math.hypot(t[0] - 10, t[1] - 10);
+                check(len >= 1.99 && len <= 5.01);
+            }
+            check(shiftsHerd > 4000 / sp.shiftEvery() / 2 && shiftsHerd < 4000 / sp.shiftEvery() * 2);
+            check(shiftsAlone < shiftsHerd);
+        }
+        // Leader: lowest id; followers never shift on their own.
+        check(FarmLogic.leader(3, new int[] {5, 9}, 2));
+        check(!FarmLogic.leader(7, new int[] {5, 9}, 2));
+        check(FarmLogic.leader(7, new int[0], 0) && FarmLogic.leader(7, null, 3));
+
+        // Wariness: sprinting, close, closing in fast; never with food, on a lead, walking or from afar.
+        check(FarmLogic.wary(3.0, 0.25, true, false, false));
+        check(!FarmLogic.wary(3.0, 0.25, false, false, false));
+        check(!FarmLogic.wary(3.0, 0.25, true, true, false));
+        check(!FarmLogic.wary(3.0, 0.25, true, false, true));
+        check(!FarmLogic.wary(7.0, 0.25, true, false, false));
+        check(!FarmLogic.wary(3.0, 0.05, true, false, false));
+        check(!FarmLogic.wary(3.0, -0.3, true, false, false));
+        check(!FarmLogic.wary(Double.NaN, 0.3, true, false, false));
+        // Step aside: sideways, never toward the player, preferred side first, about two blocks.
+        double[][] c = FarmLogic.stepAsideCandidates(0, 0, -4, 0, true);
+        check(c.length == 4);
+        for (double[] cell : c) {
+            check(cell[0] >= -1e-9);
+            double len = Math.hypot(cell[0], cell[1]);
+            check(len >= 1.9 && len <= 2.8);
+        }
+        check(Math.signum(c[0][1]) == Math.signum(c[1][1]) && Math.signum(c[0][1]) == -Math.signum(c[2][1]));
+        double[][] c2 = FarmLogic.stepAsideCandidates(0, 0, -4, 0, false);
+        check(Math.signum(c2[0][1]) == -Math.signum(c[0][1]));
+        check(FarmLogic.stepAsideCandidates(1, 1, 1, 1, true).length == 4);
+        // Pen smaller than the step: no free cell, do nothing; the first free one is taken; tests are bounded.
+        check(FarmLogic.firstFree(c, (x, z) -> false, 4) == -1);
+        check(FarmLogic.firstFree(c, (x, z) -> z * c[2][1] > 0, 4) == 2);
+        int[] tests = {0};
+        FarmLogic.firstFree(c, (x, z) -> { tests[0]++; return false; }, 2);
+        check(tests[0] == 2);
+        check(FarmLogic.firstFree(null, (x, z) -> true, 4) == -1);
+        // Path acceptance: complete and short only (a mate across a fence gives a partial path: rejected).
+        check(FarmLogic.acceptPath(true, true, 8, FarmLogic.MAX_PATH_NODES));
+        check(!FarmLogic.acceptPath(true, false, 8, FarmLogic.MAX_PATH_NODES));
+        check(!FarmLogic.acceptPath(false, false, 0, FarmLogic.MAX_PATH_NODES));
+        check(!FarmLogic.acceptPath(true, true, FarmLogic.MAX_PATH_NODES + 1, FarmLogic.MAX_PATH_NODES));
+        check(!FarmLogic.acceptPath(true, true, 0, FarmLogic.MAX_PATH_NODES));
+        // Back-off after rejected moves: 1, 2, 4, 8, capped; a penned animal asks at most once per 8 slots.
+        check(FarmLogic.retrySlots(0) == 0 && FarmLogic.retrySlots(1) == 1 && FarmLogic.retrySlots(2) == 2);
+        check(FarmLogic.retrySlots(3) == 4 && FarmLogic.retrySlots(4) == 8 && FarmLogic.retrySlots(50) == FarmLogic.MAX_RETRY_SLOTS);
+        int asks = 0;
+        long retryAfter = Long.MIN_VALUE;
+        int failures = 0;
+        for (long slot = 0; slot < 100; slot++) {
+            if (slot < retryAfter) continue;
+            asks++;
+            failures++;
+            retryAfter = slot + FarmLogic.retrySlots(failures);
+        }
+        check(asks <= 100 / FarmLogic.MAX_RETRY_SLOTS + 4);
+
+        // Config: animals on by default, off with their own or the master switch.
+        java.util.Properties props = new java.util.Properties();
+        check(ConfigLogic.animal(props, ConfigLogic.ANIMAL_COW) && ConfigLogic.animal(null, ConfigLogic.ANIMAL_CHICKEN));
+        props.setProperty(ConfigLogic.ANIMAL_SHEEP, "false");
+        check(!ConfigLogic.animal(props, ConfigLogic.ANIMAL_SHEEP) && ConfigLogic.animal(props, ConfigLogic.ANIMAL_PIG));
+        props.setProperty(ConfigLogic.ANIMALS, "off");
+        check(!ConfigLogic.animal(props, ConfigLogic.ANIMAL_COW) && !ConfigLogic.animal(props, ConfigLogic.ANIMAL_WARINESS));
+        check(ConfigLogic.defaults().contains(ConfigLogic.ANIMAL_CHICKEN + "=true"));
     }
 
     private static void check(boolean value) {
