@@ -114,8 +114,18 @@ final class SquidDriftGoal extends Goal {
             nextThink = now + interval;
             think(now);
         }
+        // A hit is checked every tick, not only at think time: the vanilla flee goal must get the vector at once.
+        if (drifting && recentlyHurt()) {
+            drifting = false;
+            reason = "hurt: vanilla flee";
+        }
         // Re-applied every tick while drifting: vanilla's random movement may re-roll the vector at any tick.
         if (drifting) squid.setMovementVector((float) drift[0], (float) drift[1], (float) drift[2]);
+    }
+
+    private boolean recentlyHurt() {
+        return WaterLogic.squidYieldsToFlee(squid.getLastHurtByMob() != null,
+                squid.tickCount - squid.getLastHurtByMobTimestamp());
     }
 
     private void think(long now) {
@@ -124,8 +134,7 @@ final class SquidDriftGoal extends Goal {
             reason = "out of water (vanilla)";
             return;
         }
-        LivingEntity hurtBy = squid.getLastHurtByMob();
-        if (hurtBy != null && squid.tickCount - squid.getLastHurtByMobTimestamp() < WaterLogic.SQUID_HURT_YIELD_TICKS) {
+        if (recentlyHurt()) {
             reason = "hurt: vanilla flee";
             return;
         }

@@ -33,6 +33,11 @@ public final class WaterLogic {
     /** Recently hurt: vanilla's flee goal handles it, the drift stays out. */
     public static final int SQUID_HURT_YIELD_TICKS = 100;
 
+    /** Whether the drift stays out because the squid was hit by a mob recently (vanilla's flee goal owns it then). */
+    public static boolean squidYieldsToFlee(boolean hasAttacker, int ticksSinceHurt) {
+        return hasAttacker && ticksSinceHurt >= 0 && ticksSinceHurt < SQUID_HURT_YIELD_TICKS;
+    }
+
     private WaterLogic() {}
 
     /** Outcome of one pod check. */

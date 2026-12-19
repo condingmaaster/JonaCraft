@@ -2802,6 +2802,11 @@ public final class WildlifeSelfTest {
                 check(new PathBudget(2).tryAcquire(slot, id, false));
             }
         }
+        // Squid: a hit by a mob makes the drift yield for 100 ticks (checked every tick by the adapter).
+        check(WaterLogic.squidYieldsToFlee(true, 0) && WaterLogic.squidYieldsToFlee(true, 99));
+        check(!WaterLogic.squidYieldsToFlee(true, 100) && !WaterLogic.squidYieldsToFlee(false, 5));
+        // Hurt timestamp ahead of tickCount (entity reloaded): no yield, the drift is not stuck.
+        check(!WaterLogic.squidYieldsToFlee(true, -3));
     }
 
     private static void check(boolean value) {
