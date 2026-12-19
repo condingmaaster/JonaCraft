@@ -2,6 +2,7 @@ package io.github.codingjona.jonacraft.terra.fabric.worldgen;
 
 import io.github.codingjona.jonacraft.terra.TerraIds;
 import io.github.codingjona.jonacraft.terra.fabric.JonaCraftTerra;
+import io.github.codingjona.jonacraft.terra.fabric.TerraMixinPlugin;
 import java.util.Collection;
 import net.fabricmc.fabric.api.biome.v1.BiomeModifications;
 import net.fabricmc.fabric.api.biome.v1.BiomeSelectors;
@@ -16,8 +17,9 @@ import net.minecraft.world.level.levelgen.GenerationStep;
 import net.minecraft.world.level.levelgen.placement.PlacedFeature;
 
 /**
- * Code side of the Highlands streams and crystal grottos: the two feature types, their placement in every
- * overworld biome (inert outside Highlands worlds, see {@link HighlandsOnly}) and the debug command.
+ * Code side of the Highlands streams and crystal grottos: the two feature types, the streams' placement in every
+ * overworld biome (inert outside Highlands worlds, see {@link HighlandsOnly}; the grottos are placed by
+ * {@link AfterCarvers}) and the debug command.
  */
 public final class TerraWorldgen {
     private TerraWorldgen() {}
@@ -31,13 +33,24 @@ public final class TerraWorldgen {
                 new MountainStreamFeature(pebbles, sedge));
         Registry.register(BuiltInRegistries.FEATURE, JonaCraftTerra.id(TerraIds.CRYSTAL_FEATURE_TYPE),
                 new CaveCrystalFeature());
-        // Appended as the last entry of their step in every overworld biome: the feature seeds of all earlier
+        // Appended as the last entry of its step in every overworld biome: the feature seeds of all earlier
         // features keep their index, so worlds of other types generate exactly as without this module.
         BiomeModifications.addFeature(BiomeSelectors.foundInOverworld(), GenerationStep.Decoration.FLUID_SPRINGS,
                 placed(TerraIds.STREAM_FEATURE));
-        BiomeModifications.addFeature(BiomeSelectors.foundInOverworld(),
-                GenerationStep.Decoration.UNDERGROUND_DECORATION, placed(TerraIds.CRYSTAL_FEATURE));
-        ServerLifecycleEvents.SERVER_STOPPED.register(server -> StreamCache.clear());
+        // The citrine grottos are in no decoration step: AfterCarvers places the placed-feature tag
+        // jonacraft_terra:after_carvers right after each chunk's carvers (see CrystalGrotto for why).
+        ServerLifecycleEvents.SERVER_STARTED.register(server -> {
+            // By now the spawn chunks have gone through their carvers, so the hook check has run.
+            if (!"applied".equals(System.getProperty(TerraMixinPlugin.HOOK_PROPERTY))) {
+                JonaCraftTerra.LOGGER.warn("Citrine grotto hook is not active ({}): no citrine grottos in this"
+                        + " world; see the mixin warning above", System.getProperty(TerraMixinPlugin.HOOK_PROPERTY,
+                        "target class never transformed"));
+            }
+        });
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+            StreamCache.clear();
+            AfterCarvers.resetWarnings();
+        });
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
                 TerraDebugCommand.register(dispatcher, crystals));
     }

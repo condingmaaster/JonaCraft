@@ -327,13 +327,14 @@ public final class MountainStreamFeature extends Feature<MountainStreamFeature.C
         for (int ground = top; ground <= top + 1; ground++) {
             BlockState below = level.getBlockState(pos.set(x, ground, z));
             if (!below.isFaceSturdy(level, pos, Direction.UP) || !below.getFluidState().isEmpty()) continue;
-            if (level.getBlockState(pos.set(x, ground + 1, z)).isAir()) {
+            if (free(level.getBlockState(pos.set(x, ground + 1, z)))) {
                 at = ground + 1;
                 break;
             }
         }
         if (at < 0) return null;
         pos.set(x, at, z);
+        BlockState old = level.getBlockState(pos);
         BlockState state;
         AtomicLong counter;
         switch (decoration.kind()) {
@@ -356,8 +357,28 @@ public final class MountainStreamFeature extends Feature<MountainStreamFeature.C
             }
         }
         if (!state.canSurvive(level, pos)) return null;
+        if (old.getBlock() instanceof net.minecraft.world.level.block.DoublePlantBlock) {
+            // free() accepts only the lower half; its upper half would float.
+            level.setBlock(pos.above(), Blocks.AIR.defaultBlockState(), 2);
+        }
         level.setBlock(pos, state, 2);
         return counter;
+    }
+
+    /**
+     * A bank cell is free when it is air or a replaceable plant without fluid (grass, fern, the lower half of tall
+     * grass). Plants count as free because a neighbouring chunk's vegetation may write into this chunk before or
+     * after the streams step depending on generation order; treating them like air keeps the bank decoration
+     * independent of that order (the grass patches need air, so they never overwrite a placed decoration).
+     */
+    private static boolean free(BlockState state) {
+        if (state.isAir()) return true;
+        if (!state.canBeReplaced() || !state.getFluidState().isEmpty() || state.hasBlockEntity()) return false;
+        if (state.getBlock() instanceof net.minecraft.world.level.block.DoublePlantBlock) {
+            return state.getValue(net.minecraft.world.level.block.DoublePlantBlock.HALF)
+                    == net.minecraft.world.level.block.state.properties.DoubleBlockHalf.LOWER;
+        }
+        return state.is(BlockTags.REPLACEABLE_BY_TREES) || state.is(BlockTags.FLOWERS);
     }
 
     private static int hash(int x, int z) {

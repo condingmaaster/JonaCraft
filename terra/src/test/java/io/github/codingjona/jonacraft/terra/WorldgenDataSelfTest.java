@@ -747,7 +747,8 @@ public final class WorldgenDataSelfTest {
                     "composed tag left to vanilla: " + composed);
         }
         check(files("data/minecraft/tags/item/").size() == 16, "sixteen vanilla item tags extended");
-        check(files("data/minecraft/tags/block/").size() == 22, "22 vanilla block tags extended");
+        // 23rd: features_cannot_replace lists the citrine clusters (CrystalGrottoSelfTest checks its content).
+        check(files("data/minecraft/tags/block/").size() == 23, "23 vanilla block tags extended");
         for (String raw : List.of("logs", "logs_that_burn")) {
             check(list(object(load("data/minecraft/tags/item/" + raw + ".json")).get("values")).equals(logTags),
                     raw + " lists the family tags");

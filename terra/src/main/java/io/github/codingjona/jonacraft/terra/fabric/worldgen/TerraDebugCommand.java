@@ -88,7 +88,89 @@ public final class TerraDebugCommand {
                         .executes(context -> valley(context, 8))
                         .then(Commands.argument("chunks", IntegerArgumentType.integer(0, MAX_CHUNKS))
                                 .executes(context -> valley(context,
-                                        IntegerArgumentType.getInteger(context, "chunks"))))));
+                                        IntegerArgumentType.getInteger(context, "chunks")))))
+                .then(Commands.literal("blockdump")
+                        .then(Commands.argument("x1", IntegerArgumentType.integer())
+                                .then(Commands.argument("z1", IntegerArgumentType.integer())
+                                        .then(Commands.argument("x2", IntegerArgumentType.integer())
+                                                .then(Commands.argument("z2", IntegerArgumentType.integer())
+                                                        .executes(TerraDebugCommand::blockDump)))))));
+    }
+
+    /** {@code blockdump} cap: the forceload maximum, as in {@code /jonacraft perf digest}. */
+    static final int DUMP_MAX_CHUNKS = 256;
+
+    /**
+     * Two-world comparison aid: writes the block state id of every block of every already loaded chunk that
+     * touches a box (block coordinates, inclusive; whole chunks, full height; nothing is loaded) to
+     * {@code world/jonacraft/blockdump.bin.gz}, and the name of every id that occurs to
+     * {@code blockdump-palette.txt}. Format, big-endian: magic {@code JCBD}, version 1, lowest section y, section
+     * count, chunk count; then per chunk its x, z and section count x 4096 ids in y, z, x order. Size: 4 bytes per
+     * block, about 100 MB uncompressed for 256 chunks (about 2 MB gzipped). It runs on the server thread and stalls
+     * it for several seconds; debug use only. {@code candidate/perf/blockdiff.py} compares two dumps position by
+     * position by state name, because the numeric ids may differ between two server starts.
+     */
+    private static int blockDump(CommandContext<CommandSourceStack> context) {
+        ServerLevel level = context.getSource().getLevel();
+        int x1 = IntegerArgumentType.getInteger(context, "x1"), z1 = IntegerArgumentType.getInteger(context, "z1");
+        int x2 = IntegerArgumentType.getInteger(context, "x2"), z2 = IntegerArgumentType.getInteger(context, "z2");
+        int cx1 = Math.min(x1, x2) >> 4, cx2 = Math.max(x1, x2) >> 4;
+        int cz1 = Math.min(z1, z2) >> 4, cz2 = Math.max(z1, z2) >> 4;
+        if ((long) (cx2 - cx1 + 1) * (cz2 - cz1 + 1) > DUMP_MAX_CHUNKS) {
+            context.getSource().sendFailure(Component.literal("blockdump: at most " + DUMP_MAX_CHUNKS + " chunks"));
+            return 0;
+        }
+        List<LevelChunk> chunks = new java.util.ArrayList<>();
+        for (int cz = cz1; cz <= cz2; cz++) {
+            for (int cx = cx1; cx <= cx2; cx++) {
+                LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
+                if (chunk != null) chunks.add(chunk);
+            }
+        }
+        int sections = level.getSectionsCount();
+        java.nio.file.Path dir = context.getSource().getServer()
+                .getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).resolve("jonacraft");
+        java.util.BitSet seen = new java.util.BitSet();
+        java.nio.ByteBuffer buffer = java.nio.ByteBuffer.allocate(4096 * 4);
+        try {
+            java.nio.file.Files.createDirectories(dir);
+            try (var out = new java.io.DataOutputStream(new java.util.zip.GZIPOutputStream(
+                    new java.io.BufferedOutputStream(java.nio.file.Files.newOutputStream(dir.resolve("blockdump.bin.gz"))),
+                    1 << 16))) {
+                out.writeInt(0x4A434244);
+                out.writeInt(1);
+                out.writeInt(level.getMinSection());
+                out.writeInt(sections);
+                out.writeInt(chunks.size());
+                for (LevelChunk chunk : chunks) {
+                    out.writeInt(chunk.getPos().x);
+                    out.writeInt(chunk.getPos().z);
+                    LevelChunkSection[] array = chunk.getSections();
+                    for (int s = 0; s < sections; s++) {
+                        LevelChunkSection section = array[s];
+                        buffer.clear();
+                        for (int i = 0; i < 4096; i++) {
+                            int id = Block.getId(section.getBlockState(i & 15, i >> 8, i >> 4 & 15));
+                            seen.set(id);
+                            buffer.putInt(id);
+                        }
+                        out.write(buffer.array(), 0, buffer.position());
+                    }
+                }
+            }
+            StringBuilder palette = new StringBuilder();
+            for (int id = seen.nextSetBit(0); id >= 0; id = seen.nextSetBit(id + 1)) {
+                palette.append(id).append(' ').append(Block.stateById(id)).append('\n');
+            }
+            java.nio.file.Files.writeString(dir.resolve("blockdump-palette.txt"), palette);
+        } catch (java.io.IOException e) {
+            context.getSource().sendFailure(Component.literal("blockdump failed: " + e));
+            return 0;
+        }
+        String line = String.format("blockdump: %d chunks, %d states, %s", chunks.size(), seen.cardinality(), dir);
+        io.github.codingjona.jonacraft.terra.fabric.JonaCraftTerra.LOGGER.info(line);
+        say(context, line);
+        return chunks.size();
     }
 
     private static void say(CommandContext<CommandSourceStack> context, String line) {
