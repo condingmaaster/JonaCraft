@@ -91,5 +91,6 @@
   "status.jonacraft_industry.belt_too_slow": "Too slow: the line needs %s power, gets %s",
   "subtitles.jonacraft_industry.block.belt.run": "Conveyor belt rumbles",
   "subtitles.jonacraft_industry.block.chute.drop": "Chute drops an item",
-  "subtitles.jonacraft_industry.block.power_gauge.click": "Gauge clicks"
+  "subtitles.jonacraft_industry.block.power_gauge.click": "Gauge clicks",
+  "status.jonacraft_industry.output_full.hint": "a chute below carries it off onto a belt or into a chest"
 }

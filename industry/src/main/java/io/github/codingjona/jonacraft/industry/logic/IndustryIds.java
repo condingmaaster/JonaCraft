@@ -77,6 +77,8 @@ public final class IndustryIds {
     public static final String FEATURE_CHUTE = "chute";
     public static final String FEATURE_BELT = "belt";
     public static final List<String> FEATURES = List.of(FEATURE_PRESS, FEATURE_GAUGE, FEATURE_CHUTE, FEATURE_BELT);
+    /** Switch (key {@code belt_carry.enabled}) for running belts carrying mobs and players; no recipe uses it. */
+    public static final String SWITCH_BELT_CARRY = "belt_carry";
 
     public static String id(String path) { return MOD_ID + ":" + path; }
 

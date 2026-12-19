@@ -91,5 +91,6 @@
   "status.jonacraft_industry.belt_too_slow": "Zu langsam: die Strecke braucht %s Leistung, bekommt %s",
   "subtitles.jonacraft_industry.block.belt.run": "Förderband rattert",
   "subtitles.jonacraft_industry.block.chute.drop": "Rutsche poltert",
-  "subtitles.jonacraft_industry.block.power_gauge.click": "Leistungsanzeige klickt"
+  "subtitles.jonacraft_industry.block.power_gauge.click": "Leistungsanzeige klickt",
+  "status.jonacraft_industry.output_full.hint": "eine Rutsche darunter bringt sie auf ein Förderband oder in eine Truhe"
 }

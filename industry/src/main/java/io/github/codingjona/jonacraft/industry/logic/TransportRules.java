@@ -26,6 +26,26 @@ public final class TransportRules {
     /** Belts farther than this from the player start no loop (the sound fades out by 10 blocks anyway). */
     public static final int BELT_SOUND_RANGE = 12;
 
+    /**
+     * Fraction of its horizontal speed an entity keeps from one tick to the next on the ground (block
+     * friction 0.6 times air drag 0.91, as for most blocks).
+     */
+    public static final double GROUND_KEEP = 0.6 * 0.91;
+
+    /** Speed in blocks per tick a running belt carries items, and therefore mobs and players, at. */
+    public static double carrySpeed(int speed) {
+        return Math.max(0, speed) / (double) BeltTrack.LENGTH;
+    }
+
+    /**
+     * Push added each tick to an entity on a running belt so that, with the ground slowing it down, it settles
+     * at {@link #carrySpeed}: v = (v + push) * keep gives v = push * keep / (1 - keep). Far below what walking
+     * adds, so anyone can walk off a belt in any direction.
+     */
+    public static double carryPush(int speed) {
+        return carrySpeed(speed) * (1 - GROUND_KEEP) / GROUND_KEEP;
+    }
+
     /** Whether the belt at {@code (x, z)} is one of the few that carry the line's running sound. */
     public static boolean beltEmits(int x, int z) {
         return Math.floorMod(x + z, BELT_SOUND_SPACING) == 0;

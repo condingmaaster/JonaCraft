@@ -652,6 +652,19 @@ public final class IndustrySelfTest {
         check(!noChute.enabled(IndustryIds.FEATURE_CHUTE) && noChute.enabled(IndustryIds.FEATURE_BELT));
         equal(FeatureSwitches.DEFAULTS, FeatureSwitches.from(Map.of("chute.enabled", "maybe", "belt.enabled", "1")));
         equal(new FeatureSwitches(true, false), new FeatureSwitches(true, false, true, true));
+        equal(new FeatureSwitches(true, false), new FeatureSwitches(true, false, true, true, true));
+        check(FeatureSwitches.DEFAULTS.beltCarry());
+        FeatureSwitches noCarry = FeatureSwitches.from(Map.of("belt_carry.enabled", "false"));
+        check(!noCarry.beltCarry() && noCarry.belt() && !noCarry.enabled(IndustryIds.SWITCH_BELT_CARRY));
+        check(!IndustryIds.FEATURES.contains(IndustryIds.SWITCH_BELT_CARRY));
+        // Carrying: the push settles at the items' speed under ground drag, and stays far below walking.
+        for (int speed : new int[]{BeltTrack.SLOW, BeltTrack.FAST}) {
+            double v = 0;
+            for (int tick = 0; tick < 200; tick++) v = (v + TransportRules.carryPush(speed)) * TransportRules.GROUND_KEEP;
+            check(Math.abs(v - TransportRules.carrySpeed(speed)) < 1e-9);
+            check(TransportRules.carrySpeed(speed) < 0.1);           // a walking player moves about 0.22 blocks per tick
+        }
+        equal(0.0, TransportRules.carryPush(0));
         check(IndustryIds.BLOCKS.contains(IndustryIds.CHUTE) && IndustryIds.BLOCKS.contains(IndustryIds.BELT));
         check(IndustryIds.AXE_BLOCKS.contains(IndustryIds.CHUTE) && IndustryIds.AXE_BLOCKS.contains(IndustryIds.BELT));
         check(!IndustryIds.ROTOR_BLOCKS.contains(IndustryIds.CHUTE) && !IndustryIds.ROTOR_BLOCKS.contains(IndustryIds.BELT));

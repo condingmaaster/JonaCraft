@@ -3,11 +3,14 @@ package io.github.codingjona.jonacraft.industry;
 import com.mojang.serialization.MapCodec;
 import io.github.codingjona.jonacraft.industry.logic.IndustryIds;
 import io.github.codingjona.jonacraft.industry.logic.RotationNetwork;
+import io.github.codingjona.jonacraft.industry.logic.TransportRules;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -105,6 +108,29 @@ public final class BeltBlock extends Block implements EntityBlock, RotationPart 
             }
         }
         return front;
+    }
+
+    /**
+     * A running belt carries mobs and players standing on it along its direction at the items' speed: a small
+     * push each tick (both sides, so the local player moves smoothly), far weaker than walking. Item entities
+     * are never touched (the belt does not pick anything up), nor anyone sneaking, flying or riding.
+     */
+    @Override public void stepOn(Level level, BlockPos pos, BlockState state, Entity entity) {
+        super.stepOn(level, pos, state, entity);
+        if (!(entity instanceof LivingEntity) || entity.isSteppingCarefully() || entity.isPassenger()
+                || !entity.onGround() || (entity instanceof Player player && player.getAbilities().flying)) return;
+        if (!IndustryConfig.features().beltCarry() || !IndustryConfig.features().enabled(IndustryIds.FEATURE_BELT)) return;
+        if (!(level.getBlockEntity(pos) instanceof BeltBlockEntity belt) || belt.speed() <= 0) return;
+        Direction facing = state.getValue(FACING);
+        double target = TransportRules.carrySpeed(belt.speed());
+        net.minecraft.world.phys.Vec3 motion = entity.getDeltaMovement();
+        double along = motion.x * facing.getStepX() + motion.z * facing.getStepZ();
+        // The ground slows the entity after this push: never push past what settles at the carrying speed, so
+        // someone walking along the belt gets no boost.
+        double room = target / TransportRules.GROUND_KEEP - along;
+        if (room <= 0) return;
+        double push = Math.min(TransportRules.carryPush(belt.speed()), room);
+        entity.setDeltaMovement(motion.add(facing.getStepX() * push, 0, facing.getStepZ() * push));
     }
 
     private static boolean sameBelt(Level level, BlockPos pos, Direction facing) {

@@ -349,8 +349,8 @@ Side chute: a chute placed facing east above stone, fed by a hopper (3 sticks) a
 ### Not shown
 
 - Nothing on a client: the item ride rendering, the chute and belt models and textures (first pass, original), corner looks and the status message are unverified in a game window.
-- No slopes; belts are flat only. Items standing on a belt are not pushed (entity pushing not built).
-- No sounds for chute or belt.
+- No slopes; belts are flat only. Items standing on a belt are not pushed (entity pushing not built). (Both since added: see the next section.)
+- No sounds for chute or belt. (Since added: see the next section.)
 - The status of a belt beyond the 64-belt limit ("line too long" found by looking along the line) is only built when a player reads it, so it was not seen on the headless server; the belts that the walk reached showed it in their block data.
 
 ### Second server run (QA fixes, port 25615, one boot)
@@ -360,3 +360,53 @@ Side chute: a chute placed facing east above stone, fed by a hopper (3 sticks) a
 - **Too slow:** 12 belts on one wheel (power 8): every belt speed 0, status "too_slow", items held. With the 4 far belts removed (8 left) the line ran at power 1 each.
 - **Line too long:** 65 belts on one wheel: the belts reached show "line_too_long", speed 0; the 65th stands still too.
 - Zero ERROR or Exception lines.
+
+## Item transport, second step: slopes, sounds, carrying, output hint
+
+### Belt slopes
+
+- A sloped belt climbs or descends one block over its one block of length (block state `slope=flat|up|down`, the same block and item). `up` climbs towards the front, `down` descends towards it.
+- **Placement (rails-like auto-shaping, the scheme picked):** place belts as usual, all facing the same way. A belt placed one block below and behind an existing belt of the same direction becomes a climbing slope up to it; one placed one below and in front of it becomes a descending slope down from it. An existing flat belt turns into the matching slope when the belt it would now reach is placed: the flat belt one down and behind turns `up`, the one one down and in front turns `down`. Only the block state changes, items on it stay. **Sneaking places a flat belt and changes nothing around it.** So a ramp is built by laying the bottom belt, then each next one a block up and ahead; or by laying the top run first and then the belts below and behind it.
+- **Item path:** a climbing belt hands its front item to the block one up in front (the next belt, a chest, a machine...). A belt whose front block takes nothing and has a descending belt of the same direction just below it hands down onto that slope. Items always enter at the back of the next segment, exactly as between flat belts, with the same one-item simulate-then-commit move; nothing else changed in the conservation rules.
+- **Rotation:** a slope joins the belt or part at its low end (same level, behind its climb) and its high end (one up, ahead); slopes climbing the same way chain diagonally. Sideways and non-belt parts join a slope only along its climb axis on its own level. Belt power rule, budgets (64 belts) and statuses (too slow, line too long) are unchanged and count slopes as belts.
+- **Collision:** a low half block plus a half step on the high side, so mobs and players walk up a ramp with the normal step height.
+
+### Sounds
+
+All synthesized by the committed generator `industry/tools/synth_transport.py` (stdlib Python plus ffmpeg for encoding and measuring); files, method, measurements and play rules in `industry/SOUND_SOURCES.md`. Category: BLOCKS.
+
+- Belt: a seamless 2.0 s rumble loop with roller ticks, -30.0 LUFS integrated (5 LU under the press), played client side only, from every fourth belt of a line (by x + z), all starting together every 40 ticks, at most 4 voices per client, within 12 blocks, volume 0.45, attenuation 10, pitch 1.0 at slow and 1.2 at fast speed. A standing line is silent.
+- Chute: a short wooden slide and knock (3 variants, RMS -27 dBFS), once where an item leaves a run of chutes, not at every chute it falls through; volume 0.35, attenuation 12.
+- Gauge: a small ratchet click (3 variants, RMS -29 dBFS) when read by hand; volume 0.5, attenuation 8.
+
+### Carrying and the output hint
+
+- A running belt carries mobs and players standing on it in its direction at the items' speed (0.02 or 0.04 blocks per tick; walking is about 0.22). It adds a small push each tick, capped so the ground drag settles at exactly that speed and someone walking along gets no boost; walking off in any direction always works. Never touched: item entities (a belt picks nothing up), anyone sneaking, flying or riding. Switch: `belt_carry.enabled` (default true).
+- A machine whose output is full and that has no chute below adds to its status: "Output full - a chute below carries it off onto a belt or into a chest" (also `OutputHint: 1b` in its block data).
+
+### Server evidence (headless, flat world, port 25616, disposable `candidate/run` deleted after each run)
+
+Slope line: chest -> chute -> hand mill on a water wheel -> chute -> flat belt at y -60, two climbing slopes (1/-60, 2/-59), a flat belt on top (3/-58), a descending slope (4/-59), a flat belt (5/-59) -> chest at 6/-59. All placed with explicit `slope=` states. Gauge: 1 source, power 8, 1 machine, 6 belts; every belt power 1, the mill 2.
+
+| Moment | Wheat left | Flour, by place | Total |
+|---|---|---|---|
+| 14 s after 16 wheat in, then stop | 10 (mill) | lower chute 1, flat 1, upper slope 2, top flat 1, descending slope 1 | 10 + 6 = 16 |
+| Right after restart | 8 (mill) | chute 1, lower slope 1, upper slope 2, top flat 1, descending slope 2, end chest 1 | 8 + 8 = 16 |
+| 30 s after restart | 0 | last belt 1, end chest 15 | 16 |
+| End chest filled with stone, 8 more wheat, 30 s | 0 | descending slope 4 + last belt 4, both "output full", 0 item entities | 8 |
+| Upper climbing slope broken (`setblock ... destroy`) | 0 | the slope itself as an item (it was empty: the items had queued below the full chest); gauge then 2 belts | 8 |
+| Chest emptied, slope replaced, 20 s | 0 | end chest 8 | 8 |
+
+Carrying and hint (second run): on a running line of 6 flat belts (speed 20) an armor stand moved from x 1.85 to 3.85 in 5 s (exactly 0.02 blocks per tick), rode to the end and dropped off; a villager walked off the belt sideways on its own; a stick item entity on the belt stayed at x 4.5 the whole time. A hand mill with 64 flour output and nothing below showed `output_full` with `OutputHint: 1b`; 10 s after a chute and chest were put under it: mill 51 + chute 1 + chest 12 = 64 flour, no hint. The chute's drop-sound path ran there (server side). Zero ERROR or Exception lines in all three logs.
+
+### Not shown
+
+- Nothing in a client window:
+  - the sloped belt model (tilted elements; the tilt direction per facing was reasoned, not seen)
+  - items riding up and down a slope in the renderer (lift and 45 degree tilt)
+  - the collision steps on a ramp
+  - the auto-shaping on placement and sneaking for flat: it needs a player placing blocks, so it was not exercised; the server run used explicit states
+  - carrying of a real player, including sneaking to stand still and walking off
+  - all three sounds: none has been heard in game, levels are by measurement only; the gauge click needs a player
+- The removed slope carried no items at that moment (they had queued below the full chest); dropping items from a broken belt was shown for a flat belt in the first transport run and uses the same code.
+- The sloped model reuses the belt textures; it is a first original pass, not final art.
