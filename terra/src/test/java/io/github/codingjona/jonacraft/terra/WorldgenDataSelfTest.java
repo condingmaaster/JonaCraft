@@ -1961,15 +1961,29 @@ public final class WorldgenDataSelfTest {
         check(hasCommonOrder(flats), "the Highlands biomes admit one feature order");
     }
 
-    /** Bounds of the floodplain rule of gen_highlands.py: weirdness band, continentalness, erosion, temperature. */
+    /** Bounds of the river-bank part of the floodplain rule of gen_highlands.py (weirdness band beside the river). */
     private static final double[] FLOOD_W = {0.08, 0.15};
     private static final double[] FLOOD_C = {-0.11, 0.3};
     private static final double[] FLOOD_E = {-0.2225, 0.55};
     private static final double[] FLOOD_T = {-0.45, 0.2};
+    /** Bounds of the mountain-valley part: the valley slice |w| < 0.08 at mountainous erosion, inland. */
+    private static final double VALLEY_W = 0.08;
+    private static final double[] VALLEY_C = {-0.11, 1.0};
+    private static final double[] VALLEY_E = {-0.78, -0.375};
+    private static final double[] VALLEY_T = {-0.45, 0.55};
 
-    private static boolean floodRule(double t, double c, double e, double w) {
+    private static boolean bankRule(double t, double c, double e, double w) {
         return FLOOD_T[0] <= t && t <= FLOOD_T[1] && FLOOD_C[0] <= c && c <= FLOOD_C[1] && FLOOD_E[0] <= e
                 && e <= FLOOD_E[1] && FLOOD_W[0] <= Math.abs(w) && Math.abs(w) <= FLOOD_W[1];
+    }
+
+    private static boolean valleyRule(double t, double c, double e, double w) {
+        return VALLEY_T[0] <= t && t <= VALLEY_T[1] && VALLEY_C[0] <= c && c <= VALLEY_C[1] && VALLEY_E[0] <= e
+                && e <= VALLEY_E[1] && Math.abs(w) <= VALLEY_W;
+    }
+
+    private static boolean floodRule(double t, double c, double e, double w) {
+        return bankRule(t, c, e, w) || valleyRule(t, c, e, w);
     }
 
     /**
@@ -1982,7 +1996,7 @@ public final class WorldgenDataSelfTest {
         String flood = TerraIds.id(TerraIds.FLOODPLAIN);
         List<String> names = new ArrayList<>();
         List<double[][]> boxes = new ArrayList<>();
-        int floodBoxes = 0;
+        int floodBoxes = 0, valleyBoxes = 0;
         for (Object element : entries) {
             Map<String, Object> entry = object(element);
             Map<String, Object> parameters = object(entry.get("parameters"));
@@ -1999,16 +2013,21 @@ public final class WorldgenDataSelfTest {
                 boolean positive = box[5][0] >= 0;
                 double wLow = positive ? box[5][0] : -box[5][1];
                 double wHigh = positive ? box[5][1] : -box[5][0];
-                check(wLow >= FLOOD_W[0] && wHigh <= FLOOD_W[1], "floodplain beside the river band");
-                check(box[2][0] >= FLOOD_C[0] && box[2][1] <= FLOOD_C[1], "floodplain inland but not far inland");
-                check(box[3][0] >= FLOOD_E[0] && box[3][1] <= FLOOD_E[1], "floodplain on flat ground, swamps kept");
-                check(box[0][0] >= FLOOD_T[0] && box[0][1] <= FLOOD_T[1], "floodplain in cold and temperate climates");
+                boolean bank = wLow >= FLOOD_W[0] && wHigh <= FLOOD_W[1] && box[2][0] >= FLOOD_C[0]
+                        && box[2][1] <= FLOOD_C[1] && box[3][0] >= FLOOD_E[0] && box[3][1] <= FLOOD_E[1]
+                        && box[0][0] >= FLOOD_T[0] && box[0][1] <= FLOOD_T[1];
+                boolean valley = box[5][0] >= -VALLEY_W && box[5][1] <= VALLEY_W && box[2][0] >= VALLEY_C[0]
+                        && box[2][1] <= VALLEY_C[1] && box[3][0] >= VALLEY_E[0] && box[3][1] <= VALLEY_E[1]
+                        && box[0][0] >= VALLEY_T[0] && box[0][1] <= VALLEY_T[1];
+                check(bank != valley, "floodplain box on a river bank or a mountain valley floor: "
+                        + java.util.Arrays.deepToString(box));
+                if (valley) valleyBoxes++;
                 check(number(parameters, "offset") == 0, "floodplain offset 0");
             }
             names.add((String) entry.get("biome"));
             boxes.add(box);
         }
-        check(floodBoxes >= 4, "floodplain boxes present: " + floodBoxes);
+        check(floodBoxes >= 4 && valleyBoxes >= 4, "floodplain boxes present: " + floodBoxes + ", valley " + valleyBoxes);
         double[] temperatures = {-0.8, -0.3, -0.1, 0.1, 0.4, 0.8};
         double[] humidities = {-0.5, -0.2, 0.0, 0.2, 0.5};
         double[] continents = {-0.3, -0.15, 0.0, 0.2, 0.5, 0.8};
@@ -2019,6 +2038,8 @@ public final class WorldgenDataSelfTest {
         int ruled = 0;
         int core = 0;
         int coreFlood = 0;
+        int valleyCore = 0;
+        int valleyFlood = 0;
         Map<String, Integer> others = new java.util.TreeMap<>();
         for (int n = 0; n < 6 * 5 * 6 * 6 * 8; n++) {
             int rest = n;
@@ -2053,8 +2074,15 @@ public final class WorldgenDataSelfTest {
                 floods++;
                 check(rule, "floodplain only on the valley floor: " + java.util.Arrays.toString(point));
             }
+            // Mountain valley floors, inland, drier half of the humidity range (maple and redwood keep the humid
+            // part): every one is floodplain.
+            if (valleyRule(t, c, e, w) && c > 0.03 && h <= 0.0) {
+                valleyCore++;
+                if (flood.equals(best)) valleyFlood++;
+                else others.merge(best, 1, Integer::sum);
+            }
             // Lowland humidities below the windswept erosion band: plains and forests there, all replaced.
-            if (rule && (h == -0.2 || h == 0.0) && e < 0.45) {
+            if (bankRule(t, c, e, w) && (h == -0.2 || h == 0.0) && e < 0.45) {
                 core++;
                 if (flood.equals(best)) coreFlood++;
                 else others.merge(best, 1, Integer::sum);
@@ -2062,10 +2090,13 @@ public final class WorldgenDataSelfTest {
         }
         check(floods > 0 && core > 0 && coreFlood == core, "every lowland valley-floor climate is floodplain: "
                 + coreFlood + " of " + core + ", others " + others);
-        check(floods <= ruled && floods * 20 <= total, "the floodplain stays a small share of the surface");
+        check(valleyCore > 0 && valleyFlood == valleyCore, "every dry mountain valley floor is floodplain: "
+                + valleyFlood + " of " + valleyCore + ", others " + others);
+        check(floods <= ruled && floods * 10 <= total, "the floodplain stays a small share of the surface");
         System.out.println("Highlands floodplain selection: " + floods + " of " + total + " surface grid climates ("
-                + ruled + " inside the valley-floor rule, " + coreFlood + " of " + core + " lowland ones), "
-                + floodBoxes + " parameter boxes");
+                + ruled + " inside the rule, " + coreFlood + " of " + core + " lowland river banks, " + valleyFlood
+                + " of " + valleyCore + " dry mountain valley floors), " + floodBoxes + " parameter boxes (" + valleyBoxes
+                + " valley)");
     }
 
     /** Every height gradient of the router either belongs to the bottom layers or reaches the raised ceiling. */

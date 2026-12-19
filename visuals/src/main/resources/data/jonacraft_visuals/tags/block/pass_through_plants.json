@@ -22,6 +22,7 @@
     { "id": "jonacraft_terra:fallen_maple_leaves", "required": false },
     { "id": "jonacraft_terra:maple_sapling", "required": false },
     { "id": "jonacraft_terra:larch_sapling", "required": false },
-    { "id": "jonacraft_terra:redwood_sapling", "required": false }
+    { "id": "jonacraft_terra:redwood_sapling", "required": false },
+    { "id": "jonacraft_terra:sedge", "required": false }
   ]
 }
