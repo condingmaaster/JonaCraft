@@ -4,7 +4,7 @@ import io.github.codingjona.jonacraft.terra.StreamPlanner;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
+import io.github.codingjona.jonacraft.terra.GenerationCache;
 import java.util.concurrent.atomic.AtomicLong;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.chunk.ChunkGenerator;
@@ -19,8 +19,13 @@ import net.minecraft.world.level.levelgen.RandomState;
  * or generating any chunk.
  */
 public final class StreamCache {
-    private static final int MAX_HEIGHTS = 262_144;
-    private static final int MAX_STREAMS = 16_384;
+    /**
+     * Generation sizes (at most twice as many entries are held). One stream needs a few hundred to about two
+     * thousand lattice heights and a chunk looks at about 300 spring cells, so one generation covers the
+     * streams of a generation area of several hundred blocks; older values are recomputed when needed.
+     */
+    private static final int HEIGHT_GENERATION = 65_536;
+    private static final int STREAM_GENERATION = 2_048;
     /** Fixed scan start of {@link #densityHeight}: above most Highlands ground, below the highest peaks. */
     private static final int START_Y = 256;
     private static volatile StreamCache current;
@@ -29,8 +34,8 @@ public final class StreamCache {
     private final RandomState random;
     private final ServerLevel level;
     private final StreamPlanner.Params params;
-    private final ConcurrentHashMap<Long, Integer> heights = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<Long, Optional<StreamPlanner.Stream>> streams = new ConcurrentHashMap<>();
+    private final GenerationCache<Long, Integer> heights = new GenerationCache<>(HEIGHT_GENERATION);
+    private final GenerationCache<Long, Optional<StreamPlanner.Stream>> streams = new GenerationCache<>(STREAM_GENERATION);
     private final StreamPlanner.Terrain terrain = this::sampleHeight;
     /** Noise column evaluations and the nanoseconds they took (debug statistics). */
     final AtomicLong samples = new AtomicLong();
@@ -88,7 +93,6 @@ public final class StreamCache {
         int height = densityHeight(x, z);
         sampleNanos.addAndGet(System.nanoTime() - start);
         samples.incrementAndGet();
-        if (heights.size() >= MAX_HEIGHTS) heights.clear();
         heights.put(key, height);
         return height;
     }
@@ -180,7 +184,6 @@ public final class StreamCache {
         if (known != null) return known;
         Optional<StreamPlanner.Stream> planned = Optional.ofNullable(
                 StreamPlanner.plan(level.getSeed(), cellX, cellZ, params, terrain));
-        if (streams.size() >= MAX_STREAMS) streams.clear();
         streams.put(key, planned);
         return planned;
     }

@@ -75,6 +75,8 @@ public final class StreamSelfTest {
         check(rejected(() -> new StreamPlanner.Params(66, 0.5, 100, 230, 64, 8, 12, SEA)), "cell off the lattice");
         check(!rejected(() -> new StreamPlanner.Params(64, 0.45, 100, 230, 64, 8, 12, SEA)), "shipped values pass");
 
+        cache();
+
         System.out.println("StreamSelfTest passed: " + checks + " checks, " + streams + " streams (synthetic terrain)");
     }
 
@@ -155,6 +157,56 @@ public final class StreamSelfTest {
         }
         check(steps > 20 && blockedColumns > 50 && interruptions > 5,
                 "test covers steps, blocked columns and interruptions: " + steps + " " + blockedColumns + " " + interruptions);
+    }
+
+    /**
+     * {@link GenerationCache} (the StreamCache store): bounded size, no global clear (recent and reused values
+     * survive a rotation), and correct values under concurrent use.
+     */
+    private static void cache() {
+        GenerationCache<Long, Long> cache = new GenerationCache<>(100);
+        for (long i = 0; i < 10_000; i++) {
+            cache.put(i, i * 3);
+            check(cache.size() <= 200, "at most two generations held");
+            // Entry 0 is read all the time and must stay.
+            if (i > 0) check(Long.valueOf(0).equals(cache.get(0L)), "a value in use survives rotations");
+        }
+        check(cache.get(5_000L) == null, "old values are dropped");
+        GenerationCache<Long, Long> plain = new GenerationCache<>(100);
+        for (long i = 0; i < 1_000; i++) plain.put(i, i * 3);
+        // The last put rotated: the newest full generation is still there (a rotation never empties the cache).
+        for (long i = 900; i < 1_000; i++) check(Long.valueOf(i * 3).equals(plain.get(i)), "recent values survive a rotation");
+        check(plain.get(899L) == null, "older generation dropped");
+
+        GenerationCache<Long, Long> shared = new GenerationCache<>(64);
+        java.util.concurrent.atomic.AtomicInteger wrong = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicInteger over = new java.util.concurrent.atomic.AtomicInteger();
+        List<Thread> threads = new java.util.ArrayList<>();
+        for (int t = 0; t < 8; t++) {
+            long seed = t;
+            Thread thread = new Thread(() -> {
+                java.util.Random random = new java.util.Random(seed);
+                for (int i = 0; i < 200_000; i++) {
+                    long key = random.nextInt(1_000);
+                    Long value = shared.get(key);
+                    if (value == null) shared.put(key, key * key);
+                    else if (value != key * key) wrong.incrementAndGet();
+                    // Racing puts may overfill a generation slightly before it rotates, never by much.
+                    if (shared.size() > 2 * 64 + 16) over.incrementAndGet();
+                }
+            });
+            threads.add(thread);
+            thread.start();
+        }
+        for (Thread thread : threads) {
+            try {
+                thread.join();
+            } catch (InterruptedException e) {
+                throw new AssertionError(e);
+            }
+        }
+        check(wrong.get() == 0, "concurrent values stay correct");
+        check(over.get() == 0, "concurrent size stays bounded: " + over.get());
     }
 
     private static boolean rejected(Runnable create) {
