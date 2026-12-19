@@ -14,6 +14,10 @@
     "minecraft:player_head",
     "minecraft:creeper_head",
     "minecraft:dragon_head",
-    "minecraft:piglin_head"
+    "minecraft:piglin_head",
+    {
+      "id": "jonacraft_furniture:oil_lamp",
+      "required": false
+    }
   ]
 }

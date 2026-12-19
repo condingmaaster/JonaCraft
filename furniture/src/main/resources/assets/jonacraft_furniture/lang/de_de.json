@@ -32,5 +32,13 @@
   "block.jonacraft_furniture.charcoal_wall_shelf": "Wandbord (Anthrazit)",
   "entity.jonacraft_furniture.seat": "Sitzplatz",
   "tag.item.jonacraft_furniture.sawdust_fuel": "Sägemehl-Brennstoff",
-  "tag.item.jonacraft_furniture.laminate_panels": "Laminatpaneele"
+  "tag.item.jonacraft_furniture.laminate_panels": "Laminatpaneele",
+  "tag.item.jonacraft_furniture.lamp_oil": "Lampenöl",
+  "block.jonacraft_furniture.oil_lamp": "Öllampe",
+  "block.jonacraft_furniture.wall_oil_lamp": "Wand-Öllampe",
+  "message.jonacraft_furniture.oil_lamp.full": "In der Lampe ist kein Platz für eine weitere Flasche",
+  "message.jonacraft_furniture.oil_lamp.empty": "Die Lampe hat kein Öl",
+  "message.jonacraft_furniture.oil_lamp.wet": "Unter Wasser kann die Lampe nicht brennen",
+  "message.jonacraft_furniture.oil_lamp.disabled": "Öllampen sind auf diesem Server ausgeschaltet",
+  "message.jonacraft_furniture.oil_lamp.how_to_light": "Mit Feuerzeug oder Feuerkugel anzünden"
 }

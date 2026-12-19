@@ -32,5 +32,13 @@
   "block.jonacraft_furniture.charcoal_wall_shelf": "Charcoal Wall Shelf",
   "entity.jonacraft_furniture.seat": "Seat",
   "tag.item.jonacraft_furniture.sawdust_fuel": "Sawdust Fuel",
-  "tag.item.jonacraft_furniture.laminate_panels": "Laminate Panels"
+  "tag.item.jonacraft_furniture.laminate_panels": "Laminate Panels",
+  "tag.item.jonacraft_furniture.lamp_oil": "Lamp Oil",
+  "block.jonacraft_furniture.oil_lamp": "Oil Lamp",
+  "block.jonacraft_furniture.wall_oil_lamp": "Wall Oil Lamp",
+  "message.jonacraft_furniture.oil_lamp.full": "The lamp has no room for another bottle",
+  "message.jonacraft_furniture.oil_lamp.empty": "The lamp has no oil",
+  "message.jonacraft_furniture.oil_lamp.wet": "The lamp cannot burn under water",
+  "message.jonacraft_furniture.oil_lamp.disabled": "Oil lamps are switched off on this server",
+  "message.jonacraft_furniture.oil_lamp.how_to_light": "Light it with flint and steel or a fire charge"
 }

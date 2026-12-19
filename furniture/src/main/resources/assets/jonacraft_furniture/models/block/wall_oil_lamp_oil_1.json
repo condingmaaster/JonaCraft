@@ -1,0 +1,41 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "jonacraft_furniture:block/oil_lamp_iron",
+    "oil": "jonacraft_furniture:block/oil_lamp_oil"
+  },
+  "elements": [
+    {
+      "from": [
+        5.5,
+        5.5,
+        7.5
+      ],
+      "to": [
+        10.5,
+        6.5,
+        12.5
+      ],
+      "faces": {
+        "down": {
+          "texture": "#oil"
+        },
+        "up": {
+          "texture": "#oil"
+        },
+        "north": {
+          "texture": "#oil"
+        },
+        "south": {
+          "texture": "#oil"
+        },
+        "west": {
+          "texture": "#oil"
+        },
+        "east": {
+          "texture": "#oil"
+        }
+      }
+    }
+  ]
+}

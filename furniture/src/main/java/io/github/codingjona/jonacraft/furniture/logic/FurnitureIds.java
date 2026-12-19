@@ -14,6 +14,12 @@ public final class FurnitureIds {
             "shelf_unit", "side_table", "dining_table", "chair", "drawer_chest", "wall_shelf");
     public static final String SEAT = "seat";
     public static final String STORAGE = "storage";
+    /** Oil lamp: the standing lamp (with the item) and its wall-mounted form (no item of its own). */
+    public static final String OIL_LAMP = "oil_lamp";
+    public static final String WALL_OIL_LAMP = "wall_oil_lamp";
+    public static final List<String> LAMPS = List.of(OIL_LAMP, WALL_OIL_LAMP);
+    /** Block entity type shared by both lamp blocks. */
+    public static final String LAMP_BLOCK_ENTITY = "oil_lamp";
 
     private FurnitureIds() {
     }
@@ -22,7 +28,7 @@ public final class FurnitureIds {
         return finish + "_" + kind;
     }
 
-    /** Every block id (each has a block item of the same id), in creative-tab order. */
+    /** Every block id, in creative-tab order. Every block except the wall lamp has a block item of the same id. */
     public static List<String> allBlocks() {
         List<String> ids = new ArrayList<>();
         ids.add(PRESSBOARD);
@@ -36,6 +42,14 @@ public final class FurnitureIds {
                 ids.add(of(finish, kind));
             }
         }
+        ids.addAll(LAMPS);
+        return List.copyOf(ids);
+    }
+
+    /** Every item id: the block ids without the wall lamp, which is placed with the oil lamp item. */
+    public static List<String> allItems() {
+        List<String> ids = new ArrayList<>(allBlocks());
+        ids.remove(WALL_OIL_LAMP);
         return List.copyOf(ids);
     }
 }
