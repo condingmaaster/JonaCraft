@@ -39,6 +39,17 @@ public final class TerraDebugCommand {
     static final int MAX_POINTS = 256;
     static final int MAX_CHUNKS = 16;
     private static final long BUDGET_NANOS = 5_000_000_000L;
+    /**
+     * {@code streamtune} caps: a wider radius than the listings (it only plans, nothing is listed per stream),
+     * basin bounds at most a few times the shipped ones, steps at the codec's limit, and a 20 s planning budget.
+     */
+    static final int TUNE_MAX_RADIUS = 2048;
+    static final int TUNE_MAX_RISE = 64;
+    static final int TUNE_MAX_FLOOD = 8192;
+    static final int TUNE_MAX_FLOOD_RADIUS = 64;
+    static final int TUNE_MAX_ESCAPES = 64;
+    static final int TUNE_MAX_NODES = 128;
+    private static final long TUNE_BUDGET_NANOS = 20_000_000_000L;
 
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher, Collection<Block> crystals) {
         dispatcher.register(Commands.literal("jonacraft_terra").requires(source -> source.hasPermission(2))
@@ -75,8 +86,8 @@ public final class TerraDebugCommand {
     /** The stream cache of the caller's level; created from the registered configuration if no chunk was generated yet. */
     private static StreamCache cache(CommandContext<CommandSourceStack> context) {
         ServerLevel level = context.getSource().getLevel();
-        StreamCache cache = StreamCache.current();
-        if (cache != null && cache.level() == level) return cache;
+        StreamCache cache = StreamCache.current(level);
+        if (cache != null) return cache;
         var generator = level.getChunkSource().getGenerator();
         var configured = level.registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.CONFIGURED_FEATURE)
                 .get(io.github.codingjona.jonacraft.terra.fabric.JonaCraftTerra.id(
@@ -302,7 +313,9 @@ public final class TerraDebugCommand {
         say(context, String.format("streams lakes: %d pit columns asked for surface water during planning, %d had"
                         + " water above sea level, %.3f ms each", lakeQueries, cache.lakeFound.get(),
                 lakeQueries == 0 ? 0.0 : cache.lakeNanos.get() / 1e6 / lakeQueries));
-        lakeCheck(context, cache, level, at, radius);
+        // The lake check asks for planned columns, which may plan more cells: only when the budget was not used up.
+        if (found.complete()) lakeCheck(context, cache, level, at, radius);
+        else say(context, "lake check skipped (planning budget used up)");
         int result = 0;
         for (StreamPlanner.Stream stream : streams) {
             StreamPlanner.Column mouth = stream.mouth();
@@ -420,20 +433,31 @@ public final class TerraDebugCommand {
         if (cache == null) return 0;
         try {
             String[] parts = values.trim().split("\\s+");
-            int radius = Integer.parseInt(parts[0]);
-            StreamPlanner.Bounds bounds = new StreamPlanner.Bounds(Integer.parseInt(parts[1]), Integer.parseInt(parts[2]),
-                    Integer.parseInt(parts[3]), Integer.parseInt(parts[4]));
+            if (parts.length != 6) throw new IllegalArgumentException("expected 6 numbers: radius maxRise maxFlood floodRadius maxEscapes maxNodes");
+            int radius = capped(parts[0], "radius", 16, TUNE_MAX_RADIUS);
+            StreamPlanner.Bounds bounds = new StreamPlanner.Bounds(capped(parts[1], "maxRise", 0, TUNE_MAX_RISE),
+                    capped(parts[2], "maxFlood", 1, TUNE_MAX_FLOOD), capped(parts[3], "floodRadius", 1, TUNE_MAX_FLOOD_RADIUS),
+                    capped(parts[4], "maxEscapes", 0, TUNE_MAX_ESCAPES));
             StreamPlanner.Params p = cache.params();
             StreamPlanner.Params params = new StreamPlanner.Params(p.cellSize(), p.springChance(), p.minSpringY(),
-                    p.maxSpringY(), Integer.parseInt(parts[5]), p.minNodes(), p.minDrop(), p.seaLevel());
+                    p.maxSpringY(), capped(parts[5], "maxNodes", p.minNodes(), TUNE_MAX_NODES), p.minNodes(), p.minDrop(),
+                    p.seaLevel());
             BlockPos at = BlockPos.containing(context.getSource().getPosition());
             say(context, "streamtune " + values + ": " + cache.tune(at.getX() - radius, at.getZ() - radius,
-                    at.getX() + radius, at.getZ() + radius, params, bounds));
+                    at.getX() + radius, at.getZ() + radius, params, bounds, System.nanoTime() + TUNE_BUDGET_NANOS));
             return 1;
         } catch (RuntimeException e) {
             context.getSource().sendFailure(Component.literal("streamtune failed: " + e));
             return 0;
         }
+    }
+
+    private static int capped(String value, String name, int min, int max) {
+        int parsed = Integer.parseInt(value);
+        if (parsed < min || parsed > max) {
+            throw new IllegalArgumentException(name + " must lie between " + min + " and " + max + ", got " + parsed);
+        }
+        return parsed;
     }
 
     private static int drop(StreamPlanner.Stream stream) {

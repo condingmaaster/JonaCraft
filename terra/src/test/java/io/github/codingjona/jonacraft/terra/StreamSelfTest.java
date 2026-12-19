@@ -11,11 +11,16 @@ import java.util.Set;
  */
 public final class StreamSelfTest {
     private static final int SEA = 63;
+    /** {@code max_nodes} of the shipped {@code mountain_stream.json} (WorldgenDataSelfTest checks they agree). */
+    static final int SHIPPED_MAX_NODES = 128;
+    /** Fixed ceiling of terrain samples (noise columns in the game, about 0.05 ms each) for one plan. */
+    private static final int SAMPLE_CEILING = 2_000; // measured 1309 (the large shallow basin)
     private static int checks;
     private static int streams;
 
     public static void main(String[] args) {
-        StreamPlanner.Params params = new StreamPlanner.Params(64, 1.0, 100, 230, 64, 8, 12, SEA);
+        // The shipped values except the spring chance (every cell rolls a spring, so the terrains have many).
+        StreamPlanner.Params params = new StreamPlanner.Params(64, 1.0, 100, 230, SHIPPED_MAX_NODES, 8, 12, SEA);
 
         // A cone mountain falling to the sea, with ripples so paths are not straight.
         StreamPlanner.Terrain cone = (x, z) -> {
@@ -231,9 +236,18 @@ public final class StreamSelfTest {
             check(fresh == null ? cached == null : fresh.equals(cached), "plan independent of order and caches");
         }
 
-        // Cost bound: terrain samples per plan (each a noise column in the game).
+        // A large shallow basin: a flat floor 3 blocks below its lower rim, 110 x 240 blocks, so a flood from a pit
+        // in it runs into the flood-point limit (the flat floor fills in position order) before it finds the rim.
+        int shallowFloor = (int) Math.round(ramp(150, 0)) - 3;
+        StreamPlanner.Terrain shallow = (x, z) -> x >= 150 && x <= 260 && Math.abs(z) <= 120
+                ? shallowFloor : (int) Math.round(ramp(x, z));
+        List<StreamPlanner.Stream> shallowStreams = all(params, shallow, 7L, 2, 5, -4, 4);
+        check(shallowStreams.stream().anyMatch(st -> st.end() == StreamPlanner.End.POND),
+                "a stream ends in the large shallow basin (flood limit)");
+
+        // Cost bound: terrain samples per plan (each a noise column in the game), a fixed ceiling.
         int worst = 0;
-        for (StreamPlanner.Terrain terrain : List.of(basin, pits, nested, ramp())) {
+        for (StreamPlanner.Terrain terrain : List.of(basin, pits, nested, ramp(), shallow, lakeTerrain)) {
             for (int cx = 2; cx <= 5; cx++) {
                 for (int cz = -4; cz <= 4; cz++) {
                     int[] count = {0};
@@ -245,7 +259,7 @@ public final class StreamSelfTest {
                 }
             }
         }
-        check(worst <= 4 * StreamPlanner.MAX_FLOOD * StreamPlanner.MAX_ESCAPES, "terrain samples per plan bounded: " + worst);
+        check(worst <= SAMPLE_CEILING, "terrain samples per plan bounded: " + worst);
         System.out.println("  basins: " + crossed + " streams through the tarn, pits " + notched + " notches " + tarned
                 + " tarns " + pitEnds + "/" + pitStreams.size() + " at sea level, nested " + nestedStreams.size()
                 + " streams; at most " + worst + " terrain samples per plan");
@@ -603,6 +617,11 @@ public final class StreamSelfTest {
         return true;
     }
 
+    private static boolean nearMouth(StreamPlanner.Stream stream, StreamPlanner.Column column) {
+        return Math.abs(column.x() - stream.mouth().x()) <= StreamPlanner.LAKE_RAISE_RADIUS
+                && Math.abs(column.z() - stream.mouth().z()) <= StreamPlanner.LAKE_RAISE_RADIUS;
+    }
+
     private static void verify(StreamPlanner.Stream stream, StreamPlanner.Params params, StreamPlanner.Terrain terrain) {
         streams++;
         List<StreamPlanner.Column> columns = stream.columns();
@@ -630,7 +649,7 @@ public final class StreamSelfTest {
             if (column.floor() == column.water() && column.water() > params.seaLevel()) {
                 check(column.water() <= ground + 1, "channel water under the ground surface");
             } else if (column.water() > params.seaLevel() && !(stream.end() == StreamPlanner.End.LAKE
-                    && column.water() == stream.mouth().water())) {
+                    && column.water() == stream.mouth().water() && nearMouth(stream, column))) {
                 check(column.water() - column.floor() <= StreamPlanner.MAX_RISE + 1, "tarn depth bounded: " + column);
             }
         }

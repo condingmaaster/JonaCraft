@@ -57,6 +57,13 @@ public final class StreamPlanner {
     public static final int FLOOD_RADIUS = 32;
     /** Basin escapes (notches, tarns, flats) per stream. */
     public static final int MAX_ESCAPES = 16;
+    /**
+     * All floods of one plan together visit at most this many times {@code maxFlood} points (bounds the work
+     * and the tarn columns of one plan; a flood that would exceed the rest ends the stream in a pond).
+     */
+    public static final int FLOOD_TOTAL_FACTOR = 4;
+    /** Lake ends: columns within this many blocks of the mouth (Chebyshev) that lie below the lake are raised to it. */
+    public static final int LAKE_RAISE_RADIUS = 8;
 
     /**
      * Basin bounds of a plan. {@link #BOUNDS} holds the values above, which the game uses; other values are for
@@ -224,7 +231,7 @@ public final class StreamPlanner {
         nodes.add(new long[] {nodeX, nodeZ});
         visited.add(key(nodeX, nodeZ));
         End end = End.LENGTH;
-        int escapes = 0, notches = 0, lake = NO_WATER;
+        int escapes = 0, notches = 0, lake = NO_WATER, flooded = 0;
         while (nodes.size() < params.maxNodes()) {
             long[] current = nodes.get(nodes.size() - 1);
             int cx = (int) current[0], cz = (int) current[1];
@@ -258,12 +265,14 @@ public final class StreamPlanner {
                 end = End.LAKE;
                 break;
             }
-            Escape escape = escapes < bounds.maxEscapes() ? escape(lattice, cx, cz, bounds) : null;
+            int floodLimit = Math.min(bounds.maxFlood(), FLOOD_TOTAL_FACTOR * bounds.maxFlood() - flooded);
+            Escape escape = escapes < bounds.maxEscapes() && floodLimit > 0 ? escape(lattice, cx, cz, bounds, floodLimit) : null;
             if (escape == null) {
                 end = End.POND;
                 break;
             }
             escapes++;
+            flooded += escape.taken().size();
             // Cut the path back to its first point inside the flooded area and leave through the flood (only
             // over points it took, 4-connected, so the channel never crosses ground the flood did not price).
             int first = 0;
@@ -383,8 +392,15 @@ public final class StreamPlanner {
             // Columns beside the mouth (or on a diagonal shore) whose ground lies below the lake surface stand in
             // the lake: they hold water up to the surface like the lake around them, so no step of falling water
             // is written into the lake (where vanilla would turn it into sources) and, if the lake is missing,
-            // their banks hold that water like the mouth's.
-            for (int[] w : water.values()) {
+            // their banks hold that water like the mouth's. Only near the mouth, and never tarn water (a tarn
+            // keeps its own level).
+            for (Map.Entry<Long, int[]> entry : water.entrySet()) {
+                int[] w = entry.getValue();
+                long k = entry.getKey();
+                if (Math.abs(keyX(k) - x) > LAKE_RAISE_RADIUS || Math.abs(keyZ(k) - z) > LAKE_RAISE_RADIUS
+                        || tarnWater.containsKey(k)) {
+                    continue;
+                }
                 if (w[0] < lake) {
                     w[1] = Math.min(w[1], lake);
                     w[0] = lake;
@@ -456,7 +472,7 @@ public final class StreamPlanner {
      * is found within {@link #MAX_FLOOD} points and {@link #FLOOD_RADIUS}. Ties go to the lower point, then to
      * the lower key, so the result does not depend on anything but the pit and the terrain.
      */
-    private static Escape escape(Lattice lattice, int px, int pz, Bounds bounds) {
+    private static Escape escape(Lattice lattice, int px, int pz, Bounds bounds, int maxFlood) {
         int pit = lattice.height(px, pz);
         PriorityQueue<long[]> queue = new PriorityQueue<>((a, b) -> a[0] != b[0] ? Long.compare(a[0], b[0])
                 : a[1] != b[1] ? Long.compare(a[1], b[1]) : Long.compare(a[2], b[2]));
@@ -470,7 +486,7 @@ public final class StreamPlanner {
             long node = head[2];
             if (taken.contains(node) || head[0] > cost.get(node)) continue;
             int spill = (int) head[0];
-            if (spill - pit > bounds.maxRise() || taken.size() >= bounds.maxFlood()) return null;
+            if (spill - pit > bounds.maxRise() || taken.size() >= maxFlood) return null;
             if (head[1] < pit) {
                 Tarn tarn = null;
                 if (spill - pit > NOTCH) {
