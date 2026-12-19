@@ -31,19 +31,35 @@ import net.minecraft.world.level.material.Fluids;
 public final class TerraDebugCommand {
     private TerraDebugCommand() {}
 
+    /**
+     * Argument caps: everything runs on the server thread. 256 vanilla height columns take about 1.2 s; a
+     * 256-block stream radius plans at most 17 x 17 spring cells, and planning stops at {@link #BUDGET_NANOS}.
+     */
+    static final int MAX_RADIUS = 256;
+    static final int MAX_POINTS = 256;
+    static final int MAX_CHUNKS = 16;
+    private static final long BUDGET_NANOS = 5_000_000_000L;
+
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher, Collection<Block> crystals) {
         dispatcher.register(Commands.literal("jonacraft_terra").requires(source -> source.hasPermission(2))
                 .then(Commands.literal("streams")
                         .executes(context -> streams(context, 256))
-                        .then(Commands.argument("radius", IntegerArgumentType.integer(16, 2048))
+                        .then(Commands.argument("radius", IntegerArgumentType.integer(16, MAX_RADIUS))
                                 .executes(context -> streams(context, IntegerArgumentType.getInteger(context, "radius")))))
                 .then(Commands.literal("heights")
                         .executes(context -> heights(context, 256))
-                        .then(Commands.argument("points", IntegerArgumentType.integer(1, 4096))
+                        .then(Commands.argument("points", IntegerArgumentType.integer(1, MAX_POINTS))
                                 .executes(context -> heights(context, IntegerArgumentType.getInteger(context, "points")))))
+                .then(Commands.literal("streamcheck")
+                        .then(Commands.literal("start")
+                                .executes(context -> streamCheckStart(context, 200))
+                                .then(Commands.argument("radius", IntegerArgumentType.integer(16, MAX_RADIUS))
+                                        .executes(context -> streamCheckStart(context,
+                                                IntegerArgumentType.getInteger(context, "radius")))))
+                        .then(Commands.literal("result").executes(TerraDebugCommand::streamCheckResult)))
                 .then(Commands.literal("crystals")
                         .executes(context -> crystals(context, crystals, 8))
-                        .then(Commands.argument("chunks", IntegerArgumentType.integer(0, 32))
+                        .then(Commands.argument("chunks", IntegerArgumentType.integer(0, MAX_CHUNKS))
                                 .executes(context -> crystals(context, crystals,
                                         IntegerArgumentType.getInteger(context, "chunks"))))));
     }
@@ -77,6 +93,116 @@ public final class TerraDebugCommand {
         return 1;
     }
 
+    /** Cells recorded by {@code streamcheck start}, compared by {@code streamcheck result}. */
+    private static Map<BlockPos, BlockState> snapshot = Map.of();
+    /** Planned water level per column (lowest of overlapping streams) at {@code streamcheck start}. */
+    private static Map<Long, Integer> plannedSnapshot = Map.of();
+
+    /**
+     * Stability check: records every block from one below to six above the water level in every column of the
+     * streams near the caller and in their four neighbours (only where the column's chunk and its eight
+     * neighbours are loaded and ticking, so the stream there is complete), then schedules a fluid tick for
+     * every fluid among them, as a neighbour update would. {@code streamcheck result} later lists what changed.
+     */
+    private static int streamCheckStart(CommandContext<CommandSourceStack> context, int radius) {
+        StreamCache cache = cache(context);
+        if (cache == null) return 0;
+        ServerLevel level = context.getSource().getLevel();
+        BlockPos at = BlockPos.containing(context.getSource().getPosition());
+        Map<BlockPos, BlockState> cells = new java.util.HashMap<>();
+        int columns = 0, skipped = 0;
+        StreamCache.Found found = cache.streamsIn(at.getX() - radius, at.getZ() - radius,
+                at.getX() + radius, at.getZ() + radius, System.nanoTime() + BUDGET_NANOS);
+        if (!found.complete()) say(context, "streamcheck: planning budget used up, only part of the area checked");
+        Map<Long, Integer> planned = new java.util.HashMap<>();
+        for (StreamPlanner.Stream stream : found.streams()) {
+            for (StreamPlanner.Column column : stream.columns()) {
+                planned.merge(StreamPlanner.key(column.x(), column.z()), column.water(), Math::min);
+            }
+        }
+        plannedSnapshot = planned;
+        for (StreamPlanner.Stream stream : found.streams()) {
+            for (StreamPlanner.Column column : stream.columns()) {
+                if (Math.abs(column.x() - at.getX()) > radius || Math.abs(column.z() - at.getZ()) > radius) continue;
+                if (!complete(level, column.x(), column.z())) {
+                    skipped++;
+                    continue;
+                }
+                columns++;
+                for (int[] offset : new int[][] {{0, 0}, {1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                    for (int y = column.water() - 1; y <= column.water() + 6; y++) {
+                        BlockPos pos = new BlockPos(column.x() + offset[0], y, column.z() + offset[1]);
+                        cells.putIfAbsent(pos, level.getBlockState(pos));
+                    }
+                }
+            }
+        }
+        int ticks = 0;
+        for (Map.Entry<BlockPos, BlockState> cell : cells.entrySet()) {
+            var fluid = cell.getValue().getFluidState();
+            if (fluid.isEmpty()) continue;
+            level.scheduleTick(cell.getKey(), fluid.getType(), 1);
+            ticks++;
+        }
+        snapshot = cells;
+        say(context, String.format("streamcheck: %d stream columns (%d skipped, chunks not all ticking), %d cells"
+                + " recorded, %d fluid ticks scheduled", columns, skipped, cells.size(), ticks));
+        return columns;
+    }
+
+    private static boolean complete(ServerLevel level, int x, int z) {
+        int cx = SectionPos.blockToSectionCoord(x), cz = SectionPos.blockToSectionCoord(z);
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (level.getChunkSource().getChunkNow(cx + dx, cz + dz) == null
+                        || !level.shouldTickBlocksAt(net.minecraft.world.level.ChunkPos.asLong(cx + dx, cz + dz))) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /** The column's chunk and its eight neighbours are loaded (reading their structures loads nothing). */
+    private static boolean loadedAround(ServerLevel level, int x, int z) {
+        int cx = SectionPos.blockToSectionCoord(x), cz = SectionPos.blockToSectionCoord(z);
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (level.getChunkSource().getChunkNow(cx + dx, cz + dz) == null) return false;
+            }
+        }
+        return true;
+    }
+
+    private static int streamCheckResult(CommandContext<CommandSourceStack> context) {
+        ServerLevel level = context.getSource().getLevel();
+        int changed = 0, water = 0;
+        Map<String, Integer> kinds = new TreeMap<>();
+        String first = null;
+        for (Map.Entry<BlockPos, BlockState> cell : snapshot.entrySet()) {
+            if (cell.getValue().getFluidState().is(Fluids.WATER)) water++;
+            BlockState now = level.getBlockState(cell.getKey());
+            if (now == cell.getValue()) continue;
+            changed++;
+            kinds.merge(cell.getValue() + " -> " + now, 1, Integer::sum);
+            if (first == null) first = cell.getKey().toShortString();
+            if (changed <= 24) {
+                BlockPos pos = cell.getKey();
+                StringBuilder near = new StringBuilder();
+                for (int[] side : new int[][] {{0, 0}, {1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                    Integer plannedLevel = plannedSnapshot.get(StreamPlanner.key(pos.getX() + side[0], pos.getZ() + side[1]));
+                    near.append(' ').append(plannedLevel == null ? "-" : plannedLevel.toString());
+                }
+                say(context, String.format("  changed %s: %s -> %s; planned here/E/W/S/N:%s", pos.toShortString(),
+                        cell.getValue(), now, near));
+            }
+        }
+        say(context, String.format("streamcheck result: %d of %d recorded cells changed (%d were water)%s%s",
+                changed, snapshot.size(), water, first == null ? "" : ", first at " + first,
+                kinds.isEmpty() ? "" : ": " + kinds));
+        return changed;
+    }
+
     private static int streams(CommandContext<CommandSourceStack> context, int radius) {
         try {
             return listStreams(context, radius);
@@ -93,8 +219,10 @@ public final class TerraDebugCommand {
         ServerLevel level = context.getSource().getLevel();
         if (cache == null) return 0;
         BlockPos at = BlockPos.containing(context.getSource().getPosition());
-        List<StreamPlanner.Stream> streams = cache.streamsIn(at.getX() - radius, at.getZ() - radius,
-                at.getX() + radius, at.getZ() + radius).stream()
+        StreamCache.Found found = cache.streamsIn(at.getX() - radius, at.getZ() - radius,
+                at.getX() + radius, at.getZ() + radius, System.nanoTime() + BUDGET_NANOS);
+        if (!found.complete()) say(context, "streams: planning budget used up, the list is incomplete");
+        List<StreamPlanner.Stream> streams = found.streams().stream()
                 .filter(s -> Math.abs(s.springX() - at.getX()) <= radius && Math.abs(s.springZ() - at.getZ()) <= radius)
                 .toList();
         long samples = cache.samples.get();
@@ -120,6 +248,9 @@ public final class TerraDebugCommand {
                 BlockPos pos = new BlockPos(column.x(), column.water(), column.z());
                 if (level.getFluidState(pos).is(Fluids.WATER)) {
                     wet++;
+                } else if (loadedAround(level, column.x(), column.z()) && MountainStreamFeature.blocked(level,
+                        new net.minecraft.world.level.ChunkPos(pos)).test(column.x(), column.z(), column.water())) {
+                    dry.merge("near a structure", 1, Integer::sum);
                 } else {
                     int surface = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE,
                             column.x(), column.z());

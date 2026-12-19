@@ -251,6 +251,16 @@ public final class StreamPlanner {
         return (long) x << 32 | z & 0xFFFFFFFFL;
     }
 
+    /** The x of a {@link #key}. */
+    public static int keyX(long key) {
+        return (int) (key >> 32);
+    }
+
+    /** The z of a {@link #key}. */
+    public static int keyZ(long key) {
+        return (int) key;
+    }
+
     private static boolean touchesOlder(List<long[]> nodes, int x, int z) {
         for (int i = 0; i < nodes.size() - 2; i++) {
             if (Math.abs(nodes.get(i)[0] - x) <= 1 && Math.abs(nodes.get(i)[1] - z) <= 1) return true;

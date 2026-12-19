@@ -1031,12 +1031,17 @@ public final class WorldgenDataSelfTest {
             List<Object> functions = list(broken.get("functions"));
             double low = 1;
             double high = 1;
-            if (functions.size() == 2) {
+            if (functions.size() == 3) {
                 Map<String, Object> count = object(object(functions.get(0)).get("count"));
                 low = number(count, "min");
                 high = number(count, "max");
             }
+            // Fortune like vanilla amethyst clusters: ore_drops bonus after the base count, before explosion decay.
+            Map<String, Object> bonus = object(functions.get(functions.size() - 2));
             check(shard.equals(broken.get("name")) && low == shards[size][0] && high == shards[size][1]
+                    && "minecraft:apply_bonus".equals(bonus.get("function"))
+                    && "minecraft:fortune".equals(bonus.get("enchantment"))
+                    && "minecraft:ore_drops".equals(bonus.get("formula"))
                     && "minecraft:explosion_decay".equals(object(functions.get(functions.size() - 1)).get("function")),
                     "shard drop of " + cluster);
             check(TerraIds.id("blocks/" + cluster).equals(table.get("random_sequence")), "loot sequence " + cluster);
