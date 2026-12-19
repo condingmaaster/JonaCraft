@@ -81,7 +81,11 @@ public final class RaiderLogic {
     public static final double FLANK_ARRIVE_DEGREES = 25.0;
     public static final int FLANK_MAX_TICKS = 60;
     public static final int FLANK_COOLDOWN_TICKS = 100;
-    public static final int GROUP_RANGE = 10;
+    /**
+     * Half-width of the box searched for vindicators chasing the same target. Covers the whole flank start range
+     * (12 blocks) so a flanker always finds itself in the group (the server run showed rear-slot fallbacks at 10).
+     */
+    public static final int GROUP_RANGE = 13;
 
     /**
      * Whether a vindicator should flank instead of charging straight in: only in a group (two or more vindicators on

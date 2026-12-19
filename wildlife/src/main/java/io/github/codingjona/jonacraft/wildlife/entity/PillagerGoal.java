@@ -7,6 +7,8 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.goal.RangedCrossbowAttackGoal;
+import net.minecraft.world.entity.ai.goal.WrappedGoal;
 import net.minecraft.world.entity.monster.Pillager;
 import net.minecraft.world.entity.raid.Raider;
 import net.minecraft.world.item.Items;
@@ -34,6 +36,7 @@ final class PillagerGoal extends MonsterGoal {
     private double distance = Double.NaN;
     private double allyDistance = Double.NaN;
     private boolean inRange;
+    private WrappedGoal crossbowGoal;
     private long backOffs, spreads, strafeTicks;
 
     PillagerGoal(Pillager pillager) {
@@ -46,9 +49,21 @@ final class PillagerGoal extends MonsterGoal {
     @Override protected boolean engaged() { return move != PillagerMove.HOLD; }
     @Override protected String mode() { return move == PillagerMove.HOLD ? "VANILLA" : move.name(); }
 
-    /** Whether the vanilla crossbow goal is in charge and standing (sees the target in range, not walking). */
+    /**
+     * Whether the vanilla crossbow goal is running and standing: found once in the goal selector (it never sets the
+     * aggressive flag in 1.21.1, so that flag is no signal), plus crossbow in hand, sight, range and no path (it stops
+     * its path exactly when it sees the target in range).
+     */
     private boolean standing(LivingEntity target) {
-        return pillager.isAggressive() && pillager.isHolding(Items.CROSSBOW) && pillager.getNavigation().isDone()
+        if (crossbowGoal == null) {
+            for (WrappedGoal wrapped : pillager.goalSelector.getAvailableGoals()) {
+                if (wrapped.getGoal() instanceof RangedCrossbowAttackGoal<?>) crossbowGoal = wrapped;
+            }
+            if (crossbowGoal == null) return false;
+        }
+        // The crossbow goal itself must be running (not, e.g., the patrol hold-ground goal that outranks it).
+        return crossbowGoal.isRunning() && target.isAlive() && pillager.isHolding(Items.CROSSBOW)
+                && pillager.getNavigation().isDone()
                 && pillager.getSensing().hasLineOfSight(target) && pillager.distanceTo(target) <= CROSSBOW_RANGE;
     }
 
@@ -119,9 +134,9 @@ final class PillagerGoal extends MonsterGoal {
 
     @Override
     protected String detail(long now) {
-        return tacticSummary() + String.format(Locale.ROOT, " distance=%s aggressive=%s crossbow=%s charged=%s patrolling=%s"
+        return tacticSummary() + String.format(Locale.ROOT, " distance=%s crossbow=%s charged=%s patrolling=%s"
                         + " raid=%s flags=none", distance != distance ? "-" : String.format(Locale.ROOT, "%.1f", distance),
-                pillager.isAggressive(), pillager.isHolding(Items.CROSSBOW),
+                pillager.isHolding(Items.CROSSBOW),
                 net.minecraft.world.item.CrossbowItem.isCharged(pillager.getMainHandItem()), pillager.isPatrolling(),
                 pillager.getCurrentRaid() != null);
     }

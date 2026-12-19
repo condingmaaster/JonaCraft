@@ -1663,6 +1663,8 @@ public final class WildlifeSelfTest {
     }
 
     private static void raiders() {
+        // The group search box covers the whole flank start range, so a flanker always finds itself in its group.
+        check(RaiderLogic.GROUP_RANGE >= RaiderLogic.FLANK_MAX);
         RaiderLogic.PillagerMove hold = RaiderLogic.PillagerMove.HOLD;
         RaiderLogic.PillagerMove back = RaiderLogic.PillagerMove.BACK_OFF;
         RaiderLogic.PillagerMove spread = RaiderLogic.PillagerMove.SPREAD;

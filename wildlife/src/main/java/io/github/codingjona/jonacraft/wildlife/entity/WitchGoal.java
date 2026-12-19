@@ -7,6 +7,7 @@ import java.util.Locale;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.util.DefaultRandomPos;
+import net.minecraft.world.entity.ai.util.LandRandomPos;
 import net.minecraft.world.entity.monster.Witch;
 import net.minecraft.world.entity.raid.Raider;
 import net.minecraft.world.level.ClipContext;
@@ -64,6 +65,13 @@ final class WitchGoal extends MonsterGoal {
         distance = witch.distanceTo(target);
         boolean seen = witch.getSensing().hasLineOfSight(target);
         if (seen || lastSeen == Long.MIN_VALUE) lastSeen = now;
+        float health = witch.getHealth() / witch.getMaxHealth();
+        // Hurt badly while backing off: switch straight to the recovery retreat (no pause in between).
+        if (mode == WitchMove.BACK_OFF && RaiderLogic.witchMove(ally, distance, health, seen, now - lastSeen, now,
+                lastRecover) == WitchMove.RECOVER) {
+            mode = WitchMove.VANILLA;
+            pauseUntil = now;
+        }
         if (mode != WitchMove.VANILLA) {
             boolean done = ally || now >= moveUntil || starved()
                     || (pathStarted && witch.getNavigation().isDone())
@@ -77,11 +85,9 @@ final class WitchGoal extends MonsterGoal {
             return;
         }
         if (now < pauseUntil) return;
-        WitchMove next = RaiderLogic.witchMove(ally, distance, witch.getHealth() / witch.getMaxHealth(), seen,
-                now - lastSeen, now, lastRecover);
+        WitchMove next = RaiderLogic.witchMove(ally, distance, health, seen, now - lastSeen, now, lastRecover);
         if (next == WitchMove.VANILLA) return;
-        Vec3 where = next == WitchMove.REPOSITION ? sightSpot(target, now)
-                : DefaultRandomPos.getPosAway(witch, RaiderLogic.witchFleeDistance(next), 5, target.position());
+        Vec3 where = next == WitchMove.REPOSITION ? sightSpot(target, now) : fleeSpot(next, target);
         if (where == null) {
             noSpot++;
             pauseUntil = now + RaiderLogic.WITCH_PAUSE_TICKS / 2;
@@ -99,6 +105,14 @@ final class WitchGoal extends MonsterGoal {
         } else {
             repositions++;
         }
+    }
+
+    // Vanilla random spot away from the target; the land variant (ground spots only) as fallback, since the default
+    // one often found nothing in the server run (noSpot counter).
+    private Vec3 fleeSpot(WitchMove move, LivingEntity target) {
+        int distance = RaiderLogic.witchFleeDistance(move);
+        Vec3 spot = DefaultRandomPos.getPosAway(witch, distance, 5, target.position());
+        return spot != null ? spot : LandRandomPos.getPosAway(witch, distance, 7, target.position());
     }
 
     // A fixed number of sampled standing spots 6-10 blocks from the target; the first with a clear ray wins.
