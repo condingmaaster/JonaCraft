@@ -88,7 +88,7 @@ public abstract class ProcessingBlock extends BaseEntityBlock implements Rotatio
                                                         Player player, InteractionHand hand, BlockHitResult hit) {
         if (stack.isEmpty()) return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
         if (!level.isClientSide && level.getBlockEntity(pos) instanceof ProcessingBlockEntity machine) {
-            if (machine().accepts(level, stack)) machine.insertFrom(player, stack);
+            if (machine().accepts(level, stack) || machine().acceptsVessel(level, stack)) machine.insertFrom(player, stack);
             else player.openMenu(machine);
         }
         return ItemInteractionResult.sidedSuccess(level.isClientSide);

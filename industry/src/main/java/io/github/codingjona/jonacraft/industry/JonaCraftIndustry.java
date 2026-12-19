@@ -3,9 +3,11 @@ package io.github.codingjona.jonacraft.industry;
 import io.github.codingjona.jonacraft.core.CapabilityRegistry;
 import io.github.codingjona.jonacraft.core.JonaCraftCore;
 import io.github.codingjona.jonacraft.industry.logic.IndustryIds;
+import io.github.codingjona.jonacraft.industry.logic.MachinePower;
 import io.github.codingjona.jonacraft.industry.logic.MillRecipes;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
+import net.fabricmc.fabric.api.registry.CompostingChanceRegistry;
 import net.fabricmc.fabric.api.registry.FlammableBlockRegistry;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -16,6 +18,7 @@ import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.entity.BlockEntityType;
@@ -25,7 +28,10 @@ import net.minecraft.world.level.material.PushReaction;
 
 import java.util.List;
 
-/** Common entrypoint of the Industry module: registers the hand mill prototype. No client-only code. */
+/**
+ * Common entrypoint of the Industry module: registers the shaft-driven machines (hand mill, saw bench, screw
+ * press), the shaft line parts (shaft, gearbox, power gauge, water wheel) and their items. No client-only code.
+ */
 public final class JonaCraftIndustry implements ModInitializer {
     public static final String MOD_ID = IndustryIds.MOD_ID;
 
@@ -133,6 +139,38 @@ public final class JonaCraftIndustry implements ModInitializer {
     public static final MenuType<ProcessingMenu> SAW_BENCH_MENU = new MenuType<>(
             (id, inventory) -> new ProcessingMenu(JonaCraftIndustry.SAW_BENCH_MACHINE, id, inventory), FeatureFlags.VANILLA_SET);
 
+    /** Pressing recipes of the loaded datapacks ({@code "type": "jonacraft_industry:pressing"}). */
+    public static final MachineRecipe.Kind PRESSING = new MachineRecipe.Kind(IndustryIds.PRESSING);
+    /** Own synthesized creak of the screw press (see industry/SOUND_SOURCES.md). */
+    public static final SoundEvent PRESS_SOUND = SoundEvent.createVariableRangeEvent(id(IndustryIds.SOUND_PRESS));
+    public static final Machine SCREW_PRESS_MACHINE = new Machine(IndustryIds.SCREW_PRESS, PRESSING,
+            MillRecipes.pressingDefaults(), () -> JonaCraftIndustry.SCREW_PRESS_ENTITY, () -> JonaCraftIndustry.SCREW_PRESS_MENU,
+            PRESS_SOUND, 0.5f, 1.0f, MachinePower.SCREW_PRESS_MIN, IndustryIds.FEATURE_PRESS);
+    public static final Block SCREW_PRESS = new ScrewPressBlock(BlockBehaviour.Properties.of()
+            .mapColor(MapColor.WOOD)
+            .strength(2.0f, 3.0f)
+            .sound(SoundType.WOOD)
+            .ignitedByLava()
+            .noOcclusion());
+    public static final Item SCREW_PRESS_ITEM = new BlockItem(SCREW_PRESS, new Item.Properties());
+    public static final BlockEntityType<ProcessingBlockEntity> SCREW_PRESS_ENTITY = BlockEntityType.Builder.of(
+            (pos, state) -> new ProcessingBlockEntity(JonaCraftIndustry.SCREW_PRESS_MACHINE, pos, state), SCREW_PRESS).build(null);
+    public static final MenuType<ProcessingMenu> SCREW_PRESS_MENU = new MenuType<>(
+            (id, inventory) -> new ProcessingMenu(JonaCraftIndustry.SCREW_PRESS_MACHINE, id, inventory), FeatureFlags.VANILLA_SET);
+    /** Pressed seed oil in a bottle; the bottle comes back when it is used in crafting, like honey. */
+    public static final Item SEED_OIL = new Item(new Item.Properties().craftRemainder(Items.GLASS_BOTTLE).stacksTo(16));
+    /** What is left of the seeds: animal feed (vanilla food tags) and compost. */
+    public static final Item PRESS_CAKE = new Item(new Item.Properties());
+    public static final Block POWER_GAUGE = new PowerGaugeBlock(BlockBehaviour.Properties.of()
+            .mapColor(MapColor.WOOD)
+            .strength(1.5f, 3.0f)
+            .sound(SoundType.WOOD)
+            .ignitedByLava()
+            .noOcclusion());
+    public static final Item POWER_GAUGE_ITEM = new BlockItem(POWER_GAUGE, new Item.Properties());
+    public static final BlockEntityType<PowerGaugeBlockEntity> POWER_GAUGE_ENTITY =
+            BlockEntityType.Builder.of(PowerGaugeBlockEntity::new, POWER_GAUGE).build(null);
+
     public static ResourceLocation id(String path) {
         return ResourceLocation.fromNamespaceAndPath(MOD_ID, path);
     }
@@ -171,13 +209,30 @@ public final class JonaCraftIndustry implements ModInitializer {
         Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.WATER_WHEEL_PART), WATER_WHEEL_PART);
         Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.WATER_WHEEL), WATER_WHEEL_ITEM);
         Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id(IndustryIds.WATER_WHEEL), WATER_WHEEL_ENTITY);
+        // Registered whether switched on or not, so worlds that contain them always load (see FeatureSwitches).
+        Registry.register(BuiltInRegistries.SOUND_EVENT, id(IndustryIds.SOUND_PRESS), PRESS_SOUND);
+        Registry.register(BuiltInRegistries.RECIPE_TYPE, id(IndustryIds.PRESSING), PRESSING.type());
+        Registry.register(BuiltInRegistries.RECIPE_SERIALIZER, id(IndustryIds.PRESSING), PRESSING.serializer());
+        Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.SCREW_PRESS), SCREW_PRESS);
+        Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.SCREW_PRESS), SCREW_PRESS_ITEM);
+        Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id(IndustryIds.SCREW_PRESS), SCREW_PRESS_ENTITY);
+        Registry.register(BuiltInRegistries.MENU, id(IndustryIds.SCREW_PRESS), SCREW_PRESS_MENU);
+        Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.SEED_OIL), SEED_OIL);
+        Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.PRESS_CAKE), PRESS_CAKE);
+        Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.POWER_GAUGE), POWER_GAUGE);
+        Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.POWER_GAUGE), POWER_GAUGE_ITEM);
+        Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id(IndustryIds.POWER_GAUGE), POWER_GAUGE_ENTITY);
+        CompostingChanceRegistry.INSTANCE.add(PRESS_CAKE, 0.65f);
+        FeatureCondition.register();
 
         ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.FUNCTIONAL_BLOCKS)
                 .register(entries -> {
                     entries.accept(HAND_MILL_ITEM);
                     entries.accept(SAW_BENCH_ITEM);
+                    if (SCREW_PRESS_MACHINE.enabled()) entries.accept(SCREW_PRESS_ITEM);
                     entries.accept(SHAFT_ITEM);
                     entries.accept(GEARBOX_ITEM);
+                    if (IndustryConfig.features().gauge()) entries.accept(POWER_GAUGE_ITEM);
                     entries.accept(WATER_WHEEL_ITEM);
                 });
         ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.INGREDIENTS)
@@ -188,9 +243,13 @@ public final class JonaCraftIndustry implements ModInitializer {
                     entries.accept(FLOUR);
                     entries.accept(SAWDUST);
                     entries.accept(DOUGH);
+                    if (SCREW_PRESS_MACHINE.enabled()) {
+                        entries.accept(SEED_OIL);
+                        entries.accept(PRESS_CAKE);
+                    }
                 });
 
         JonaCraftCore.capabilities().register(MILL_RECIPES_CAPABILITY, MILL_RECIPES);
-        JonaCraftCore.LOGGER.info("JonaCraft Industry initialized (hand mill, saw bench, shaft, gearbox, water wheel)");
+        JonaCraftCore.LOGGER.info("JonaCraft Industry initialized (hand mill, saw bench, screw press, shaft, gearbox, power gauge, water wheel)");
     }
 }

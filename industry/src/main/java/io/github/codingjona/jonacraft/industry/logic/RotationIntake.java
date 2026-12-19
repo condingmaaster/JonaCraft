@@ -21,6 +21,8 @@ public final class RotationIntake {
     private final long[] keys = new long[SLOTS];
     private final int[] rates = new int[SLOTS];
     private final long[] until = new long[SLOTS];
+    /** What each source said about its network with the lease (the number of machines it reaches). */
+    private final int[] infos = new int[SLOTS];
     private int fraction;
     private int lastRate;
 
@@ -29,6 +31,15 @@ public final class RotationIntake {
      * all slots are taken by other live sources (the offer is ignored).
      */
     public boolean offer(long sourceKey, int rate, long now, int leaseTicks) {
+        return offer(sourceKey, rate, now, leaseTicks, 0);
+    }
+
+    /**
+     * As {@link #offer(long, int, long, int)}, with a small number the source adds about its network
+     * ({@code info}: the machines its evaluation reached, clamped to 0..{@link RotationNetwork#MAX_NODES}).
+     * It lives and expires with the lease; only the power gauge reads it.
+     */
+    public boolean offer(long sourceKey, int rate, long now, int leaseTicks, int info) {
         int slot = -1;
         for (int i = 0; i < SLOTS; i++) {
             if (rates[i] > 0 && keys[i] == sourceKey) {
@@ -46,6 +57,7 @@ public final class RotationIntake {
         keys[slot] = sourceKey;
         rates[slot] = Math.min(rate, RotationNetwork.MAX_POWER);
         until[slot] = now + Math.min(leaseTicks, MAX_LEASE);
+        infos[slot] = Math.max(0, Math.min(RotationNetwork.MAX_NODES, info));
         return true;
     }
 
@@ -75,6 +87,20 @@ public final class RotationIntake {
         int units = fraction / POWER_PER_ROTATION;
         fraction -= units * POWER_PER_ROTATION;
         return units;
+    }
+
+    /** Number of sources with a live lease at {@code now}. */
+    public int sources(long now) {
+        int count = 0;
+        for (int slot = 0; slot < SLOTS; slot++) if (live(slot, now)) count++;
+        return count;
+    }
+
+    /** Largest {@code info} of the live leases at {@code now}; 0 without any. */
+    public int info(long now) {
+        int most = 0;
+        for (int slot = 0; slot < SLOTS; slot++) if (live(slot, now)) most = Math.max(most, infos[slot]);
+        return most;
     }
 
     /** The rate computed by the last {@link #rate} or {@link #draw}. */

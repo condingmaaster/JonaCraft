@@ -11,21 +11,27 @@ import java.util.List;
  * Authoritative state of one hand mill. Pure integer arithmetic, no Minecraft types, single-threaded:
  * the owning block entity calls it only on the server thread.
  *
- * <p>Slots: one input, one output and one by-product ("extra") slot. A by-product is a bonus that a
- * recipe adds with a fixed chance; the roll is a pure function of the seed and the number of rolls made
- * so far, so a mill with the same seed and the same history always produces the same items.
+ * <p>Slots: one input, one output, one by-product ("extra") and one vessel slot. A by-product is a bonus
+ * that a recipe adds with a fixed chance; the roll is a pure function of the seed and the number of rolls
+ * made so far, so a mill with the same seed and the same history always produces the same items. The vessel
+ * slot holds what a recipe fills (glass bottles for the screw press); machines whose recipes use no vessel
+ * never accept anything there.
  *
- * <p>Conservation: every completed operation removes exactly one input item and adds exactly the
- * recipe's output batch; by-products are only ever added by a roll; nothing else creates or deletes
- * items. Work pauses while the output batch or a possible by-product batch would not fit.
+ * <p>Conservation: every completed operation removes exactly the recipe's input count (one for every mill
+ * and saw recipe) and, with a vessel, one vessel, and adds exactly the recipe's output batch; by-products
+ * are only ever added by a roll; nothing else creates or deletes items. Work pauses while the output batch
+ * or a possible by-product batch would not fit, or while inputs or vessels are missing.
  *
  * <p>Invariants: counts are within 0..{@link #MAX_STACK}; an empty slot has id "" and count 0;
  * rotation is within 0..{@link #MAX_ROTATION}; progress is below the active recipe's work and is 0
  * without a processable input. One input item is consumed in the same step that inserts its output batch.
  */
 public final class MillState {
-    /** 1: input, output, rotation, progress. 2: adds the by-product slot, seed and roll counter. */
-    public static final int SCHEMA_VERSION = 2;
+    /**
+     * 1: input, output, rotation, progress. 2: adds the by-product slot, seed and roll counter. 3: adds the
+     * vessel slot.
+     */
+    public static final int SCHEMA_VERSION = 3;
     /** Most work steps one game tick may perform when a shaft delivers enough power. */
     public static final int MAX_SPEED = 4;
     /** Largest work a recipe may ask for. */
@@ -50,6 +56,8 @@ public final class MillState {
     private int outputCount;
     private String extraId = "";
     private int extraCount;
+    private String vesselId = "";
+    private int vesselCount;
     private int seed;
     private int rolls;
     private int rotation;
@@ -61,6 +69,8 @@ public final class MillState {
     public int outputCount() { return outputCount; }
     public String extraId() { return extraId; }
     public int extraCount() { return extraCount; }
+    public String vesselId() { return vesselId; }
+    public int vesselCount() { return vesselCount; }
     public int seed() { return seed; }
     public int rolls() { return rolls; }
     public int rotation() { return rotation; }
@@ -112,6 +122,52 @@ public final class MillState {
         return accepted;
     }
 
+    /**
+     * Inserts up to {@code count} vessels; only items that some recipe uses as its vessel are accepted, and
+     * only into an empty or matching vessel slot, up to the item's stack size. Returns how many were accepted.
+     */
+    public int insertVessel(String id, int count, MillRecipes recipes) {
+        if (count <= 0 || !recipes.isVessel(id)) return 0;
+        if (vesselCount > 0 && !vesselId.equals(id)) return 0;
+        int accepted = Math.min(count, recipes.maxStack(id) - vesselCount);
+        if (accepted <= 0) return 0;
+        vesselId = id;
+        vesselCount += accepted;
+        return accepted;
+    }
+
+    /** Removes and returns up to {@code max} vessels. */
+    public Stack takeVessel(int max) {
+        int taken = Math.min(Math.max(0, max), vesselCount);
+        if (taken <= 0) return Stack.EMPTY;
+        Stack stack = new Stack(vesselId, taken);
+        vesselCount -= taken;
+        if (vesselCount == 0) vesselId = "";
+        return stack;
+    }
+
+    /** Power a machine with a minimum takes from what arrives: all of it, or nothing below the minimum. */
+    public static int acceptedPower(int power, int minPower) {
+        return power <= 0 || power < minPower ? 0 : power;
+    }
+
+    /**
+     * Why the machine is or is not working right now. Item reasons come first (they need the player), then
+     * rotation: {@code power} is the shaft power arriving, {@code minPower} the machine's minimum (0 for
+     * machines that may be cranked). Stored rotation counts as running, so a press whose power just dropped
+     * below its minimum finishes its stored turn before it reports {@link MachineStatus#TOO_SLOW}.
+     */
+    public MachineStatus status(MillRecipes recipes, int power, int minPower) {
+        if (inputCount <= 0) return MachineStatus.NO_INPUT;
+        MillRecipes.Recipe recipe = recipes.find(inputId).orElse(null);
+        if (recipe == null) return MachineStatus.NO_RECIPE;
+        if (inputCount < recipe.inputCount()) return MachineStatus.MORE_INPUT;
+        if (recipe.needsVessel() && (vesselCount <= 0 || !vesselId.equals(recipe.vessel()))) return MachineStatus.NO_VESSEL;
+        if (!canWork(recipes)) return MachineStatus.OUTPUT_FULL;
+        if (rotation > 0 || acceptedPower(power, minPower) > 0) return MachineStatus.RUNNING;
+        return power > 0 ? MachineStatus.TOO_SLOW : MachineStatus.NO_ROTATION;
+    }
+
     /** Adds rotation up to the bound. Returns true when the stored rotation changed. */
     public boolean crank() {
         int next = Math.min(MAX_ROTATION, rotation + CRANK_ROTATION);
@@ -138,7 +194,8 @@ public final class MillState {
     public boolean canWork(MillRecipes recipes) {
         if (inputCount <= 0) return false;
         MillRecipes.Recipe recipe = recipes.find(inputId).orElse(null);
-        if (recipe == null) return false;
+        if (recipe == null || inputCount < recipe.inputCount()) return false;
+        if (recipe.needsVessel() && (vesselCount <= 0 || !vesselId.equals(recipe.vessel()))) return false;
         if (outputCount > 0
                 && !(outputId.equals(recipe.output())
                 && outputCount + recipe.outputCount() <= recipes.maxStack(recipe.output()))) {
@@ -165,9 +222,13 @@ public final class MillState {
         rotation--;
         progress++;
         if (progress >= recipe.workRequired()) {
-            // Atomic completion: capacity was checked by canWork in this same call.
-            inputCount--;
+            // Atomic completion: capacity, input count and vessel were checked by canWork in this same call.
+            inputCount -= recipe.inputCount();
             if (inputCount == 0) inputId = "";
+            if (recipe.needsVessel()) {
+                vesselCount--;
+                if (vesselCount == 0) vesselId = "";
+            }
             outputId = recipe.output();
             outputCount += recipe.outputCount();
             if (recipe.hasExtra()) {
@@ -279,6 +340,8 @@ public final class MillState {
         map.put("outputCount", outputCount);
         map.put("extraId", extraId);
         map.put("extraCount", extraCount);
+        map.put("vesselId", vesselId);
+        map.put("vesselCount", vesselCount);
         map.put("seed", seed);
         map.put("rolls", rolls);
         map.put("rotation", rotation);
@@ -324,6 +387,13 @@ public final class MillState {
             state.extraId = extra;
             state.extraCount = Math.min(extraCount, stackLimit(stackLimits, extra));
         }
+        // Schema 2 and older have no vessel slot: it starts empty.
+        String vessel = string(data.get("vesselId"));
+        int vesselCount = clamp(data.get("vesselCount"), MAX_STACK);
+        if (vesselCount > 0 && isValidId(vessel) && knownItem.test(vessel)) {
+            state.vesselId = vessel;
+            state.vesselCount = Math.min(vesselCount, stackLimit(stackLimits, vessel));
+        }
         state.seed = whole(data.get("seed"));
         state.rolls = whole(data.get("rolls")) & Integer.MAX_VALUE;
         state.rotation = clamp(data.get("rotation"), MAX_ROTATION);
@@ -345,7 +415,7 @@ public final class MillState {
     public static List<Stack> overflow(Map<String, ?> data, Predicate<String> knownItem, ToIntFunction<String> stackLimits) {
         List<Stack> result = new ArrayList<>();
         if (data == null) return result;
-        for (String slot : new String[]{"input", "output", "extra"}) {
+        for (String slot : new String[]{"input", "output", "extra", "vessel"}) {
             String id = string(data.get(slot + "Id"));
             int count = clamp(data.get(slot + "Count"), MAX_STACK);
             if (count <= 0 || !isValidId(id) || !knownItem.test(id)) continue;

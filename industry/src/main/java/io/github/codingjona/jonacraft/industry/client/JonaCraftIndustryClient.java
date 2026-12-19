@@ -3,12 +3,15 @@ package io.github.codingjona.jonacraft.industry.client;
 import io.github.codingjona.jonacraft.industry.HandMillBlock;
 import io.github.codingjona.jonacraft.industry.ProcessingBlockEntity;
 import io.github.codingjona.jonacraft.industry.JonaCraftIndustry;
+import io.github.codingjona.jonacraft.industry.PowerGaugeBlock;
+import io.github.codingjona.jonacraft.industry.PowerGaugeBlockEntity;
 import io.github.codingjona.jonacraft.industry.ShaftBlock;
 import io.github.codingjona.jonacraft.industry.ShaftBlockEntity;
 import io.github.codingjona.jonacraft.industry.WaterWheelBlock;
 import io.github.codingjona.jonacraft.industry.WaterWheelBlockEntity;
 import io.github.codingjona.jonacraft.industry.logic.IndustryIds;
 import io.github.codingjona.jonacraft.industry.logic.MillMotion;
+import io.github.codingjona.jonacraft.industry.logic.PowerGauge;
 import io.github.codingjona.jonacraft.industry.logic.SpinMotion;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin;
@@ -30,6 +33,20 @@ public final class JonaCraftIndustryClient implements ClientModInitializer {
     @Override public void onInitializeClient() {
         MenuScreens.register(JonaCraftIndustry.HAND_MILL_MENU, ProcessingScreen::new);
         MenuScreens.register(JonaCraftIndustry.SAW_BENCH_MENU, ProcessingScreen::new);
+        MenuScreens.register(JonaCraftIndustry.SCREW_PRESS_MENU, ProcessingScreen::new);
+        BlockEntityRenderers.register(JonaCraftIndustry.SCREW_PRESS_ENTITY, context ->
+                new RotatingPartRenderer<>(rotorModel(IndustryIds.SCREW_PRESS), JonaCraftIndustryClient::aimPress));
+        // The gauge draws two turning parts: its needle, and a piece of shaft running through the housing.
+        BlockEntityRenderers.register(JonaCraftIndustry.POWER_GAUGE_ENTITY, context -> {
+            RotatingPartRenderer<PowerGaugeBlockEntity> needle =
+                    new RotatingPartRenderer<>(rotorModel(IndustryIds.POWER_GAUGE), JonaCraftIndustryClient::aimNeedle);
+            RotatingPartRenderer<PowerGaugeBlockEntity> axle =
+                    new RotatingPartRenderer<>(rotorModel(IndustryIds.SHAFT), JonaCraftIndustryClient::aimGaugeAxle);
+            return (gauge, partialTick, poseStack, buffers, light, overlay) -> {
+                axle.render(gauge, partialTick, poseStack, buffers, light, overlay);
+                needle.render(gauge, partialTick, poseStack, buffers, light, overlay);
+            };
+        });
         BlockEntityRenderers.register(JonaCraftIndustry.SAW_BENCH_ENTITY, context ->
                 new RotatingPartRenderer<>(rotorModel(IndustryIds.SAW_BENCH), JonaCraftIndustryClient::aimSaw));
         ModelLoadingPlugin.register(context -> {
@@ -78,6 +95,52 @@ public final class JonaCraftIndustryClient implements ClientModInitializer {
         turn.pivotY = 7.0f / 16.0f;
         turn.degrees = motion.angle(partialTick) * 3.0f;
         turn.stateY = horizontalStateY(state.getValue(HandMillBlock.FACING));
+        return true;
+    }
+
+    /**
+     * Screw, gear and pressing plate of the press: around the vertical axis through the block centre, at
+     * half the millstone's pace, so the heavy screw visibly turns slower than the mill.
+     */
+    private static boolean aimPress(ProcessingBlockEntity press, float partialTick, RotatingPartRenderer.Turn turn) {
+        BlockState state = press.getBlockState();
+        if (!state.hasProperty(HandMillBlock.FACING) || press.getLevel() == null) return false;
+        MillMotion motion = press.motion();
+        motion.advance(press.getLevel().getGameTime());
+        turn.degrees = -motion.angle(partialTick) * 0.5f;
+        turn.stateY = horizontalStateY(state.getValue(HandMillBlock.FACING));
+        return true;
+    }
+
+    /**
+     * Gauge needle: around the axis through the dial (Z as authored facing north), pivot at (8, 7, 2.75)
+     * pixels. Positive degrees turn it clockwise as seen from the front; it eases towards the synced value.
+     */
+    private static boolean aimNeedle(PowerGaugeBlockEntity gauge, float partialTick, RotatingPartRenderer.Turn turn) {
+        BlockState state = gauge.getBlockState();
+        if (!state.hasProperty(PowerGaugeBlock.FACING) || gauge.getLevel() == null) return false;
+        PowerGauge.Needle needle = gauge.needle();
+        needle.setPower(gauge.enabled() ? gauge.reading().power() : 0);
+        needle.advance(gauge.getLevel().getGameTime());
+        turn.axis = Direction.Axis.Z;
+        turn.pivotX = 8.0f / 16.0f;
+        turn.pivotY = 7.0f / 16.0f;
+        turn.pivotZ = 2.75f / 16.0f;
+        turn.degrees = needle.angle(partialTick);
+        turn.stateY = horizontalStateY(state.getValue(PowerGaugeBlock.FACING));
+        return true;
+    }
+
+    /** The shaft rotor laid along the gauge's shaft axis, turning like the shafts beside it. */
+    private static boolean aimGaugeAxle(PowerGaugeBlockEntity gauge, float partialTick, RotatingPartRenderer.Turn turn) {
+        BlockState state = gauge.getBlockState();
+        if (!state.hasProperty(PowerGaugeBlock.FACING) || gauge.getLevel() == null) return false;
+        SpinMotion motion = gauge.motion();
+        motion.setPower(gauge.reading().power());
+        motion.advance(gauge.getLevel().getGameTime());
+        turn.degrees = motion.angle(partialTick);
+        turn.stateX = 90.0f;
+        turn.stateY = PowerGaugeBlock.shaftAxis(state) == Direction.Axis.X ? 90.0f : 0.0f;
         return true;
     }
 
