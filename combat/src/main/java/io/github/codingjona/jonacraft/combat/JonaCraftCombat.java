@@ -14,6 +14,7 @@ import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.entity.event.v1.ServerEntityWorldChangeEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
@@ -46,6 +47,15 @@ public final class JonaCraftCombat implements ModInitializer {
                     WildlifeBridge.RUNTIME_CLASS, msg -> LOG.warn("[jonacraft_combat] {}", msg));
         }
 
+        // Every mod has registered its capabilities by the time the server has started.
+        ServerLifecycleEvents.SERVER_STARTED.register(server -> {
+            CombatServer.stamina = FabricLoader.getInstance().isModLoaded(StaminaBridge.CORE_MOD_ID)
+                    ? StaminaBridge.resolve(JonaCraftCombat.class.getClassLoader(), StaminaBridge.MODIFIER_CLASS,
+                            StaminaBridge.CORE_CLASS, msg -> LOG.info("[jonacraft_combat] {}", msg))
+                    : StaminaBridge.OFF;
+            LOG.info("[jonacraft_combat] stamina bridge {}", CombatServer.stamina.enabled() ? "on" : "off");
+        });
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> CombatServer.stamina = StaminaBridge.OFF);
         ServerPlayNetworking.registerGlobalReceiver(CombatPayloads.MoveRequest.TYPE,
                 (payload, context) -> CombatServer.handle(context.player(), payload));
         ServerTickEvents.END_SERVER_TICK.register(server -> {
