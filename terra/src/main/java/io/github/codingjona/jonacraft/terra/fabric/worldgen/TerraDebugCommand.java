@@ -176,7 +176,7 @@ public final class TerraDebugCommand {
 
     private static int streamCheckResult(CommandContext<CommandSourceStack> context) {
         ServerLevel level = context.getSource().getLevel();
-        int changed = 0, water = 0;
+        int changed = 0, water = 0, leafy = 0;
         Map<String, Integer> kinds = new TreeMap<>();
         String first = null;
         for (Map.Entry<BlockPos, BlockState> cell : snapshot.entrySet()) {
@@ -184,6 +184,7 @@ public final class TerraDebugCommand {
             BlockState now = level.getBlockState(cell.getKey());
             if (now == cell.getValue()) continue;
             changed++;
+            if (nearLeaves(level, cell.getKey())) leafy++;
             kinds.merge(cell.getValue() + " -> " + now, 1, Integer::sum);
             if (first == null) first = cell.getKey().toShortString();
             if (changed <= 24) {
@@ -195,12 +196,51 @@ public final class TerraDebugCommand {
                 }
                 say(context, String.format("  changed %s: %s -> %s; planned here/E/W/S/N:%s", pos.toShortString(),
                         cell.getValue(), now, near));
+                if (changed <= 8) {
+                    StringBuilder stacks = new StringBuilder("    recorded y" + (pos.getY() - 3) + ".." + (pos.getY() + 3) + " here/E/W/S/N:");
+                    for (int[] side : new int[][] {{0, 0}, {1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                        stacks.append(' ');
+                        for (int y = pos.getY() - 3; y <= pos.getY() + 3; y++) {
+                            BlockPos p = new BlockPos(pos.getX() + side[0], y, pos.getZ() + side[1]);
+                            BlockState then = snapshot.get(p);
+                            stacks.append(code(then == null ? level.getBlockState(p) : then)).append(then == null ? "*" : "");
+                            if (y < pos.getY() + 3) stacks.append(',');
+                        }
+                    }
+                    say(context, stacks.toString());
+                }
             }
         }
-        say(context, String.format("streamcheck result: %d of %d recorded cells changed (%d were water)%s%s",
-                changed, snapshot.size(), water, first == null ? "" : ", first at " + first,
+        say(context, String.format("streamcheck result: %d of %d recorded cells changed (%d were water; %d of the"
+                        + " changed cells have tree leaves within one block)%s%s",
+                changed, snapshot.size(), water, leafy, first == null ? "" : ", first at " + first,
                 kinds.isEmpty() ? "" : ": " + kinds));
         return changed;
+    }
+
+    /**
+     * Leaves in the 3x3x3 cube around a cell. Trees decorate after the streams (and neighbouring chunks decorate
+     * later still), and their leaves replace flowing water or turn a source into waterlogged leaves, which
+     * vanilla fluids then react to; the result line counts such cells separately.
+     */
+    private static boolean nearLeaves(ServerLevel level, BlockPos pos) {
+        for (BlockPos p : BlockPos.betweenClosed(pos.offset(-1, -1, -1), pos.offset(1, 1, 1))) {
+            if (level.getBlockState(p).is(net.minecraft.tags.BlockTags.LEAVES)) return true;
+        }
+        return false;
+    }
+
+    /** Short block code for {@code streamcheck result}: S source, F1..F7 flowing, D falling, a air, else the id. */
+    private static String code(BlockState state) {
+        var fluid = state.getFluidState();
+        if (state.isAir()) return "a";
+        if (!fluid.isEmpty() && state.getBlock() instanceof net.minecraft.world.level.block.LiquidBlock) {
+            if (fluid.isSource()) return "S";
+            int value = state.getValue(net.minecraft.world.level.block.LiquidBlock.LEVEL);
+            return value >= 8 ? "D" : "F" + value;
+        }
+        String id = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
+        return fluid.isEmpty() ? id : id + "~";
     }
 
     private static int streams(CommandContext<CommandSourceStack> context, int radius) {
