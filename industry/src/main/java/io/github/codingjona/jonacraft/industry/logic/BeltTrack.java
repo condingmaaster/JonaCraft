@@ -9,7 +9,7 @@ import java.util.List;
  * open ({@code T} is an item stack of one item in the game, an integer in the self-test).
  *
  * <p>Positions run from 0 (the back edge) to {@link #LENGTH} (the front edge). Items keep at least
- * {@link #GAP} apart, so a segment never holds more than {@link #MAX_ITEMS}; they never overtake each other
+ * {@link #GAP} apart and a segment holds at most {@link #MAX_ITEMS}; they never overtake each other
  * and never leave on their own: the owner takes the front item with {@link #removeFront} once it has
  * reached the front edge and the next place has accepted it. A blocked front item just waits, and the
  * items behind it close up to {@link #GAP} and wait too. Nothing is ever created or dropped here.
@@ -25,8 +25,11 @@ public final class BeltTrack<T> {
     public static final int BACK = 0;
     /** Where items coming in from the top or a side start: the middle, as if they fell onto the belt. */
     public static final int MIDDLE = LENGTH / 2;
-    /** Upper bound of items on one segment (the gap rule allows no more). */
-    public static final int MAX_ITEMS = LENGTH / GAP;
+    /**
+     * Upper bound of items on one segment. This is a rule of its own: the gap rule alone would allow five
+     * (at 0, 250, 500, 750 and 1000), the cap keeps it at four.
+     */
+    public static final int MAX_ITEMS = 4;
     /** Units per tick at one power unit: 50 ticks (2.5 s) per segment. */
     public static final int SLOW = 20;
     /** Units per tick at two or more power units: 25 ticks (1.25 s) per segment. */

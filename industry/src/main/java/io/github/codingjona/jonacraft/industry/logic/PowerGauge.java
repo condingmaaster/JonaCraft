@@ -44,26 +44,34 @@ public final class PowerGauge {
     }
 
     /** One reading: the numbers the gauge prints. All values are within their bounds. */
-    public record Reading(int power, int sources, int machines) {
+    public record Reading(int power, int sources, int machines, int belts) {
         public Reading {
             power = Math.max(0, Math.min(RotationNetwork.MAX_POWER, power));
             sources = Math.max(0, Math.min(RotationIntake.SLOTS, sources));
             machines = Math.max(0, Math.min(RotationNetwork.MAX_NODES, machines));
+            belts = Math.max(0, Math.min(RotationNetwork.MAX_BELTS, belts));
         }
 
+        /** A reading of a line without belts. */
+        public Reading(int power, int sources, int machines) { this(power, sources, machines, 0); }
+
         public static Reading of(RotationIntake intake, long now) {
-            return new Reading(intake.rate(now), intake.sources(now), intake.info(now));
+            return new Reading(intake.rate(now), intake.sources(now), intake.info(now), intake.belts(now));
         }
 
         public int rpm() { return PowerGauge.rpm(power); }
         public int rotationUnits() { return PowerGauge.rotationUnits(power); }
         public float needleAngle() { return PowerGauge.needleAngle(power); }
 
+        /** Power each belt gets ({@link RotationNetwork#beltPower}): 0 when the line cannot feed them all. */
+        public int beltShare() { return RotationNetwork.beltPower(power, belts, machines); }
+
         /**
-         * Power each machine on the line gets, rounded down (0 without machines). Exact for one source; with
-         * several sources whose lines reach different machines it is an estimate, which the text says.
+         * Power each machine on the line gets after the belts took theirs, rounded down (0 without machines).
+         * Exact for one source; with several sources whose lines reach different machines it is an estimate,
+         * which the text says.
          */
-        public int share() { return machines == 0 ? 0 : power / machines; }
+        public int share() { return machines == 0 ? 0 : (power - beltShare() * belts) / machines; }
     }
 
     /**

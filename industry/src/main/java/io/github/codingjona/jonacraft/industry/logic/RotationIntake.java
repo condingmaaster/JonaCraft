@@ -23,6 +23,8 @@ public final class RotationIntake {
     private final long[] until = new long[SLOTS];
     /** What each source said about its network with the lease (the number of machines it reaches). */
     private final int[] infos = new int[SLOTS];
+    /** The number of belts each source's evaluation reached, sent with the lease like {@link #infos}. */
+    private final int[] beltInfos = new int[SLOTS];
     private int fraction;
     private int lastRate;
 
@@ -40,6 +42,14 @@ public final class RotationIntake {
      * It lives and expires with the lease; only the power gauge reads it.
      */
     public boolean offer(long sourceKey, int rate, long now, int leaseTicks, int info) {
+        return offer(sourceKey, rate, now, leaseTicks, info, 0);
+    }
+
+    /**
+     * As {@link #offer(long, int, long, int, int)}, with the number of belts the evaluation reached as well
+     * ({@code belts}, clamped to 0..{@link RotationNetwork#MAX_BELTS}); {@code info} then counts machines only.
+     */
+    public boolean offer(long sourceKey, int rate, long now, int leaseTicks, int info, int belts) {
         int slot = -1;
         for (int i = 0; i < SLOTS; i++) {
             if (rates[i] > 0 && keys[i] == sourceKey) {
@@ -58,6 +68,7 @@ public final class RotationIntake {
         rates[slot] = Math.min(rate, RotationNetwork.MAX_POWER);
         until[slot] = now + Math.min(leaseTicks, MAX_LEASE);
         infos[slot] = Math.max(0, Math.min(RotationNetwork.MAX_NODES, info));
+        beltInfos[slot] = Math.max(0, Math.min(RotationNetwork.MAX_BELTS, belts));
         return true;
     }
 
@@ -101,6 +112,20 @@ public final class RotationIntake {
         int most = 0;
         for (int slot = 0; slot < SLOTS; slot++) if (live(slot, now)) most = Math.max(most, infos[slot]);
         return most;
+    }
+
+    /** {@code belts} of the live lease with the largest {@code info} (ties: the most belts); 0 without any. */
+    public int belts(long now) {
+        int most = -1;
+        int belts = 0;
+        for (int slot = 0; slot < SLOTS; slot++) {
+            if (!live(slot, now)) continue;
+            if (infos[slot] > most || (infos[slot] == most && beltInfos[slot] > belts)) {
+                most = infos[slot];
+                belts = beltInfos[slot];
+            }
+        }
+        return belts;
     }
 
     /** The rate computed by the last {@link #rate} or {@link #draw}. */

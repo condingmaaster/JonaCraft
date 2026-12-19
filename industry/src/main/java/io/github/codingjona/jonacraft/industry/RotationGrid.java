@@ -10,7 +10,8 @@ import net.minecraft.world.level.block.state.BlockState;
 /**
  * Applies {@link RotationNetwork} to the world for one source. Server thread only.
  *
- * <p>Bounded work: one call reaches no more than {@link RotationNetwork#MAX_NODES} parts and reads at most
+ * <p>Bounded work: one call reaches no more than {@link RotationNetwork#MAX_NODES} parts plus
+ * {@link RotationNetwork#MAX_BELTS} belts and reads at most
  * six positions around each of them (two for anything but a gearbox), all connected to the source. Positions in chunks that are not loaded count as empty, so nothing is ever
  * loaded and a line simply ends at the edge of the loaded world. Sources call this about once a second
  * ({@link #INTERVAL}); in between, receivers live on the lease they were granted.
@@ -41,7 +42,11 @@ public final class RotationGrid {
             BlockEntity entity = level.getBlockEntity(cursor);
             if (entity instanceof RotationReceiver receiver) {
                 RotationIntake intake = receiver.rotationIntake();
-                intake.offer(key, result.power(node), now, LEASE, result.consumers());
+                intake.offer(key, result.power(node), now, LEASE, result.machines(), result.belts());
+            }
+            // A belt also learns why its line stands still (the whole line gets no power then).
+            if (entity instanceof BeltBlockEntity belt) {
+                belt.lineNotice(result.beltLine(), result.beltNeed(), result.supply(), now + LEASE);
             }
         }
         return result;
