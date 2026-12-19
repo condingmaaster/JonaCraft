@@ -814,3 +814,21 @@ Branch `agent/wildlife-water-mobs` (base `agent/core-dev-candidate-3`). Exact va
   - Each steering step advances a drift exactly like the push accumulates on a free fish (`SchoolLogic.carry`: ×0.9 drag plus push, terminal 0.14 b/t), and writes command + drift. The resync check compares against the same sum.
   - The heading still follows the fish's own command, so a fish faces where it swims while the water carries it.
   - Inspect's `water:` line shows `current` and `drift`.
+- **Headless evidence (QA fixes).** Flat world at noon, water mob tier forced ACTIVE, no player:
+  - **Dense school:** 48 cod placed as an 8×6 grid in a 24×24×10 tank. `school` gave `neighbourBias=0.14 -0.13` at 8 s, `0.30 -0.01` at 25 s and `0.09 0.03` at 45 s. The centroid moved 10.7 → 16.1 → 12.8 in x, so there is no steady drift west.
+  - **Tanks (confined):**
+    - 2×2×2 tank, 2 tropical fish: `confined=2`, `reason=confined water (vanilla idle)`, `extent=2x2`. `avgSpeed` 0.003–0.004 b/t, `avgTurn` 0.0–0.1 deg/t at 25 and 45 s.
+    - 3×3×3 tank, 3 salmon: `confined=3`, `extent=3x3`, `avgSpeed` 0.011–0.018, `avgTurn` 0.8–1.5.
+    - All fish were still inside their tanks at 45 s (`Test passed, count: 2` and `3`).
+    - Vanilla baseline: the same tanks 30 s after `fishtier far` showed `avgSpeed` 0.010 (tropical) and 0.046 (salmon). So in tanks the fish now behave like vanilla, and vanilla salmon also keep moving in a 3×3×3 tank.
+  - **Current:** cod placed in a 7-wide flowing channel stayed in mode SCHOOL with `current=0.014 0.000 0.000` and `drift` 0.119 → 0.137. They were carried from x 201.5 to 203.7 (1 s) and 207.4 (2 s) into the deep basin downstream, and kept schooling there (all 4 cod in the channel/basin at 45 s).
+  - **Squid:** while drifting from a NoAI drowned (`drifting=true`), `damage … by` the drowned gave `drifting=false reason=hurt: vanilla flee` one second later.
+  - **Drowned by day:**
+    - Setup: a noise in 1-deep water one block from a dry stone shore, repeated every 4–6 s.
+    - The drowned went INVESTIGATE → SEARCH. `dryWaypoints` went 0 → 1 → 2 as search points on the shore were refused, and it stayed in the pool at x ≤ 315.9 (`Test passed, count: 1` at 12, 18 and 24 s).
+  - **Not shown:**
+    - a real player in the world (the tier was forced);
+    - a natural river or ocean current (built channel only);
+    - a drowned path whose middle crosses land;
+    - a pre-fix control run for the tanks and the dense school (the old behaviour follows from the code: speed ≥ 0.55× cruise, first-24 cap).
+  - **Seen, not investigated:** a drowned summoned 2 blocks from a fresh noise did not take it up, and its goal thought only once in 16 s; from 5 blocks away it worked.
