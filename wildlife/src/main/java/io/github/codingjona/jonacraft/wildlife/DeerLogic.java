@@ -98,11 +98,21 @@ public final class DeerLogic {
         return motherDistance > FOLLOW_TROT ? Locomotion.Gait.TROT : Locomotion.Gait.WALK;
     }
 
-    /** Whether a calf calls for its mother: calm, separated, and its own call cooldown has passed. */
-    public static boolean calfCalls(CalfMode mode, double motherDistance, long ticksSinceLastCall) {
-        return (mode == CalfMode.FOLLOW || mode == CalfMode.NO_MOTHER)
-                && (mode == CalfMode.NO_MOTHER || motherDistance > CALL_DISTANCE)
-                && ticksSinceLastCall >= CALL_COOLDOWN_TICKS;
+    /** An orphan calls this many times (gaps doubling from CALL_COOLDOWN_TICKS), then only its normal ambient. */
+    public static final int ORPHAN_CALLS = 3;
+
+    /**
+     * Whether a calf calls for its mother. A calf following a mother farther than CALL_DISTANCE calls every
+     * CALL_COOLDOWN_TICKS (she answers and comes). An orphan ({@code NO_MOTHER}) calls only ORPHAN_CALLS times in
+     * total, the gap doubling each time ({@code orphanCalls} = calls made since it lost its mother; the adapter
+     * resets it when a mother is found again).
+     */
+    public static boolean calfCalls(CalfMode mode, double motherDistance, long ticksSinceLastCall, int orphanCalls) {
+        if (mode == CalfMode.NO_MOTHER) {
+            if (orphanCalls < 0 || orphanCalls >= ORPHAN_CALLS) return false;
+            return ticksSinceLastCall >= (long) CALL_COOLDOWN_TICKS << orphanCalls;
+        }
+        return mode == CalfMode.FOLLOW && motherDistance > CALL_DISTANCE && ticksSinceLastCall >= CALL_COOLDOWN_TICKS;
     }
 
     /**

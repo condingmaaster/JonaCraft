@@ -101,6 +101,7 @@ final class DeerGoal extends Goal {
     private long lastCall = -1_000_000L;
     private long lastAlarm = -1_000_000L;
     private int alarms;
+    private int orphanCalls;
     private DeerEntity ownCalf;
     private double ownCalfDistance;
     private int calves;
@@ -608,9 +609,11 @@ final class DeerGoal extends Goal {
         }
         calfMode = mode;
         following = mode == CalfMode.FOLLOW || mode == CalfMode.RUN_TO_MOTHER;
-        if (DeerLogic.calfCalls(mode, motherDistance, AdapterMath.elapsedTicks(now, lastCall))) {
+        if (mother != null) orphanCalls = 0;
+        if (DeerLogic.calfCalls(mode, motherDistance, AdapterMath.elapsedTicks(now, lastCall), orphanCalls)) {
             lastCall = now;
             calls++;
+            if (mode == CalfMode.NO_MOTHER) orphanCalls++;
             deer.call(WildlifeSounds.DEER_CALF);
             if (hers != null) hers.hearCalf(deer, now);
         }

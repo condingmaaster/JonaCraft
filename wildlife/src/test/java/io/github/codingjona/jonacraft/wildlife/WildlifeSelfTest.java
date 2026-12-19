@@ -1967,12 +1967,28 @@ public final class WildlifeSelfTest {
         check(DeerLogic.calfGait(DeerLogic.CalfMode.FOLLOW, 12) == Locomotion.Gait.TROT);
 
         // Calls: only calm, separated calves (or orphans), with a cooldown.
-        check(DeerLogic.calfCalls(DeerLogic.CalfMode.FOLLOW, 10, 100));
-        check(!DeerLogic.calfCalls(DeerLogic.CalfMode.FOLLOW, 10, 20));
-        check(!DeerLogic.calfCalls(DeerLogic.CalfMode.FOLLOW, 5, 100));
-        check(!DeerLogic.calfCalls(DeerLogic.CalfMode.RUN_TO_MOTHER, 20, 100));
-        check(!DeerLogic.calfCalls(DeerLogic.CalfMode.STAY, 20, 100));
-        check(DeerLogic.calfCalls(DeerLogic.CalfMode.NO_MOTHER, Double.NaN, DeerLogic.CALL_COOLDOWN_TICKS));
+        check(DeerLogic.calfCalls(DeerLogic.CalfMode.FOLLOW, 10, 100, 0));
+        check(DeerLogic.calfCalls(DeerLogic.CalfMode.FOLLOW, 10, 100, 7)); // orphan count does not limit a calf with a mother
+        check(!DeerLogic.calfCalls(DeerLogic.CalfMode.FOLLOW, 10, 20, 0));
+        check(!DeerLogic.calfCalls(DeerLogic.CalfMode.FOLLOW, 5, 100, 0));
+        check(!DeerLogic.calfCalls(DeerLogic.CalfMode.RUN_TO_MOTHER, 20, 100, 0));
+        check(!DeerLogic.calfCalls(DeerLogic.CalfMode.STAY, 20, 100, 0));
+        check(DeerLogic.calfCalls(DeerLogic.CalfMode.NO_MOTHER, Double.NaN, DeerLogic.CALL_COOLDOWN_TICKS, 0));
+        // Orphan: a few calls with doubling gaps, then silence (only the normal ambient sound remains).
+        check(!DeerLogic.calfCalls(DeerLogic.CalfMode.NO_MOTHER, Double.NaN, DeerLogic.CALL_COOLDOWN_TICKS, 1));
+        check(DeerLogic.calfCalls(DeerLogic.CalfMode.NO_MOTHER, Double.NaN, 2L * DeerLogic.CALL_COOLDOWN_TICKS, 1));
+        check(DeerLogic.calfCalls(DeerLogic.CalfMode.NO_MOTHER, Double.NaN, 4L * DeerLogic.CALL_COOLDOWN_TICKS, 2));
+        check(!DeerLogic.calfCalls(DeerLogic.CalfMode.NO_MOTHER, Double.NaN, 1_000_000L, DeerLogic.ORPHAN_CALLS));
+        check(!DeerLogic.calfCalls(DeerLogic.CalfMode.NO_MOTHER, Double.NaN, 1_000_000L, -1));
+        int orphan = 0;
+        long last = -1_000_000L;
+        for (long t = 0; t < 24000; t += 20) {
+            if (DeerLogic.calfCalls(DeerLogic.CalfMode.NO_MOTHER, Double.NaN, t - last, orphan)) {
+                orphan++;
+                last = t;
+            }
+        }
+        check(orphan == DeerLogic.ORPHAN_CALLS);
 
         // Lag: counts only for a calf on the threat side of the adult; plain distance without a threat.
         check(DeerLogic.lagBehind(0, 0, 0, 6, 0, 20) == 6.0);
