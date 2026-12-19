@@ -34,8 +34,8 @@ import net.minecraft.world.level.material.Fluids;
  * placement modifiers and writes only blocks of its own chunk, so it never touches a neighbour and the result
  * does not depend on generation order. Every stream is planned from noise heights by every chunk it crosses.
  *
- * <p>Per water column: a source block one below the planned surface on a gravel/clay/stone bed, the ground
- * above it opened, and at every step down a short falling/flowing water column like the one vanilla water
+ * <p>Per water column: a source block one below the planned surface on a gravel/clay/stone bed (in a tarn or at
+ * a river mouth, sources from the ground up to the planned level), the ground above it opened, and at every step down a short falling/flowing water column like the one vanilla water
  * forms itself. Neighbouring dry columns get a bank at the water level wherever the ground is lower. The
  * placed water is already in its stable state, so no fluid ticks are scheduled.
  */
@@ -88,20 +88,32 @@ public final class MountainStreamFeature extends Feature<MountainStreamFeature.C
 
     @Override public boolean place(FeaturePlaceContext<Config> context) {
         if (!HighlandsOnly.applies(context.chunkGenerator())) return false;
+        StreamCache cache = StreamCache.of(context.level().getLevel(), context.chunkGenerator(),
+                context.config().params(context.chunkGenerator().getSeaLevel()));
+        long start = System.nanoTime();
+        try {
+            return placeIn(context, cache);
+        } finally {
+            cache.chunkNanos.addAndGet(System.nanoTime() - start);
+            cache.chunks.incrementAndGet();
+        }
+    }
+
+    private boolean placeIn(FeaturePlaceContext<Config> context, StreamCache cache) {
         WorldGenLevel level = context.level();
         ChunkPos chunk = new ChunkPos(context.origin());
-        StreamCache cache = StreamCache.of(level.getLevel(), context.chunkGenerator(),
-                context.config().params(context.chunkGenerator().getSeaLevel()));
         int x0 = chunk.getMinBlockX(), z0 = chunk.getMinBlockZ(), x1 = chunk.getMaxBlockX(), z1 = chunk.getMaxBlockZ();
 
         // Planned water columns of this chunk plus a margin (banks, steps and source raises reach into the chunk).
         int m = StreamColumns.MARGIN;
         Map<Long, Integer> planned = new HashMap<>();
+        Map<Long, Integer> floors = new HashMap<>();
         boolean own = false;
         for (StreamPlanner.Stream stream : cache.streamsIn(x0 - m, z0 - m, x1 + m, z1 + m)) {
             for (StreamPlanner.Column column : stream.columns()) {
                 if (column.x() >= x0 - m && column.x() <= x1 + m && column.z() >= z0 - m && column.z() <= z1 + m) {
                     planned.merge(StreamPlanner.key(column.x(), column.z()), column.water(), Math::min);
+                    floors.merge(StreamPlanner.key(column.x(), column.z()), column.floor(), Math::min);
                     if (column.x() >= x0 - 1 && column.x() <= x1 + 1 && column.z() >= z0 - 1 && column.z() <= z1 + 1) {
                         own = true;
                     }
@@ -116,7 +128,7 @@ public final class MountainStreamFeature extends Feature<MountainStreamFeature.C
             BlockPos at = new BlockPos(x, y, z);
             return level.getBiome(at).value().coldEnoughToSnow(at);
         };
-        StreamColumns.Plan plan = StreamColumns.plan(planned, blocked(level, chunk), cold, x0, z0, x1, z1);
+        StreamColumns.Plan plan = StreamColumns.plan(planned, floors, blocked(level, chunk), cold, x0, z0, x1, z1);
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         plan.water().forEach((key, water) ->
                 channel(level, pos, StreamPlanner.keyX(key), StreamPlanner.keyZ(key), water));
@@ -216,9 +228,11 @@ public final class MountainStreamFeature extends Feature<MountainStreamFeature.C
         int top = water.top();
         if (water.capped()) {
             // A higher neighbour's surface may freeze: a packed ice ledge holds its water instead of a step
-            // that would lose its source (packed ice does not melt).
+            // that would lose its source (packed ice does not melt). Elsewhere a mossy stone ledge stands where
+            // a chain of source raises across level water was cut off.
+            BlockState ledge = water.ice() ? Blocks.PACKED_ICE.defaultBlockState() : Blocks.MOSSY_COBBLESTONE.defaultBlockState();
             for (int cap = surface + 1; cap <= top; cap++) {
-                level.setBlock(pos.set(x, cap, z), Blocks.PACKED_ICE.defaultBlockState(), 2);
+                level.setBlock(pos.set(x, cap, z), ledge, 2);
             }
             return;
         }

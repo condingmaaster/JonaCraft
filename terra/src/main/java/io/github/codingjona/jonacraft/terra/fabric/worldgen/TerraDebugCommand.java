@@ -130,7 +130,7 @@ public final class TerraDebugCommand {
                 }
                 columns++;
                 for (int[] offset : new int[][] {{0, 0}, {1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
-                    for (int y = column.water() - 1; y <= column.water() + 6; y++) {
+                    for (int y = column.floor() - 1; y <= column.water() + 6; y++) {
                         BlockPos pos = new BlockPos(column.x() + offset[0], y, column.z() + offset[1]);
                         cells.putIfAbsent(pos, level.getBlockState(pos));
                     }
@@ -229,6 +229,23 @@ public final class TerraDebugCommand {
         say(context, String.format("streams: %d springs within %d of %d %d; noise samples %d, %.3f ms each",
                 streams.size(), radius, at.getX(), at.getZ(), samples,
                 samples == 0 ? 0.0 : cache.sampleNanos.get() / 1e6 / samples));
+        Map<String, Integer> ends = new TreeMap<>();
+        int tarns = 0, notches = 0;
+        StreamPlanner.Stream longest = null, deepest = null;
+        for (StreamPlanner.Stream stream : streams) {
+            ends.merge(stream.end().name(), 1, Integer::sum);
+            tarns += stream.tarns();
+            notches += stream.notches();
+            if (longest == null || stream.centre() > longest.centre()) longest = stream;
+            if (deepest == null || drop(stream) > drop(deepest)) deepest = stream;
+        }
+        say(context, String.format("streams summary: ends %s; %d tarns, %d notches/flats crossed; longest %s;"
+                + " largest drop %s", ends, tarns, notches, describe(longest), describe(deepest)));
+        long plans = cache.plans.get(), chunks = cache.chunks.get();
+        say(context, String.format("streams cost: %d spring cells planned, %.3f ms each; %d chunks written,"
+                        + " %.3f ms per chunk (planning included)", plans,
+                plans == 0 ? 0.0 : cache.planNanos.get() / 1e6 / plans, chunks,
+                chunks == 0 ? 0.0 : cache.chunkNanos.get() / 1e6 / chunks));
         int result = 0;
         for (StreamPlanner.Stream stream : streams) {
             StreamPlanner.Column mouth = stream.mouth();
@@ -261,13 +278,24 @@ public final class TerraDebugCommand {
             }
             if (loaded > 0 && wet * 10 >= loaded * 8) result++;
             say(context, String.format("spring %d %d %d -> mouth %d %d %d (%s): %d columns on the centre line,"
-                            + " %d in all, drop %d; loaded %d, water %d; levels%s",
+                            + " %d in all, drop %d, %d tarns, %d notches; loaded %d, water %d; levels%s",
                     stream.springX(), stream.springY(), stream.springZ(), mouth.x(), mouth.water(), mouth.z(),
                     stream.end(), stream.centre(), stream.columns().size(), stream.springY() - mouth.water(),
+                    stream.tarns(), stream.notches(),
                     loaded, wet, profile));
             if (!dry.isEmpty()) say(context, "  dry columns (block at the water level, top block above it): " + dry);
         }
         return result;
+    }
+
+    private static int drop(StreamPlanner.Stream stream) {
+        return stream.springY() - stream.mouth().water();
+    }
+
+    private static String describe(StreamPlanner.Stream stream) {
+        if (stream == null) return "-";
+        return String.format("%d centre columns, drop %d (%s, spring %d %d %d)", stream.centre(), drop(stream),
+                stream.end(), stream.springX(), stream.springY(), stream.springZ());
     }
 
     private static int crystals(CommandContext<CommandSourceStack> context, Collection<Block> crystals, int chunks) {
