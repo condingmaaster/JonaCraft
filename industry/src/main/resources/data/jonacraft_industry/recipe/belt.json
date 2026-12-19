@@ -1,0 +1,29 @@
+{
+  "fabric:load_conditions": [
+    {
+      "condition": "jonacraft_industry:feature_enabled",
+      "feature": "belt"
+    }
+  ],
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "LLL",
+    "PHP"
+  ],
+  "key": {
+    "L": {
+      "item": "minecraft:leather"
+    },
+    "P": {
+      "tag": "minecraft:planks"
+    },
+    "H": {
+      "item": "jonacraft_industry:shaft"
+    }
+  },
+  "result": {
+    "id": "jonacraft_industry:belt",
+    "count": 3
+  }
+}

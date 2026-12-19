@@ -1,5 +1,6 @@
 package io.github.codingjona.jonacraft.industry;
 
+import io.github.codingjona.jonacraft.industry.logic.BeltTrack;
 import io.github.codingjona.jonacraft.industry.logic.DebrisRule;
 import io.github.codingjona.jonacraft.industry.logic.FeatureSwitches;
 import io.github.codingjona.jonacraft.industry.logic.IndustryIds;
@@ -13,6 +14,7 @@ import io.github.codingjona.jonacraft.industry.logic.PowerGauge;
 import io.github.codingjona.jonacraft.industry.logic.RotationIntake;
 import io.github.codingjona.jonacraft.industry.logic.RotationNetwork;
 import io.github.codingjona.jonacraft.industry.logic.SpinMotion;
+import io.github.codingjona.jonacraft.industry.logic.TransportRules;
 import io.github.codingjona.jonacraft.industry.logic.WaterWheelRule;
 import io.github.codingjona.jonacraft.industry.logic.WheelGeometry;
 
@@ -25,7 +27,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -99,6 +103,13 @@ public final class IndustrySelfTest {
         gaugeNeedle();
         gaugeReading();
         featureSwitches();
+        beltTrackRules();
+        beltTrackRandomizedConservation();
+        transportSlotRules();
+        transportRandomizedConservation();
+        chuteRules();
+        beltNetwork();
+        transportFiles();
         System.out.println("IndustrySelfTest passed: " + checks + " checks");
     }
 
@@ -595,10 +606,335 @@ public final class IndustrySelfTest {
         check(!pressOnly.enabled("pres"));
         check(!pressOnly.enabled(""));
         check(!pressOnly.enabled(null));
-        equal(List.of(IndustryIds.FEATURE_PRESS, IndustryIds.FEATURE_GAUGE), IndustryIds.FEATURES);
+        equal(List.of(IndustryIds.FEATURE_PRESS, IndustryIds.FEATURE_GAUGE, IndustryIds.FEATURE_CHUTE, IndustryIds.FEATURE_BELT),
+                IndustryIds.FEATURES);
         check(IndustryIds.BLOCKS.contains(IndustryIds.SCREW_PRESS) && IndustryIds.BLOCKS.contains(IndustryIds.POWER_GAUGE));
         check(IndustryIds.ROTOR_BLOCKS.contains(IndustryIds.SCREW_PRESS) && IndustryIds.ROTOR_BLOCKS.contains(IndustryIds.POWER_GAUGE));
         check(IndustryIds.SOUND_EVENTS.contains(IndustryIds.SOUND_PRESS));
+        // Chute and belt: own switches, on by default, independent of each other and of the press.
+        check(FeatureSwitches.DEFAULTS.chute() && FeatureSwitches.DEFAULTS.belt());
+        FeatureSwitches noBelt = FeatureSwitches.from(Map.of("belt.enabled", "false"));
+        check(noBelt.enabled(IndustryIds.FEATURE_CHUTE) && !noBelt.enabled(IndustryIds.FEATURE_BELT));
+        check(noBelt.enabled(IndustryIds.FEATURE_PRESS) && noBelt.enabled(IndustryIds.FEATURE_GAUGE));
+        FeatureSwitches noChute = FeatureSwitches.from(Map.of("chute.enabled", "false"));
+        check(!noChute.enabled(IndustryIds.FEATURE_CHUTE) && noChute.enabled(IndustryIds.FEATURE_BELT));
+        equal(FeatureSwitches.DEFAULTS, FeatureSwitches.from(Map.of("chute.enabled", "maybe", "belt.enabled", "1")));
+        equal(new FeatureSwitches(true, false), new FeatureSwitches(true, false, true, true));
+        check(IndustryIds.BLOCKS.contains(IndustryIds.CHUTE) && IndustryIds.BLOCKS.contains(IndustryIds.BELT));
+        check(IndustryIds.AXE_BLOCKS.contains(IndustryIds.CHUTE) && IndustryIds.AXE_BLOCKS.contains(IndustryIds.BELT));
+        check(!IndustryIds.ROTOR_BLOCKS.contains(IndustryIds.CHUTE) && !IndustryIds.ROTOR_BLOCKS.contains(IndustryIds.BELT));
+    }
+
+    // ---------------------------------------------------------------- item transport: chute and belt
+
+    /** Speed mapping, gap and capacity of one belt segment, front-edge hand-off. */
+    private static void beltTrackRules() {
+        equal(0, BeltTrack.speedFor(0));
+        equal(0, BeltTrack.speedFor(-3));
+        equal(BeltTrack.SLOW, BeltTrack.speedFor(1));
+        equal(BeltTrack.FAST, BeltTrack.speedFor(2));
+        equal(BeltTrack.FAST, BeltTrack.speedFor(64));
+        check(BeltTrack.SLOW > 0 && BeltTrack.SLOW < BeltTrack.FAST);
+        equal(50, BeltTrack.LENGTH / BeltTrack.SLOW);              // 2.5 s per block at power 1
+        equal(25, BeltTrack.LENGTH / BeltTrack.FAST);              // 1.25 s per block at power 2 or more
+        equal(4, BeltTrack.MAX_ITEMS);
+        equal(0, BeltTrack.clampPosition(-5));
+        equal(BeltTrack.LENGTH, BeltTrack.clampPosition(BeltTrack.LENGTH + 5));
+
+        BeltTrack<String> track = new BeltTrack<>();
+        check(track.isEmpty());
+        check(track.insert("a", BeltTrack.BACK));
+        check(!track.canInsert(BeltTrack.GAP - 1));                // closer than one gap to "a"
+        check(!track.insert("b", BeltTrack.GAP - 1));
+        check(track.insert("b", BeltTrack.GAP));
+        check(!track.insert(null, BeltTrack.LENGTH));
+        check(!track.canInsert(-1) && !track.canInsert(BeltTrack.LENGTH + 1));
+        check(track.insert("c", BeltTrack.MIDDLE));
+        check(track.insert("d", BeltTrack.LENGTH));
+        check(track.isFull());
+        check(!track.canInsert(750));                              // the gap would allow it, the cap does not
+        equal(4, track.size());
+        equal("d", track.front());
+        equal(List.of("d", "c", "b", "a"), track.entries().stream().map(BeltTrack.Entry::item).toList());
+        // A blocked front item: the others close up to one gap behind and stop; nothing passes the edge.
+        for (int tick = 0; tick < 100; tick++) track.step(BeltTrack.FAST);
+        check(!track.step(BeltTrack.FAST));
+        List<Integer> positions = track.entries().stream().map(BeltTrack.Entry::position).toList();
+        equal(List.of(1000, 750, 500, 250), positions);
+        equal("d", track.removeFront());
+        equal(3, track.size());
+        check(track.front() == null);                              // "c" has not reached the edge yet
+        check(track.removeFront() == null);
+        check(!track.step(0));
+        for (int tick = 0; tick < 12; tick++) track.step(BeltTrack.SLOW);
+        equal(990, track.entries().get(0).position());
+        equal(List.of("c", "b", "a"), track.clear());
+        check(track.isEmpty() && track.front() == null);
+        // Loading: an entry that would break the order or gap is refused, so the caller keeps it elsewhere.
+        check(track.restore("x", 400));
+        check(!track.restore("y", 500));
+        check(track.restore("z", 9999));
+        equal(BeltTrack.LENGTH, track.entries().get(0).position());
+    }
+
+    /** Random inserts, steps and (sometimes refused) hand-offs: every item is on the belt or delivered, once. */
+    private static void beltTrackRandomizedConservation() {
+        Random random = new Random(20261219);
+        for (int run = 0; run < 200; run++) {
+            BeltTrack<Integer> track = new BeltTrack<>();
+            int made = 0;
+            List<Integer> delivered = new ArrayList<>();
+            for (int tick = 0; tick < 400; tick++) {
+                int roll = random.nextInt(10);
+                if (roll < 3) {
+                    int position = random.nextBoolean() ? BeltTrack.BACK : BeltTrack.MIDDLE;
+                    boolean could = track.canInsert(position);
+                    boolean did = track.insert(made, position);
+                    equal(could, did);
+                    if (did) made++;
+                }
+                track.step(BeltTrack.speedFor(random.nextInt(3)));
+                if (random.nextInt(3) == 0) {                      // the target takes it two times in three
+                    Integer item = track.removeFront();
+                    if (item != null) delivered.add(item);
+                }
+                check(track.size() <= BeltTrack.MAX_ITEMS);
+                int last = Integer.MAX_VALUE;
+                for (BeltTrack.Entry<Integer> entry : track.entries()) {
+                    check(entry.position() >= 0 && entry.position() <= BeltTrack.LENGTH);
+                    check(last == Integer.MAX_VALUE || last - entry.position() >= BeltTrack.GAP);
+                    last = entry.position();
+                }
+            }
+            Set<Integer> all = new HashSet<>(delivered);
+            for (BeltTrack.Entry<Integer> entry : track.entries()) check(all.add(entry.item()));
+            equal(delivered.size(), new HashSet<>(delivered).size());   // nothing delivered twice
+            equal(made, all.size());                                    // nothing lost
+            for (int id = 0; id < made; id++) check(all.contains(id));
+        }
+    }
+
+    /** A plain container for the slot rules: item ids and counts, one stack limit, optional locked slots. */
+    private static final class ModelContainer {
+        final String[] items;
+        final int[] counts;
+        final boolean[] locked;
+        final int limit;
+
+        ModelContainer(int size, int limit) {
+            this.items = new String[size];
+            this.counts = new int[size];
+            this.locked = new boolean[size];
+            this.limit = limit;
+        }
+
+        TransportRules.SlotView view(String moving) {
+            return new TransportRules.SlotView() {
+                @Override public int size() { return items.length; }
+                @Override public boolean allowed(int slot) { return !locked[slot]; }
+                @Override public boolean empty(int slot) { return counts[slot] == 0; }
+                @Override public boolean same(int slot) { return moving != null && moving.equals(items[slot]); }
+                @Override public int count(int slot) { return counts[slot]; }
+                @Override public int limit(int slot) { return limit; }
+            };
+        }
+
+        /** Simulate, then commit: true when one item moved in. */
+        boolean insert(String item) {
+            int slot = TransportRules.insertSlot(view(item));
+            if (slot < 0) return false;
+            if (counts[slot] == 0) items[slot] = item;
+            check(item.equals(items[slot]) && counts[slot] < limit);
+            counts[slot]++;
+            return true;
+        }
+
+        /** Simulate, then commit: the item that moved out, or null. */
+        String extract() {
+            int slot = TransportRules.extractSlot(view(null));
+            if (slot < 0) return null;
+            String item = items[slot];
+            if (--counts[slot] == 0) items[slot] = null;
+            return item;
+        }
+
+        int total(String item) {
+            int sum = 0;
+            for (int slot = 0; slot < items.length; slot++) if (item.equals(items[slot])) sum += counts[slot];
+            return sum;
+        }
+    }
+
+    private static void transportSlotRules() {
+        ModelContainer chest = new ModelContainer(3, 4);
+        equal(-1, TransportRules.extractSlot(chest.view(null)));
+        equal(0, TransportRules.insertSlot(chest.view("wheat")));
+        chest.items[1] = "wheat";
+        chest.counts[1] = 2;
+        equal(1, TransportRules.insertSlot(chest.view("wheat")));    // fills the partial stack first
+        equal(0, TransportRules.insertSlot(chest.view("flour")));    // a different item takes an empty slot
+        chest.counts[1] = 4;
+        equal(0, TransportRules.insertSlot(chest.view("wheat")));    // a full stack is skipped
+        chest.locked[0] = true;
+        equal(2, TransportRules.insertSlot(chest.view("wheat")));    // a slot closed to this face is skipped
+        chest.items[2] = "flour";
+        chest.counts[2] = 4;
+        equal(-1, TransportRules.insertSlot(chest.view("wheat")));   // full: the caller keeps its item
+        equal(-1, TransportRules.insertSlot(chest.view("flour")));
+        equal(1, TransportRules.extractSlot(chest.view(null)));      // the locked slot is never taken from
+        ModelContainer zero = new ModelContainer(2, 0);
+        equal(-1, TransportRules.insertSlot(zero.view("wheat")));    // a slot that takes nothing is not "empty room"
+        ModelContainer empty = new ModelContainer(0, 64);
+        equal(-1, TransportRules.insertSlot(empty.view("wheat")));
+        equal(-1, TransportRules.extractSlot(empty.view(null)));
+    }
+
+    /**
+     * A random line of containers, chutes (one item at most) and belts: random one-item moves between
+     * neighbours, small targets that fill up, and a segment emptied into a drop list as if broken. The total
+     * of every item is the same after every move.
+     */
+    private static void transportRandomizedConservation() {
+        Random random = new Random(4711);
+        String[] kinds = {"wheat", "flour", "seeds"};
+        for (int run = 0; run < 100; run++) {
+            int stages = 3 + random.nextInt(5);
+            ModelContainer[] line = new ModelContainer[stages];
+            for (int stage = 0; stage < stages; stage++) {
+                boolean chute = random.nextInt(3) == 0;
+                line[stage] = chute ? new ModelContainer(1, 1) : new ModelContainer(1 + random.nextInt(4), 1 + random.nextInt(16));
+            }
+            Map<String, Integer> expected = new HashMap<>();
+            for (int i = 0; i < 30; i++) {
+                String item = kinds[random.nextInt(kinds.length)];
+                if (line[0].insert(item)) expected.merge(item, 1, Integer::sum);
+            }
+            Map<String, Integer> dropped = new HashMap<>();
+            for (int move = 0; move < 500; move++) {
+                int from = random.nextInt(stages - 1);
+                ModelContainer source = line[from];
+                ModelContainer target = line[from + 1];
+                int slot = TransportRules.extractSlot(source.view(null));
+                if (slot >= 0) {
+                    String item = source.items[slot];
+                    // Simulate on the target first; only when it would take the item does the source give it up.
+                    if (TransportRules.insertSlot(target.view(item)) >= 0) {
+                        equal(item, source.extract());
+                        check(target.insert(item));
+                    }
+                }
+                if (move == 250) {                                 // a segment in the middle is broken
+                    ModelContainer broken = line[stages / 2];
+                    String item;
+                    while ((item = broken.extract()) != null) dropped.merge(item, 1, Integer::sum);
+                }
+                for (String kind : kinds) {
+                    int sum = dropped.getOrDefault(kind, 0);
+                    for (ModelContainer stage : line) sum += stage.total(kind);
+                    equal(expected.getOrDefault(kind, 0), sum);
+                }
+            }
+        }
+    }
+
+    /** Chutes only go down: straight, or one down and one sideways; never up, never two sideways. */
+    private static void chuteRules() {
+        check(Arrays.equals(new int[]{0, -1, 0}, TransportRules.chuteTarget(0, 0)));
+        check(Arrays.equals(new int[]{1, -1, 0}, TransportRules.chuteTarget(1, 0)));
+        check(Arrays.equals(new int[]{0, -1, -1}, TransportRules.chuteTarget(0, -1)));
+        check(Arrays.equals(new int[]{0, -1, 0}, TransportRules.chuteTarget(1, 1)));
+        check(Arrays.equals(new int[]{0, -1, 0}, TransportRules.chuteTarget(2, 0)));
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dz = -2; dz <= 2; dz++) equal(-1, TransportRules.chuteTarget(dx, dz)[1]);
+        }
+        check(TransportRules.CHUTE_INTERVAL > 8);                 // slower than a vanilla hopper (8 ticks)
+        check(TransportRules.CHUTE_RETRY > 0 && TransportRules.CHUTE_IDLE >= TransportRules.CHUTE_INTERVAL);
+        check(TransportRules.BELT_RETRY > 0);
+    }
+
+    /** Belts in the rotation network: small consumers that also pass rotation on along X and Z, never Y. */
+    private static void beltNetwork() {
+        RotationNetwork.Part belt = RotationNetwork.Part.BELT;
+        RotationNetwork.Part machine = RotationNetwork.Part.consumer(RotationNetwork.ANY_AXIS);
+        equal(RotationNetwork.Kind.BELT, belt.kind());
+        throwsIae(() -> new RotationNetwork.Part(RotationNetwork.Kind.BELT, RotationNetwork.AXIS_X));
+
+        // Source, shaft, three belts, a mill at the end of the belts: belts 1 each, the mill the rest.
+        Map<String, RotationNetwork.Part> cells = new HashMap<>();
+        cells.put("0,0,0", RotationNetwork.Part.source(RotationNetwork.AXIS_X));
+        cells.put("1,0,0", RotationNetwork.Part.shaft(RotationNetwork.AXIS_X));
+        line(cells, 2, 4, belt);
+        cells.put("5,0,0", machine);
+        RotationNetwork.Result result = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 8, 0);
+        equal(4, result.consumers());
+        equal(3, result.belts());
+        for (int x = 2; x <= 4; x++) equal(1, result.power(result.find(x, 0, 0)));
+        equal(5, result.power(result.find(5, 0, 0)));
+        equal(8, result.delivered());
+
+        // Belts only: up to BELT_DEMAND each, the rest of the supply stays unused.
+        cells.remove("5,0,0");
+        result = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 10, 0);
+        for (int x = 2; x <= 4; x++) equal(RotationNetwork.BELT_DEMAND, result.power(result.find(x, 0, 0)));
+        equal(3 * RotationNetwork.BELT_DEMAND, result.delivered());
+
+        // Too little power: some belts get nothing, and the turn rotates who waits.
+        Set<Integer> starved = new HashSet<>();
+        for (int turn = 0; turn < 3; turn++) {
+            result = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 2, turn);
+            equal(2, result.delivered());
+            for (int x = 2; x <= 4; x++) {
+                int power = result.power(result.find(x, 0, 0));
+                check(power == 1 || power == 2 || power == 0);
+                if (power == 0) starved.add(x);
+            }
+        }
+        check(starved.size() > 1);
+
+        // A corner of belts (X then Z) still carries rotation; a belt above or below does not join.
+        cells.put("4,0,1", belt);
+        cells.put("4,0,2", belt);
+        cells.put("4,1,0", belt);
+        cells.put("4,-1,0", belt);
+        result = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 10, 0);
+        check(result.find(4, 0, 2) >= 0);
+        equal(-1, result.find(4, 1, 0));
+        equal(-1, result.find(4, -1, 0));
+        equal(5, result.belts());
+
+        // Never more delivered than supplied, for random mixes of belts and machines.
+        Random random = new Random(99);
+        for (int run = 0; run < 300; run++) {
+            Map<String, RotationNetwork.Part> mix = new HashMap<>();
+            mix.put("0,0,0", RotationNetwork.Part.source(RotationNetwork.AXIS_X));
+            int length = 1 + random.nextInt(12);
+            for (int x = 1; x <= length; x++) mix.put(x + ",0,0", random.nextInt(3) == 0 ? machine : belt);
+            int supply = random.nextInt(20);
+            result = RotationNetwork.evaluate(grid(mix), 0, 0, 0, supply, random.nextInt(5));
+            check(result.delivered() <= supply);
+            int belts = result.belts();
+            int machines = result.consumers() - belts;
+            for (int node = 0; node < result.count(); node++) {
+                if (result.kind(node) == RotationNetwork.Kind.BELT) {
+                    check(result.power(node) <= (machines == 0 ? RotationNetwork.BELT_DEMAND : 1));
+                    if (supply >= belts * (machines == 0 ? RotationNetwork.BELT_DEMAND : 1)) {
+                        equal(machines == 0 ? RotationNetwork.BELT_DEMAND : 1, result.power(node));
+                    }
+                }
+            }
+        }
+    }
+
+    /** Recipes of chute and belt follow their switches; the belt needs a shaft, the chute none. */
+    private static void transportFiles() throws IOException {
+        Map<String, Object> chute = object(json(DATA + "recipe/chute.json"));
+        featureCondition(chute, IndustryIds.FEATURE_CHUTE);
+        equal(IndustryIds.id(IndustryIds.CHUTE), object(chute.get("result")).get("id"));
+        check(!chute.toString().contains(IndustryIds.id(IndustryIds.SHAFT)));
+        Map<String, Object> belt = object(json(DATA + "recipe/belt.json"));
+        featureCondition(belt, IndustryIds.FEATURE_BELT);
+        equal(IndustryIds.id(IndustryIds.BELT), object(belt.get("result")).get("id"));
+        equal(IndustryIds.id(IndustryIds.SHAFT), object(object(belt.get("key")).get("H")).get("item"));
     }
 
     // ---------------------------------------------------------------- logic
@@ -1087,7 +1423,7 @@ public final class IndustrySelfTest {
         equal("minecraft:stick", object(sticks.get("result")).get("id"));
         equal(3.0, object(sticks.get("result")).get("count"));                  // crafting gives 2 per plank
         files++;
-        for (String wood : new String[]{"maple", "redwood", "larch"}) {
+        for (String wood : new String[]{"maple", "redwood", "larch", "alder"}) {
             for (String form : new String[]{wood + "_log", wood + "_wood", "stripped_" + wood + "_log", "stripped_" + wood + "_wood"}) {
                 Map<String, Object> recipe = guardedRecipe(DATA + "recipe/sawing/optional/terra_" + form + ".json",
                         IndustryIds.SAWING, "jonacraft_terra:" + form, "jonacraft_terra:" + wood + "_planks");
@@ -1095,7 +1431,7 @@ public final class IndustrySelfTest {
                 files++;
             }
         }
-        equal(55, files);
+        equal(59, files);
         String[][] flowers = {{"gentian", "blue"}, {"edelweiss", "white"}, {"alpine_aster", "purple"}, {"mountain_heather", "pink"}};
         for (String[] flower : flowers) {
             Map<String, Object> recipe = guardedRecipe(DATA + "recipe/milling/optional/terra_" + flower[0] + ".json",

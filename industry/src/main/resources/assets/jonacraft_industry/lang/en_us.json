@@ -79,5 +79,12 @@
   "status.jonacraft_industry.output_full": "Output full",
   "status.jonacraft_industry.no_rotation": "No rotation",
   "status.jonacraft_industry.too_slow": "Too slow (%s/%s)",
-  "status.jonacraft_industry.disabled": "Switched off"
+  "status.jonacraft_industry.disabled": "Switched off",
+  "block.jonacraft_industry.chute": "Wooden Chute",
+  "tooltip.jonacraft_industry.chute": "Lets single items fall from the container above, or dropped items, into the block below",
+  "tooltip.jonacraft_industry.chute.place": "Placed against the side of a block it drops one block down on that side; slower than a hopper, no power",
+  "block.jonacraft_industry.belt": "Conveyor Belt",
+  "tooltip.jonacraft_industry.belt": "Carries items to the block in front: another belt, a chute, a machine or a container",
+  "tooltip.jonacraft_industry.belt.power": "Needs a turning shaft at any belt of the line; takes 1 power per belt",
+  "message.jonacraft_industry.belt.status": "Belt: %s item(s) - %s"
 }

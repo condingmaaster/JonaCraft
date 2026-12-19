@@ -170,6 +170,26 @@ public final class JonaCraftIndustry implements ModInitializer {
     public static final Item POWER_GAUGE_ITEM = new BlockItem(POWER_GAUGE, new Item.Properties());
     public static final BlockEntityType<PowerGaugeBlockEntity> POWER_GAUGE_ENTITY =
             BlockEntityType.Builder.of(PowerGaugeBlockEntity::new, POWER_GAUGE).build(null);
+    /** Wooden gravity chute: single items downhill, no power. */
+    public static final Block CHUTE = new ChuteBlock(BlockBehaviour.Properties.of()
+            .mapColor(MapColor.WOOD)
+            .strength(1.5f, 3.0f)
+            .sound(SoundType.WOOD)
+            .ignitedByLava()
+            .noOcclusion());
+    public static final Item CHUTE_ITEM = new BlockItem(CHUTE, new Item.Properties());
+    public static final BlockEntityType<ChuteBlockEntity> CHUTE_ENTITY =
+            BlockEntityType.Builder.of(ChuteBlockEntity::new, CHUTE).build(null);
+    /** Shaft-driven conveyor belt. */
+    public static final Block BELT = new BeltBlock(BlockBehaviour.Properties.of()
+            .mapColor(MapColor.WOOD)
+            .strength(1.0f, 3.0f)
+            .sound(SoundType.WOOD)
+            .ignitedByLava()
+            .noOcclusion());
+    public static final Item BELT_ITEM = new BlockItem(BELT, new Item.Properties());
+    public static final BlockEntityType<BeltBlockEntity> BELT_ENTITY =
+            BlockEntityType.Builder.of(BeltBlockEntity::new, BELT).build(null);
 
     public static ResourceLocation id(String path) {
         return ResourceLocation.fromNamespaceAndPath(MOD_ID, path);
@@ -222,6 +242,12 @@ public final class JonaCraftIndustry implements ModInitializer {
         Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.POWER_GAUGE), POWER_GAUGE);
         Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.POWER_GAUGE), POWER_GAUGE_ITEM);
         Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id(IndustryIds.POWER_GAUGE), POWER_GAUGE_ENTITY);
+        Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.CHUTE), CHUTE);
+        Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.CHUTE), CHUTE_ITEM);
+        Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id(IndustryIds.CHUTE), CHUTE_ENTITY);
+        Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.BELT), BELT);
+        Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.BELT), BELT_ITEM);
+        Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id(IndustryIds.BELT), BELT_ENTITY);
         CompostingChanceRegistry.INSTANCE.add(PRESS_CAKE, 0.65f);
         FeatureCondition.register();
 
@@ -234,6 +260,8 @@ public final class JonaCraftIndustry implements ModInitializer {
                     entries.accept(GEARBOX_ITEM);
                     if (IndustryConfig.features().gauge()) entries.accept(POWER_GAUGE_ITEM);
                     entries.accept(WATER_WHEEL_ITEM);
+                    if (IndustryConfig.features().chute()) entries.accept(CHUTE_ITEM);
+                    if (IndustryConfig.features().belt()) entries.accept(BELT_ITEM);
                 });
         ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.INGREDIENTS)
                 .register(entries -> {
