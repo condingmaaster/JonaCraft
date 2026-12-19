@@ -431,7 +431,14 @@ Result: 134 of 15 753 split boxes, merged into 14 floodplain entries of `world_p
 - Nothing was looked at in a client. That covers how the floodplain, the alder shapes (especially the cherry-placer clumps), the pebble models and the bank decoration look, and whether alder leaves read as alder next to maple and larch.
 - Textures:
   - Drawn new (checked as enlarged previews only): log, log top, stripped log and top, planks, leaves, sapling, sedge, marsh marigold, meadowsweet, pebble block and item.
-  - **Placeholders by palette remap of the larch art** (same layout as larch, alder colours): door top and bottom, trapdoor, door, sign and hanging sign items, sign entity textures, hanging sign GUI.
+  - Door top and bottom, trapdoor, door, sign and hanging sign items, sign entity textures and hanging sign GUI were first a palette remap of the larch art. They are now drawn new by `terra/tools/alder/paint_alder.py`, and no longer follow the larch layout:
+    - one red-orange cut-alder ramp with dark iron fittings
+    - the door has three boards, a four-pane window and nailed battens
+    - the trapdoor is a framed panel with four vent slots
+    - the signs are two nailed boards; the hanging sign bar is stripped alder
+    - the hanging sign chains are iron grey (the remap had made them brown)
+    - the sign layouts (64x32) and their transparent areas are unchanged
+    - checked as enlarged previews only
   - The sapling and the sedge were redrawn in round 2 (see below).
 - Gameplay that was not tried: pebble stacking by hand, sapling growth of both forms, shears drop of sedge, the cobblestone recipe, frog spawns, composting.
 - Not checked against structures: decoration next to village terrain (bank columns are not gated by the structure margin; the banks themselves never were).
