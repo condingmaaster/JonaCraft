@@ -38,6 +38,7 @@ public final class WildlifeSelfTest {
         raiders();
         endermen();
         deerFamily();
+        fishSchools();
         System.out.println("WildlifeSelfTest passed: " + checks + " checks (pure logic, not Minecraft entities)");
     }
 
@@ -984,7 +985,7 @@ public final class WildlifeSelfTest {
         } catch (java.io.IOException e) {
             throw new AssertionError(e);
         }
-        check(written.size() == 24 && ConfigLogic.monster(written, ConfigLogic.ROAM) && ConfigLogic.monster(written, ConfigLogic.ZOMBIE) && ConfigLogic.monster(written, ConfigLogic.SKELETON));
+        check(written.size() == 29 &&ConfigLogic.monster(written, ConfigLogic.ROAM) && ConfigLogic.monster(written, ConfigLogic.ZOMBIE) && ConfigLogic.monster(written, ConfigLogic.SKELETON));
         // Hearing switch: on by default (also when the key is missing in an older file), off with the master switch.
         check(ConfigLogic.monster(written, ConfigLogic.HEARING) && ConfigLogic.monster(new java.util.Properties(), ConfigLogic.HEARING));
         written.setProperty(ConfigLogic.HEARING, "false");
@@ -1950,6 +1951,557 @@ public final class WildlifeSelfTest {
         check(DeerLogic.pickFoster(dist, new boolean[]{true, true, true, true},
                 new boolean[]{false, false, false, false}, 0) == -1);
         check(DeerLogic.pickFoster(new double[]{Double.NaN}, new boolean[]{true}, new boolean[]{false}, 1) == -1);
+    }
+
+    private static void fishSchools() {
+        SchoolLogic.Species cod = SchoolLogic.Species.COD;
+        double[] out = new double[3];
+
+        // Config: every fish switch on by default and in the default file; off by itself or with the water master.
+        java.util.Properties water = new java.util.Properties();
+        try {
+            water.load(new java.io.StringReader(ConfigLogic.defaults()));
+        } catch (java.io.IOException e) {
+            throw new AssertionError(e);
+        }
+        for (String key : new String[] {ConfigLogic.WATER_COD, ConfigLogic.WATER_SALMON, ConfigLogic.WATER_TROPICAL,
+                ConfigLogic.WATER_PUFFER}) {
+            check("true".equals(water.getProperty(key)) && ConfigLogic.water(water, key));
+            check(ConfigLogic.water(null, key) && ConfigLogic.water(new java.util.Properties(), key));
+        }
+        check("true".equals(water.getProperty(ConfigLogic.WATER)));
+        water.setProperty(ConfigLogic.WATER_SALMON, "off");
+        check(!ConfigLogic.water(water, ConfigLogic.WATER_SALMON) && ConfigLogic.water(water, ConfigLogic.WATER_COD));
+        water.setProperty(ConfigLogic.WATER, "false");
+        check(!ConfigLogic.water(water, ConfigLogic.WATER_COD));
+        // The water switches are independent of the monster and animal masters.
+        water.setProperty(ConfigLogic.WATER, "true");
+        water.setProperty(ConfigLogic.MONSTERS, "false");
+        water.setProperty(ConfigLogic.ANIMALS, "false");
+        check(ConfigLogic.water(water, ConfigLogic.WATER_COD));
+
+        // Separation: a neighbour almost on top pushes away; exactly on top still separates.
+        SchoolLogic.Input in = new SchoolLogic.Input();
+        in.count = 1;
+        in.nx[0] = 0.3;
+        SchoolLogic.steer(cod, in, out);
+        check(out[0] < 0);
+        check(Math.abs(Math.sqrt(out[0] * out[0] + out[1] * out[1] + out[2] * out[2]) - cod.cruise()) < 1e-9);
+        in.nx[0] = 0;
+        SchoolLogic.steer(cod, in, out);
+        check(out[0] * out[0] + out[2] * out[2] > 0);
+
+        // Cohesion: a group far away along +x pulls towards it.
+        in = new SchoolLogic.Input();
+        in.count = 3;
+        for (int i = 0; i < 3; i++) {
+            in.nx[i] = 4.5;
+            in.nz[i] = i - 1;
+        }
+        SchoolLogic.steer(cod, in, out);
+        check(out[0] > 0 && Math.abs(out[2]) < out[0]);
+        // Inside the comfort radius there is no pull: only alignment and wander act (here none), so it keeps its course.
+        in.nx[0] = 1.2;
+        in.nx[1] = 1.2;
+        in.nx[2] = 1.2;
+        in.nz[0] = 0;
+        in.nz[1] = 0.1;
+        in.nz[2] = -0.1;
+        in.vz = 0.05;
+        SchoolLogic.steer(cod, in, out);
+        check(out[2] > 0);
+
+        // Alignment: neighbours swimming +z at a comfortable distance turn the fish to +z.
+        in = new SchoolLogic.Input();
+        in.count = 2;
+        in.nx[0] = 1.2;
+        in.nx[1] = -1.2;
+        in.nvz[0] = 0.06;
+        in.nvz[1] = 0.06;
+        SchoolLogic.steer(cod, in, out);
+        check(out[2] > 0.9 * cod.cruise());
+
+        // Leader pull only beyond 1.5x the comfort distance.
+        in = new SchoolLogic.Input();
+        in.hasLeader = true;
+        in.lz = 5;
+        SchoolLogic.steer(cod, in, out);
+        check(out[2] > 0);
+        in.lz = 1;
+        SchoolLogic.steer(cod, in, out);
+        check(out[0] == 0 && out[1] == 0 && out[2] == 0);
+
+        // Solitary pufferfish: no cohesion, alignment or leader, only spacing.
+        in = new SchoolLogic.Input();
+        in.count = 2;
+        in.nx[0] = 4;
+        in.nx[1] = 4.2;
+        in.nvz[0] = 0.05;
+        in.hasLeader = true;
+        in.lx = 6;
+        SchoolLogic.steer(SchoolLogic.Species.PUFFER, in, out);
+        check(out[0] == 0 && out[1] == 0 && out[2] == 0);
+        in.nx[0] = 1;
+        SchoolLogic.steer(SchoolLogic.Species.PUFFER, in, out);
+        check(out[0] < 0);
+        check(Math.abs(Math.sqrt(out[0] * out[0] + out[1] * out[1] + out[2] * out[2])
+                - SchoolLogic.Species.PUFFER.cruise()) < 1e-9);
+
+        // Flee uses the burst speed; the climb is capped.
+        in = new SchoolLogic.Input();
+        in.fx = 1;
+        in.fleeWeight = SchoolLogic.FLEE_WEIGHT;
+        SchoolLogic.steer(cod, in, out);
+        check(Math.abs(Math.sqrt(out[0] * out[0] + out[1] * out[1] + out[2] * out[2]) - cod.burst()) < 1e-9);
+        in = new SchoolLogic.Input();
+        in.wy = 1;
+        SchoolLogic.steer(cod, in, out);
+        check(out[1] > 0 && out[0] == 0 && out[2] == 0);
+        in.wx = 1;
+        in.wy = 5;
+        SchoolLogic.steer(cod, in, out);
+        check(out[1] <= Math.sqrt(out[0] * out[0] + out[2] * out[2]) * SchoolLogic.MAX_CLIMB + 1e-9);
+
+        // Garbage in, finite out.
+        in = new SchoolLogic.Input();
+        in.count = 99;
+        in.wx = Double.NaN;
+        in.ax = Double.POSITIVE_INFINITY;
+        in.depthBias = Double.NaN;
+        in.fleeWeight = Double.NaN;
+        in.cohesionBoost = Double.NaN;
+        in.nx[2] = Double.NaN;
+        SchoolLogic.steer(cod, in, out);
+        check(Double.isFinite(out[0]) && Double.isFinite(out[1]) && Double.isFinite(out[2]));
+        in = new SchoolLogic.Input();
+        in.count = -3;
+        SchoolLogic.steer(cod, in, out);
+        check(out[0] == 0 && out[1] == 0 && out[2] == 0);
+
+        // Velocity step: bounded turn and acceleration, exact arrival when close, sideways turn when reversed.
+        Random random = new Random(5);
+        double[] cur = new double[3], want = new double[3], next = new double[3];
+        for (int i = 0; i < 2000; i++) {
+            for (int k = 0; k < 3; k++) {
+                cur[k] = (random.nextDouble() - 0.5) * 0.15;
+                want[k] = (random.nextDouble() - 0.5) * 0.15;
+            }
+            int ticks = 1 + random.nextInt(2);
+            SchoolLogic.velocityStep(cur, want, 9f, ticks, next);
+            double cs = len(cur), ns = len(next);
+            check(Double.isFinite(ns));
+            check(Math.abs(ns - cs) <= SchoolLogic.MAX_ACCEL * 2 * ticks + 1e-9);
+            if (cs >= 0.02 && ns > 1e-6) {
+                double dot = (cur[0] * next[0] + cur[1] * next[1] + cur[2] * next[2]) / (cs * ns);
+                double angle = Math.toDegrees(Math.acos(Math.max(-1, Math.min(1, dot))));
+                check(angle <= 9.0 * ticks + 15.0);
+            }
+        }
+        cur[0] = 0.06;
+        cur[1] = 0;
+        cur[2] = 0;
+        want[0] = 0.061;
+        want[1] = 0;
+        want[2] = 0.001;
+        SchoolLogic.velocityStep(cur, want, 9f, 1, next);
+        check(Math.abs(next[0] - want[0]) < 1e-9 && Math.abs(next[2] - want[2]) < 1e-9);
+        want[0] = -0.06;
+        want[2] = 0;
+        SchoolLogic.velocityStep(cur, want, 9f, 1, next);
+        check(Math.abs(next[1]) < 1e-12 && next[2] != 0);
+        SchoolLogic.velocityStep(cur, cur, 9f, 1, cur);
+        check(Math.abs(cur[0] - 0.06) < 1e-12);
+
+        // Wander: unit vector, identical for the whole school at a tick, slow, different between schools.
+        double[] w1 = new double[3], w2 = new double[3];
+        long seed = 0x5EEDL;
+        double maxTurn = 0;
+        int differ = 0;
+        for (long t = 0; t < 4000; t++) {
+            SchoolLogic.wander(seed, t, w1);
+            check(Math.abs(len(w1) - 1.0) < 1e-9);
+            check(Math.abs(w1[1]) <= Math.sin(Math.toRadians(12.0)) + 1e-9);
+            SchoolLogic.wander(seed, t, w2);
+            check(w1[0] == w2[0] && w1[1] == w2[1] && w1[2] == w2[2]);
+            SchoolLogic.wander(seed, t + 1, w2);
+            double dot = w1[0] * w2[0] + w1[1] * w2[1] + w1[2] * w2[2];
+            maxTurn = Math.max(maxTurn, Math.toDegrees(Math.acos(Math.max(-1, Math.min(1, dot)))));
+            SchoolLogic.wander(seed + 77, t, w2);
+            if (w1[0] * w2[0] + w1[2] * w2[2] < 0.9) differ++;
+        }
+        check(maxTurn < 3.0);
+        check(differ > 1000);
+
+        // Probes: unit vectors; forward follows the yaw convention (0 = +z, 90 = -x); up is above forward.
+        double[] dirs = new double[SchoolLogic.PROBES * 3];
+        SchoolLogic.probeDirections(0f, 0f, dirs);
+        check(Math.abs(dirs[2] - 1.0) < 1e-9 && Math.abs(dirs[0]) < 1e-9);
+        check(dirs[10] > 0 && dirs[13] < 0);
+        check(dirs[3] > 0 && dirs[6] < 0);
+        SchoolLogic.probeDirections(90f, 70f, dirs);
+        check(dirs[0] < -0.5 * Math.cos(Math.toRadians(45)) + 1e-9);
+        for (int i = 0; i < SchoolLogic.PROBES; i++) {
+            check(Math.abs(Math.sqrt(dirs[i * 3] * dirs[i * 3] + dirs[i * 3 + 1] * dirs[i * 3 + 1]
+                    + dirs[i * 3 + 2] * dirs[i * 3 + 2]) - 1.0) < 1e-9);
+        }
+
+        // Avoidance: nothing blocked, side blocked, forward blocked (escape left or right), all blocked (turn back).
+        SchoolLogic.probeDirections(0f, 0f, dirs);
+        double[] av = new double[3];
+        check(SchoolLogic.avoidance(0, dirs, true, false, av) == -1 && av[0] == 0 && av[1] == 0 && av[2] == 0);
+        check(SchoolLogic.avoidance(SchoolLogic.LEFT, dirs, true, false, av) == -1 && av[0] < 0);
+        check(SchoolLogic.avoidance(SchoolLogic.FORWARD, dirs, true, false, av) == 1 && av[0] > 0);
+        check(SchoolLogic.avoidance(SchoolLogic.FORWARD, dirs, false, false, av) == 2 && av[0] < 0);
+        check(SchoolLogic.avoidance(SchoolLogic.FORWARD | SchoolLogic.LEFT, dirs, true, false, av) == 2);
+        check(SchoolLogic.avoidance(SchoolLogic.FORWARD | SchoolLogic.LEFT | SchoolLogic.RIGHT, dirs, true, true, av) == 4
+                && av[1] < 0);
+        check(SchoolLogic.avoidance(SchoolLogic.FORWARD | SchoolLogic.LEFT | SchoolLogic.RIGHT, dirs, true, false, av) == 3
+                && av[1] > 0);
+        check(SchoolLogic.avoidance(SchoolLogic.ALL_PROBES, dirs, true, false, av) == 5 && av[2] < -0.99);
+        check(SchoolLogic.avoidance(-1, dirs, true, false, av) == 5);
+
+        // Depth: surface right above pushes down hard, near the surface gently, bottom pushes up, thin layer neutral.
+        check(SchoolLogic.depthBias(true, true, true) == 0.0);
+        check(SchoolLogic.depthBias(false, false, true) < -0.5);
+        check(SchoolLogic.depthBias(true, false, true) < 0 && SchoolLogic.depthBias(true, false, true) > -0.5);
+        check(SchoolLogic.depthBias(true, true, false) > 0);
+        check(SchoolLogic.depthBias(false, false, false) == 0.0);
+        check(SchoolLogic.depthBias(true, false, false) == 0.0);
+
+        // Threats: predators within 5, players within 4 or approaching within 12.
+        check(SchoolLogic.threatened(true, 4.9, 0));
+        check(!SchoolLogic.threatened(true, 5.1, 1));
+        check(SchoolLogic.threatened(false, 3.9, 0));
+        check(!SchoolLogic.threatened(false, 8, 0.02));
+        check(SchoolLogic.threatened(false, 8, 0.06));
+        check(!SchoolLogic.threatened(false, 12.5, 0.5));
+        check(!SchoolLogic.threatened(false, Double.NaN, 1));
+        check(!SchoolLogic.threatened(true, Double.POSITIVE_INFINITY, 1));
+        check(!SchoolLogic.threatened(true, -1, 1));
+
+        // Scatter: away from the threat, split by side of the school; centred fish pick a side from the seed.
+        double[] sc = new double[3];
+        int side = SchoolLogic.scatter(0, 0, 0, -5, 0, 0, 0, 0, -2, 1L, sc);
+        check(sc[0] > 0 && Math.abs(len(sc) - 1) < 1e-9);
+        check(side == 1 && sc[2] > 0);
+        side = SchoolLogic.scatter(0, 0, -4, -5, 0, 0, 0, 0, -2, 1L, sc);
+        check(side == -1 && sc[2] < 0 && sc[0] > 0);
+        int sideA = SchoolLogic.scatter(0, 0, 0, -5, 0, 0, 0, 0, 0, 0L, sc);
+        int sideB = SchoolLogic.scatter(0, 0, 0, -5, 0, 0, 0, 0, 0, 1L, sc);
+        check(sideA != sideB);
+        SchoolLogic.scatter(1, 2, 3, 1, 2, 3, 1, 2, 3, 2L, sc);
+        check(Math.abs(len(sc) - 1) < 1e-9);
+
+        // Nearest-k partial selection.
+        int[] pick = new int[3];
+        double[] d2 = {9, 1, Double.NaN, 4, 0.5, 16};
+        check(SchoolLogic.nearest(d2, d2.length, 3, pick) == 3);
+        check(pick[0] == 4 && pick[1] == 1 && pick[2] == 3);
+        check(SchoolLogic.nearest(d2, 2, 3, pick) == 2 && pick[0] == 1 && pick[1] == 0);
+        check(SchoolLogic.nearest(d2, 99, 0, pick) == 0);
+        for (int r = 0; r < 300; r++) {
+            int count = random.nextInt(SchoolLogic.MAX_CANDIDATES + 1);
+            double[] dd = new double[count];
+            for (int i = 0; i < count; i++) dd[i] = random.nextDouble() * 100;
+            int[] got = new int[SchoolLogic.MAX_NEIGHBOURS];
+            int written = SchoolLogic.nearest(dd, count, SchoolLogic.MAX_NEIGHBOURS, got);
+            double[] sorted = dd.clone();
+            java.util.Arrays.sort(sorted);
+            check(written == Math.min(count, SchoolLogic.MAX_NEIGHBOURS));
+            for (int i = 0; i < written; i++) check(dd[got[i]] == sorted[i]);
+        }
+
+        // Spread, think tiers, facing.
+        check(SchoolLogic.spread(new double[] {0, 2}, new double[] {0, 0}, new double[] {0, 0}, 2) == 1.0);
+        check(SchoolLogic.spread(new double[] {5}, new double[] {5}, new double[] {5}, 1) == 0.0);
+        check(SchoolLogic.searchRadius(cod) > cod.radius()
+                && SchoolLogic.searchRadius(SchoolLogic.Species.PUFFER) == SchoolLogic.Species.PUFFER.radius());
+        check(SchoolLogic.searchRadius(cod, true) > SchoolLogic.searchRadius(cod, false)
+                && SchoolLogic.searchRadius(SchoolLogic.Species.PUFFER, true) == SchoolLogic.Species.PUFFER.radius());
+        check(SchoolLogic.thinkInterval(Locomotion.Tier.FAR) == 0 && SchoolLogic.thinkInterval(null) == 0);
+        check(SchoolLogic.thinkInterval(Locomotion.Tier.ACTIVE) < SchoolLogic.thinkInterval(Locomotion.Tier.NEAR));
+        check(SchoolLogic.steerInterval(Locomotion.Tier.ACTIVE) == 1);
+        check(Math.abs(SchoolLogic.yawOf(0, 1, 0f)) < 1e-4);
+        check(Math.abs(SchoolLogic.yawOf(-1, 0, 0f) - 90f) < 1e-4);
+        check(SchoolLogic.yawOf(0, 0, 33f) == 33f);
+        check(SchoolLogic.pitchOf(1, 1, 0) > 44f && SchoolLogic.pitchOf(0, 0, 0) == 0f);
+
+        // Tank: fish scattered through a 24x10x24 water box form a school, stay inside and below the surface, and
+        // regroup after a scatter. Same think/steer cadence as the entity adapter (think every 5, steer every tick).
+        for (SchoolLogic.Species species : new SchoolLogic.Species[] {SchoolLogic.Species.COD,
+                SchoolLogic.Species.SALMON, SchoolLogic.Species.TROPICAL}) {
+            for (long tankSeed = 1; tankSeed <= 3; tankSeed++) tank(species, tankSeed);
+        }
+        tankPuffers();
+        for (SchoolLogic.Species species : new SchoolLogic.Species[] {SchoolLogic.Species.COD,
+                SchoolLogic.Species.SALMON, SchoolLogic.Species.TROPICAL}) {
+            straggler(species);
+        }
+    }
+
+    // A fish split off beyond the social radius (but inside the search radius) swims back to a resting school.
+    private static void straggler(SchoolLogic.Species species) {
+        int n = 7;
+        double[][] p = new double[n][3], v = new double[n][3];
+        for (int i = 0; i < n - 1; i++) {
+            p[i][0] = (i % 3) * 1.0;
+            p[i][1] = (i / 3) * 1.0;
+        }
+        double offset = (species.radius() + SchoolLogic.searchRadius(species)) / 2;
+        p[n - 1][0] = 1 + offset;
+        SchoolLogic.Input f = new SchoolLogic.Input();
+        double[] want = new double[3], d2 = new double[n];
+        int[] pick = new int[SchoolLogic.MAX_NEIGHBOURS];
+        double[][] next = new double[n][3];
+        for (int t = 0; t < 600; t++) {
+            for (int i = 0; i < n; i++) {
+                for (int j = 0; j < n; j++) {
+                    double dd = j == i ? Double.NaN : sq(p[j][0] - p[i][0]) + sq(p[j][1] - p[i][1]) + sq(p[j][2] - p[i][2]);
+                    d2[j] = dd > sq(SchoolLogic.searchRadius(species)) ? Double.NaN : dd;
+                }
+                f.count = SchoolLogic.nearest(d2, n, SchoolLogic.MAX_NEIGHBOURS, pick);
+                for (int k = 0; k < f.count; k++) {
+                    f.nx[k] = p[pick[k]][0];
+                    f.ny[k] = p[pick[k]][1];
+                    f.nz[k] = p[pick[k]][2];
+                    f.nvx[k] = v[pick[k]][0];
+                    f.nvy[k] = v[pick[k]][1];
+                    f.nvz[k] = v[pick[k]][2];
+                }
+                f.px = p[i][0];
+                f.py = p[i][1];
+                f.pz = p[i][2];
+                f.vx = v[i][0];
+                f.vy = v[i][1];
+                f.vz = v[i][2];
+                SchoolLogic.steer(species, f, want);
+                SchoolLogic.velocityStep(v[i], want, species.turnDegrees(), 1, next[i]);
+            }
+            for (int i = 0; i < n; i++) {
+                for (int k = 0; k < 3; k++) {
+                    v[i][k] = next[i][k];
+                    p[i][k] += v[i][k];
+                }
+            }
+        }
+        double cx = 0, cy = 0, cz = 0;
+        for (int i = 0; i < n - 1; i++) {
+            cx += p[i][0];
+            cy += p[i][1];
+            cz += p[i][2];
+        }
+        cx /= n - 1;
+        cy /= n - 1;
+        cz /= n - 1;
+        double d = Math.sqrt(sq(p[n - 1][0] - cx) + sq(p[n - 1][1] - cy) + sq(p[n - 1][2] - cz));
+        check(offset > species.radius());
+        check(d < species.radius());
+    }
+
+    private static final double TANK = 24, TANK_DEPTH = 10;
+
+    private static boolean tankWater(double x, double y, double z) {
+        return x > 0 && x < TANK && z > 0 && z < TANK && y > 0 && y < TANK_DEPTH;
+    }
+
+    // Returns {spread before, spread after schooling, spread right after scatter, spread after regroup}.
+    private static double[] tank(SchoolLogic.Species species, long seed) {
+        int n = 10;
+        Random random = new Random(seed);
+        double[][] p = new double[n][3], v = new double[n][3];
+        SchoolLogic.Input[] in = new SchoolLogic.Input[n];
+        boolean[][] flags = new boolean[n][2];
+        for (int i = 0; i < n; i++) {
+            p[i][0] = 2 + random.nextDouble() * 20;
+            p[i][1] = 1.5 + random.nextDouble() * 6;
+            p[i][2] = 2 + random.nextDouble() * 20;
+            in[i] = new SchoolLogic.Input();
+        }
+        double[] xs = new double[n], ys = new double[n], zs = new double[n];
+        double before = spreadOf(p, xs, ys, zs);
+        double[] want = new double[3], dirs = new double[SchoolLogic.PROBES * 3], tmp = new double[3];
+        double[] d2 = new double[n];
+        int[] pick = new int[SchoolLogic.MAX_NEIGHBOURS];
+        long scatterUntil = -1, regroupUntil = -1;
+        double tx = 0, ty = 0, tz = 0;
+        double afterSchool = 0, afterScatter = 0, regrouped = 0;
+        for (long t = 0; t < 1600; t++) {
+            if (t == 900) {
+                // A predator appears at the school centre.
+                spreadOf(p, xs, ys, zs);
+                tx = mean(xs);
+                ty = mean(ys);
+                tz = mean(zs);
+                scatterUntil = t + SchoolLogic.SCATTER_TICKS;
+                regroupUntil = scatterUntil + SchoolLogic.REGROUP_TICKS;
+            }
+            for (int i = 0; i < n; i++) {
+                if (Math.floorMod(t + i, 5) == 0) {
+                    SchoolLogic.Input f = in[i];
+                    int count = 0;
+                    for (int j = 0; j < n; j++) {
+                        double dd = j == i ? Double.NaN : sq(p[j][0] - p[i][0]) + sq(p[j][1] - p[i][1]) + sq(p[j][2] - p[i][2]);
+                        d2[j] = dd > sq(SchoolLogic.searchRadius(species, t < regroupUntil)) ? Double.NaN : dd;
+                    }
+                    count = SchoolLogic.nearest(d2, n, SchoolLogic.MAX_NEIGHBOURS, pick);
+                    f.count = count;
+                    for (int k = 0; k < count; k++) {
+                        f.nx[k] = p[pick[k]][0];
+                        f.ny[k] = p[pick[k]][1];
+                        f.nz[k] = p[pick[k]][2];
+                        f.nvx[k] = v[pick[k]][0];
+                        f.nvy[k] = v[pick[k]][1];
+                        f.nvz[k] = v[pick[k]][2];
+                    }
+                    f.hasLeader = i != 0;
+                    f.lx = p[0][0];
+                    f.ly = p[0][1];
+                    f.lz = p[0][2];
+                    SchoolLogic.wander(42L, t, tmp);
+                    f.wx = tmp[0];
+                    f.wy = tmp[1];
+                    f.wz = tmp[2];
+                    SchoolLogic.probeDirections(SchoolLogic.yawOf(v[i][0], v[i][2], 0f),
+                            SchoolLogic.pitchOf(v[i][0], v[i][1], v[i][2]), dirs);
+                    int blocked = 0;
+                    for (int k = 0; k < SchoolLogic.PROBES; k++) {
+                        if (!tankWater(p[i][0] + dirs[k * 3] * SchoolLogic.PROBE_DISTANCE,
+                                p[i][1] + dirs[k * 3 + 1] * SchoolLogic.PROBE_DISTANCE,
+                                p[i][2] + dirs[k * 3 + 2] * SchoolLogic.PROBE_DISTANCE)) {
+                            blocked |= 1 << k;
+                        }
+                    }
+                    boolean above1 = tankWater(p[i][0], p[i][1] + 1, p[i][2]);
+                    boolean above2 = above1 && tankWater(p[i][0], p[i][1] + 2, p[i][2]);
+                    boolean below1 = tankWater(p[i][0], p[i][1] - 1, p[i][2]);
+                    flags[i][0] = !above1;
+                    flags[i][1] = !below1;
+                    f.depthBias = SchoolLogic.depthBias(above1, above2, below1);
+                    SchoolLogic.avoidance(blocked, dirs, (i & 1) == 0, !above1, tmp);
+                    f.ax = tmp[0];
+                    f.ay = tmp[1];
+                    f.az = tmp[2];
+                    if (t < scatterUntil) {
+                        SchoolLogic.scatter(p[i][0], p[i][1], p[i][2], tx, ty, tz, mean(xs), mean(ys), mean(zs), i, tmp);
+                        f.fx = tmp[0];
+                        f.fy = tmp[1];
+                        f.fz = tmp[2];
+                        f.fleeWeight = SchoolLogic.FLEE_WEIGHT;
+                        f.hasLeader = false;
+                        f.cohesionBoost = 1;
+                    } else {
+                        f.fleeWeight = 0;
+                        f.cohesionBoost = t < regroupUntil ? SchoolLogic.REGROUP_COHESION : 1;
+                    }
+                }
+                SchoolLogic.Input f = in[i];
+                f.px = p[i][0];
+                f.py = p[i][1];
+                f.pz = p[i][2];
+                f.vx = v[i][0];
+                f.vy = v[i][1];
+                f.vz = v[i][2];
+                SchoolLogic.steer(species, f, want);
+                SchoolLogic.velocityStep(v[i], want, species.turnDegrees(), 1, v[i]);
+                if (flags[i][0] && v[i][1] > 0) v[i][1] = 0;
+                if (flags[i][1] && v[i][1] < 0) v[i][1] = 0;
+                for (int k = 0; k < 3; k++) check(Double.isFinite(v[i][k]));
+                check(len(v[i]) <= species.burst() + 1e-9);
+                // Solid walls like the game: a move into a non-water cell is blocked on that axis.
+                for (int k = 0; k < 3; k++) {
+                    double old = p[i][k];
+                    p[i][k] += v[i][k];
+                    if (!tankWater(p[i][0], p[i][1], p[i][2])) {
+                        p[i][k] = old;
+                        v[i][k] = 0;
+                    }
+                }
+                check(tankWater(p[i][0], p[i][1], p[i][2]));
+            }
+            // Mean spread over the 300 ticks before the scatter (a single instant could catch a turn at a wall).
+            if (t >= 600 && t < 900) afterSchool += spreadOf(p, xs, ys, zs) / 300.0;
+            if (t == 900 + SchoolLogic.SCATTER_TICKS) afterScatter = spreadOf(p, xs, ys, zs);
+            if (t >= 1400) regrouped += spreadOf(p, xs, ys, zs) / 200.0;
+        }
+        // Formed a school: much tighter than the random start, and a real school (not one heap).
+        check(afterSchool < before * 0.4);
+        check(afterSchool < 2.5);
+        double nn = meanNearest(p);
+        check(nn > species.separation() * 0.5);
+        // The scatter visibly opened the school and it closed again afterwards.
+        check(afterScatter > afterSchool * 1.5);
+        check(regrouped < afterScatter);
+        check(regrouped < 2.5);
+        // Kept away from the surface: no fish in the top half block at the end.
+        for (int i = 0; i < n; i++) check(p[i][1] < TANK_DEPTH - 0.5);
+        return new double[] {before, afterSchool, afterScatter, regrouped};
+    }
+
+    private static void tankPuffers() {
+        int n = 4;
+        double[][] p = {{10, 5, 10}, {10.3, 5, 10}, {10, 5.2, 10.4}, {10.2, 4.8, 9.8}};
+        double[][] v = new double[n][3];
+        SchoolLogic.Input f = new SchoolLogic.Input();
+        double[] want = new double[3];
+        for (int t = 0; t < 200; t++) {
+            for (int i = 0; i < n; i++) {
+                f.count = 0;
+                for (int j = 0; j < n; j++) {
+                    if (j == i) continue;
+                    f.nx[f.count] = p[j][0];
+                    f.ny[f.count] = p[j][1];
+                    f.nz[f.count] = p[j][2];
+                    f.count++;
+                }
+                f.px = p[i][0];
+                f.py = p[i][1];
+                f.pz = p[i][2];
+                f.vx = v[i][0];
+                f.vy = v[i][1];
+                f.vz = v[i][2];
+                SchoolLogic.steer(SchoolLogic.Species.PUFFER, f, want);
+                SchoolLogic.velocityStep(v[i], want, SchoolLogic.Species.PUFFER.turnDegrees(), 1, v[i]);
+                check(len(v[i]) <= SchoolLogic.Species.PUFFER.burst() + 1e-9);
+                for (int k = 0; k < 3; k++) p[i][k] += v[i][k];
+            }
+        }
+        // Spaced out to their personal distance and then left alone (no clumping).
+        check(meanNearest(p) > SchoolLogic.Species.PUFFER.separation() * 0.8);
+    }
+
+    private static double spreadOf(double[][] p, double[] xs, double[] ys, double[] zs) {
+        for (int i = 0; i < p.length; i++) {
+            xs[i] = p[i][0];
+            ys[i] = p[i][1];
+            zs[i] = p[i][2];
+        }
+        return SchoolLogic.spread(xs, ys, zs, p.length);
+    }
+
+    private static double meanNearest(double[][] p) {
+        double sum = 0;
+        for (int i = 0; i < p.length; i++) {
+            double best = Double.MAX_VALUE;
+            for (int j = 0; j < p.length; j++) {
+                if (j != i) best = Math.min(best, Math.sqrt(sq(p[i][0] - p[j][0]) + sq(p[i][1] - p[j][1]) + sq(p[i][2] - p[j][2])));
+            }
+            sum += best;
+        }
+        return sum / p.length;
+    }
+
+    private static double mean(double[] values) {
+        double sum = 0;
+        for (double value : values) sum += value;
+        return sum / values.length;
+    }
+
+    private static double sq(double v) {
+        return v * v;
+    }
+
+    private static double len(double[] v) {
+        return Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
     }
 
     private static void check(boolean value) {

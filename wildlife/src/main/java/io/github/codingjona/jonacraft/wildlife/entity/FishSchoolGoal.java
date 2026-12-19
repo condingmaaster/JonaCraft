@@ -1,0 +1,482 @@
+package io.github.codingjona.jonacraft.wildlife.entity;
+
+import io.github.codingjona.jonacraft.wildlife.AdapterMath;
+import io.github.codingjona.jonacraft.wildlife.Locomotion;
+import io.github.codingjona.jonacraft.wildlife.SchoolLogic;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.WeakHashMap;
+import net.minecraft.core.BlockPos;
+import net.minecraft.tags.FluidTags;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntitySelector;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.goal.Goal;
+import net.minecraft.world.entity.animal.AbstractFish;
+import net.minecraft.world.entity.animal.AbstractSchoolingFish;
+import net.minecraft.world.entity.animal.Pufferfish;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.entity.EntityTypeTest;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+
+/**
+ * Development prototype: 3D schooling for vanilla cod, salmon and tropical fish (boids, see {@link SchoolLogic}) and
+ * a slow solitary drift for pufferfish. Sits at priority 3 with the MOVE flag, i.e. above the vanilla random swim (4)
+ * and below panic (0) and fleeing from players (2), which keep interrupting it exactly as before. It steers by
+ * setting the velocity directly (the vanilla fish move control only moves along a path, so no path is used), reads
+ * neighbours and blocks only at its think interval and is not active at all in the FAR tier (pure vanilla there).
+ * Nothing is saved and no name tag is set: bucket state and despawn rules stay vanilla.
+ */
+final class FishSchoolGoal extends Goal {
+    static final int PRIORITY = 3;
+    private static final int TIER_REFRESH_TICKS = 20;
+    private static final double TIER_SEARCH = 64.0;
+    /** Vertical lift the vanilla fish move control adds each tick while the eye is in water; compensated. */
+    private static final double MOVE_CONTROL_LIFT = 0.005;
+    private static final double RESYNC_DIFFERENCE = 0.08;
+    private static final float YAW_DEGREES_PER_TICK = 14f;
+    private static final EntityTypeTest<Entity, LivingEntity> LIVING = EntityTypeTest.forClass(LivingEntity.class);
+
+    // Server thread only. Weak keys: removed fish are never kept alive. Used for the alarm hop and inspect.
+    private static final Map<AbstractFish, FishSchoolGoal> GOALS = new WeakHashMap<>();
+    // Shared scratch for the bounded neighbour query; only ever used inside one think call.
+    private static final List<LivingEntity> SCRATCH = new ArrayList<>(SchoolLogic.MAX_CANDIDATES);
+
+    enum Mode { SCHOOL, LEAD, SOLO, SCATTER, REGROUP, YIELD, VANILLA }
+
+    private final AbstractFish fish;
+    private final SchoolLogic.Species species;
+    private final long ownSeed;
+    private final SchoolLogic.Input in = new SchoolLogic.Input();
+    private final double[] cmd = new double[3];
+    private final double[] want = new double[3];
+    private final double[] vec = new double[3];
+    private final double[] dirs = new double[SchoolLogic.PROBES * 3];
+    private final double[] candD2 = new double[SchoolLogic.MAX_CANDIDATES];
+    private final LivingEntity[] cand = new LivingEntity[SchoolLogic.MAX_CANDIDATES];
+    private final int[] pick = new int[SchoolLogic.MAX_NEIGHBOURS];
+    private final BlockPos.MutableBlockPos probe = new BlockPos.MutableBlockPos();
+
+    private Locomotion.Tier tier = Locomotion.Tier.FAR;
+    private long nextTierCheck;
+    private long nextThink;
+    private boolean running;
+    private Mode mode = Mode.VANILLA;
+    private String reason = "not started";
+    private int blocked;
+    private boolean surfaceAbove;
+    private boolean bottomBelow;
+    private int lastEscape = -1;
+    // Threat bookkeeping.
+    private int watchedId = -1;
+    private double watchedDistance = Double.NaN;
+    private double approach;
+    private String threatName = "-";
+    private double threatX, threatY, threatZ, threatDistance = Double.NaN;
+    private long scatterUntil, regroupUntil;
+    private int alarmHop;
+    private int scatterSide;
+    private int scatters;
+    private double leaderDistance = Double.NaN;
+
+    FishSchoolGoal(AbstractFish fish, SchoolLogic.Species species) {
+        this.fish = fish;
+        this.species = species;
+        this.ownSeed = AdapterMath.seed(fish.getUUID());
+        setFlags(EnumSet.of(Flag.MOVE));
+        GOALS.put(fish, this);
+    }
+
+    /** Species handled by this goal, or null for any other fish type (exact vanilla types only). */
+    static SchoolLogic.Species speciesOf(EntityType<?> type) {
+        if (type == EntityType.COD) return SchoolLogic.Species.COD;
+        if (type == EntityType.SALMON) return SchoolLogic.Species.SALMON;
+        if (type == EntityType.TROPICAL_FISH) return SchoolLogic.Species.TROPICAL;
+        if (type == EntityType.PUFFERFISH) return SchoolLogic.Species.PUFFER;
+        return null;
+    }
+
+    static FishSchoolGoal find(AbstractFish fish) {
+        return GOALS.get(fish);
+    }
+
+    boolean steering() { return running; }
+    Mode mode() { return mode; }
+    SchoolLogic.Species species() { return species; }
+    Locomotion.Tier tier() { return tier; }
+
+    @Override
+    public boolean canUse() {
+        return allowed(fish.level().getGameTime());
+    }
+
+    @Override
+    public boolean canContinueToUse() {
+        return allowed(fish.level().getGameTime());
+    }
+
+    @Override
+    public boolean requiresUpdateEveryTick() {
+        return true;
+    }
+
+    @Override
+    public void start() {
+        running = true;
+        fish.getNavigation().stop();
+        Vec3 delta = fish.getDeltaMovement();
+        cmd[0] = delta.x;
+        cmd[1] = delta.y;
+        cmd[2] = delta.z;
+        long now = fish.level().getGameTime();
+        nextThink = now;
+        mode = Mode.SCHOOL;
+    }
+
+    @Override
+    public void stop() {
+        running = false;
+        if (mode != Mode.YIELD) mode = Mode.VANILLA;
+        in.clearSocial();
+    }
+
+    @Override
+    public void tick() {
+        long now = fish.level().getGameTime();
+        int interval = SchoolLogic.thinkInterval(tier);
+        if (interval <= 0) return;
+        if (AdapterMath.decisionDue(now, nextThink, interval)) {
+            think(now);
+            nextThink = now + interval;
+        }
+        int steerEvery = SchoolLogic.steerInterval(tier);
+        if (Math.floorMod(now + fish.getId(), steerEvery) == 0) steer(steerEvery);
+    }
+
+    /** Cheap gate checked by the selector: switch, tier, water, and nothing vanilla-critical going on. */
+    private boolean allowed(long now) {
+        if (now >= nextTierCheck || nextTierCheck - now > TIER_REFRESH_TICKS) {
+            refreshTier();
+            nextTierCheck = now + TIER_REFRESH_TICKS + Math.floorMod(fish.getId(), 5);
+        }
+        String why = yieldReason();
+        if (why != null) {
+            if (!running || mode != Mode.YIELD || !why.equals(reason)) {
+                mode = Mode.YIELD;
+                reason = why;
+            }
+            return false;
+        }
+        if (!running) reason = "-";
+        return true;
+    }
+
+    private String yieldReason() {
+        if (!WildlifeRuntime.fishEnabled(species)) return "switched off";
+        if (tier == Locomotion.Tier.FAR) return "far tier (vanilla)";
+        if (!fish.isInWater()) return "out of water (vanilla flop)";
+        if (fish.isPassenger()) return "passenger";
+        if (fish.isLeashed()) return "leashed";
+        if (fish.getTarget() != null) return "has target";
+        if (fish instanceof Pufferfish puffer && puffer.getPuffState() != 0) return "puffed (vanilla)";
+        return null;
+    }
+
+    private void refreshTier() {
+        Locomotion.Tier forced = WildlifeRuntime.forcedWaterTier();
+        if (forced != null) {
+            tier = forced;
+            return;
+        }
+        Player player = fish.level().getNearestPlayer(fish.getX(), fish.getY(), fish.getZ(), TIER_SEARCH,
+                EntitySelector.NO_SPECTATORS);
+        tier = Locomotion.tier(tier, player == null ? Double.NaN : Math.sqrt(fish.distanceToSqr(player)));
+    }
+
+    private void think(long now) {
+        Level level = fish.level();
+        double px = fish.getX(), py = fish.getY() + fish.getBbHeight() * 0.5, pz = fish.getZ();
+        // Neighbours and predators: one bounded query into the shared scratch list.
+        double reach = Math.max(SchoolLogic.searchRadius(species, now < regroupUntil), SchoolLogic.PREDATOR_RADIUS);
+        SCRATCH.clear();
+        level.getEntities(LIVING, new AABB(px - reach, py - reach, pz - reach, px + reach, py + reach, pz + reach),
+                EntitySelector.ENTITY_STILL_ALIVE, SCRATCH, SchoolLogic.MAX_CANDIDATES);
+        int count = 0;
+        LivingEntity predator = null;
+        FishSchoolGoal alarm = null;
+        double predatorD2 = Double.MAX_VALUE;
+        EntityType<?> own = fish.getType();
+        for (int i = 0; i < SCRATCH.size(); i++) {
+            LivingEntity other = SCRATCH.get(i);
+            if (other == fish) continue;
+            if (other.getType() == own) {
+                cand[count] = other;
+                candD2[count] = sq(other.getX() - px) + sq(other.getY() + other.getBbHeight() * 0.5 - py) + sq(other.getZ() - pz);
+                count++;
+                FishSchoolGoal goal = other instanceof AbstractFish f ? GOALS.get(f) : null;
+                // Only a fish within the social radius passes its alarm on, not one seen by the wider search.
+                if (alarm == null && goal != null && goal.running && goal.mode == Mode.SCATTER
+                        && candD2[count - 1] <= species.radius() * species.radius()
+                        && goal.alarmHop < SchoolLogic.ALARM_HOPS
+                        && goal.scatterUntil - now > SchoolLogic.SCATTER_TICKS / 2) {
+                    alarm = goal;
+                }
+            } else if (isPredator(other.getType())) {
+                double d2 = fish.distanceToSqr(other);
+                if (d2 < predatorD2) {
+                    predatorD2 = d2;
+                    predator = other;
+                }
+            }
+        }
+        SCRATCH.clear();
+        int n = SchoolLogic.nearest(candD2, count, SchoolLogic.MAX_NEIGHBOURS, pick);
+        in.count = n;
+        for (int i = 0; i < n; i++) {
+            LivingEntity other = cand[pick[i]];
+            in.nx[i] = other.getX();
+            in.ny[i] = other.getY() + other.getBbHeight() * 0.5;
+            in.nz[i] = other.getZ();
+            FishSchoolGoal goal = other instanceof AbstractFish f ? GOALS.get(f) : null;
+            if (goal != null && goal.running) {
+                in.nvx[i] = goal.cmd[0];
+                in.nvy[i] = goal.cmd[1];
+                in.nvz[i] = goal.cmd[2];
+            } else {
+                Vec3 v = other.getDeltaMovement();
+                in.nvx[i] = v.x;
+                in.nvy[i] = v.y;
+                in.nvz[i] = v.z;
+            }
+        }
+        for (int i = 0; i < count; i++) cand[i] = null;
+
+        // Vanilla school leader: a weak pull, and its seed gives the whole school the same wander heading.
+        long seed = ownSeed;
+        in.hasLeader = false;
+        leaderDistance = Double.NaN;
+        if (fish instanceof AbstractSchoolingFish schooling && schooling.isFollower() && schooling.leader != null
+                && schooling.leader.isAlive()) {
+            AbstractSchoolingFish leader = schooling.leader;
+            seed = AdapterMath.seed(leader.getUUID());
+            in.hasLeader = true;
+            in.lx = leader.getX();
+            in.ly = leader.getY() + leader.getBbHeight() * 0.5;
+            in.lz = leader.getZ();
+            leaderDistance = Math.sqrt(fish.distanceToSqr(leader));
+        }
+        SchoolLogic.wander(seed, now, vec);
+        in.wx = vec[0];
+        in.wy = vec[1];
+        in.wz = vec[2];
+
+        // Blocks: five probes ahead plus surface and bottom checks.
+        float yaw = SchoolLogic.yawOf(cmd[0], cmd[2], fish.getYRot());
+        float pitch = SchoolLogic.pitchOf(cmd[0], cmd[1], cmd[2]);
+        SchoolLogic.probeDirections(yaw, pitch, dirs);
+        blocked = 0;
+        for (int i = 0; i < SchoolLogic.PROBES; i++) {
+            if (!water(level, px + dirs[i * 3] * SchoolLogic.PROBE_DISTANCE,
+                    py + dirs[i * 3 + 1] * SchoolLogic.PROBE_DISTANCE, pz + dirs[i * 3 + 2] * SchoolLogic.PROBE_DISTANCE)) {
+                blocked |= 1 << i;
+            }
+        }
+        boolean above1 = water(level, px, py + 1.0, pz);
+        boolean above2 = above1 && water(level, px, py + 2.0, pz);
+        boolean below1 = water(level, px, py - 1.0, pz);
+        surfaceAbove = !above1;
+        bottomBelow = !below1;
+        in.depthBias = SchoolLogic.depthBias(above1, above2, below1);
+        boolean preferLeft = ((ownSeed >>> 3) & 1L) == 0;
+        lastEscape = SchoolLogic.avoidance(blocked, dirs, preferLeft, surfaceAbove, vec);
+        in.ax = vec[0];
+        in.ay = vec[1];
+        in.az = vec[2];
+
+        // Threats: nearest predator, or the nearest player close by or swimming at the fish.
+        boolean threatened = false;
+        double tx = 0, ty = 0, tz = 0;
+        String name = "-";
+        if (predator != null && SchoolLogic.threatened(true, Math.sqrt(predatorD2), 0)) {
+            threatened = true;
+            tx = predator.getX();
+            ty = predator.getY();
+            tz = predator.getZ();
+            name = predator.getType().toShortString();
+        }
+        Player player = level.getNearestPlayer(px, py, pz, SchoolLogic.PLAYER_WATCH, EntitySelector.NO_SPECTATORS);
+        if (player != null) {
+            double d = Math.sqrt(player.distanceToSqr(px, py, pz));
+            int elapsed = Math.max(1, SchoolLogic.thinkInterval(tier));
+            approach = player.getId() == watchedId && Double.isFinite(watchedDistance)
+                    ? (watchedDistance - d) / elapsed : 0.0;
+            watchedId = player.getId();
+            watchedDistance = d;
+            if (!threatened && SchoolLogic.threatened(false, d, approach)) {
+                threatened = true;
+                tx = player.getX();
+                ty = player.getY();
+                tz = player.getZ();
+                name = "player";
+            }
+        } else {
+            watchedId = -1;
+            watchedDistance = Double.NaN;
+            approach = 0;
+        }
+        // Pufferfish defend themselves by puffing (vanilla); they never scatter.
+        if (species.solitary()) threatened = false;
+        int hop = 0;
+        if (!threatened && mode != Mode.SCATTER && !species.solitary()) {
+            // One-hop alarm: a neighbour that saw the threat itself sets this fish off too.
+            if (alarm != null) {
+                threatened = true;
+                tx = alarm.threatX;
+                ty = alarm.threatY;
+                tz = alarm.threatZ;
+                name = "alarm:" + alarm.threatName;
+                hop = alarm.alarmHop + 1;
+            }
+        }
+        double cx = px, cy = py, cz = pz;
+        if (n > 0) {
+            cx = 0;
+            cy = 0;
+            cz = 0;
+            for (int i = 0; i < n; i++) {
+                cx += in.nx[i];
+                cy += in.ny[i];
+                cz += in.nz[i];
+            }
+            cx /= n;
+            cy /= n;
+            cz /= n;
+        }
+        if (threatened) {
+            boolean fresh = mode != Mode.SCATTER;
+            threatX = tx;
+            threatY = ty;
+            threatZ = tz;
+            threatName = name;
+            threatDistance = Math.sqrt(sq(tx - px) + sq(ty - py) + sq(tz - pz));
+            alarmHop = fresh ? hop : Math.min(alarmHop, hop);
+            scatterUntil = now + SchoolLogic.SCATTER_TICKS;
+            regroupUntil = scatterUntil + SchoolLogic.REGROUP_TICKS;
+            if (fresh) {
+                scatters++;
+                if (JonaCraftWildlife.debugEnabled()) {
+                    JonaCraftWildlife.logger().info(String.format(Locale.ROOT,
+                            "fish %s %s scatters from %s at %.1f blocks (hop %d) t=%d",
+                            fish.getType().toShortString(), fish.getUUID().toString().substring(0, 8), name,
+                            threatDistance, alarmHop, now));
+                }
+            }
+        }
+        if (now < scatterUntil) {
+            mode = Mode.SCATTER;
+            scatterSide = SchoolLogic.scatter(px, py, pz, threatX, threatY, threatZ, cx, cy, cz, ownSeed, vec);
+            in.fx = vec[0];
+            in.fy = vec[1];
+            in.fz = vec[2];
+            in.fleeWeight = SchoolLogic.FLEE_WEIGHT;
+            in.cohesionBoost = 1.0;
+            // Followers ignore the leader while scattering.
+            in.hasLeader = false;
+        } else {
+            in.fleeWeight = 0;
+            in.fx = in.fy = in.fz = 0;
+            if (now < regroupUntil) {
+                mode = Mode.REGROUP;
+                in.cohesionBoost = SchoolLogic.REGROUP_COHESION;
+            } else {
+                in.cohesionBoost = 1.0;
+                boolean leads = fish instanceof AbstractSchoolingFish s && s.hasFollowers();
+                mode = species.solitary() || n == 0 && !in.hasLeader ? Mode.SOLO : leads ? Mode.LEAD : Mode.SCHOOL;
+            }
+        }
+        reason = "-";
+    }
+
+    private void steer(int ticks) {
+        in.px = fish.getX();
+        in.py = fish.getY() + fish.getBbHeight() * 0.5;
+        in.pz = fish.getZ();
+        // Resync with the real velocity after a knock-back or anything else that moved the fish.
+        Vec3 delta = fish.getDeltaMovement();
+        if (sq(delta.x - cmd[0] * 0.9) + sq(delta.y - cmd[1] * 0.9) + sq(delta.z - cmd[2] * 0.9)
+                > RESYNC_DIFFERENCE * RESYNC_DIFFERENCE) {
+            cmd[0] = delta.x;
+            cmd[1] = delta.y;
+            cmd[2] = delta.z;
+        }
+        in.vx = cmd[0];
+        in.vy = cmd[1];
+        in.vz = cmd[2];
+        SchoolLogic.steer(species, in, want);
+        SchoolLogic.velocityStep(cmd, want, species.turnDegrees(), ticks, cmd);
+        // Never break through the surface or dig into the bottom.
+        if (surfaceAbove && cmd[1] > 0) cmd[1] = 0;
+        if (bottomBelow && cmd[1] < 0) cmd[1] = 0;
+        double lift = fish.isEyeInFluid(FluidTags.WATER) ? MOVE_CONTROL_LIFT : 0.0;
+        fish.setDeltaMovement(cmd[0], cmd[1] - lift, cmd[2]);
+        float targetYaw = SchoolLogic.yawOf(cmd[0], cmd[2], fish.getYRot());
+        float yaw = Mth.approachDegrees(fish.getYRot(), targetYaw, YAW_DEGREES_PER_TICK * ticks);
+        fish.setYRot(yaw);
+        fish.yBodyRot = yaw;
+        fish.setYHeadRot(yaw);
+    }
+
+    private boolean water(Level level, double x, double y, double z) {
+        probe.set(x, y, z);
+        if (!level.isLoaded(probe)) return false;
+        if (!level.getFluidState(probe).is(FluidTags.WATER)) return false;
+        BlockState state = level.getBlockState(probe);
+        return !state.blocksMotion();
+    }
+
+    private static boolean isPredator(EntityType<?> type) {
+        return type == EntityType.AXOLOTL || type == EntityType.DOLPHIN || type == EntityType.DROWNED
+                || type == EntityType.GUARDIAN || type == EntityType.ELDER_GUARDIAN;
+    }
+
+    private static double sq(double v) {
+        return v * v;
+    }
+
+    String[] describe() {
+        long now = fish.level().getGameTime();
+        String leader = "-";
+        if (fish instanceof AbstractSchoolingFish s) {
+            if (s.isFollower() && s.leader != null) {
+                leader = String.format(Locale.ROOT, "follows %s at %.1f", s.leader.getUUID().toString().substring(0, 8),
+                        leaderDistance);
+            } else if (s.hasFollowers()) {
+                leader = "leads " + s.schoolSize;
+            } else {
+                leader = "alone";
+            }
+        }
+        double speed = Math.sqrt(cmd[0] * cmd[0] + cmd[1] * cmd[1] + cmd[2] * cmd[2]);
+        return new String[] {
+                String.format(Locale.ROOT, "school: species=%s tier=%s%s mode=%s running=%s reason=%s",
+                        species, tier, WildlifeRuntime.forcedWaterTier() != null ? "(forced)" : "", mode, running, reason),
+                String.format(Locale.ROOT, "neighbours=%d vanilla=%s inWater=%s surfaceAbove=%s bottomBelow=%s"
+                                + " blockedProbes=%s escape=%d", in.count, leader, fish.isInWater(), surfaceAbove,
+                        bottomBelow, Integer.toBinaryString(blocked), lastEscape),
+                String.format(Locale.ROOT, "velocity=%.3f b/t (cruise %.3f) threat=%s dist=%.1f approach=%.3f"
+                                + " scatterLeft=%dt regroupLeft=%dt hop=%d side=%d scatters=%d", speed, species.cruise(),
+                        threatName, threatDistance, approach, Math.max(0, scatterUntil - now),
+                        Math.max(0, regroupUntil - now), alarmHop, scatterSide, scatters),
+                String.format(Locale.ROOT, "fromBucket=%s persistent=%s (vanilla, never written by this goal)",
+                        fish.fromBucket(), fish.isPersistenceRequired() || fish.fromBucket())
+        };
+    }
+}

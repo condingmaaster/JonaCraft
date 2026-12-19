@@ -47,6 +47,12 @@ public final class WildlifeRuntime {
     private static boolean pigs = true;
     private static boolean chickens = true;
     private static boolean wariness = true;
+    private static boolean cod = true;
+    private static boolean salmon = true;
+    private static boolean tropicalFish = true;
+    private static boolean pufferfish = true;
+    // Test aid (a headless server has no player to measure distance to): null = tier by nearest player.
+    private static io.github.codingjona.jonacraft.wildlife.Locomotion.Tier forcedWaterTier;
     // Server thread only. Weak keys: a removed entity or a logged-out player never stays referenced.
     private static final Map<Entity, Long> STAGGER = new WeakHashMap<>();
     private static final Map<Entity, Long> PARRY = new WeakHashMap<>();
@@ -84,6 +90,21 @@ public final class WildlifeRuntime {
             case CHICKEN -> chickens;
         };
     }
+
+    /** Whether the school goal may be attached to this fish species (config switch). */
+    public static boolean fishEnabled(io.github.codingjona.jonacraft.wildlife.SchoolLogic.Species species) {
+        return switch (species) {
+            case COD -> cod;
+            case SALMON -> salmon;
+            case TROPICAL -> tropicalFish;
+            case PUFFER -> pufferfish;
+        };
+    }
+
+    /** Tier forced by the {@code fishtier} test command for every water goal; null when measured from players. */
+    public static io.github.codingjona.jonacraft.wildlife.Locomotion.Tier forcedWaterTier() { return forcedWaterTier; }
+
+    static void forceWaterTier(io.github.codingjona.jonacraft.wildlife.Locomotion.Tier tier) { forcedWaterTier = tier; }
 
     /** Kinds of player action a combat module can report through {@link #postPlayerAction}. */
     public enum PlayerAction { PARRY }
@@ -135,6 +156,7 @@ public final class WildlifeRuntime {
         NOISE.clear();
         STAGGER.clear();
         PARRY.clear();
+        forcedWaterTier = null;
         budget = new PathBudget(PathBudget.DEFAULT_PER_TICK);
     }
 
@@ -175,6 +197,12 @@ public final class WildlifeRuntime {
         pigs = ConfigLogic.animal(properties, ConfigLogic.ANIMAL_PIG);
         chickens = ConfigLogic.animal(properties, ConfigLogic.ANIMAL_CHICKEN);
         wariness = ConfigLogic.animal(properties, ConfigLogic.ANIMAL_WARINESS);
+        cod = ConfigLogic.water(properties, ConfigLogic.WATER_COD);
+        salmon = ConfigLogic.water(properties, ConfigLogic.WATER_SALMON);
+        tropicalFish = ConfigLogic.water(properties, ConfigLogic.WATER_TROPICAL);
+        pufferfish = ConfigLogic.water(properties, ConfigLogic.WATER_PUFFER);
+        LOGGER.info("Wildlife config: water(cod={} salmon={} tropical_fish={} pufferfish={})", cod, salmon,
+                tropicalFish, pufferfish);
         LOGGER.info("Wildlife config: monsters.zombie={} monsters.skeleton={} monsters.hearing={} monsters.roam={}"
                         + " tactics(zombie={} skeleton={} spider={} creeper={})", zombies, skeletons, hearing, roam,
                 zombieTactics, skeletonTactics, spiderTactics, creeperTactics);
