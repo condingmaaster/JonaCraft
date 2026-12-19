@@ -56,13 +56,17 @@ public final class ProcessingScreen extends AbstractContainerScreen<ProcessingMe
         if (hasCrank() && isHovering(CRANK_X, CRANK_Y, CRANK_SIZE, CRANK_SIZE, mouseX, mouseY)) {
             tooltip(graphics, mouseX, mouseY, Component.translatable(machine.key("gui", "crank")),
                     Component.translatable(machine.key("gui", "crank_hint")));
+        } else if (isHovering(statusX(), titleLabelY - 1, statusWidth(), 10, mouseX, mouseY)
+                && (menu.status() == MachineStatus.TOO_SLOW || menu.status() == MachineStatus.MORE_INPUT)) {
+            // The title row only has room for the short form: the full explanation, wrapped, on hover.
+            graphics.renderTooltip(font, font.split(fullReason(), 170), mouseX, mouseY);
         } else if (isHovering(GAUGE_X - 2, GAUGE_Y - 2, GAUGE_W + 4, GAUGE_H + 4, mouseX, mouseY)) {
             tooltip(graphics, mouseX, mouseY,
                     Component.translatable(machine.key("gui", "rotation"), menu.rotation(), menu.maxRotation()),
                     menu.power() > 0 && menu.speed() > 0
                             ? Component.translatable(machine.key("gui", "power"), menu.power(), menu.speed())
                             : menu.power() > 0
-                            ? ProcessingBlockEntity.reason(MachineStatus.TOO_SLOW, menu.power(), menu.minPower())
+                            ? ProcessingBlockEntity.reason(MachineStatus.TOO_SLOW, menu.facts(), inputName(), false)
                             : Component.translatable(machine.key("gui", "rotation_hint")));
         } else if (isHovering(ARROW_X, ARROW_Y, ARROW_W, ARROW_H, mouseX, mouseY)) {
             graphics.renderTooltip(font, Component.translatable(machine.key("gui", "progress"),
@@ -76,12 +80,26 @@ public final class ProcessingScreen extends AbstractContainerScreen<ProcessingMe
     @Override protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
         super.renderLabels(graphics, mouseX, mouseY);
         MachineStatus status = menu.status();
-        String text = ProcessingBlockEntity.reason(status, menu.power(), menu.minPower()).getString();
-        int room = imageWidth - 8 - (titleLabelX + font.width(title) + 6);
+        String text = ProcessingBlockEntity.reason(status, menu.facts(), inputName(), true).getString();
+        int room = statusWidth();
         if (room <= 0) return;
         if (font.width(text) > room) text = font.plainSubstrByWidth(text, room);
         graphics.drawString(font, text, imageWidth - 8 - font.width(text), titleLabelY,
                 status == MachineStatus.RUNNING ? STATUS_RUNNING : STATUS_WAITING, false);
+    }
+
+    /** Left edge and width of the room the title row leaves for the status, relative to the panel. */
+    private int statusX() { return titleLabelX + font.width(title) + 6; }
+
+    private int statusWidth() { return imageWidth - 8 - statusX(); }
+
+    private Component fullReason() {
+        return ProcessingBlockEntity.reason(menu.status(), menu.facts(), inputName(), false);
+    }
+
+    /** Name of the item in the input slot (known to the client through the normal menu sync). */
+    private Component inputName() {
+        return menu.slots.get(MillSlots.INPUT).getItem().getHoverName();
     }
 
     private void tooltip(GuiGraphics graphics, int mouseX, int mouseY, Component headline, Component hint) {

@@ -4,6 +4,7 @@ import com.mojang.serialization.MapCodec;
 import io.github.codingjona.jonacraft.industry.logic.WheelGeometry;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -21,6 +22,7 @@ import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.world.level.block.state.properties.IntegerProperty;
 import net.minecraft.world.level.pathfinder.PathComputationType;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
@@ -107,6 +109,12 @@ public final class WaterWheelPartBlock extends Block {
 
     @Override public ItemStack getCloneItemStack(LevelReader level, BlockPos pos, BlockState state) {
         return new ItemStack(JonaCraftIndustry.WATER_WHEEL_ITEM);
+    }
+
+    /** Using any part of the wheel with an empty hand asks its hub, like using the hub itself. */
+    @Override protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player,
+                                                         BlockHitResult hit) {
+        return WaterWheelBlock.explain(level, hubPos(pos, state), player);
     }
 
     /** A part without its hub (left behind where the hub's removal could not reach it) removes itself. */

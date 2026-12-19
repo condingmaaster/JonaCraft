@@ -37,6 +37,16 @@ MachineState {
 Definitions are data-driven immutable descriptors; state is bounded versioned persistent data. Validate ranges, unknown recipes, slot sizes, quantities and resource types. Progress belongs to one transaction. Reserve inputs, work and output capacity; consuming input and inserting output is atomic at completion or uses explicit persisted reservation with recovery. No consumption when output is full except already reserved processing costs. On reload, verify reservations/jobs and do not duplicate or lose items silently. GUI commands are validated on authoritative server. Per-machine access modes and configurable behavior; avoid exposing the host environment.
 
 ## Mechanical network
+
+### How power works
+The numbers a player needs, in one place (current rules; the paragraph below is the long-term design):
+- **Water wheel:** 4 power for one position with flowing water, +2 for each further position, up to four positions: 4 / 6 / 8 / 10. Still water (source blocks) does not count. Two wheels on one line add up.
+- **A belt line costs a flat 1 power**, however many belts it has (up to the limit of 64 per line). It is served first; a line without machines runs fast when the supply covers twice that cost. If the supply cannot pay it, no belt runs and the machines share the whole supply. The cost is 1 per started `belt.belts_per_power` belts (default 64, range 1-64; 1 gives the old rule of 1 per belt).
+- **Machines share what is left equally** (the odd remainder rotates between them). A gearbox only distributes; it adds nothing and takes nothing.
+- **Hand mill and saw bench** run on any power above 0 (and can be cranked by hand).
+- **Screw press:** 6 or more to run (slow speed), 8 or more for normal speed, 16 and above for fast speed (power / 4 steps per tick, at most 4). Below 6 it reports "Too slow" and cannot be cranked.
+- **Where to look:** right-click a water wheel (power, flowing positions, next step), a power gauge (power, shares, which need is unmet) or a machine (status with the numbers). The creative motor is a test source with a set power (4 / 8 / 16 / 32).
+- Examples: a wheel at 8 with 20 belts and a press: the line costs 1, the press gets 7 and runs at slow speed. A wheel at 10 with 60 belts and a press: the press gets 9, normal speed. A wheel at 4 with 40 belts and a mill: the mill gets 3. A wheel at 4 with 3 belts and a press: the press gets 3 and needs 6: "Too slow: gets 3, needs 6 (line: 4 power, 3 belts using 1 power, 1 machine)". Fix: more flowing positions (4 -> 6 -> 8 -> 10), a second wheel, or fewer machines on the line.
 Ports connect through facing and compatibility; shafts transmit abstract rotation and available torque/work. Represent mechanically connected segments as graphs with stable component IDs and cached topology. Gearbox changes speed/torque tradeoff with bounded efficiency; no energy creation. Direction, ratio and max speed are explicit. Detect inconsistent loops and disable only invalid segments with diagnostic reason. Consumers advertise target demand; supply allocation is deterministic and fair. Render animated shafts from shared network speed and phase seed, never a separate physics sim per cog. Unloaded chunk boundaries disconnect/idle rather than force-load. Topology changes enqueue local graph reconciliation; stale generations cannot commit.
 
 ## Electrical network
@@ -250,13 +260,13 @@ Server evidence (flat world, saw bench at 5 -60 5 fed 64 oak logs by `data merge
   - Seed oil over a stick gives 4 torches, like coal. The bottle comes back.
   - Press cake, the by-product, can be composted (65 %), and cows, sheep, goats and pigs eat it for breeding (it is in the vanilla `*_food` item tags).
 - **Power gauge** (`jonacraft_industry:power_gauge`, wood, axe, drops itself). It sits in a shaft line and passes rotation on like a shaft. The axle runs across its facing.
-  - The dial shows 0..32 power over -60°..+60°. The scale is an arc of single pixels, not tick marks; its low part up to 8 (what a press needs) is red.
+  - The dial shows 0..32 power over -60°..+60°. The scale is an arc of single pixels, not tick marks; its low part up to 8 is red (a press runs from 6, at normal speed from 8).
   - The needle eases toward the synced value on the client and never jumps.
   - Right-click with an empty hand shows the exact numbers in the action bar: power, rotation per tick, rpm, sources, machines and the share per machine.
   - It only reads the lease the line already grants it: power plus the consumer count that `RotationNetwork.evaluate` produces anyway. It never scans the line itself, and it sends a block update only when the numbers change.
 - **Uniform machine status** (`MachineStatus`), the same for the hand mill, saw bench and press. In order: `NO_INPUT`, `NO_RECIPE`, `MORE_INPUT`, `NO_VESSEL`, `OUTPUT_FULL`, `RUNNING`, `TOO_SLOW`, `NO_ROTATION`, plus `DISABLED`.
   - The existing screen shows it right-aligned in the title row: green when running, red otherwise.
-  - `TOO_SLOW` shows "Too slow (power/needed)".
+  - `TOO_SLOW` showed "Too slow (power/needed)" at the time; it now names the numbers (see "Power clarity").
   - It is also part of the right-click status line, and it is saved as the diagnostic `Status` tag.
 - **Config switches** in `config/jonacraft_industry.properties`: `press.enabled=true` and `gauge.enabled=true`.
   - Switched off, the crafting recipes and the five pressing recipes are not loaded (Fabric load condition `jonacraft_industry:feature_enabled`), and the creative tab hides the block.
@@ -271,9 +281,9 @@ Server evidence (flat world, saw bench at 5 -60 5 fed 64 oak logs by `data merge
 ### Numbers and why
 | Value | Number | Why |
 |---|---|---|
-| Press minimum power | 8 per tick (2 rotation units) | One water wheel gives 4, 6, 8 or 10 for 1-4 flowing positions. So a press needs a wheel with at least three flowing positions to itself. Two machines on one wheel split it to 4 each, and the press stops. Line layout matters without torque or gear ratios, which this network does not have. |
-| Press speed | 2x at 8-15 power, 4x at 16+ | The same speed rule as the mill: power / 4, capped at 4. |
-| Work per batch | 120 | 60 ticks (3 s) per bottle at the minimum. That is slower than the mill per item, but one bottle replaces several seeds. |
+| Press minimum power | 6 per tick (changed from 8 after the owner's test, see "Power clarity") | One water wheel gives 4, 6, 8 or 10 for 1-4 flowing positions. So a press needs a wheel with at least two flowing positions to itself, three for normal speed. Two machines on one wheel split it, and the press stops below 6. Line layout matters without torque or gear ratios, which this network does not have. |
+| Press speed | 1x at 6-7 power, 2x at 8-11, 3x at 12-15, 4x at 16+ | The same speed rule as the mill: power / 4, between 1 and 4. |
+| Work per batch | 120 | 60 ticks (3 s) per bottle at normal speed (8 power), 120 ticks at the minimum (6). That is slower than the mill per item, but one bottle replaces several seeds. |
 | Seeds per bottle | wheat 4, beetroot 4, melon 3, pumpkin 2; sunflower 1 (gives 2 cake) | Seeds are cheap and plentiful. Sunflowers are the dedicated oil crop. |
 | Seed oil stack | 16 | Like honey bottles. |
 | Torches per oil | 4 | Equal to coal. Oil costs a bottle cycle, a press and power, so it is a convenience, not a bargain. |
@@ -420,3 +430,32 @@ Carrying and hint (second run): on a running line of 6 flat belts (speed 20) an 
   - carrying of a real player, including sneaking to stand still and walking off
   - all three sounds: none has been heard in game, levels are by measurement only; the gauge click needs a player
 - The sloped model was rebuilt in the second art pass. It uses the belt textures with square texels (45 degrees, no rescaling), a leather band with cleats every 4 px, and iron-capped rails on legs. Its top meets a flat belt behind it (height 6) and one up ahead exactly, and chained slopes meet each other. This was checked only by geometry and offline renders, not in a client.
+
+## Power clarity (owner test, 2026-12-20)
+The owner's press showed "Too slow (1/8)" and he could not tell why. The cause was the rules, not a bug, but nothing said so. What changed:
+- **Press threshold:** it runs from 6 (slow speed, one work step per tick: 120 ticks per bottle), from 8 at normal speed, from 16 at the fast speed. Below 6: "Too slow". Still impossible to crank. Constants `MachinePower.SCREW_PRESS_MIN` (6) and `SCREW_PRESS_NORMAL` (8). The dial texture was not repainted: its red zone still ends at 8 (it has 4-unit texels); the gauge tooltip says so.
+- **The water wheel explains itself:** right-click any part with an empty hand. The action bar gives its power, how many of its positions have flowing water (n of 4 counted) and one next step (`WheelHint`): jammed (hub without body, something solid in the way); "Still water does not count: let it flow" when source blocks stand in the ring and fewer than four positions flow; "Add flowing water under or beside the wheel for more power"; "All four count: one wheel gives no more than this". The counts come from the wheel's own once-a-second evaluation (stored as `Flowing`, `Still`, `Blocked`), so a click scans nothing.
+- **Machines say where the power went:** the lease the sources grant now carries a `Line` (total supply, machines, belts, belt cost, and the largest unmet minimum with what that machine gets). "Too slow: gets 3, needs 6 (line: 4 power, 40 belts using 1 power, 1 machine)" in the right-click line; the screen's title row shows the short form "Gets 3, needs 6" and the full text on hover. Block data of a machine shows `Needs`, `LineSupply`, `LineMachines`, `LineBelts`, `LineBeltCost`. The gauge adds "Not enough: a machine on this line needs 6 but gets 3" when a machine is below its minimum (`UnmetNeed`, `UnmetGets`).
+- **Momentum, not rotation:** the machine's stored turning (`MillState.rotation`, cap 60) is called Momentum / Schwung and shown without a "/ 60" in the status sentence (the screen's bar tooltip still gives the exact number and says it is a buffer, not a goal). The reason the machine is not producing comes first: "Needs 4 Wheat Seeds, has 2", "Needs a bottle in the bottle slot" (also while the momentum is full), output full, too slow with the numbers, running.
+- **Belts cost a flat 1 power per line** instead of 1 per belt (`RotationNetwork.lineCost`): 1 per started `belt.belts_per_power` belts, default 64. The belt limit per line stays 64 (raising it to 128 would double the cell arrays and the linear `find` of the walk, which is not free, so it was not done). A line is served first and its cost is charged once; a line without machines runs fast when the supply covers twice the cost, normal when it covers the cost once, otherwise the whole line stands still ("Too slow: the line needs N power, gets M", N is now the line cost). Machines share the rest equally, as before. Delivered power never exceeds the supply (self-test, randomised).
+- **Creative motor** (`jonacraft_industry:creative_motor`, "Creative Motor (test device)"): a rotation source with a set power, to try machines without a water channel. Right-click with an empty hand cycles 4 / 8 / 16 / 32 / off, sneaking cycles backwards; the value is in the action bar and in the block state (`setting` 0-4), which is saved. Connection: along one axis like a water wheel's axle (`axis`, from the face it is placed against, like a log); a source needs an axis in `RotationNetwork`, so it does not connect on all six faces. No recipe, no loot table (nothing drops in survival), listed in the Functional Blocks creative tab only. Plain iron case with a warning band, a test device and not a placeholder for a later engine.
+
+### Verification
+`:industry:check` (2.2 million checks; new: thresholds 6 / 8 / 16, a press really working at 6, status facts from a real network and the English and German texts, wheel hint decision for every flowing/still combination, motor cycle and files, momentum texts, belt line cost steps and the owner's examples). Headless server on a flat world (`candidate/run` in the worktree, driven through RCON because Gradle did not forward stdin to the server here); wheels over flowing water, belts by `fill`:
+
+| Setup | Result |
+|---|---|
+| Motor at 8 next to a press | press `running`, `Power: 8`, progress advancing |
+| Motor at 4 | press `too_slow`, `Power: 4`, `Needs: 6`, `LineSupply: 4` |
+| Motor at 16 | `running`, `Power: 16` |
+| Wheel, 3 flowing positions (8), gauge, 20 belts, press | wheel `Flowing: 3`, press `Power: 7`, `running`, `LineBeltCost: 1`; gauge `Power 8, Machines 1, Belts 20` |
+| Wheel, 6 flowing found (4 count, 10), 60 belts, press | `Power: 9`, `running`; gauge `Power 10, Belts 60` |
+| Wheel at 4, 40 belts, hand mill | mill `Power: 3`, `running` |
+| Wheel at 4, 3 belts, press | press `too_slow`, `Power: 3`, `Needs: 6`; gauge `UnmetNeed: 6, UnmetGets: 3` |
+| Wheel over a source block only | `Flowing: 0, Still: 1, Power: 0` (hint: still water) |
+| Restart | motor setting 2 kept, press `Power: 16 running`, the other lines unchanged; no ERROR or Exception lines in either run |
+
+### Not shown
+- Everything a player sees: the action-bar lines and the screen (title row, hover text, momentum bar tooltip) were checked as translated text templates and decision functions in the self-test, not in a client. The server run has no player, so no click was made; the numbers behind the texts are the block data above.
+- The motor's model and texture, and the gauge dial (its red zone was not repainted) were not looked at in game.
+- The motor's placement from a clicked face and the creative-tab entry need a player.

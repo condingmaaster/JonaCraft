@@ -36,13 +36,28 @@ public final class RotationGrid {
             return state.getBlock() instanceof RotationPart part ? part.rotationPart(state) : RotationNetwork.Part.NONE;
         }, source.getX(), source.getY(), source.getZ(), supply, (int) (now / INTERVAL));
         long key = source.asLong();
+        // The machine that falls shortest of its minimum, for the lease's line information.
+        int unmetNeed = 0;
+        int unmetGets = 0;
+        for (int node = 1; node < result.count(); node++) {
+            if (result.kind(node) != RotationNetwork.Kind.CONSUMER) continue;
+            cursor.set(result.x(node), result.y(node), result.z(node));
+            if (level.getBlockEntity(cursor) instanceof ProcessingBlockEntity machine
+                    && result.power(node) < machine.machine().minPower()
+                    && machine.machine().minPower() > unmetNeed) {
+                unmetNeed = machine.machine().minPower();
+                unmetGets = result.power(node);
+            }
+        }
+        RotationIntake.Line line = new RotationIntake.Line(result.supply(), result.machines(), result.belts(),
+                unmetNeed, unmetGets, result.beltNeed());
         for (int node = 1; node < result.count(); node++) {
             if (result.kind(node) == RotationNetwork.Kind.SOURCE) continue;
             cursor.set(result.x(node), result.y(node), result.z(node));
             BlockEntity entity = level.getBlockEntity(cursor);
             if (entity instanceof RotationReceiver receiver) {
                 RotationIntake intake = receiver.rotationIntake();
-                intake.offer(key, result.power(node), now, LEASE, result.machines(), result.belts());
+                intake.offer(key, result.power(node), now, LEASE, line);
             }
             // A belt also learns why its line stands still (the whole line gets no power then).
             if (entity instanceof BeltBlockEntity belt) {

@@ -21,12 +21,38 @@ public final class RotationIntake {
     private final long[] keys = new long[SLOTS];
     private final int[] rates = new int[SLOTS];
     private final long[] until = new long[SLOTS];
-    /** What each source said about its network with the lease (the number of machines it reaches). */
-    private final int[] infos = new int[SLOTS];
-    /** The number of belts each source's evaluation reached, sent with the lease like {@link #infos}. */
-    private final int[] beltInfos = new int[SLOTS];
+    /** What each source said about its network with the lease; see {@link Line}. */
+    private final Line[] lines = new Line[SLOTS];
     private int fraction;
     private int lastRate;
+
+    {
+        java.util.Arrays.fill(lines, Line.NONE);
+    }
+
+    /**
+     * What a source tells about its network along with a lease. All values are clamped to their bounds.
+     * {@code supply} is the whole power the source offers, {@code machines} and {@code belts} what its
+     * evaluation reached, {@code unmetNeed} the largest minimum power among the machines that got less than
+     * it, and {@code unmetGets} what that machine got (both 0 when every machine reached has enough).
+     */
+    public record Line(int supply, int machines, int belts, int unmetNeed, int unmetGets, int beltCost) {
+        public static final Line NONE = new Line(0, 0, 0, 0, 0, 0);
+
+        /** A line whose belt cost follows from the belt count by the current rule. */
+        public Line(int supply, int machines, int belts, int unmetNeed, int unmetGets) {
+            this(supply, machines, belts, unmetNeed, unmetGets, RotationNetwork.lineCost(Math.max(0, belts)));
+        }
+
+        public Line {
+            supply = Math.max(0, Math.min(RotationNetwork.MAX_POWER, supply));
+            machines = Math.max(0, Math.min(RotationNetwork.MAX_NODES, machines));
+            belts = Math.max(0, Math.min(RotationNetwork.MAX_BELTS, belts));
+            unmetNeed = Math.max(0, Math.min(RotationNetwork.MAX_POWER, unmetNeed));
+            unmetGets = Math.max(0, Math.min(RotationNetwork.MAX_POWER, unmetGets));
+            beltCost = Math.max(0, Math.min(RotationNetwork.MAX_BELTS, beltCost));
+        }
+    }
 
     /**
      * Grants or renews the lease of one source; a rate of zero or less withdraws it. Returns false when
@@ -50,6 +76,11 @@ public final class RotationIntake {
      * ({@code belts}, clamped to 0..{@link RotationNetwork#MAX_BELTS}); {@code info} then counts machines only.
      */
     public boolean offer(long sourceKey, int rate, long now, int leaseTicks, int info, int belts) {
+        return offer(sourceKey, rate, now, leaseTicks, new Line(0, info, belts, 0, 0));
+    }
+
+    /** As {@link #offer(long, int, long, int, int, int)}, with everything the source knows about its line. */
+    public boolean offer(long sourceKey, int rate, long now, int leaseTicks, Line line) {
         int slot = -1;
         for (int i = 0; i < SLOTS; i++) {
             if (rates[i] > 0 && keys[i] == sourceKey) {
@@ -67,8 +98,7 @@ public final class RotationIntake {
         keys[slot] = sourceKey;
         rates[slot] = Math.min(rate, RotationNetwork.MAX_POWER);
         until[slot] = now + Math.min(leaseTicks, MAX_LEASE);
-        infos[slot] = Math.max(0, Math.min(RotationNetwork.MAX_NODES, info));
-        beltInfos[slot] = Math.max(0, Math.min(RotationNetwork.MAX_BELTS, belts));
+        lines[slot] = line == null ? Line.NONE : line;
         return true;
     }
 
@@ -110,7 +140,7 @@ public final class RotationIntake {
     /** Largest {@code info} of the live leases at {@code now}; 0 without any. */
     public int info(long now) {
         int most = 0;
-        for (int slot = 0; slot < SLOTS; slot++) if (live(slot, now)) most = Math.max(most, infos[slot]);
+        for (int slot = 0; slot < SLOTS; slot++) if (live(slot, now)) most = Math.max(most, lines[slot].machines());
         return most;
     }
 
@@ -120,12 +150,52 @@ public final class RotationIntake {
         int belts = 0;
         for (int slot = 0; slot < SLOTS; slot++) {
             if (!live(slot, now)) continue;
-            if (infos[slot] > most || (infos[slot] == most && beltInfos[slot] > belts)) {
-                most = infos[slot];
-                belts = beltInfos[slot];
+            if (lines[slot].machines() > most || (lines[slot].machines() == most && lines[slot].belts() > belts)) {
+                most = lines[slot].machines();
+                belts = lines[slot].belts();
             }
         }
         return belts;
+    }
+
+    /** {@link Line#beltCost} of the live lease with the largest machine count (as {@link #belts}); 0 without any. */
+    public int beltCost(long now) {
+        int most = -1;
+        int cost = 0;
+        for (int slot = 0; slot < SLOTS; slot++) {
+            if (!live(slot, now)) continue;
+            if (lines[slot].machines() > most || (lines[slot].machines() == most && lines[slot].beltCost() > cost)) {
+                most = lines[slot].machines();
+                cost = lines[slot].beltCost();
+            }
+        }
+        return cost;
+    }
+
+    /** Combined {@link Line#supply} of the live leases: what the lines reaching this part offer in total. */
+    public int supply(long now) {
+        int sum = 0;
+        for (int slot = 0; slot < SLOTS; slot++) if (live(slot, now)) sum += lines[slot].supply();
+        return Math.min(sum, RotationNetwork.MAX_POWER * SLOTS);
+    }
+
+    /**
+     * The unmet need of the live lease with the largest one (ties: the smaller share) as {@code {need, gets}}:
+     * the most power a machine on the line needs but does not get, and what it gets. {@code {0, 0}} when no
+     * machine is short.
+     */
+    public int[] unmet(long now) {
+        int need = 0;
+        int gets = 0;
+        for (int slot = 0; slot < SLOTS; slot++) {
+            if (!live(slot, now)) continue;
+            Line line = lines[slot];
+            if (line.unmetNeed() > need || (need > 0 && line.unmetNeed() == need && line.unmetGets() < gets)) {
+                need = line.unmetNeed();
+                gets = line.unmetGets();
+            }
+        }
+        return new int[]{need, gets};
     }
 
     /** The rate computed by the last {@link #rate} or {@link #draw}. */

@@ -29,7 +29,16 @@ public final class MillSlots {
     public static final int DATA_STATUS = 6;
     /** Shaft power the machine needs at least (0: any, cranking works); supplied by the block entity. */
     public static final int DATA_MIN_POWER = 7;
-    public static final int DATA_COUNT = 8;
+    /** Total power, machines and belts of the line the machine hangs on (see {@link StatusFacts}); from the block entity. */
+    public static final int DATA_SUPPLY = 8;
+    public static final int DATA_MACHINES = 9;
+    public static final int DATA_BELTS = 10;
+    /** Input items held, and what one operation needs while the input is short (else 0); from the block entity. */
+    public static final int DATA_HAVE = 11;
+    public static final int DATA_NEED_INPUT = 12;
+    /** Power the line's belts cost in total; from the block entity. */
+    public static final int DATA_BELT_COST = 13;
+    public static final int DATA_COUNT = 14;
     /** Synced menu values travel as signed 16-bit numbers. */
     public static final int DATA_LIMIT = Short.MAX_VALUE;
 

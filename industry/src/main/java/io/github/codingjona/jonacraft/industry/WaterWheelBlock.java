@@ -8,6 +8,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.tags.FluidTags;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -27,6 +28,7 @@ import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
@@ -168,6 +170,24 @@ public final class WaterWheelBlock extends Block implements EntityBlock, Rotatio
 
     @Override protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
         return state.getValue(AXIS) == Direction.Axis.X ? SHAPE_X : SHAPE_Z;
+    }
+
+    /**
+     * Empty main hand: the wheel says in the action bar what it delivers, how many of its positions have
+     * flowing water and the one most useful next step. It reads the numbers of its own once-a-second
+     * evaluation, so a click scans nothing. Anything held is used normally.
+     */
+    @Override protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player,
+                                                         BlockHitResult hit) {
+        return explain(level, pos, player);
+    }
+
+    static InteractionResult explain(Level level, BlockPos hub, Player player) {
+        if (!player.getMainHandItem().isEmpty()) return InteractionResult.PASS;
+        if (!level.isClientSide && level.getBlockEntity(hub) instanceof WaterWheelBlockEntity wheel) {
+            player.displayClientMessage(wheel.explanation(), true);
+        }
+        return InteractionResult.sidedSuccess(level.isClientSide);
     }
 
     @Override public RotationNetwork.Part rotationPart(BlockState state) {
