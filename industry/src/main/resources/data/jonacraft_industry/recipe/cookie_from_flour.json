@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "food",
+  "pattern": [
+    "FCF"
+  ],
+  "key": {
+    "F": {
+      "item": "jonacraft_industry:flour"
+    },
+    "C": {
+      "item": "minecraft:cocoa_beans"
+    }
+  },
+  "result": {
+    "id": "minecraft:cookie",
+    "count": 12
+  }
+}

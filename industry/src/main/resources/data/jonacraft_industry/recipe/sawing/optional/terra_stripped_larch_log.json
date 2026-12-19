@@ -1,0 +1,26 @@
+{
+  "fabric:load_conditions": [
+    {
+      "condition": "fabric:registry_contains",
+      "registry": "minecraft:item",
+      "values": [
+        "jonacraft_terra:stripped_larch_log",
+        "jonacraft_terra:larch_planks"
+      ]
+    }
+  ],
+  "type": "jonacraft_industry:sawing",
+  "ingredient": {
+    "item": "jonacraft_terra:stripped_larch_log"
+  },
+  "result": {
+    "id": "jonacraft_terra:larch_planks",
+    "count": 6
+  },
+  "work": 40,
+  "secondary": {
+    "id": "jonacraft_industry:sawdust",
+    "count": 1
+  },
+  "secondary_chance": 0.5
+}

@@ -1,0 +1,10 @@
+{
+  "type": "jonacraft_terra:cave_crystals",
+  "config": {
+    "small": "jonacraft_terra:small_citrine_cluster",
+    "medium": "jonacraft_terra:medium_citrine_cluster",
+    "large": "jonacraft_terra:large_citrine_cluster",
+    "radius": 5,
+    "tries": 64
+  }
+}

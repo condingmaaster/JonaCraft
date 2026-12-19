@@ -1,0 +1,28 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "building",
+  "ingredients": [
+    {
+      "item": "jonacraft_furniture:pressboard"
+    },
+    {
+      "item": "jonacraft_furniture:pressboard"
+    },
+    {
+      "item": "jonacraft_furniture:pressboard"
+    },
+    {
+      "item": "jonacraft_furniture:pressboard"
+    },
+    {
+      "item": "minecraft:paper"
+    },
+    {
+      "item": "minecraft:white_dye"
+    }
+  ],
+  "result": {
+    "id": "jonacraft_furniture:white_laminated_pressboard",
+    "count": 4
+  }
+}

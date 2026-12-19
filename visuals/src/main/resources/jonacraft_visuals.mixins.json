@@ -1,0 +1,17 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "io.github.codingjona.jonacraft.visuals.client.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "refmap": "jonacraft_visuals.refmap.json",
+  "mixins": [],
+  "server": [],
+  "client": [
+    "GameRendererMixin",
+    "ItemInHandRendererMixin",
+    "ScreenEffectRendererMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

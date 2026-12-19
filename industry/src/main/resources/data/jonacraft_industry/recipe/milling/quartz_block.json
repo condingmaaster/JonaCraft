@@ -1,0 +1,11 @@
+{
+  "type": "jonacraft_industry:milling",
+  "ingredient": {
+    "item": "minecraft:quartz_block"
+  },
+  "result": {
+    "id": "minecraft:quartz",
+    "count": 4
+  },
+  "work": 40
+}

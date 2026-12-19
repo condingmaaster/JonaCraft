@@ -1,0 +1,7 @@
+{
+  "parent": "minecraft:block/cube_column",
+  "textures": {
+    "end": "jonacraft_furniture:block/birch_laminate",
+    "side": "jonacraft_furniture:block/birch_laminate_side"
+  }
+}

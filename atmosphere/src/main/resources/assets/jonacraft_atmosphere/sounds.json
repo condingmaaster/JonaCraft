@@ -1,0 +1,538 @@
+{
+  "ambient.maple_wood.loop": {
+    "subtitle": "subtitles.jonacraft_atmosphere.ambient.maple_wood.loop",
+    "sounds": [
+      {
+        "name": "jonacraft_atmosphere:ambient/maple_wood_loop",
+        "stream": true,
+        "volume": 1.0
+      }
+    ]
+  },
+  "ambient.maple_wood.mood": {
+    "subtitle": "subtitles.jonacraft_atmosphere.ambient.maple_wood.mood",
+    "sounds": [
+      {
+        "name": "jonacraft_atmosphere:ambient/maple_wood_mood1",
+        "volume": 0.6,
+        "attenuation_distance": 24
+      },
+      {
+        "name": "jonacraft_atmosphere:ambient/maple_wood_mood2",
+        "volume": 0.6,
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "ambient.old_growth_redwood.loop": {
+    "subtitle": "subtitles.jonacraft_atmosphere.ambient.old_growth_redwood.loop",
+    "sounds": [
+      {
+        "name": "jonacraft_atmosphere:ambient/old_growth_redwood_loop",
+        "stream": true,
+        "volume": 1.0
+      }
+    ]
+  },
+  "ambient.old_growth_redwood.mood": {
+    "subtitle": "subtitles.jonacraft_atmosphere.ambient.old_growth_redwood.mood",
+    "sounds": [
+      {
+        "name": "jonacraft_atmosphere:ambient/old_growth_redwood_mood1",
+        "volume": 0.6,
+        "attenuation_distance": 24
+      },
+      {
+        "name": "jonacraft_atmosphere:ambient/old_growth_redwood_mood2",
+        "volume": 0.6,
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "emitter.songbird": {
+    "subtitle": "subtitles.jonacraft_atmosphere.emitter.songbird",
+    "sounds": [
+      {
+        "name": "jonacraft_atmosphere:emitter/songbird1",
+        "volume": 0.8,
+        "attenuation_distance": 40
+      },
+      {
+        "name": "jonacraft_atmosphere:emitter/songbird2",
+        "volume": 0.8,
+        "attenuation_distance": 40
+      },
+      {
+        "name": "jonacraft_atmosphere:emitter/songbird3",
+        "volume": 0.8,
+        "attenuation_distance": 40
+      },
+      {
+        "name": "jonacraft_atmosphere:emitter/songbird4",
+        "volume": 0.8,
+        "attenuation_distance": 40
+      },
+      {
+        "name": "jonacraft_atmosphere:emitter/songbird5",
+        "volume": 0.8,
+        "attenuation_distance": 40
+      },
+      {
+        "name": "jonacraft_atmosphere:emitter/songbird6",
+        "volume": 0.8,
+        "attenuation_distance": 40
+      },
+      {
+        "name": "jonacraft_atmosphere:emitter/songbird7",
+        "volume": 0.8,
+        "attenuation_distance": 40
+      },
+      {
+        "name": "jonacraft_atmosphere:emitter/songbird8",
+        "volume": 0.8,
+        "attenuation_distance": 40
+      },
+      {
+        "name": "jonacraft_atmosphere:emitter/songbird9",
+        "volume": 0.8,
+        "attenuation_distance": 40
+      },
+      {
+        "name": "jonacraft_atmosphere:emitter/songbird10",
+        "volume": 0.8,
+        "attenuation_distance": 40
+      },
+      {
+        "name": "jonacraft_atmosphere:emitter/songbird11",
+        "volume": 0.8,
+        "attenuation_distance": 40
+      },
+      {
+        "name": "jonacraft_atmosphere:emitter/songbird12",
+        "volume": 0.8,
+        "attenuation_distance": 40
+      },
+      {
+        "name": "jonacraft_atmosphere:emitter/songbird13",
+        "volume": 0.8,
+        "attenuation_distance": 40
+      },
+      {
+        "name": "jonacraft_atmosphere:emitter/songbird14",
+        "volume": 0.8,
+        "attenuation_distance": 40
+      }
+    ]
+  },
+  "emitter.owl": {
+    "subtitle": "subtitles.jonacraft_atmosphere.emitter.owl",
+    "sounds": [
+      {
+        "name": "jonacraft_atmosphere:emitter/owl1",
+        "weight": 3,
+        "volume": 0.9,
+        "attenuation_distance": 48
+      },
+      {
+        "name": "jonacraft_atmosphere:emitter/owl2",
+        "weight": 3,
+        "volume": 0.9,
+        "attenuation_distance": 48
+      },
+      {
+        "name": "jonacraft_atmosphere:emitter/owl3",
+        "volume": 0.55,
+        "attenuation_distance": 48
+      }
+    ]
+  },
+  "emitter.raven": {
+    "subtitle": "subtitles.jonacraft_atmosphere.emitter.raven",
+    "sounds": [
+      {
+        "name": "jonacraft_atmosphere:emitter/raven1",
+        "weight": 2,
+        "volume": 0.8,
+        "attenuation_distance": 48
+      },
+      {
+        "name": "jonacraft_atmosphere:emitter/raven2",
+        "weight": 2,
+        "volume": 0.8,
+        "attenuation_distance": 48
+      },
+      {
+        "name": "jonacraft_atmosphere:emitter/raven3",
+        "volume": 0.8,
+        "attenuation_distance": 48
+      }
+    ]
+  },
+  "emitter.woodpecker": {
+    "subtitle": "subtitles.jonacraft_atmosphere.emitter.woodpecker",
+    "sounds": [
+      {
+        "name": "jonacraft_atmosphere:emitter/woodpecker1",
+        "weight": 2,
+        "volume": 0.8,
+        "attenuation_distance": 40
+      },
+      {
+        "name": "jonacraft_atmosphere:emitter/woodpecker2",
+        "weight": 2,
+        "volume": 0.8,
+        "attenuation_distance": 40
+      },
+      {
+        "name": "jonacraft_atmosphere:emitter/woodpecker3",
+        "volume": 0.7,
+        "attenuation_distance": 40
+      },
+      {
+        "name": "jonacraft_atmosphere:emitter/woodpecker4",
+        "volume": 0.7,
+        "attenuation_distance": 40
+      }
+    ]
+  },
+  "emitter.leaf_rustle": {
+    "subtitle": "subtitles.jonacraft_atmosphere.emitter.leaf_rustle",
+    "sounds": [
+      {
+        "name": "jonacraft_atmosphere:emitter/leaf_rustle1",
+        "volume": 0.7,
+        "attenuation_distance": 20
+      },
+      {
+        "name": "jonacraft_atmosphere:emitter/leaf_rustle2",
+        "volume": 0.7,
+        "attenuation_distance": 20
+      },
+      {
+        "name": "jonacraft_atmosphere:emitter/leaf_rustle3",
+        "volume": 0.7,
+        "attenuation_distance": 20
+      },
+      {
+        "name": "jonacraft_atmosphere:emitter/leaf_rustle4",
+        "volume": 0.7,
+        "attenuation_distance": 20
+      }
+    ]
+  },
+  "emitter.leaf_fall": {
+    "subtitle": "subtitles.jonacraft_atmosphere.emitter.leaf_fall",
+    "sounds": [
+      {
+        "name": "jonacraft_atmosphere:emitter/leaf_fall1",
+        "volume": 0.6,
+        "attenuation_distance": 12
+      },
+      {
+        "name": "jonacraft_atmosphere:emitter/leaf_fall2",
+        "volume": 0.6,
+        "attenuation_distance": 12
+      },
+      {
+        "name": "jonacraft_atmosphere:emitter/leaf_fall3",
+        "volume": 0.6,
+        "attenuation_distance": 12
+      },
+      {
+        "name": "jonacraft_atmosphere:emitter/leaf_fall4",
+        "volume": 0.6,
+        "attenuation_distance": 12
+      }
+    ]
+  },
+  "emitter.litter_scuttle": {
+    "subtitle": "subtitles.jonacraft_atmosphere.emitter.litter_scuttle",
+    "sounds": [
+      {
+        "name": "jonacraft_atmosphere:emitter/litter_scuttle1",
+        "volume": 0.6,
+        "attenuation_distance": 12
+      },
+      {
+        "name": "jonacraft_atmosphere:emitter/litter_scuttle2",
+        "volume": 0.6,
+        "attenuation_distance": 12
+      },
+      {
+        "name": "jonacraft_atmosphere:emitter/litter_scuttle3",
+        "volume": 0.6,
+        "attenuation_distance": 12
+      },
+      {
+        "name": "jonacraft_atmosphere:emitter/litter_scuttle4",
+        "volume": 0.6,
+        "attenuation_distance": 12
+      }
+    ]
+  },
+  "emitter.drip": {
+    "subtitle": "subtitles.jonacraft_atmosphere.emitter.drip",
+    "sounds": [
+      {
+        "name": "jonacraft_atmosphere:emitter/drip1",
+        "volume": 0.4,
+        "attenuation_distance": 12
+      },
+      {
+        "name": "jonacraft_atmosphere:emitter/drip2",
+        "volume": 0.4,
+        "attenuation_distance": 12
+      },
+      {
+        "name": "jonacraft_atmosphere:emitter/drip3",
+        "volume": 0.4,
+        "attenuation_distance": 12
+      },
+      {
+        "name": "jonacraft_atmosphere:emitter/drip4",
+        "volume": 0.4,
+        "attenuation_distance": 12
+      }
+    ]
+  },
+  "emitter.trunk_creak": {
+    "subtitle": "subtitles.jonacraft_atmosphere.emitter.trunk_creak",
+    "sounds": [
+      {
+        "name": "jonacraft_atmosphere:emitter/trunk_creak1",
+        "volume": 0.8,
+        "attenuation_distance": 32
+      },
+      {
+        "name": "jonacraft_atmosphere:emitter/trunk_creak2",
+        "volume": 0.8,
+        "attenuation_distance": 32
+      },
+      {
+        "name": "jonacraft_atmosphere:emitter/trunk_creak3",
+        "volume": 0.8,
+        "attenuation_distance": 32
+      }
+    ]
+  },
+  "emitter.water_trickle": {
+    "subtitle": "subtitles.jonacraft_atmosphere.emitter.water_trickle",
+    "sounds": [
+      {
+        "name": "jonacraft_atmosphere:emitter/water_trickle1",
+        "volume": 0.3,
+        "attenuation_distance": 16
+      },
+      {
+        "name": "jonacraft_atmosphere:emitter/water_trickle2",
+        "volume": 0.3,
+        "attenuation_distance": 16
+      },
+      {
+        "name": "jonacraft_atmosphere:emitter/water_trickle3",
+        "volume": 0.3,
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "block.leaf_litter.step": {
+    "subtitle": "subtitles.jonacraft_atmosphere.block.leaf_litter.step",
+    "sounds": [
+      {
+        "name": "jonacraft_atmosphere:block/leaf_litter/crunch1",
+        "volume": 0.5,
+        "pitch": 1.0
+      },
+      {
+        "name": "jonacraft_atmosphere:block/leaf_litter/crunch2",
+        "volume": 0.5,
+        "pitch": 1.0
+      },
+      {
+        "name": "jonacraft_atmosphere:block/leaf_litter/crunch3",
+        "volume": 0.5,
+        "pitch": 1.0
+      },
+      {
+        "name": "jonacraft_atmosphere:block/leaf_litter/crunch4",
+        "volume": 0.5,
+        "pitch": 1.0
+      }
+    ]
+  },
+  "block.leaf_litter.break": {
+    "subtitle": "subtitles.jonacraft_atmosphere.block.leaf_litter.break",
+    "sounds": [
+      {
+        "name": "jonacraft_atmosphere:block/leaf_litter/crunch1",
+        "volume": 0.8,
+        "pitch": 0.9
+      },
+      {
+        "name": "jonacraft_atmosphere:block/leaf_litter/crunch2",
+        "volume": 0.8,
+        "pitch": 0.9
+      },
+      {
+        "name": "jonacraft_atmosphere:block/leaf_litter/crunch3",
+        "volume": 0.8,
+        "pitch": 0.9
+      },
+      {
+        "name": "jonacraft_atmosphere:block/leaf_litter/crunch4",
+        "volume": 0.8,
+        "pitch": 0.9
+      }
+    ]
+  },
+  "block.leaf_litter.place": {
+    "subtitle": "subtitles.jonacraft_atmosphere.block.leaf_litter.place",
+    "sounds": [
+      {
+        "name": "jonacraft_atmosphere:block/leaf_litter/crunch1",
+        "volume": 0.7,
+        "pitch": 0.85
+      },
+      {
+        "name": "jonacraft_atmosphere:block/leaf_litter/crunch2",
+        "volume": 0.7,
+        "pitch": 0.85
+      },
+      {
+        "name": "jonacraft_atmosphere:block/leaf_litter/crunch3",
+        "volume": 0.7,
+        "pitch": 0.85
+      },
+      {
+        "name": "jonacraft_atmosphere:block/leaf_litter/crunch4",
+        "volume": 0.7,
+        "pitch": 0.85
+      }
+    ]
+  },
+  "block.leaf_litter.hit": {
+    "subtitle": "subtitles.jonacraft_atmosphere.block.leaf_litter.hit",
+    "sounds": [
+      {
+        "name": "jonacraft_atmosphere:block/leaf_litter/crunch1",
+        "volume": 0.4,
+        "pitch": 1.1
+      },
+      {
+        "name": "jonacraft_atmosphere:block/leaf_litter/crunch2",
+        "volume": 0.4,
+        "pitch": 1.1
+      },
+      {
+        "name": "jonacraft_atmosphere:block/leaf_litter/crunch3",
+        "volume": 0.4,
+        "pitch": 1.1
+      },
+      {
+        "name": "jonacraft_atmosphere:block/leaf_litter/crunch4",
+        "volume": 0.4,
+        "pitch": 1.1
+      }
+    ]
+  },
+  "block.leaf_litter.fall": {
+    "subtitle": "subtitles.jonacraft_atmosphere.block.leaf_litter.fall",
+    "sounds": [
+      {
+        "name": "jonacraft_atmosphere:block/leaf_litter/crunch1",
+        "volume": 0.6,
+        "pitch": 0.8
+      },
+      {
+        "name": "jonacraft_atmosphere:block/leaf_litter/crunch2",
+        "volume": 0.6,
+        "pitch": 0.8
+      },
+      {
+        "name": "jonacraft_atmosphere:block/leaf_litter/crunch3",
+        "volume": 0.6,
+        "pitch": 0.8
+      },
+      {
+        "name": "jonacraft_atmosphere:block/leaf_litter/crunch4",
+        "volume": 0.6,
+        "pitch": 0.8
+      }
+    ]
+  },
+  "loop.stream_babble": {
+    "subtitle": "subtitles.jonacraft_atmosphere.loop.stream_babble",
+    "sounds": [
+      {
+        "name": "jonacraft_atmosphere:loop/stream_babble",
+        "volume": 0.4,
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "loop.stream_rush": {
+    "subtitle": "subtitles.jonacraft_atmosphere.loop.stream_rush",
+    "sounds": [
+      {
+        "name": "jonacraft_atmosphere:loop/stream_rush",
+        "volume": 0.5,
+        "attenuation_distance": 28
+      }
+    ]
+  },
+  "ambient.mountain_wind.loop": {
+    "subtitle": "subtitles.jonacraft_atmosphere.ambient.mountain_wind.loop",
+    "sounds": [
+      {
+        "name": "jonacraft_atmosphere:ambient/mountain_wind_loop",
+        "stream": true,
+        "volume": 0.5
+      }
+    ]
+  },
+  "emitter.cricket": {
+    "subtitle": "subtitles.jonacraft_atmosphere.emitter.cricket",
+    "sounds": [
+      {
+        "name": "jonacraft_atmosphere:emitter/cricket1",
+        "volume": 0.25,
+        "attenuation_distance": 16
+      },
+      {
+        "name": "jonacraft_atmosphere:emitter/cricket2",
+        "volume": 0.25,
+        "attenuation_distance": 16
+      },
+      {
+        "name": "jonacraft_atmosphere:emitter/cricket3",
+        "volume": 0.25,
+        "attenuation_distance": 16
+      },
+      {
+        "name": "jonacraft_atmosphere:emitter/cricket4",
+        "volume": 0.25,
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "emitter.grasshopper": {
+    "subtitle": "subtitles.jonacraft_atmosphere.emitter.grasshopper",
+    "sounds": [
+      {
+        "name": "jonacraft_atmosphere:emitter/grasshopper1",
+        "volume": 0.25,
+        "attenuation_distance": 12
+      },
+      {
+        "name": "jonacraft_atmosphere:emitter/grasshopper2",
+        "volume": 0.25,
+        "attenuation_distance": 12
+      },
+      {
+        "name": "jonacraft_atmosphere:emitter/grasshopper3",
+        "volume": 0.25,
+        "attenuation_distance": 12
+      }
+    ]
+  }
+}

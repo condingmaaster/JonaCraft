@@ -1,0 +1,236 @@
+package io.github.codingjona.jonacraft.wildlife.entity;
+
+import io.github.codingjona.jonacraft.wildlife.ConfigLogic;
+import io.github.codingjona.jonacraft.wildlife.NoiseBuffer;
+import io.github.codingjona.jonacraft.wildlife.PathBudget;
+import io.github.codingjona.jonacraft.wildlife.TacticsLogic;
+import java.io.IOException;
+import java.io.Reader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Properties;
+import java.util.UUID;
+import java.util.WeakHashMap;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.Level;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/** Server-thread shared state of the wildlife mod: path budget, per-level noise buffers and the config. */
+public final class WildlifeRuntime {
+    private static final Logger LOGGER = LoggerFactory.getLogger(JonaCraftWildlife.MOD_ID);
+    private static final Map<ResourceKey<Level>, NoiseBuffer> NOISE = new HashMap<>();
+    private static PathBudget budget = new PathBudget(PathBudget.DEFAULT_PER_TICK);
+    private static boolean zombies = true;
+    private static boolean skeletons = true;
+    private static boolean hearing = true;
+    private static boolean roam = true;
+    private static boolean zombieTactics = true;
+    private static boolean skeletonTactics = true;
+    private static boolean spiderTactics = true;
+    private static boolean creeperTactics = true;
+    private static boolean pillagerTactics = true;
+    private static boolean vindicatorTactics = true;
+    private static boolean witchTactics = true;
+    private static boolean endermen = true;
+    private static boolean drowned = true;
+    private static boolean drownedTactics = true;
+    private static boolean guardians = true;
+    private static boolean villagerHearing = true;
+    private static boolean villagerHide = true;
+    private static boolean villagerGait = true;
+    private static boolean cows = true;
+    private static boolean sheep = true;
+    private static boolean pigs = true;
+    private static boolean chickens = true;
+    private static boolean wariness = true;
+    private static boolean cod = true;
+    private static boolean salmon = true;
+    private static boolean tropicalFish = true;
+    private static boolean pufferfish = true;
+    private static boolean dolphins = true;
+    private static boolean squid = true;
+    private static boolean glowSquid = true;
+    // Test aid (a headless server has no player to measure distance to): null = tier by nearest player.
+    private static io.github.codingjona.jonacraft.wildlife.Locomotion.Tier forcedWaterTier;
+    // Server thread only. Weak keys: a removed entity or a logged-out player never stays referenced.
+    private static final Map<Entity, Long> STAGGER = new WeakHashMap<>();
+    private static final Map<Entity, Long> PARRY = new WeakHashMap<>();
+    /** Ticks mobs hesitate after the player's successful parry. */
+    public static final int PARRY_HESITATION_TICKS = 15;
+
+    private WildlifeRuntime() {}
+
+    public static PathBudget budget() { return budget; }
+    public static boolean zombiesEnabled() { return zombies; }
+    public static boolean skeletonsEnabled() { return skeletons; }
+    public static boolean hearingEnabled() { return hearing; }
+    public static boolean roamEnabled() { return roam; }
+    public static boolean zombieTactics() { return zombieTactics; }
+    public static boolean skeletonTactics() { return skeletonTactics; }
+    public static boolean spiderTactics() { return spiderTactics; }
+    public static boolean creeperTactics() { return creeperTactics; }
+    public static boolean wariness() { return wariness; }
+    public static boolean pillagerTactics() { return pillagerTactics; }
+    public static boolean vindicatorTactics() { return vindicatorTactics; }
+    public static boolean witchTactics() { return witchTactics; }
+    public static boolean endermenEnabled() { return endermen; }
+    public static boolean drownedEnabled() { return drowned; }
+    public static boolean drownedTactics() { return drownedTactics; }
+    public static boolean guardiansEnabled() { return guardians; }
+    public static boolean villagerHearing() { return villagerHearing; }
+    public static boolean villagerHide() { return villagerHide; }
+    public static boolean villagerGait() { return villagerGait; }
+    /** Whether the villager layer is attached at all (any of its parts on). */
+    public static boolean villagersEnabled() { return villagerHearing || villagerGait; }
+
+    /** Whether the farm-animal goal may be attached to this species (config switch). */
+    public static boolean animalEnabled(io.github.codingjona.jonacraft.wildlife.FarmLogic.Species species) {
+        return switch (species) {
+            case COW -> cows;
+            case SHEEP -> sheep;
+            case PIG -> pigs;
+            case CHICKEN -> chickens;
+        };
+    }
+
+    /** Whether the school goal may be attached to this fish species (config switch). */
+    public static boolean fishEnabled(io.github.codingjona.jonacraft.wildlife.SchoolLogic.Species species) {
+        return switch (species) {
+            case COD -> cod;
+            case SALMON -> salmon;
+            case TROPICAL -> tropicalFish;
+            case PUFFER -> pufferfish;
+        };
+    }
+
+    public static boolean dolphinsEnabled() { return dolphins; }
+    public static boolean squidEnabled() { return squid; }
+    public static boolean glowSquidEnabled() { return glowSquid; }
+
+    /** Tier forced by the {@code fishtier} test command for every water goal; null when measured from players. */
+    public static io.github.codingjona.jonacraft.wildlife.Locomotion.Tier forcedWaterTier() { return forcedWaterTier; }
+
+    static void forceWaterTier(io.github.codingjona.jonacraft.wildlife.Locomotion.Tier tier) { forcedWaterTier = tier; }
+
+    /** Kinds of player action a combat module can report through {@link #postPlayerAction}. */
+    public enum PlayerAction { PARRY }
+
+    /**
+     * Integration hook for a player-combat module (no compile dependency in either direction): the given mob was
+     * staggered, e.g. by a heavy player blow, and pauses its tactics and its attack for {@code ticks} (clamped to
+     * two seconds). Today zombies honour it; other monsters ignore it. Server thread only.
+     */
+    public static void postStagger(Entity entity, int ticks) {
+        if (entity == null || entity.level().isClientSide()) return;
+        int pause = TacticsLogic.clampPause(ticks);
+        if (pause > 0) STAGGER.put(entity, entity.level().getGameTime() + pause);
+    }
+
+    /**
+     * Integration hook for a player-combat module: the player just did {@code kind}. After a PARRY the zombies
+     * whose target is that player hesitate for {@link #PARRY_HESITATION_TICKS} before attacking again.
+     */
+    public static void postPlayerAction(Entity player, PlayerAction kind) {
+        if (player == null || kind == null || player.level().isClientSide()) return;
+        if (kind == PlayerAction.PARRY) PARRY.put(player, player.level().getGameTime() + PARRY_HESITATION_TICKS);
+    }
+
+    /** Game time until which a hook pauses this mob's attack (staggered itself or its target just parried); 0 for none. */
+    static long pausedUntil(Entity mob, Entity target) {
+        long until = 0;
+        Long stagger = STAGGER.get(mob);
+        if (stagger != null) until = stagger;
+        Long parry = target == null ? null : PARRY.get(target);
+        if (parry != null) until = Math.max(until, parry);
+        return until;
+    }
+
+    /**
+     * Public entry point for anything that wants animals and monsters to hear something: posts a noise at a
+     * position. {@code range} is the distance in blocks at which it fades out. Server thread only.
+     */
+    public static void postNoise(ServerLevel level, double x, double y, double z, float range,
+                                 NoiseBuffer.Source source, UUID sourceId) {
+        noise(level).post(new NoiseBuffer.Noise(x, y, z, range, source, sourceId, level.getGameTime()));
+    }
+
+    public static NoiseBuffer noise(ServerLevel level) {
+        return NOISE.computeIfAbsent(level.dimension(), key -> new NoiseBuffer());
+    }
+
+    static void reset() {
+        NOISE.clear();
+        STAGGER.clear();
+        PARRY.clear();
+        forcedWaterTier = null;
+        budget = new PathBudget(PathBudget.DEFAULT_PER_TICK);
+    }
+
+    /** Reads the switches; writes the default file when none exists. Never throws. */
+    static void loadConfig() {
+        Path file = FabricLoader.getInstance().getConfigDir().resolve(JonaCraftWildlife.MOD_ID + ".properties");
+        Properties properties = new Properties();
+        try {
+            if (Files.notExists(file)) {
+                Files.createDirectories(file.getParent());
+                Files.writeString(file, ConfigLogic.defaults(), StandardCharsets.UTF_8);
+            }
+            try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+                properties.load(reader);
+            }
+        } catch (IOException | RuntimeException e) {
+            LOGGER.warn("Wildlife config {} could not be read, using defaults: {}", file, e.toString());
+            properties = new Properties();
+        }
+        zombies = ConfigLogic.monster(properties, ConfigLogic.ZOMBIE);
+        skeletons = ConfigLogic.monster(properties, ConfigLogic.SKELETON);
+        hearing = ConfigLogic.monster(properties, ConfigLogic.HEARING);
+        roam = ConfigLogic.monster(properties, ConfigLogic.ROAM);
+        zombieTactics = ConfigLogic.tactic(properties, ConfigLogic.TACTICS_ZOMBIE);
+        skeletonTactics = ConfigLogic.tactic(properties, ConfigLogic.TACTICS_SKELETON);
+        spiderTactics = ConfigLogic.tactic(properties, ConfigLogic.TACTICS_SPIDER);
+        creeperTactics = ConfigLogic.tactic(properties, ConfigLogic.TACTICS_CREEPER);
+        pillagerTactics = ConfigLogic.tactic(properties, ConfigLogic.TACTICS_PILLAGER);
+        vindicatorTactics = ConfigLogic.tactic(properties, ConfigLogic.TACTICS_VINDICATOR);
+        witchTactics = ConfigLogic.tactic(properties, ConfigLogic.TACTICS_WITCH);
+        endermen = ConfigLogic.monster(properties, ConfigLogic.ENDERMAN);
+        drowned = ConfigLogic.monster(properties, ConfigLogic.DROWNED);
+        drownedTactics = ConfigLogic.tactic(properties, ConfigLogic.TACTICS_DROWNED);
+        guardians = ConfigLogic.monster(properties, ConfigLogic.GUARDIAN);
+        LOGGER.info("Wildlife config: monsters.drowned={} tactics.drowned={} monsters.guardian={}", drowned,
+                drownedTactics, guardians);
+        villagerHearing = ConfigLogic.villager(properties, ConfigLogic.VILLAGER_HEARING);
+        // Hiding is a reaction to something heard, so it needs hearing as well.
+        villagerHide = villagerHearing && ConfigLogic.villager(properties, ConfigLogic.VILLAGER_HIDE);
+        villagerGait = ConfigLogic.villager(properties, ConfigLogic.VILLAGER_GAIT);
+        cows = ConfigLogic.animal(properties, ConfigLogic.ANIMAL_COW);
+        sheep = ConfigLogic.animal(properties, ConfigLogic.ANIMAL_SHEEP);
+        pigs = ConfigLogic.animal(properties, ConfigLogic.ANIMAL_PIG);
+        chickens = ConfigLogic.animal(properties, ConfigLogic.ANIMAL_CHICKEN);
+        wariness = ConfigLogic.animal(properties, ConfigLogic.ANIMAL_WARINESS);
+        cod = ConfigLogic.water(properties, ConfigLogic.WATER_COD);
+        salmon = ConfigLogic.water(properties, ConfigLogic.WATER_SALMON);
+        tropicalFish = ConfigLogic.water(properties, ConfigLogic.WATER_TROPICAL);
+        pufferfish = ConfigLogic.water(properties, ConfigLogic.WATER_PUFFER);
+        dolphins = ConfigLogic.water(properties, ConfigLogic.WATER_DOLPHIN);
+        squid = ConfigLogic.water(properties, ConfigLogic.WATER_SQUID);
+        glowSquid = ConfigLogic.water(properties, ConfigLogic.WATER_GLOW_SQUID);
+        LOGGER.info("Wildlife config: water(cod={} salmon={} tropical_fish={} pufferfish={} dolphin={} squid={}"
+                + " glow_squid={})", cod, salmon, tropicalFish, pufferfish, dolphins, squid, glowSquid);
+        LOGGER.info("Wildlife config: monsters.zombie={} monsters.skeleton={} monsters.hearing={} monsters.roam={}"
+                        + " tactics(zombie={} skeleton={} spider={} creeper={})", zombies, skeletons, hearing, roam,
+                zombieTactics, skeletonTactics, spiderTactics, creeperTactics);
+        LOGGER.info("Wildlife config: animals(cow={} sheep={} pig={} chicken={} wariness={})", cows, sheep, pigs,
+                chickens, wariness);
+        LOGGER.info("Wildlife config: tactics(pillager={} vindicator={} witch={}) monsters.enderman={}"
+                        + " villagers(hearing={} hide={} gait={})", pillagerTactics, vindicatorTactics, witchTactics,
+                endermen, villagerHearing, villagerHide, villagerGait);
+    }
+}

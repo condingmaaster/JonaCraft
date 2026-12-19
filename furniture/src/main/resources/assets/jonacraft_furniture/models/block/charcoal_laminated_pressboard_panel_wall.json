@@ -1,0 +1,7 @@
+{
+  "parent": "jonacraft_furniture:block/template_panel_wall",
+  "textures": {
+    "surface": "jonacraft_furniture:block/charcoal_laminate",
+    "edge": "jonacraft_furniture:block/charcoal_laminate_edge"
+  }
+}

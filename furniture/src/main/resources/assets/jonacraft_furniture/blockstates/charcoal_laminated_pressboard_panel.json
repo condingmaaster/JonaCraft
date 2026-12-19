@@ -1,0 +1,26 @@
+{
+  "variants": {
+    "facing=up": {
+      "model": "jonacraft_furniture:block/charcoal_laminated_pressboard_panel"
+    },
+    "facing=down": {
+      "model": "jonacraft_furniture:block/charcoal_laminated_pressboard_panel",
+      "x": 180
+    },
+    "facing=north": {
+      "model": "jonacraft_furniture:block/charcoal_laminated_pressboard_panel_wall"
+    },
+    "facing=east": {
+      "model": "jonacraft_furniture:block/charcoal_laminated_pressboard_panel_wall",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "jonacraft_furniture:block/charcoal_laminated_pressboard_panel_wall",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "jonacraft_furniture:block/charcoal_laminated_pressboard_panel_wall",
+      "y": 270
+    }
+  }
+}

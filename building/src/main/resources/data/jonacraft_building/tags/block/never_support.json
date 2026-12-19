@@ -1,0 +1,12 @@
+{
+  "replace": false,
+  "values": [
+    "minecraft:cake",
+    "#minecraft:candle_cakes",
+    "minecraft:scaffolding",
+    "minecraft:powder_snow",
+    "#minecraft:fire",
+    "minecraft:moving_piston",
+    "minecraft:piston_head"
+  ]
+}

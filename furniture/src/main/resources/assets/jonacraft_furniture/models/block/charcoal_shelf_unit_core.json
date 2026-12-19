@@ -1,0 +1,8 @@
+{
+  "parent": "jonacraft_furniture:block/template_shelf_unit_core",
+  "textures": {
+    "surface": "jonacraft_furniture:block/charcoal_laminate",
+    "edge": "jonacraft_furniture:block/charcoal_laminate_edge",
+    "panel": "jonacraft_furniture:block/charcoal_laminate_fitted"
+  }
+}

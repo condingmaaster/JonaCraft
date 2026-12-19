@@ -1,6 +1,8 @@
 {
   "replace": false,
   "values": [
-    "jonacraft_terra:maple_sapling"
+    "jonacraft_terra:maple_sapling",
+    "jonacraft_terra:redwood_sapling",
+    "jonacraft_terra:larch_sapling"
   ]
 }

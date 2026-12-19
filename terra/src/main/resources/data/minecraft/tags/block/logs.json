@@ -1,6 +1,8 @@
 {
   "replace": false,
   "values": [
-    "#jonacraft_terra:maple_logs"
+    "#jonacraft_terra:maple_logs",
+    "#jonacraft_terra:redwood_logs",
+    "#jonacraft_terra:larch_logs"
   ]
 }

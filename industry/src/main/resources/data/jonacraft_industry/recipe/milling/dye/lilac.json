@@ -1,0 +1,11 @@
+{
+  "type": "jonacraft_industry:milling",
+  "ingredient": {
+    "item": "minecraft:lilac"
+  },
+  "result": {
+    "id": "minecraft:magenta_dye",
+    "count": 3
+  },
+  "work": 15
+}

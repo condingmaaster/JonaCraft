@@ -1,0 +1,27 @@
+{
+  "block.saw_bench.saw": {
+    "subtitle": "subtitles.jonacraft_industry.block.saw_bench.saw",
+    "sounds": [
+      "jonacraft_industry:saw/1",
+      "jonacraft_industry:saw/2",
+      "jonacraft_industry:saw/3",
+      "jonacraft_industry:saw/4"
+    ]
+  },
+  "block.hand_mill.grind": {
+    "subtitle": "subtitles.jonacraft_industry.block.hand_mill.grind",
+    "sounds": [
+      "jonacraft_industry:grind/1",
+      "jonacraft_industry:grind/2",
+      "jonacraft_industry:grind/3"
+    ]
+  },
+  "block.screw_press.press": {
+    "subtitle": "subtitles.jonacraft_industry.block.screw_press.press",
+    "sounds": [
+      "jonacraft_industry:press/1",
+      "jonacraft_industry:press/2",
+      "jonacraft_industry:press/3"
+    ]
+  }
+}

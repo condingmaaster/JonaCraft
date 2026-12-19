@@ -60,6 +60,18 @@ public final class AdapterMath {
         return (int) Math.floorMod(mixed, (long) (2 * r + 1)) - r;
     }
 
+    /**
+     * Whether a running goal keeps an added goal from starting. As in vanilla, a running goal that shares a flag
+     * blocks when it has a better (lower) priority or the same priority; the one exception is a vanilla idle
+     * stroll at the same priority, which yields. Goals added "at the priority of the random stroll" are meant to
+     * replace that idle walk; without the exception they are never even asked while the stroll runs.
+     */
+    public static boolean goalBlocks(int ownPriority, int runningPriority, boolean sharesFlag, boolean runningIsIdleStroll) {
+        if (!sharesFlag) return false;
+        if (runningPriority < ownPriority) return true;
+        return runningPriority == ownPriority && !runningIsIdleStroll;
+    }
+
     public static long seed(UUID id) {
         return id == null ? 0L : mix(id.getMostSignificantBits() ^ Long.rotateLeft(id.getLeastSignificantBits(), 32));
     }

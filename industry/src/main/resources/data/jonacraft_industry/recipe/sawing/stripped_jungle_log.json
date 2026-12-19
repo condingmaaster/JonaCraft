@@ -1,0 +1,16 @@
+{
+  "type": "jonacraft_industry:sawing",
+  "ingredient": {
+    "item": "minecraft:stripped_jungle_log"
+  },
+  "result": {
+    "id": "minecraft:jungle_planks",
+    "count": 6
+  },
+  "work": 40,
+  "secondary": {
+    "id": "jonacraft_industry:sawdust",
+    "count": 1
+  },
+  "secondary_chance": 0.5
+}

@@ -1,0 +1,22 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "food",
+  "ingredients": [
+    {
+      "item": "minecraft:pumpkin"
+    },
+    {
+      "item": "minecraft:sugar"
+    },
+    {
+      "item": "minecraft:egg"
+    },
+    {
+      "item": "jonacraft_industry:flour"
+    }
+  ],
+  "result": {
+    "id": "minecraft:pumpkin_pie",
+    "count": 2
+  }
+}

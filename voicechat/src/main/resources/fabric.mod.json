@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "jonacraft_voicechat",
+  "version": "${version}",
+  "name": "JonaCraft Voice Chat Bridge",
+  "description": "Development prototype: monsters of JonaCraft Wildlife hear players talking through Simple Voice Chat. Does nothing when Simple Voice Chat is not installed.",
+  "authors": ["JonaCraft contributors"],
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["io.github.codingjona.jonacraft.voicechat.JonaCraftVoicechat"],
+    "voicechat": ["io.github.codingjona.jonacraft.voicechat.plugin.WildlifeVoicechatPlugin"]
+  },
+  "depends": {
+    "fabricloader": ">=0.16.14",
+    "minecraft": "1.21.1",
+    "java": ">=21",
+    "fabric-api": "*",
+    "jonacraft_wildlife": "*"
+  },
+  "suggests": {
+    "voicechat": "*"
+  }
+}

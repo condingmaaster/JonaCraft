@@ -1,0 +1,22 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "io.github.codingjona.jonacraft.building.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "refmap": "jonacraft_building.refmap.json",
+  "mixins": [
+    "BaseTorchBlockMixin",
+    "BlockStateBaseMixin",
+    "CandleBlockMixin",
+    "CandleFlameMixin",
+    "LanternBlockMixin",
+    "TorchFlameMixin"
+  ],
+  "server": [],
+  "client": [
+    "client.SkullBlockRendererMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

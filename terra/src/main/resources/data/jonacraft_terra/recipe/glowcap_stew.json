@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "jonacraft_terra:glowcap_mushroom"
+    },
+    {
+      "item": "jonacraft_terra:glowcap_mushroom"
+    },
+    {
+      "item": "minecraft:bowl"
+    }
+  ],
+  "result": {
+    "count": 1,
+    "id": "jonacraft_terra:glowcap_stew"
+  }
+}

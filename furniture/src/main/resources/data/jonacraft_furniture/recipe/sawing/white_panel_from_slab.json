@@ -1,0 +1,19 @@
+{
+  "fabric:load_conditions": [
+    {
+      "condition": "fabric:all_mods_loaded",
+      "values": [
+        "jonacraft_industry"
+      ]
+    }
+  ],
+  "type": "jonacraft_industry:sawing",
+  "ingredient": {
+    "item": "jonacraft_furniture:white_laminated_pressboard_slab"
+  },
+  "result": {
+    "id": "jonacraft_furniture:white_laminated_pressboard_panel",
+    "count": 3
+  },
+  "work": 20
+}

@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "jonacraft_building",
+  "version": "${version}",
+  "name": "JonaCraft Building",
+  "description": "Building helpers for JonaCraft. Development prototype: lanterns, torches, candles and flower pots stand on low and partial blocks (slabs, stairs, carpets, closed trapdoors, side tables) and sit on the real top surface.",
+  "authors": [
+    "JonaCraft contributors"
+  ],
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "io.github.codingjona.jonacraft.building.JonaCraftBuilding"
+    ],
+    "client": [
+      "io.github.codingjona.jonacraft.building.client.JonaCraftBuildingClient"
+    ]
+  },
+  "mixins": [
+    "jonacraft_building.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.16.14",
+    "minecraft": "1.21.1",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}

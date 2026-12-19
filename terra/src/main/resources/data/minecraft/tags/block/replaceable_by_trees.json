@@ -1,6 +1,12 @@
 {
   "replace": false,
   "values": [
-    "jonacraft_terra:fallen_maple_leaves"
+    "jonacraft_terra:fallen_maple_leaves",
+    "jonacraft_terra:alpine_grass",
+    "jonacraft_terra:tall_alpine_grass",
+    "jonacraft_terra:gentian",
+    "jonacraft_terra:edelweiss",
+    "jonacraft_terra:alpine_aster",
+    "jonacraft_terra:mountain_heather"
   ]
 }

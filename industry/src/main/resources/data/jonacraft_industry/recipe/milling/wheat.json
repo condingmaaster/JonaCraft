@@ -1,0 +1,11 @@
+{
+  "type": "jonacraft_industry:milling",
+  "ingredient": {
+    "item": "minecraft:wheat"
+  },
+  "result": {
+    "id": "jonacraft_industry:flour",
+    "count": 1
+  },
+  "work": 20
+}

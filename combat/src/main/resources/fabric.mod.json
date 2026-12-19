@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "id": "jonacraft_combat",
+  "version": "${version}",
+  "name": "JonaCraft Combat",
+  "description": "Player combat moves for JonaCraft. Development prototype: dodge with i-frames, perfect parry with a counter window, charged heavy attack, light combos, kick/shove, unarmed strikes and grab/throw/takedown, limited by stamina. Server-authoritative; every move can be switched off.",
+  "authors": [
+    "JonaCraft contributors"
+  ],
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "io.github.codingjona.jonacraft.combat.JonaCraftCombat"
+    ],
+    "client": [
+      "io.github.codingjona.jonacraft.combat.client.JonaCraftCombatClient"
+    ]
+  },
+  "mixins": [
+    "jonacraft_combat.mixins.json",
+    {
+      "config": "jonacraft_combat.client.mixins.json",
+      "environment": "client"
+    }
+  ],
+  "depends": {
+    "fabricloader": ">=0.16.14",
+    "minecraft": "1.21.1",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}

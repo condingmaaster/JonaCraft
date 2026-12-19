@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "powered=false": {
+      "model": "jonacraft_terra:block/maple_pressure_plate"
+    },
+    "powered=true": {
+      "model": "jonacraft_terra:block/maple_pressure_plate_down"
+    }
+  }
+}
