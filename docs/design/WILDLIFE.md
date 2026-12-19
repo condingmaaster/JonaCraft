@@ -809,3 +809,8 @@ Branch `agent/wildlife-water-mobs` (base `agent/core-dev-candidate-3`). Exact va
   - So 2×2, 3×3 and 4×4 tanks and 2-wide canals are vanilla; a 3-wide river and anything 5×5 or larger still school.
   - Before, the steering never went below 0.55× cruise, and in a 2×2×2 tank every probe hit glass, so fish never rested.
   - Inspect has a `water:` line (extent, confined, `avgSpeed`, `avgTurn`: running averages of the real speed and yaw change, whoever moves the fish). `school` prints `confined`, `avgSpeed` and `avgTurn` per species.
+- **Fish drift with water currents.** Vanilla adds the current push (normalized flow × 0.014) before the goals run, and the steering used to overwrite the whole velocity, so steered fish swam unmoved through flowing water.
+  - At think time the goal now reads the flow at the fish (flowing water only; a source block has none) with `SchoolLogic.currentPush`.
+  - Each steering step advances a drift exactly like the push accumulates on a free fish (`SchoolLogic.carry`: ×0.9 drag plus push, terminal 0.14 b/t), and writes command + drift. The resync check compares against the same sum.
+  - The heading still follows the fish's own command, so a fish faces where it swims while the water carries it.
+  - Inspect's `water:` line shows `current` and `drift`.

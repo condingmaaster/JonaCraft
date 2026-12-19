@@ -2820,6 +2820,30 @@ public final class WildlifeSelfTest {
         check(!SchoolLogic.confined(4, 6, true) && !SchoolLogic.confined(9, 9, true));
         int full = 1 + 2 * SchoolLogic.CONFINE_PROBE;
         check(!SchoolLogic.confined(full, full, true));
+        // Water current: push = normalized flow * 0.014; still or broken flow gives none. The drift reaches vanilla's
+        // terminal speed (push / 0.1 = 0.14 b/t) and decays again in still water; several ticks at once equal single ticks.
+        double[] push = new double[3];
+        SchoolLogic.currentPush(3, 0, 4, push);
+        check(Math.abs(push[0] - 0.6 * 0.014) < 1e-12 && push[1] == 0 && Math.abs(push[2] - 0.8 * 0.014) < 1e-12);
+        SchoolLogic.currentPush(0, 0, 0, push);
+        check(push[0] == 0 && push[1] == 0 && push[2] == 0);
+        SchoolLogic.currentPush(Double.NaN, 1, 0, push);
+        check(push[0] == 0 && push[1] == 0 && push[2] == 0);
+        SchoolLogic.currentPush(1, 0, 0, push);
+        double[] drift = new double[3];
+        for (int t = 0; t < 200; t++) SchoolLogic.carry(drift, push, 1);
+        check(Math.abs(drift[0] - 0.14) < 1e-6 && drift[1] == 0 && drift[2] == 0);
+        double[] a = {0.05, 0.01, -0.02}, b = a.clone();
+        SchoolLogic.carry(a, push, 2);
+        SchoolLogic.carry(b, push, 1);
+        SchoolLogic.carry(b, push, 1);
+        check(Math.abs(a[0] - b[0]) < 1e-15 && Math.abs(a[1] - b[1]) < 1e-15 && Math.abs(a[2] - b[2]) < 1e-15);
+        double[] still = new double[3];
+        for (int t = 0; t < 60; t++) SchoolLogic.carry(drift, still, 1);
+        check(Math.abs(drift[0]) < 0.14 * 0.002);
+        double[] bad = {Double.NaN, Double.POSITIVE_INFINITY, 0};
+        SchoolLogic.carry(bad, push, 1);
+        check(bad[0] == 0 && bad[1] == 0);
     }
 
     private static void neighbourScan() {

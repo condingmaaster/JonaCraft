@@ -562,6 +562,40 @@ public final class SchoolLogic {
         return s.radius * (regrouping ? REGROUP_SEARCH_FACTOR : 2.0);
     }
 
+    /** Vanilla's per-tick water current push on a non-player entity (normalized flow times 0.014). */
+    public static final double CURRENT_PUSH = 0.014;
+    /** Share of its velocity a fish keeps per tick in water (vanilla fish travel). */
+    public static final double WATER_DRAG = 0.9;
+
+    /**
+     * The current push for a raw fluid flow vector, as vanilla applies it to mobs: normalized, times
+     * {@link #CURRENT_PUSH}; zero for still water (or a non-finite flow). Written into {@code out} as x, y, z.
+     */
+    public static void currentPush(double fx, double fy, double fz, double[] out) {
+        double len = Math.sqrt(fx * fx + fy * fy + fz * fz);
+        if (!(len > 1.0e-6) || !Double.isFinite(len)) {
+            out[0] = out[1] = out[2] = 0;
+            return;
+        }
+        out[0] = fx / len * CURRENT_PUSH;
+        out[1] = fy / len * CURRENT_PUSH;
+        out[2] = fz / len * CURRENT_PUSH;
+    }
+
+    /**
+     * Advances the drift the water gives a steered fish by {@code ticks}: each tick it loses the water drag and gains
+     * the push, exactly as the push accumulates on a free vanilla fish (terminal speed push / 0.1, about 0.14 b/t).
+     * The steering adds its own command on top of this drift instead of overwriting the fluid push.
+     */
+    public static void carry(double[] drift, double[] push, int ticks) {
+        for (int t = 0; t < Math.max(1, Math.min(ticks, 40)); t++) {
+            for (int i = 0; i < 3; i++) {
+                double d = drift[i] * WATER_DRAG + push[i];
+                drift[i] = Double.isFinite(d) ? d : 0.0;
+            }
+        }
+    }
+
     /** Blocks probed from the fish's block in each of the four horizontal directions to measure its free water. */
     public static final int CONFINE_PROBE = 4;
 

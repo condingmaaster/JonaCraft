@@ -25,6 +25,7 @@ import net.minecraft.world.entity.animal.Pufferfish;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.entity.EntityTypeTest;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -65,6 +66,9 @@ final class FishSchoolGoal extends Goal {
     private final double[] want = new double[3];
     private final double[] vec = new double[3];
     private final double[] dirs = new double[SchoolLogic.PROBES * 3];
+    // Water current: push read at think time, drift integrated per steering step.
+    private final double[] push = new double[3];
+    private final double[] drift = new double[3];
     // Streaming neighbour selection (filled by the scan predicate during one think).
     private final double[] nearD2 = new double[SchoolLogic.MAX_NEIGHBOURS];
     private final Object[] near = new Object[SchoolLogic.MAX_NEIGHBOURS];
@@ -172,6 +176,8 @@ final class FishSchoolGoal extends Goal {
         cmd[0] = delta.x;
         cmd[1] = delta.y;
         cmd[2] = delta.z;
+        drift[0] = drift[1] = drift[2] = 0;
+        push[0] = push[1] = push[2] = 0;
         long now = fish.level().getGameTime();
         // Staggered by entity id: all fish of a freshly loaded chunk start on the same tick, but must not all think
         // on the same tick from then on.
@@ -363,6 +369,16 @@ final class FishSchoolGoal extends Goal {
         in.wy = vec[1];
         in.wz = vec[2];
 
+        // Water current at the fish (flowing water only; a source block has no flow).
+        probe.set(fish.getX(), fish.getY(), fish.getZ());
+        FluidState fluid = level.getFluidState(probe);
+        if (fluid.is(FluidTags.WATER) && !fluid.isSource()) {
+            Vec3 flow = fluid.getFlow(level, probe);
+            SchoolLogic.currentPush(flow.x, flow.y, flow.z, push);
+        } else {
+            push[0] = push[1] = push[2] = 0;
+        }
+
         // Blocks: five probes ahead plus surface and bottom checks.
         float yaw = SchoolLogic.yawOf(cmd[0], cmd[2], fish.getYRot());
         float pitch = SchoolLogic.pitchOf(cmd[0], cmd[1], cmd[2]);
@@ -512,13 +528,16 @@ final class FishSchoolGoal extends Goal {
         in.px = fish.getX();
         in.py = fish.getY() + fish.getBbHeight() * 0.5;
         in.pz = fish.getZ();
+        // Water current: the drift is integrated like vanilla's push on a free fish and the command goes on top of it
+        // (the push vanilla added this tick is part of the drift, so overwriting the velocity does not lose it).
+        SchoolLogic.carry(drift, push, ticks);
         // Resync with the real velocity after a knock-back or anything else that moved the fish.
         Vec3 delta = fish.getDeltaMovement();
-        if (sq(delta.x - cmd[0] * 0.9) + sq(delta.y - cmd[1] * 0.9) + sq(delta.z - cmd[2] * 0.9)
-                > RESYNC_DIFFERENCE * RESYNC_DIFFERENCE) {
-            cmd[0] = delta.x;
-            cmd[1] = delta.y;
-            cmd[2] = delta.z;
+        if (sq(delta.x - cmd[0] * 0.9 - drift[0]) + sq(delta.y - cmd[1] * 0.9 - drift[1])
+                + sq(delta.z - cmd[2] * 0.9 - drift[2]) > RESYNC_DIFFERENCE * RESYNC_DIFFERENCE) {
+            cmd[0] = delta.x - drift[0];
+            cmd[1] = delta.y - drift[1];
+            cmd[2] = delta.z - drift[2];
         }
         in.vx = cmd[0];
         in.vy = cmd[1];
@@ -529,7 +548,7 @@ final class FishSchoolGoal extends Goal {
         if (surfaceAbove && cmd[1] > 0) cmd[1] = 0;
         if (bottomBelow && cmd[1] < 0) cmd[1] = 0;
         double lift = fish.isEyeInFluid(FluidTags.WATER) ? MOVE_CONTROL_LIFT : 0.0;
-        fish.setDeltaMovement(cmd[0], cmd[1] - lift, cmd[2]);
+        fish.setDeltaMovement(cmd[0] + drift[0], cmd[1] - lift + drift[1], cmd[2] + drift[2]);
         float targetYaw = SchoolLogic.yawOf(cmd[0], cmd[2], fish.getYRot());
         float yaw = Mth.approachDegrees(fish.getYRot(), targetYaw, YAW_DEGREES_PER_TICK * ticks);
         fish.setYRot(yaw);
@@ -579,8 +598,9 @@ final class FishSchoolGoal extends Goal {
                                 + " scatterLeft=%dt regroupLeft=%dt hop=%d side=%d scatters=%d", speed, species.cruise(),
                         threatName, threatDistance, approach, Math.max(0, scatterUntil - now),
                         Math.max(0, regroupUntil - now), alarmHop, scatterSide, scatters),
-                String.format(Locale.ROOT, "water: extent=%dx%d confined=%s avgSpeed=%.3f b/t avgTurn=%.1f deg/t",
-                        extentX, extentZ, confined, avgSpeed, avgTurn),
+                String.format(Locale.ROOT, "water: extent=%dx%d confined=%s avgSpeed=%.3f b/t avgTurn=%.1f deg/t"
+                                + " current=%.3f %.3f %.3f drift=%.3f %.3f %.3f", extentX, extentZ, confined, avgSpeed,
+                        avgTurn, push[0], push[1], push[2], drift[0], drift[1], drift[2]),
                 String.format(Locale.ROOT, "fromBucket=%s persistent=%s (vanilla, never written by this goal)",
                         fish.fromBucket(), fish.isPersistenceRequired() || fish.fromBucket())
         };
