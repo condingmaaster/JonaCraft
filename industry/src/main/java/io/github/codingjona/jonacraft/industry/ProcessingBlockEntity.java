@@ -307,7 +307,8 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
     }
 
     private boolean acceptsVessel(ItemStack stack) {
-        return !stack.isEmpty() && stack.getComponentsPatch().isEmpty() && recipes().isVessel(idOf(stack.getItem()));
+        return machine.usesVessels() && !stack.isEmpty() && stack.getComponentsPatch().isEmpty()
+                && recipes().isVessel(idOf(stack.getItem()));
     }
 
     /** Quick-insert of the held stack: into the input, or into the vessel slot for vessels. */

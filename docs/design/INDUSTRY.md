@@ -259,8 +259,9 @@ Server evidence (flat world, saw bench at 5 -60 5 fed 64 oak logs by `data merge
   - `TOO_SLOW` shows "Too slow (power/needed)".
   - It is also part of the right-click status line, and it is saved as the diagnostic `Status` tag.
 - **Config switches** in `config/jonacraft_industry.properties`: `press.enabled=true` and `gauge.enabled=true`.
-  - Switched off, the crafting recipes are not loaded (Fabric load condition `jonacraft_industry:feature_enabled`), and the creative tab hides the block.
-  - Blocks already placed stay: a disabled press keeps its items, does nothing and shows "Switched off". A disabled gauge still passes rotation and only refuses to read.
+  - Switched off, the crafting recipes and the five pressing recipes are not loaded (Fabric load condition `jonacraft_industry:feature_enabled`), and the creative tab hides the block.
+  - Blocks already placed stay: a disabled press keeps its items, does nothing, shows "Switched off" and is **no consumer** in the rotation grid, so it takes no share of a line's power. A disabled gauge still passes rotation and only refuses to read.
+  - Only machines whose recipe family has a vessel slot (the press) accept vessels; a datapack recipe with a vessel for the mill or saw bench is ignored with a log line instead of opening an invisible slot.
   - The blocks stay registered, so worlds never lose blocks when a switch changes.
 - **Recipes:**
   - Press: `LHL / I I / PPP` (log, shaft, iron ingot, planks).
@@ -300,6 +301,10 @@ One water source at -3 -60 0 makes the three ring positions under the wheel flow
 
 Side observation: `/item replace` on the output slot is applied relative to what the slot last handed out (the existing container design for hoppers). Without a prior read it adds instead of replacing, and refused items drop at the block. This was test scaffolding only; hoppers and players read first.
 
+Second run (QA fixes, port 25613):
+- Hoppers: a hopper on top with 20 wheat seeds and one on the east side with 5 bottles emptied completely into the press in 12 s (3 batches done, 8 seeds and 2 bottles waiting: 20 seeds and 5 bottles accounted for).
+- `press.enabled=false` on restart: the server loaded 1499 recipes instead of 1506 (5 pressing recipes, the press and the torch recipe gone). The press showed `disabled` with its items intact (4 seeds, 1 bottle, 4 oil, 4 cake = the 20 seeds and 5 bottles of the first run). The gauge read `Machines: 0`. A hand mill put on the wheel's other side got the whole 8 power (`Machines: 1`) instead of half. A hopper with 8 seeds beside the disabled press kept all 8.
+
 ### Not shown
 - Nothing was looked at in a client:
   - the rendering of the press and gauge models
@@ -309,6 +314,4 @@ Side observation: `/item replace` on the output slot is applied relative to what
   - the status text in the screen (layout, truncation, colours)
   - the vessel slot GUI texture
   - the sounds in game
-- Hopper insertion of bottles into the vessel slot from the sides was not tested on the server (only in the self-test).
-- A config switch actually set to false was not run on a server (only in the self-test and code paths).
 - Textures and models are a first, original pass made with scripts. They are not final art.

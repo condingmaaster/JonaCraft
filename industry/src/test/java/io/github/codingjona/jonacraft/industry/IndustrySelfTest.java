@@ -185,7 +185,7 @@ public final class IndustrySelfTest {
             equal(1.0, recipe.get("secondary_chance"));
             int work = ((Number) recipe.get("work")).intValue();
             equal(120, work);
-            check(!recipe.containsKey("fabric:load_conditions"));   // the press block itself is what the switch hides
+            featureCondition(recipe, IndustryIds.FEATURE_PRESS);   // press.enabled=false unloads them too
             table.add(new MillRecipes.Recipe("minecraft:" + row[0], SEED_OIL, 1, work, PRESS_CAKE,
                     Integer.parseInt(row[2]), MillRecipes.ALWAYS, Integer.parseInt(row[1]), BOTTLE));
         }

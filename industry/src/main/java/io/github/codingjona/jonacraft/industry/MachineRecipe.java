@@ -54,6 +54,7 @@ public final class MachineRecipe implements Recipe<SingleRecipeInput> {
         private static final int REFRESH = 100;
 
         private final String name;
+        private final boolean vessels;
         private final RecipeType<MachineRecipe> type;
         private final RecipeSerializer<MachineRecipe> serializer;
         private Cache serverCache;
@@ -61,8 +62,12 @@ public final class MachineRecipe implements Recipe<SingleRecipeInput> {
 
         private record Cache(RecipeManager manager, long builtAt, MillRecipes table) { }
 
-        public Kind(String name) {
+        public Kind(String name) { this(name, false); }
+
+        /** {@code vessels}: whether this family's machines have a vessel slot; recipes with a vessel are ignored otherwise. */
+        public Kind(String name, boolean vessels) {
             this.name = name;
+            this.vessels = vessels;
             this.type = new RecipeType<>() {
                 @Override public String toString() { return name; }
             };
@@ -105,6 +110,7 @@ public final class MachineRecipe implements Recipe<SingleRecipeInput> {
         }
 
         public String name() { return name; }
+        public boolean vessels() { return vessels; }
         public RecipeType<MachineRecipe> type() { return type; }
         public RecipeSerializer<MachineRecipe> serializer() { return serializer; }
 
@@ -134,6 +140,11 @@ public final class MachineRecipe implements Recipe<SingleRecipeInput> {
             for (RecipeHolder<MachineRecipe> holder : holders) {
                 MachineRecipe recipe = holder.value();
                 if (recipe.result.isEmpty()) continue;
+                if (recipe.vessel != Items.AIR && !vessels) {
+                    // The machine has no vessel slot: such a recipe could never be fed or completed.
+                    JonaCraftCore.LOGGER.warn("Ignoring {} recipe {}: this machine has no vessel slot", name, holder.id());
+                    continue;
+                }
                 String output = BuiltInRegistries.ITEM.getKey(recipe.result.getItem()).toString();
                 String extra = recipe.secondary.isEmpty() ? ""
                         : BuiltInRegistries.ITEM.getKey(recipe.secondary.getItem()).toString();

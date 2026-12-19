@@ -140,7 +140,7 @@ public final class JonaCraftIndustry implements ModInitializer {
             (id, inventory) -> new ProcessingMenu(JonaCraftIndustry.SAW_BENCH_MACHINE, id, inventory), FeatureFlags.VANILLA_SET);
 
     /** Pressing recipes of the loaded datapacks ({@code "type": "jonacraft_industry:pressing"}). */
-    public static final MachineRecipe.Kind PRESSING = new MachineRecipe.Kind(IndustryIds.PRESSING);
+    public static final MachineRecipe.Kind PRESSING = new MachineRecipe.Kind(IndustryIds.PRESSING, true);
     /** Own synthesized creak of the screw press (see industry/SOUND_SOURCES.md). */
     public static final SoundEvent PRESS_SOUND = SoundEvent.createVariableRangeEvent(id(IndustryIds.SOUND_PRESS));
     public static final Machine SCREW_PRESS_MACHINE = new Machine(IndustryIds.SCREW_PRESS, PRESSING,
