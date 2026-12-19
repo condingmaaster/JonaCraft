@@ -250,7 +250,7 @@ Server evidence (flat world, saw bench at 5 -60 5 fed 64 oak logs by `data merge
   - Seed oil over a stick gives 4 torches, like coal. The bottle comes back.
   - Press cake, the by-product, can be composted (65 %), and cows, sheep, goats and pigs eat it for breeding (it is in the vanilla `*_food` item tags).
 - **Power gauge** (`jonacraft_industry:power_gauge`, wood, axe, drops itself). It sits in a shaft line and passes rotation on like a shaft. The axle runs across its facing.
-  - The dial shows 0..32 power over -60°..+60°, with a red mark at 8 (what a press needs).
+  - The dial shows 0..32 power over -60°..+60°. The scale is an arc of single pixels, not tick marks; its low part up to 8 (what a press needs) is red.
   - The needle eases toward the synced value on the client and never jumps.
   - Right-click with an empty hand shows the exact numbers in the action bar: power, rotation per tick, rpm, sources, machines and the share per machine.
   - It only reads the lease the line already grants it: power plus the consumer count that `RotationNetwork.evaluate` produces anyway. It never scans the line itself, and it sends a block update only when the numbers change.
@@ -314,7 +314,11 @@ Second run (QA fixes, port 25613):
   - the status text in the screen (layout, truncation, colours)
   - the vessel slot GUI texture
   - the sounds in game
-- Textures and models are a first, original pass made with scripts. They are not final art.
+- Textures and models are original and script-made (`industry/tools/paint_machine_art.py`, `industry/tools/build_machine_models.py`). This is the second art pass:
+  - the press has its own frame and tub textures, an octagonal plate and a toothed gear without overlapping faces, and darker oil
+  - the gauge has a brass-rimmed 1:1 dial plate
+  - the items seed oil and press cake and the vessel-slot outline in the screen were redrawn
+  - judged only on enlarged offline renders, not in a client
 
 ## Item transport: wooden chute and conveyor belt
 
@@ -348,7 +352,7 @@ Side chute: a chute placed facing east above stone, fed by a hopper (3 sticks) a
 
 ### Not shown
 
-- Nothing on a client: the item ride rendering, the chute and belt models and textures (first pass, original), corner looks and the status message are unverified in a game window.
+- Nothing on a client: the item ride rendering, the chute and belt models and textures (second pass, original, judged only on offline renders), corner looks and the status message are unverified in a game window.
 - No slopes; belts are flat only. Items standing on a belt are not pushed (entity pushing not built). (Both since added: see the next section.)
 - No sounds for chute or belt. (Since added: see the next section.)
 - The status of a belt beyond the 64-belt limit ("line too long" found by looking along the line) is only built when a player reads it, so it was not seen on the headless server; the belts that the walk reached showed it in their block data.
@@ -410,4 +414,4 @@ Carrying and hint (second run): on a running line of 6 flat belts (speed 20) an 
   - the auto-shaping on placement and sneaking for flat: it needs a player placing blocks, so on the server it was not exercised (explicit states via `setblock`); the decisions are self-tested, including two lines stacked one block apart in all building orders
   - carrying of a real player, including sneaking to stand still and walking off
   - all three sounds: none has been heard in game, levels are by measurement only; the gauge click needs a player
-- The sloped model reuses the belt textures; it is a first original pass, not final art.
+- The sloped model was rebuilt in the second art pass. It uses the belt textures with square texels (45 degrees, no rescaling), a leather band with cleats every 4 px, and iron-capped rails on legs. Its top meets a flat belt behind it (height 6) and one up ahead exactly, and chained slopes meet each other. This was checked only by geometry and offline renders, not in a client.
