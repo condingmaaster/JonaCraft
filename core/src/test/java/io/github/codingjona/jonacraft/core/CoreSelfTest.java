@@ -268,7 +268,16 @@ public final class CoreSelfTest {
         CoreConfig d = CoreConfig.defaults();
         check(low.queueCapacity() == d.queueCapacity() && low.budgetNanos() == d.budgetNanos()
                 && low.maxTasksPerTick() == d.maxTasksPerTick() && low.perModuleCapacity() == d.perModuleCapacity());
+        check(low.profileWarning() == null);
+        // A typo in the profile falls back to balanced with a warning and keeps the scheduler settings.
         p.setProperty("profile", "turbo");
+        p.setProperty("maxTasksPerTick", "32");
+        CoreConfig typo = CoreConfig.parse(p);
+        equal(PerformanceProfile.BALANCED, typo.profile());
+        equal(32, typo.maxTasksPerTick());
+        check(typo.profileWarning() != null && typo.profileWarning().contains("turbo"));
+        // A bad scheduler value still rejects the file (the caller uses the defaults).
+        p.setProperty("maxTasksPerTick", "many");
         throwsType(IllegalArgumentException.class, () -> CoreConfig.parse(p));
         // The written default file names the profile and parses back to the defaults.
         Path dir = Files.createTempDirectory("jc-core-profile");
@@ -276,6 +285,12 @@ public final class CoreSelfTest {
         try {
             equal(CoreConfig.defaults(), CoreConfig.load(file));
             check(Files.readString(file).contains("profile=balanced"));
+            check(Files.readString(file).contains("diagnostics.hooks=false"));
+            check(!PerfHooks.requested(null, file));
+            Files.writeString(file, Files.readString(file).replace("diagnostics.hooks=false", "diagnostics.hooks=true"));
+            check(PerfHooks.requested(null, file));
+            check(PerfHooks.requested("true", null) && !PerfHooks.requested("false", file)
+                    && !PerfHooks.requested(null, null) && !PerfHooks.requested(null, dir.resolve("missing")));
             Files.writeString(file, Files.readString(file).replace("profile=balanced", "profile=ultra"));
             equal(PerformanceProfile.ULTRA, CoreConfig.load(file).profile());
         } finally {
@@ -374,6 +389,25 @@ public final class CoreSelfTest {
         for (int t = 0; t < PerfLedger.MAX_TICK_SAMPLES + 10; t++) wrap.endTick(t < 10 ? 99_000_000L : 1_000L);
         equal(1_000L, wrap.tickPercentile(99.9));
         equal(99_000_000L, wrap.maxTickNanos());
+        // Normal players never start a measurement: the placeholder ledger stays tiny, start() allocates the ring.
+        equal(1, PerfProbe.ledger().tickCapacity());
+        equal(PerfLedger.MAX_TICK_SAMPLES, new PerfLedger().tickCapacity());
+        PerfLedger tiny = new PerfLedger(1);
+        tiny.endTick(5L);
+        tiny.endTick(7L);
+        equal(7L, tiny.tickPercentile(50));
+        // A section that never exits (it threw) is repaired by the enclosing exit.
+        int terra = PerfLedger.MODULES.indexOf("terra"), wildlife = PerfLedger.MODULES.indexOf("wildlife");
+        long outer = PerfProbe.enter(terra);
+        PerfProbe.enter(wildlife);
+        equal(wildlife, PerfProbe.currentModule());
+        PerfProbe.exit(terra, PerfLedger.Section.GOAL, outer);
+        equal(PerfLedger.VANILLA, PerfProbe.currentModule());
+        check(outer != 0L);
+        // Digest: an all-air section in one multiplication equals 4096 single FNV steps.
+        long h = 0x1234_5678_9abc_def0L, loop = h;
+        for (int k = 0; k < 4096; k++) loop = (loop ^ 0) * 0x100000001b3L;
+        equal(loop, BlockDigest.airSection(h, 0));
     }
 
     private static void check(boolean value) {

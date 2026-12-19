@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Drives a headless dedicated server (:candidate:runServer) through a scenario script and collects results.
 
-Usage: perf_driver.py <worktree> <script.txt> <result.txt>
+Usage: perf_driver.py <worktree> <script.txt> <result.txt> [--untouched-config]
 
 The server must be prepared in <worktree>/candidate/run (eula.txt, server.properties); see
-docs/design/PERFORMANCE.md. Directives in the script:
+docs/design/PERFORMANCE.md. The measuring hooks are off by default and only woven in at startup when asked for, so
+before starting the driver sets diagnostics.hooks=true in candidate/run/config/jonacraft/core.properties (other
+keys, such as profile, are kept). --untouched-config leaves that file alone (to check a default start).
+Directives in the script:
   wait <s>              pause
   mark <label>          marker in the result file
   window <label> <s>    perf start, wait s, tick query, perf report (one measured window)
@@ -19,6 +22,21 @@ import time
 from pathlib import Path
 
 worktree, script, result = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
+untouched = "--untouched-config" in sys.argv[4:]
+
+
+def enable_hooks(run):
+    """Sets diagnostics.hooks=true in the server's core.properties, keeping every other line."""
+    config = run / "config" / "jonacraft" / "core.properties"
+    lines = config.read_text().splitlines() if config.is_file() else []
+    lines = [l for l in lines if not l.strip().startswith("diagnostics.hooks")]
+    lines.append("diagnostics.hooks=true")
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text("\n".join(lines) + "\n")
+
+
+if not untouched:
+    enable_hooks(worktree / "candidate" / "run")
 log_lines = []
 lock = threading.Lock()
 done = threading.Event()

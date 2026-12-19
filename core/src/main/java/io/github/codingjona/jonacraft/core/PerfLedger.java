@@ -46,7 +46,20 @@ public final class PerfLedger {
     private long entitiesTicked;
     private long blockEntitiesTicked;
     private long ticks;
-    private final long[] tickSamples = new long[MAX_TICK_SAMPLES];
+    private final long[] tickSamples;
+
+    /** A ledger that keeps the last {@link #MAX_TICK_SAMPLES} tick times. */
+    public PerfLedger() {
+        this(MAX_TICK_SAMPLES);
+    }
+
+    /** {@code capacity} tick samples kept (at least 1); the placeholder before the first start keeps 1. */
+    public PerfLedger(int capacity) {
+        tickSamples = new long[Math.max(1, Math.min(MAX_TICK_SAMPLES, capacity))];
+    }
+
+    /** Size of the tick sample ring. */
+    public int tickCapacity() { return tickSamples.length; }
     private long tickSum;
     private long tickMax;
 
@@ -110,7 +123,7 @@ public final class PerfLedger {
             if (exclusiveTick[m] > exclusiveWorst[m]) exclusiveWorst[m] = exclusiveTick[m];
             exclusiveTick[m] = 0;
         }
-        tickSamples[(int) (ticks % MAX_TICK_SAMPLES)] = n;
+        tickSamples[(int) (ticks % tickSamples.length)] = n;
         ticks++;
         tickSum += n;
         if (n > tickMax) tickMax = n;
@@ -193,7 +206,7 @@ public final class PerfLedger {
 
     /** Nearest-rank percentile (0..100) over the kept tick samples; 0 before the first tick. */
     public long tickPercentile(double percent) {
-        int n = (int) Math.min(ticks, MAX_TICK_SAMPLES);
+        int n = (int) Math.min(ticks, tickSamples.length);
         if (n == 0) return 0L;
         long[] copy = Arrays.copyOf(tickSamples, n);
         Arrays.sort(copy);

@@ -126,7 +126,9 @@ public final class ConfigLogic {
                 + WATER_DOLPHIN + "=true\n" + WATER_SQUID + "=true\n" + WATER_GLOW_SQUID + "=true\n"
                 + "# Performance: unset values follow the profile in config/jonacraft/core.properties (performance 10,\n"
                 + "# balanced 5, ultra 4; balanced without Core). Remove the # to fix a value; it then wins over the\n"
-                + "# profile. Ticks between school thinks of fish near a player (fish further away think half as often).\n"
+                + "# profile. Any whole number is clamped into its range; blank, auto or other text follows the profile.\n"
+                + "# Ticks between school thinks of fish near a player, " + PerformanceTuning.MIN_FISH_THINK + "-"
+                + PerformanceTuning.MAX_FISH_THINK + " (fish further away think half as often).\n"
                 + "#" + PerformanceTuning.FISH_THINK_TICKS + "=5\n";
     }
 }

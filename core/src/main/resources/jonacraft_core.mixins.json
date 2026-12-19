@@ -1,7 +1,8 @@
 {
-  "required": true,
+  "required": false,
   "minVersion": "0.8",
   "package": "io.github.codingjona.jonacraft.core.mixin",
+  "plugin": "io.github.codingjona.jonacraft.core.PerfMixinPlugin",
   "compatibilityLevel": "JAVA_21",
   "refmap": "jonacraft_core.refmap.json",
   "mixins": [
@@ -15,6 +16,6 @@
     "WrappedGoalMixin"
   ],
   "injectors": {
-    "defaultRequire": 1
+    "defaultRequire": 0
   }
 }

@@ -6,6 +6,8 @@ Each script is a list of console commands plus driver directives (see perf_drive
   mark <label>          write a marker line into the result file
   window <label> <sec>  /jonacraft perf start, wait, /tick query, /jonacraft perf report (one measured window)
 Everything is deterministic: fixed positions, fixed counts, no randomness.
+The perf commands need the measuring hooks, which are off by default; perf_driver.py turns them on
+(diagnostics.hooks=true in candidate/run/config/jonacraft/core.properties) before it starts the server.
 """
 import sys
 from pathlib import Path
