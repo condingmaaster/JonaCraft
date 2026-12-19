@@ -97,6 +97,8 @@ final class DeerGoal extends Goal {
     private double motherDistance = -1;
     private boolean following;
     private long motherLostSince = Long.MIN_VALUE;
+    private long nextAdoptTry = Long.MIN_VALUE;
+    private int reunions;
     private long nextCalfPath;
     private long lastCall = -1_000_000L;
     private long lastAlarm = -1_000_000L;
@@ -588,11 +590,19 @@ final class DeerGoal extends Goal {
     // Calf side, at decision time: find (or adopt) the mother and choose the mode towards her.
     private void decideCalf(long now) {
         DeerEntity mother = deer.mother();
+        DeerEntity birthMother = deer.returnedBirthMother();
+        if (birthMother != null && birthMother != mother) {
+            // The real mother turned up again after the calf was fostered: it goes back to her.
+            deer.reunite(birthMother);
+            mother = birthMother;
+            reunions++;
+        }
         if (mother == null) {
             if (motherLostSince == Long.MIN_VALUE) motherLostSince = now;
-            if (AdapterMath.elapsedTicks(now, motherLostSince) >= DeerLogic.MOTHER_LOST_TICKS) {
+            if (DeerLogic.shouldAdopt(deer.motherId() != null, deer.motherDead(),
+                    AdapterMath.elapsedTicks(now, motherLostSince)) && now >= nextAdoptTry) {
+                nextAdoptTry = now + DeerLogic.MOTHER_LOST_TICKS;
                 adopt();
-                motherLostSince = now;
                 mother = deer.mother();
             }
         }
@@ -633,7 +643,8 @@ final class DeerGoal extends Goal {
         if (action == WildlifeAction.IDLE) deer.getLookControl().setLookAt(calf, 30f, 30f);
     }
 
-    // An orphan (mother dead, unloaded or never known) takes the nearest doe, or the nearest adult, as mother.
+    // An orphan (mother dead or never known, or out of reach for minutes) takes the nearest doe, or the nearest
+    // adult, as mother; a mother that was only out of reach stays remembered and gets the calf back on return.
     private void adopt() {
         List<DeerEntity> adults = deer.level().getEntitiesOfClass(DeerEntity.class,
                 deer.getBoundingBox().inflate(DeerLogic.MOTHER_RANGE, 6.0, DeerLogic.MOTHER_RANGE),
@@ -650,7 +661,7 @@ final class DeerGoal extends Goal {
         }
         int pick = DeerLogic.pickFoster(distance, adult, antlers, n);
         if (pick >= 0) {
-            deer.setMother(adults.get(pick));
+            deer.foster(adults.get(pick));
             adoptions++;
         }
     }
@@ -737,10 +748,15 @@ final class DeerGoal extends Goal {
     private String describeFamily() {
         if (deer.isBaby()) {
             UUID mother = deer.motherId();
+            UUID birth = deer.birthMotherId();
+            long lost = motherLostSince == Long.MIN_VALUE ? 0
+                    : AdapterMath.elapsedTicks(deer.level().getGameTime(), motherLostSince);
             return String.format(Locale.ROOT,
-                    "family: calf age=%d growth=%.2f mother=%s motherLoaded=%s motherDist=%.1f mode=%s calls=%d adoptions=%d",
+                    "family: calf age=%d growth=%.2f mother=%s motherLoaded=%s motherDead=%s motherLost=%dt "
+                            + "birthMother=%s motherDist=%.1f mode=%s calls=%d orphanCalls=%d adoptions=%d reunions=%d",
                     deer.getAge(), DeerLogic.growth(deer.getAge()), mother == null ? "-" : mother.toString().substring(0, 8),
-                    deer.mother() != null, motherDistance, calfMode, calls, adoptions);
+                    deer.mother() != null, deer.motherDead(), lost, birth == null ? "-" : birth.toString().substring(0, 8),
+                    motherDistance, calfMode, calls, orphanCalls, adoptions, reunions);
         }
         return String.format(Locale.ROOT,
                 "family: adult age=%d inLove=%s calves=%d nearestCalf=%s calfLag=%.1f lagCalf=%s fleeStep=%s hold=%s"

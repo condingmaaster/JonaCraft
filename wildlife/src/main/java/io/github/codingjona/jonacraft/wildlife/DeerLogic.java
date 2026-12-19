@@ -33,8 +33,13 @@ public final class DeerLogic {
     public static final double WAIT_LAG = 7.0;
     /** With the threat this close an adult never holds back for a calf: full run. */
     public static final double THREAT_CLOSE = 4.0;
-    /** Without its mother for this long, an orphan calf looks for a foster mother. */
+    /**
+     * A calf whose mother is known dead (or that never had one) looks for a foster mother after this long, and
+     * retries this often while nobody suitable is near.
+     */
     public static final int MOTHER_LOST_TICKS = 100;
+    /** A calf whose mother is merely out of reach (unloaded, other dimension) waits this long before adopting. */
+    public static final int MOTHER_ABSENT_ADOPT_TICKS = 6000;
     /** Search range for a mother or foster mother. */
     public static final double MOTHER_RANGE = 24.0;
     /** Natural herds: chance per eligible member to be a calf; calves start between these ages. */
@@ -193,6 +198,17 @@ public final class DeerLogic {
             case SLOW -> Math.min(runSpeed, Locomotion.Gait.TROT.speed());
             case WAIT -> 0.0;
         };
+    }
+
+    /**
+     * Whether a calf without a reachable mother adopts now. {@code hasMotherId}: it still knows a mother;
+     * {@code motherDead}: she was seen dying or killed; {@code absentTicks}: how long she has been out of reach.
+     * A known, living mother keeps her calf for MOTHER_ABSENT_ADOPT_TICKS; a dead or unknown one for
+     * MOTHER_LOST_TICKS.
+     */
+    public static boolean shouldAdopt(boolean hasMotherId, boolean motherDead, long absentTicks) {
+        long limit = hasMotherId && !motherDead ? MOTHER_ABSENT_ADOPT_TICKS : MOTHER_LOST_TICKS;
+        return absentTicks >= limit;
     }
 
     /** A calm mother walks back to her calf when it is farther than RETURN_DISTANCE. */

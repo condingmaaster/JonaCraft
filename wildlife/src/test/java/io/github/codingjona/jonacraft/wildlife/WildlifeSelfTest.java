@@ -2026,6 +2026,16 @@ public final class WildlifeSelfTest {
         check(DeerLogic.pickFoster(dist, new boolean[]{true, true, true, true},
                 new boolean[]{false, false, false, false}, 0) == -1);
         check(DeerLogic.pickFoster(new double[]{Double.NaN}, new boolean[]{true}, new boolean[]{false}, 1) == -1);
+
+        // Adoption timing: a mother only out of reach keeps her calf for minutes, a dead or unknown one does not.
+        check(!DeerLogic.shouldAdopt(true, false, DeerLogic.MOTHER_LOST_TICKS));
+        check(!DeerLogic.shouldAdopt(true, false, DeerLogic.MOTHER_ABSENT_ADOPT_TICKS - 1));
+        check(DeerLogic.shouldAdopt(true, false, DeerLogic.MOTHER_ABSENT_ADOPT_TICKS));
+        check(!DeerLogic.shouldAdopt(true, true, DeerLogic.MOTHER_LOST_TICKS - 1));
+        check(DeerLogic.shouldAdopt(true, true, DeerLogic.MOTHER_LOST_TICKS));
+        check(DeerLogic.shouldAdopt(false, false, DeerLogic.MOTHER_LOST_TICKS));
+        check(!DeerLogic.shouldAdopt(false, false, 0));
+        check(DeerLogic.MOTHER_ABSENT_ADOPT_TICKS >= 20 * DeerLogic.MOTHER_LOST_TICKS);
     }
 
     private static void check(boolean value) {

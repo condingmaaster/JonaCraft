@@ -67,6 +67,8 @@ public class DeerEntity extends Animal {
     private long startleUntil = Long.MIN_VALUE;
     private UUID motherId;
     private DeerEntity motherCache;
+    private boolean motherDead;
+    private UUID birthMotherId;
     // Client-side pose blends (0..1) so posture changes ease instead of snapping.
     private float headDown, headDownO, alert, alertO, lying, lyingO;
 
@@ -113,19 +115,56 @@ public class DeerEntity extends Animal {
     DeerGoal goal() { return goal; }
     UUID motherId() { return motherId; }
 
+    UUID birthMotherId() { return birthMotherId; }
+    /** The mother was seen dying or killed (not merely unloaded); only then does the calf adopt quickly. */
+    boolean motherDead() { return motherDead; }
+
     void setMother(DeerEntity mother) {
         motherId = mother == null ? null : mother.getUUID();
         motherCache = mother;
+        motherDead = false;
     }
 
-    /** The loaded, living mother of a calf, or null. Looked up by UUID (one hash lookup), cached while valid. */
+    /**
+     * Adoption: a mother that is only out of reach (not known dead) is remembered as the birth mother, so she gets
+     * her calf back when she turns up again. A second adoption keeps the first birth mother.
+     */
+    void foster(DeerEntity foster) {
+        if (birthMotherId == null && motherId != null && !motherDead) birthMotherId = motherId;
+        setMother(foster);
+    }
+
+    /** The birth mother of a fostered calf if she is loaded and alive again, else null (forgotten once dead). */
+    DeerEntity returnedBirthMother() {
+        if (birthMotherId == null || !(level() instanceof ServerLevel server)) return null;
+        Entity found = server.getEntity(birthMotherId);
+        if (!(found instanceof DeerEntity deer)) return null;
+        if (deer.isDeadOrDying()) {
+            birthMotherId = null;
+            return null;
+        }
+        return deer.isAlive() && !deer.isBaby() ? deer : null;
+    }
+
+    void reunite(DeerEntity birthMother) {
+        birthMotherId = null;
+        setMother(birthMother);
+    }
+
+    /**
+     * The loaded, living mother of a calf, or null. Looked up by UUID (one hash lookup), cached while valid. When
+     * the cached mother is found dying or removed as KILLED, the calf remembers that she is dead.
+     */
     DeerEntity mother() {
         if (motherId == null || !(level() instanceof ServerLevel server)) return null;
-        if (motherCache != null && motherCache.isAlive() && !motherCache.isRemoved()
-                && motherId.equals(motherCache.getUUID())) {
-            return motherCache;
+        if (motherCache != null && motherId.equals(motherCache.getUUID())) {
+            if (motherCache.isAlive() && !motherCache.isRemoved()) return motherCache;
+            if (motherCache.isDeadOrDying() || motherCache.getRemovalReason() == Entity.RemovalReason.KILLED) {
+                motherDead = true;
+            }
         }
         Entity found = server.getEntity(motherId);
+        if (found instanceof DeerEntity deer && deer.isDeadOrDying()) motherDead = true;
         motherCache = found instanceof DeerEntity deer && deer.isAlive() ? deer : null;
         return motherCache;
     }
@@ -199,6 +238,8 @@ public class DeerEntity extends Animal {
             // Grown up: the family bond ends, the young deer joins the herd as an adult.
             motherId = null;
             motherCache = null;
+            motherDead = false;
+            birthMotherId = null;
         }
     }
 
@@ -304,6 +345,8 @@ public class DeerEntity extends Animal {
             tag.putFloat("Fatigue", needs.fatigue());
         }
         if (motherId != null) tag.putUUID("Mother", motherId);
+        if (motherDead) tag.putBoolean("MotherDead", true);
+        if (birthMotherId != null) tag.putUUID("BirthMother", birthMotherId);
     }
 
     @Override
@@ -316,6 +359,8 @@ public class DeerEntity extends Animal {
         }
         motherId = tag.hasUUID("Mother") && isBaby() ? tag.getUUID("Mother") : null;
         motherCache = null;
+        motherDead = motherId != null && tag.getBoolean("MotherDead");
+        birthMotherId = tag.hasUUID("BirthMother") && isBaby() ? tag.getUUID("BirthMother") : null;
         if (!level().isClientSide()) syncGrowth();
     }
 }
