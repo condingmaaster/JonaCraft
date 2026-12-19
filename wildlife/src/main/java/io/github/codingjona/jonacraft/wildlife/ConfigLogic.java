@@ -14,6 +14,12 @@ public final class ConfigLogic {
     public static final String TACTICS_SKELETON = "monsters.tactics.skeleton";
     public static final String TACTICS_SPIDER = "monsters.tactics.spider";
     public static final String TACTICS_CREEPER = "monsters.tactics.creeper";
+    public static final String ANIMALS = "animals.enabled";
+    public static final String ANIMAL_COW = "animals.cow";
+    public static final String ANIMAL_SHEEP = "animals.sheep";
+    public static final String ANIMAL_PIG = "animals.pig";
+    public static final String ANIMAL_CHICKEN = "animals.chicken";
+    public static final String ANIMAL_WARINESS = "animals.wariness";
 
     private ConfigLogic() {}
 
@@ -38,6 +44,12 @@ public final class ConfigLogic {
         return monster(p, TACTICS) && flag(p.getProperty(key), true);
     }
 
+    /** A farm-animal switch is on only when the animal master switch and its own switch are on (default: on). */
+    public static boolean animal(Properties properties, String key) {
+        Properties p = properties == null ? new Properties() : properties;
+        return flag(p.getProperty(ANIMALS), true) && flag(p.getProperty(key), true);
+    }
+
     public static String defaults() {
         return "# JonaCraft Wildlife (development prototype)\n"
                 + "# Movement/positioning behaviour added to vanilla monsters. Damage, health and drops stay vanilla.\n"
@@ -49,6 +61,13 @@ public final class ConfigLogic {
                 + ROAM + "=true\n"
                 + "# Combat tactics (positioning and timing only; false: the mob fights exactly as before).\n"
                 + TACTICS + "=true\n" + TACTICS_ZOMBIE + "=true\n" + TACTICS_SKELETON + "=true\n"
-                + TACTICS_SPIDER + "=true\n" + TACTICS_CREEPER + "=true\n";
+                + TACTICS_SPIDER + "=true\n" + TACTICS_CREEPER + "=true\n"
+                + "# Farm animals: herd cohesion, idle life and smooth walking instead of the aimless vanilla stroll.\n"
+                + "# Breeding, tempting, following a parent, panic, leads, riding, eating grass, shearing, milking\n"
+                + "# and eggs stay vanilla. false: the animal is completely vanilla (animals.cow covers mooshrooms).\n"
+                + ANIMALS + "=true\n" + ANIMAL_COW + "=true\n" + ANIMAL_SHEEP + "=true\n" + ANIMAL_PIG + "=true\n"
+                + ANIMAL_CHICKEN + "=true\n"
+                + "# Step aside a couple of blocks when a player sprints straight at them (never a flight).\n"
+                + ANIMAL_WARINESS + "=true\n";
     }
 }
