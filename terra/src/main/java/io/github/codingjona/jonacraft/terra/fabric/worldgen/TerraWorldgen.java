@@ -25,10 +25,14 @@ public final class TerraWorldgen {
     public static void register(Collection<Block> crystals) {
         Registry.register(BuiltInRegistries.FEATURE, JonaCraftTerra.id(TerraIds.STREAM_FEATURE_TYPE),
                 new MountainStreamFeature());
+        Registry.register(BuiltInRegistries.FEATURE, JonaCraftTerra.id(TerraIds.CRYSTAL_FEATURE_TYPE),
+                new CaveCrystalFeature());
         // Appended as the last entry of their step in every overworld biome: the feature seeds of all earlier
         // features keep their index, so worlds of other types generate exactly as without this module.
         BiomeModifications.addFeature(BiomeSelectors.foundInOverworld(), GenerationStep.Decoration.FLUID_SPRINGS,
                 placed(TerraIds.STREAM_FEATURE));
+        BiomeModifications.addFeature(BiomeSelectors.foundInOverworld(),
+                GenerationStep.Decoration.UNDERGROUND_DECORATION, placed(TerraIds.CRYSTAL_FEATURE));
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> StreamCache.clear());
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
                 TerraDebugCommand.register(dispatcher, crystals));

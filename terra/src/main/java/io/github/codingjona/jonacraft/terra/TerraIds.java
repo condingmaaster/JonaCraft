@@ -131,7 +131,8 @@ public final class TerraIds {
     /** Plain full cubes mined with a pickaxe. */
     public static final String CRYSTAL_BLOCK = "crystal_block";
     public static final String CRYSTAL_LAMP = "crystal_lamp";
-    public static final List<String> STONES = List.of(LICHEN_STONE, CRYSTAL_BLOCK, CRYSTAL_LAMP);
+    public static final String CITRINE_BLOCK = "citrine_block";
+    public static final List<String> STONES = List.of(LICHEN_STONE, CRYSTAL_BLOCK, CRYSTAL_LAMP, CITRINE_BLOCK);
     /** Models of the lichen stone; its block state picks one at random. */
     public static final List<String> LICHEN_STONE_MODELS = List.of(LICHEN_STONE, "lichen_stone_pale",
             "lichen_stone_crusted");
@@ -144,28 +145,35 @@ public final class TerraIds {
     public static final String VIOLET_CRYSTAL_CLUSTER = "violet_crystal_cluster";
     /** Directional crystal clusters (six facings, like the vanilla amethyst cluster). */
     public static final List<String> CLUSTERS = List.of(BLUE_CRYSTAL_CLUSTER, VIOLET_CRYSTAL_CLUSTER);
+    /** Citrine clusters in three sizes (smallest first): six facings, grown on cave walls by the grotto feature. */
+    public static final List<String> CITRINE_CLUSTERS = List.of("small_citrine_cluster", "medium_citrine_cluster",
+            "large_citrine_cluster");
 
     public static final String CRYSTAL_SHARD = "crystal_shard";
     public static final String GLOWCAP_STEW = "glowcap_stew";
+    public static final String CITRINE_SHARD = "citrine_shard";
     /** Items that are not block items. */
-    public static final List<String> ITEMS = List.of(CRYSTAL_SHARD, GLOWCAP_STEW);
+    public static final List<String> ITEMS = List.of(CRYSTAL_SHARD, GLOWCAP_STEW, CITRINE_SHARD);
     /** Placed features of the underground decoration step, in the order every biome lists them. */
     public static final List<String> CAVE_FEATURES = List.of("glowcap_patch", "crystal_patch_floor",
             "crystal_patch_ceiling");
     /** Feature type (registered in code) and configured/placed feature of the Highlands mountain streams. */
     public static final String STREAM_FEATURE_TYPE = "mountain_stream";
     public static final String STREAM_FEATURE = "mountain_stream";
+    /** Feature type and configured/placed feature of the citrine grottos (clusters on cave walls). */
+    public static final String CRYSTAL_FEATURE_TYPE = "cave_crystals";
+    public static final String CRYSTAL_FEATURE = "citrine_grotto";
     /** Feature types registered in code; configured features may use them as {@code type}. */
-    public static final List<String> FEATURE_TYPES = List.of(STREAM_FEATURE_TYPE);
+    public static final List<String> FEATURE_TYPES = List.of(STREAM_FEATURE_TYPE, CRYSTAL_FEATURE_TYPE);
     /** Placed features added to biomes by code (every overworld biome, inert outside the Highlands preset). */
-    public static final List<String> CODE_FEATURES = List.of(STREAM_FEATURE);
+    public static final List<String> CODE_FEATURES = List.of(STREAM_FEATURE, CRYSTAL_FEATURE);
     /** Dye recipes {@code <dye>_dye_from_<plant>}: plant path and vanilla dye colour. */
     public static final java.util.Map<String, String> DYES = java.util.Map.of(GENTIAN, "blue", EDELWEISS, "white",
             ALPINE_ASTER, "purple", MOUNTAIN_HEATHER, "pink", "glowcap_mushroom", "cyan");
 
     /** Every path registered as a block with a plain block item of the same path (signs are separate). */
     public static final List<String> BLOCKS = java.util.stream.Stream.of(WOOD_BLOCKS, PLANTS, STONES, CAVE_PLANTS,
-                    CLUSTERS)
+                    CLUSTERS, CITRINE_CLUSTERS)
             .flatMap(List::stream).toList();
     /** Sign blocks of every family: standing, wall, ceiling hanging and wall hanging. */
     public static final List<String> SIGN_BLOCKS = WOODS.stream().flatMap(wood -> wood.signBlocks().stream()).toList();
