@@ -493,7 +493,6 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
         // status it leads to; never loaded.
         tag.putInt("Power", intake.lastRate());
         if (level != null) tag.putString("Status", machineStatus().key());
-        if (level != null && outputHint()) tag.putBoolean("OutputHint", true);
         if (!spill.isEmpty()) {
             // Saved before it could be dropped: keep it for the next load.
             ListTag list = new ListTag();

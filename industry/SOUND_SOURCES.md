@@ -55,9 +55,12 @@ loop range -29.7 to -24.0 dBFS, so the seam is no louder or quieter than the loo
 How they play (all in the BLOCKS category, so the Blocks slider governs them):
 
 - **Belt**: client side only, nothing over the network. Only every fourth belt of a line (by `x + z`)
-  carries the sound, all emitters start the loop on the same tick every 40 ticks (its length), at most 4
-  loops start per client per period, only within 12 blocks of the player; volume 0.45, attenuation
-  distance 10, pitch 1.0 at slow and 1.2 at fast speed. A standing line is silent.
+  carries the sound, all emitters start the loop on the same tick, at most 4 loops start per client per
+  period, only within 12 blocks of the camera; volume 0.45, attenuation distance 10. Pitch 1.0 at slow
+  speed, restarted every 40 ticks (the core's length); pitch 1.25 at fast speed, restarted every 32 ticks
+  (the core at 1.25 lasts exactly 32 ticks), so the overlap tail always covers the restart and there is no
+  gap. The self-test reads the file's length from the Ogg stream and ties length, period and pitch
+  together. A standing line is silent.
 - **Chute**: server side, once where an item leaves a run of chutes (not at every chute it falls
   through), volume 0.35, attenuation 12, pitch 0.92-1.08. A chute moves at most one item per 0.8 s.
 - **Gauge**: a click when the reading is taken by hand, volume 0.5, attenuation 8.

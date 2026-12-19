@@ -31,6 +31,11 @@ public final class JonaCraftIndustryClient implements ClientModInitializer {
     }
 
     @Override public void onInitializeClient() {
+        // Belt loops start only within range of the camera (the listener), not of any player.
+        io.github.codingjona.jonacraft.industry.BeltBlockEntity.listener = (x, y, z, range) -> {
+            net.minecraft.client.Camera camera = net.minecraft.client.Minecraft.getInstance().gameRenderer.getMainCamera();
+            return camera.isInitialized() && camera.getPosition().distanceToSqr(x, y, z) <= range * range;
+        };
         MenuScreens.register(JonaCraftIndustry.HAND_MILL_MENU, ProcessingScreen::new);
         MenuScreens.register(JonaCraftIndustry.SAW_BENCH_MENU, ProcessingScreen::new);
         MenuScreens.register(JonaCraftIndustry.SCREW_PRESS_MENU, ProcessingScreen::new);
