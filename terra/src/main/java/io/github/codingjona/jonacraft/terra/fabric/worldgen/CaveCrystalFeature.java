@@ -39,41 +39,52 @@ public final class CaveCrystalFeature extends Feature<CaveCrystalFeature.Config>
 
     @Override public boolean place(FeaturePlaceContext<Config> context) {
         if (!HighlandsOnly.applies(context.chunkGenerator())) return false;
-        WorldGenLevel level = context.level();
-        BlockPos origin = context.origin();
-        if (!level.getBlockState(origin).isAir()) return false;
         Config config = context.config();
         RandomSource random = context.random();
         int radius = config.radius();
+        int tries = config.tries();
+        // Every random number is drawn up front, the same count whatever the world looks like. The world read
+        // below can depend on the order neighbouring chunks finished in; drawing only after a successful read
+        // would let that order shift every later roll (and the rolls of the placements after this one).
+        int[] offsets = new int[tries * 3];
+        int[][] order = new int[tries][FACES.length];
+        double[] rolls = new double[tries];
+        for (int attempt = 0; attempt < tries; attempt++) {
+            for (int axis = 0; axis < 3; axis++) offsets[attempt * 3 + axis] = random.nextInt(2 * radius + 1) - radius;
+            int[] faces = order[attempt];
+            for (int i = 0; i < faces.length; i++) faces[i] = i;
+            // Random face order, so floors, walls and ceilings are equally likely where all exist.
+            for (int i = faces.length - 1; i > 0; i--) {
+                int j = random.nextInt(i + 1);
+                int swap = faces[i];
+                faces[i] = faces[j];
+                faces[j] = swap;
+            }
+            rolls[attempt] = random.nextDouble();
+        }
+        WorldGenLevel level = context.level();
+        BlockPos origin = context.origin();
+        if (!level.getBlockState(origin).isAir()) return false;
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         BlockPos.MutableBlockPos support = new BlockPos.MutableBlockPos();
-        Direction[] faces = Direction.values().clone();
         int placed = 0;
-        for (int attempt = 0; attempt < config.tries(); attempt++) {
-            int dx = random.nextInt(2 * radius + 1) - radius;
-            int dy = random.nextInt(2 * radius + 1) - radius;
-            int dz = random.nextInt(2 * radius + 1) - radius;
+        for (int attempt = 0; attempt < tries; attempt++) {
+            int dx = offsets[attempt * 3], dy = offsets[attempt * 3 + 1], dz = offsets[attempt * 3 + 2];
             double distance = (dx * dx + dy * dy + dz * dz) / (double) (radius * radius);
             if (distance > 1) continue;
             pos.setWithOffset(origin, dx, dy, dz);
             if (!level.getBlockState(pos).isAir()) continue;
-            // Random face order, so floors, walls and ceilings are equally likely where all exist.
-            for (int i = faces.length - 1; i > 0; i--) {
-                int j = random.nextInt(i + 1);
-                Direction swap = faces[i];
-                faces[i] = faces[j];
-                faces[j] = swap;
-            }
-            for (Direction towards : faces) {
+            double roll = rolls[attempt];
+            Block block = roll < 0.55 * (1 - distance) ? config.large()
+                    : roll < 0.85 - 0.3 * distance ? config.medium() : config.small();
+            for (int face : order[attempt]) {
+                Direction towards = FACES[face];
                 support.setWithOffset(pos, towards);
                 BlockState stone = level.getBlockState(support);
                 if (!stone.is(BlockTags.BASE_STONE_OVERWORLD)
                         || !stone.isFaceSturdy(level, support, towards.getOpposite())) {
                     continue;
                 }
-                double roll = random.nextDouble();
-                Block block = roll < 0.55 * (1 - distance) ? config.large()
-                        : roll < 0.85 - 0.3 * distance ? config.medium() : config.small();
                 BlockState cluster = block.defaultBlockState();
                 if (cluster.hasProperty(AmethystClusterBlock.FACING)) {
                     cluster = cluster.setValue(AmethystClusterBlock.FACING, towards.getOpposite());
@@ -86,4 +97,6 @@ public final class CaveCrystalFeature extends Feature<CaveCrystalFeature.Config>
         }
         return placed > 0;
     }
+
+    private static final Direction[] FACES = Direction.values();
 }
