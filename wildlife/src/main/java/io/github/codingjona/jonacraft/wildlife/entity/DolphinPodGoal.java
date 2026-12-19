@@ -101,10 +101,11 @@ final class DolphinPodGoal extends Goal {
             return false;
         }
         if (!WildlifeRuntime.budget().tryAcquire(now, dolphin.getId(), false)) {
-            // Not this tick's stagger slot or the tick's allowance is used up: try again next tick, not next think.
+            // Not this tick's stagger slot or the tick's allowance is used up: come back on the next own slot (at most
+            // 4 ticks), not every tick (each retry reruns the goal scan, guardian search and pod measurement).
             refusals++;
             reason = "path budget";
-            nextThink = now + 1;
+            nextThink = io.github.codingjona.jonacraft.wildlife.PathBudget.nextSlot(now, dolphin.getId());
             return false;
         }
         reason = "-";

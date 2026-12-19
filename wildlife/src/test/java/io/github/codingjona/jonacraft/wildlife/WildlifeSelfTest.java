@@ -2793,6 +2793,15 @@ public final class WildlifeSelfTest {
             }
             for (boolean u : used) check(u);
         }
+        // Dolphin budget back-off: the retry lands on the entity's own stagger slot, 1-4 ticks ahead, where a fresh
+        // budget grants it (instead of rerunning the full start check every tick).
+        for (long now = 990; now < 1010; now++) {
+            for (int id = 0; id < 9; id++) {
+                long slot = PathBudget.nextSlot(now, id);
+                check(slot > now && slot <= now + PathBudget.STAGGER && Math.floorMod(slot + id, PathBudget.STAGGER) == 0);
+                check(new PathBudget(2).tryAcquire(slot, id, false));
+            }
+        }
     }
 
     private static void check(boolean value) {
