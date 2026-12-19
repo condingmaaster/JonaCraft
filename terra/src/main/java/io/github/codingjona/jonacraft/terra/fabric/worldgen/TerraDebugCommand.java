@@ -57,6 +57,10 @@ public final class TerraDebugCommand {
                                         .executes(context -> streamCheckStart(context,
                                                 IntegerArgumentType.getInteger(context, "radius")))))
                         .then(Commands.literal("result").executes(TerraDebugCommand::streamCheckResult)))
+                .then(Commands.literal("streamtune")
+                        .then(Commands.argument("values", com.mojang.brigadier.arguments.StringArgumentType.greedyString())
+                                .executes(context -> streamTune(context,
+                                        com.mojang.brigadier.arguments.StringArgumentType.getString(context, "values")))))
                 .then(Commands.literal("crystals")
                         .executes(context -> crystals(context, crystals, 8))
                         .then(Commands.argument("chunks", IntegerArgumentType.integer(0, MAX_CHUNKS))
@@ -294,6 +298,11 @@ public final class TerraDebugCommand {
                 cache.streamPoints.get() + cache.otherPoints.get(),
                 100.0 * samples / Math.max(1, cache.streamPoints.get() + cache.otherPoints.get()),
                 samples == 0 ? 0.0 : cache.evaluations.get() / (double) samples));
+        long lakeQueries = cache.lakeQueries.get();
+        say(context, String.format("streams lakes: %d pit columns asked for surface water during planning, %d had"
+                        + " water above sea level, %.3f ms each", lakeQueries, cache.lakeFound.get(),
+                lakeQueries == 0 ? 0.0 : cache.lakeNanos.get() / 1e6 / lakeQueries));
+        lakeCheck(context, cache, level, at, radius);
         int result = 0;
         for (StreamPlanner.Stream stream : streams) {
             StreamPlanner.Column mouth = stream.mouth();
@@ -334,6 +343,97 @@ public final class TerraDebugCommand {
             if (!dry.isEmpty()) say(context, "  dry columns (block at the water level, top block above it): " + dry);
         }
         return result;
+    }
+
+    /**
+     * How well the lake probe matches the generated world: on a 16-block lattice grid of loaded chunks, the probe's
+     * surface water against the water the world has on its ground above sea level (columns of planned streams
+     * skipped, their water is the feature's).
+     */
+    private static void lakeCheck(CommandContext<CommandSourceStack> context, StreamCache cache, ServerLevel level,
+            BlockPos at, int radius) {
+        int sea = cache.params().seaLevel();
+        int points = 0, both = 0, exact = 0, near = 0, falsePositive = 0, missed = 0;
+        String firstMiss = null, firstFalse = null, firstOff = null;
+        for (int x = Math.floorDiv(at.getX() - radius, 16) * 16; x <= at.getX() + radius; x += 16) {
+            for (int z = Math.floorDiv(at.getZ() - radius, 16) * 16; z <= at.getZ() + radius; z += 16) {
+                if (level.getChunkSource().getChunkNow(x >> 4, z >> 4) == null || cache.plannedColumn(x, z)) continue;
+                points++;
+                int predicted = cache.lakeLevel(x, z);
+                int surface = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE, x, z);
+                int floor = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.OCEAN_FLOOR, x, z);
+                boolean water = surface > floor && surface - 1 > sea
+                        && level.getFluidState(new BlockPos(x, surface - 1, z)).is(Fluids.WATER);
+                int actual = water ? surface - 1 : StreamPlanner.NO_WATER;
+                boolean predictedLake = predicted != StreamPlanner.NO_WATER && predicted > sea;
+                if (predictedLake && water) {
+                    both++;
+                    if (predicted == actual) exact++;
+                    else if (Math.abs(predicted - actual) <= 1) near++;
+                    else if (firstOff == null) firstOff = x + " " + z + " probe " + predicted + " world " + actual;
+                } else if (predictedLake) {
+                    falsePositive++;
+                    if (firstFalse == null) firstFalse = x + " " + z + " probe " + predicted + " world surface " + (surface - 1);
+                } else if (water) {
+                    missed++;
+                    if (firstMiss == null) firstMiss = x + " " + z + " world water " + floor + ".." + (surface - 1);
+                }
+            }
+        }
+        say(context, String.format("lake check: %d grid columns; world and probe both see surface water above sea"
+                        + " level at %d (%d same top, %d within one block); probe only %d (first: %s); world only %d"
+                        + " (first: %s); first other mismatch: %s", points, both, exact, near, falsePositive,
+                firstFalse, missed, firstMiss, firstOff));
+        // The pit columns where planning found water: does the generated world have that water?
+        int asked = 0, wet = 0, same = 0, close = 0;
+        Map<String, Integer> other = new TreeMap<>();
+        for (int[] sample : cache.lakeSamples) {
+            int x = sample[0], z = sample[1], top = sample[2];
+            if (Math.abs(x - at.getX()) > radius || Math.abs(z - at.getZ()) > radius
+                    || level.getChunkSource().getChunkNow(x >> 4, z >> 4) == null || cache.plannedColumn(x, z)) {
+                continue;
+            }
+            asked++;
+            int surface = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE, x, z);
+            BlockState state = level.getBlockState(new BlockPos(x, top, z));
+            if (level.getFluidState(new BlockPos(x, top, z)).is(Fluids.WATER)) {
+                wet++;
+                if (surface - 1 == top) same++;
+                else if (Math.abs(surface - 1 - top) <= 1) close++;
+                else other.merge("water, world top " + (surface - 1 - top), 1, Integer::sum);
+            } else {
+                other.merge(code(state) + ", world top " + (surface - 1 - top), 1, Integer::sum);
+            }
+        }
+        say(context, String.format("lake check at planning pits: %d columns where the probe found water above sea"
+                + " level are loaded; the world has water at the probe's top at %d (top the same at %d, within one"
+                + " block at %d); else (block at the probe's top, world top minus probe top): %s", asked, wet, same,
+                close, other));
+    }
+
+    /**
+     * Tuning experiment: "radius maxRise maxFlood floodRadius maxEscapes maxNodes" plans every spring cell whose
+     * spring lies within the radius again with these bounds (nothing is cached or written) and reports the ends.
+     */
+    private static int streamTune(CommandContext<CommandSourceStack> context, String values) {
+        StreamCache cache = cache(context);
+        if (cache == null) return 0;
+        try {
+            String[] parts = values.trim().split("\\s+");
+            int radius = Integer.parseInt(parts[0]);
+            StreamPlanner.Bounds bounds = new StreamPlanner.Bounds(Integer.parseInt(parts[1]), Integer.parseInt(parts[2]),
+                    Integer.parseInt(parts[3]), Integer.parseInt(parts[4]));
+            StreamPlanner.Params p = cache.params();
+            StreamPlanner.Params params = new StreamPlanner.Params(p.cellSize(), p.springChance(), p.minSpringY(),
+                    p.maxSpringY(), Integer.parseInt(parts[5]), p.minNodes(), p.minDrop(), p.seaLevel());
+            BlockPos at = BlockPos.containing(context.getSource().getPosition());
+            say(context, "streamtune " + values + ": " + cache.tune(at.getX() - radius, at.getZ() - radius,
+                    at.getX() + radius, at.getZ() + radius, params, bounds));
+            return 1;
+        } catch (RuntimeException e) {
+            context.getSource().sendFailure(Component.literal("streamtune failed: " + e));
+            return 0;
+        }
     }
 
     private static int drop(StreamPlanner.Stream stream) {

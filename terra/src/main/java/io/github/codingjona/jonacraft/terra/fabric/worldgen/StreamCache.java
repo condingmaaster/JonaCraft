@@ -48,7 +48,15 @@ public final class StreamCache {
     private final GenerationCache<Long, Optional<StreamPlanner.Stream>> streams = new GenerationCache<>(STREAM_GENERATION);
     /** Planned stream columns of a chunk (keys of {@link StreamPlanner#key}), for {@link #guardsWater}. */
     private final GenerationCache<Long, LongSet> chunkColumns = new GenerationCache<>(CHUNK_GENERATION);
-    private final StreamPlanner.Terrain terrain = this::sampleHeight;
+    /** Surface water at pit columns ({@link StreamPlanner.Terrain#water}), see {@link LakeProbe}. */
+    private final GenerationCache<Long, Integer> lakes = new GenerationCache<>(CHUNK_GENERATION * 4);
+    private volatile LakeProbe probe;
+    /** Lake queries (cache misses), those that found water, and their nanoseconds (debug statistics). */
+    final AtomicLong lakeQueries = new AtomicLong();
+    final AtomicLong lakeFound = new AtomicLong();
+    final AtomicLong lakeNanos = new AtomicLong();
+    /** Columns where the probe found water (x, z, top), at most 512, for the lake check of the debug command. */
+    final ConcurrentLinkedQueue<int[]> lakeSamples = new ConcurrentLinkedQueue<>();
     /** Memoised density copies, one lent to each thread that is scanning a column (see {@link StreamDensity}). */
     private final ConcurrentLinkedQueue<StreamDensity> densities = new ConcurrentLinkedQueue<>();
     /** Noise column evaluations and the nanoseconds they took (debug statistics). */
@@ -120,6 +128,56 @@ public final class StreamCache {
         samples.incrementAndGet();
         heights.put(key, height);
         return height;
+    }
+
+    /**
+     * The y of the top of the aquifer water standing on the ground of the column, or {@link StreamPlanner#NO_WATER}.
+     * Pure in the seed (cached; computing it twice gives the same value).
+     */
+    int lakeLevel(int x, int z) {
+        long key = StreamPlanner.key(x, z);
+        Integer known = lakes.get(key);
+        if (known != null) return known;
+        long start = System.nanoTime();
+        int top = StreamPlanner.NO_WATER;
+        if (generator instanceof net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator noise) {
+            LakeProbe lakeProbe = probe;
+            if (lakeProbe == null) {
+                synchronized (this) {
+                    lakeProbe = probe;
+                    if (lakeProbe == null) {
+                        var settings = noise.generatorSettings().value();
+                        lakeProbe = LakeProbe.create(random, settings, settings.noiseSettings().clampToHeightAccessor(level));
+                        probe = lakeProbe;
+                    }
+                }
+            }
+            StreamDensity density = densities.poll();
+            if (density == null) density = new StreamDensity(random.router().finalDensity());
+            try {
+                // Linear in y between noise cell corners, as the generator interpolates (x and z are lattice
+                // points, which are cell corners), so the ground matches densityHeight.
+                StreamDensity memo = density;
+                int cell = noise.generatorSettings().value().noiseSettings().getCellHeight();
+                top = lakeProbe.waterTop(x, z, sampleHeight(x, z), (px, py, pz) -> {
+                    int y0 = Math.floorDiv(py, cell) * cell;
+                    double low = memo.compute(px, y0, pz);
+                    if (py == y0) return low;
+                    double t = (py - y0) / (double) cell;
+                    return low + (memo.compute(px, y0 + cell, pz) - low) * t;
+                });
+            } finally {
+                densities.offer(density);
+            }
+        }
+        lakeNanos.addAndGet(System.nanoTime() - start);
+        lakeQueries.incrementAndGet();
+        if (top != StreamPlanner.NO_WATER) {
+            lakeFound.incrementAndGet();
+            if (lakeSamples.size() < 512) lakeSamples.add(new int[] {x, z, top});
+        }
+        lakes.put(key, top);
+        return top;
     }
 
     /** The vanilla answer (a full noise column, about 5 ms): reference for {@link #compare}. */
@@ -234,6 +292,49 @@ public final class StreamCache {
                 exactNanos / 1e6 / n);
     }
 
+    /**
+     * Tuning experiment: plans the spring cells whose spring lies in the rectangle with other parameters and
+     * bounds (heights and lake answers come from the shared caches; the streams are neither cached nor written).
+     */
+    String tune(int x0, int z0, int x1, int z1, StreamPlanner.Params params, StreamPlanner.Bounds bounds) {
+        java.util.Map<String, Integer> ends = new java.util.TreeMap<>();
+        int found = 0, tarns = 0, notches = 0;
+        long nanos = 0, samplesBefore = samples.get();
+        List<String> lakeMouths = new ArrayList<>();
+        StreamPlanner.Terrain terrain = new StreamPlanner.Terrain() {
+            @Override public int surface(int x, int z) {
+                return sampleHeight(x, z);
+            }
+
+            @Override public int water(int x, int z) {
+                return lakeLevel(x, z);
+            }
+        };
+        int cells = 0;
+        for (int cx = StreamPlanner.cell(x0, params); cx <= StreamPlanner.cell(x1, params); cx++) {
+            for (int cz = StreamPlanner.cell(z0, params); cz <= StreamPlanner.cell(z1, params); cz++) {
+                long start = System.nanoTime();
+                StreamPlanner.Stream stream = StreamPlanner.plan(level.getSeed(), cx, cz, params, terrain, bounds);
+                nanos += System.nanoTime() - start;
+                cells++;
+                if (stream == null || stream.springX() < x0 || stream.springX() > x1 || stream.springZ() < z0
+                        || stream.springZ() > z1) {
+                    continue;
+                }
+                found++;
+                ends.merge(stream.end().name(), 1, Integer::sum);
+                if (stream.end() == StreamPlanner.End.LAKE && lakeMouths.size() < 6) {
+                    lakeMouths.add(stream.mouth().x() + " " + stream.mouth().water() + " " + stream.mouth().z());
+                }
+                tarns += stream.tarns();
+                notches += stream.notches();
+            }
+        }
+        return String.format("%d springs, ends %s, %d tarns, %d notches; %d cells in %.1f ms (%d new noise samples);"
+                        + " lake mouths %s", found, ends, tarns, notches, cells, nanos / 1e6,
+                samples.get() - samplesBefore, lakeMouths);
+    }
+
     /** The stream of one spring cell (planned on first use). */
     public Optional<StreamPlanner.Stream> stream(int cellX, int cellZ) {
         long key = StreamPlanner.key(cellX, cellZ);
@@ -241,11 +342,18 @@ public final class StreamCache {
         if (known != null) return known;
         long start = System.nanoTime();
         int[] points = {0};
+        StreamPlanner.Terrain counted = new StreamPlanner.Terrain() {
+            @Override public int surface(int x, int z) {
+                points[0]++;
+                return sampleHeight(x, z);
+            }
+
+            @Override public int water(int x, int z) {
+                return lakeLevel(x, z);
+            }
+        };
         Optional<StreamPlanner.Stream> planned = Optional.ofNullable(
-                StreamPlanner.plan(level.getSeed(), cellX, cellZ, params, (x, z) -> {
-                    points[0]++;
-                    return terrain.surface(x, z);
-                }));
+                StreamPlanner.plan(level.getSeed(), cellX, cellZ, params, counted));
         planNanos.addAndGet(System.nanoTime() - start);
         plans.incrementAndGet();
         if (planned.isPresent()) {

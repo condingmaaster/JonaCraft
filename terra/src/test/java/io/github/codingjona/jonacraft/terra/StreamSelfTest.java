@@ -182,6 +182,43 @@ public final class StreamSelfTest {
         check(ridge && upper, "nested: the lower tarn rises over the inner ridge and submerges the upper sub-basin");
         columns("nested", nestedStreams, 12, nested, false);
 
+        // A lake above sea level in a basin on the slope (aquifer water in the game): streams that run into it end
+        // at its surface on the shore, both with the lake there and, fail-safe, with the lake missing (the
+        // terrain reported water that is not there): then the mouth must be held by its banks.
+        int lakeGround = (int) Math.round(ramp(150, 0)) - 8;
+        int lakeTop = lakeGround + 3;
+        // A round basin (diagonal shores, so side columns of the last steps may stand in the lake).
+        StreamPlanner.Terrain lakeTerrain = new StreamPlanner.Terrain() {
+            private boolean inside(int x, int z) {
+                return (x - 172) * (x - 172) + z * z <= 26 * 26;
+            }
+
+            @Override public int surface(int x, int z) {
+                return inside(x, z) ? lakeGround : (int) Math.round(ramp(x, z));
+            }
+
+            @Override public int water(int x, int z) {
+                return inside(x, z) ? lakeTop : StreamPlanner.NO_WATER;
+            }
+        };
+        List<StreamPlanner.Stream> lakeStreams = all(params, lakeTerrain, 20261219L, 2, 5, -3, 3);
+        int lakeEnds = 0;
+        for (StreamPlanner.Stream stream : lakeStreams) {
+            if (System.getenv("STREAM_DEBUG") != null) System.out.println("    lake " + stream.end() + " t" + stream.tarns()
+                    + " n" + stream.notches() + " " + stream.columns().get(0) + " -> " + stream.mouth() + " c" + stream.centre());
+            if (stream.end() != StreamPlanner.End.LAKE) continue;
+            lakeEnds++;
+            check(stream.mouth().water() == lakeTop, "a stream joins the lake at its surface");
+        }
+        check(lakeEnds > 0, "streams end at the lake: " + lakeEnds + " of " + lakeStreams.size());
+        columns("lake", lakeStreams, 12, lakeTerrain, false, true);
+        check(lastNatural > 0, "lake: lake water beside the mouths is checked");
+        columns("lake missing", lakeStreams, 12, lakeTerrain, false, false);
+        // Without the water report the same terrain gives no lake end.
+        for (StreamPlanner.Stream stream : all(params, basin, 20261219L, 2, 5, -3, 3)) {
+            check(stream.end() != StreamPlanner.End.LAKE, "no lake end without surface water");
+        }
+
         // Planning order and shared terrain caches do not change a plan (chunks generate in any order).
         java.util.Map<Long, Integer> memo = new java.util.concurrent.ConcurrentHashMap<>();
         StreamPlanner.Terrain shared = (x, z) -> memo.computeIfAbsent(StreamPlanner.key(x, z), k -> pits.surface(x, z));
@@ -246,6 +283,12 @@ public final class StreamSelfTest {
 
     private static void columns(String name, List<StreamPlanner.Stream> all, int chunks, StreamPlanner.Terrain terrain,
             boolean coverage) {
+        columns(name, all, chunks, terrain, coverage, true);
+    }
+
+    /** @param lakes whether the lakes {@link StreamPlanner.Terrain#water} reports are really there */
+    private static void columns(String name, List<StreamPlanner.Stream> all, int chunks, StreamPlanner.Terrain terrain,
+            boolean coverage, boolean lakes) {
         java.util.Map<Long, Integer> planned = new java.util.HashMap<>();
         java.util.Map<Long, Integer> floors = new java.util.HashMap<>();
         for (StreamPlanner.Stream stream : all) {
@@ -299,6 +342,7 @@ public final class StreamSelfTest {
             check(water.containsKey(key) != isBlocked, "water exactly in planned, unblocked columns");
         }
         Cells cells = new Cells(water, banks, cold, terrain);
+        cells.lakes = lakes;
         int steps = 0, capped = 0, raised = 0, filled = 0, interruptions = 0, frozen = 0, deep = 0, natural = 0, ledges = 0;
         // Modes: as written; every cold surface source frozen; every cell that is not stream water taken by tree
         // leaves (solid for fluids), which is what trees may do around the stream once they cannot replace its
@@ -403,6 +447,14 @@ public final class StreamSelfTest {
         boolean freeze;
         /** Every cell that would be air is a leaf block instead (solid for fluids). */
         boolean leafy;
+        /** Lakes reported by the terrain are there (false: the planner was told of a lake that is missing). */
+        boolean lakes = true;
+
+        private boolean lake(int x, int y, int z) {
+            if (!lakes) return false;
+            int top = terrain.water(x, z);
+            return top != StreamPlanner.NO_WATER && y <= top && y > terrain.surface(x, z) - 1;
+        }
 
         Cells(java.util.Map<Long, StreamColumns.Water> water, java.util.Map<Long, java.util.SortedSet<Integer>> banks,
                 StreamColumns.Cold cold, StreamPlanner.Terrain terrain) {
@@ -427,10 +479,13 @@ public final class StreamSelfTest {
                     return freeze && surface && cold.test(x, y, z) ? Kind.SOLID : Kind.SOURCE;
                 }
                 if (y <= w.top()) return w.capped() ? Kind.SOLID : y == w.top() ? Kind.FLOWING_7 : Kind.FALLING;
-                return Kind.AIR;
+                // The feature clears above a column only up to fluid: lake water above it stays.
+                return lake(x, y, z) ? Kind.SOURCE : Kind.AIR;
             }
-            // Sea-level water where the ground lies below sea level (rivers, the sea); banks never replace it.
+            // Sea-level water where the ground lies below sea level (rivers, the sea) and lake water above sea
+            // level; banks never replace either.
             if (y <= SEA && y > terrain.surface(x, z) - 1) return Kind.SOURCE;
+            if (lake(x, y, z)) return Kind.SOURCE;
             java.util.SortedSet<Integer> bank = banks.get(key);
             if (bank != null) return y <= bank.last() ? Kind.SOLID : Kind.AIR;
             return Kind.SOLID;
@@ -574,8 +629,19 @@ public final class StreamSelfTest {
             check(column.water() >= params.seaLevel(), "never below sea level");
             if (column.floor() == column.water() && column.water() > params.seaLevel()) {
                 check(column.water() <= ground + 1, "channel water under the ground surface");
-            } else if (column.water() > params.seaLevel()) {
+            } else if (column.water() > params.seaLevel() && !(stream.end() == StreamPlanner.End.LAKE
+                    && column.water() == stream.mouth().water())) {
                 check(column.water() - column.floor() <= StreamPlanner.MAX_RISE + 1, "tarn depth bounded: " + column);
+            }
+        }
+        if (stream.end() == StreamPlanner.End.LAKE) {
+            int lake = stream.mouth().water();
+            check(lake > params.seaLevel(), "a lake end lies above sea level");
+            check(lattice(terrain, stream.mouth().x(), stream.mouth().z()) - 1 <= lake, "lake mouth on the shore");
+            for (int i = 0; i < stream.centre() - 1; i++) {
+                StreamPlanner.Column column = columns.get(i);
+                int ground = lattice(terrain, column.x(), column.z()) - 1;
+                check(ground > lake, "only the mouth reaches the lake shore");
             }
         }
         if (stream.end() == StreamPlanner.End.WATER) {
