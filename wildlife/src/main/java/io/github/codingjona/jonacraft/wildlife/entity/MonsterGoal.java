@@ -377,6 +377,9 @@ abstract class MonsterGoal extends Goal {
         return line.append(" noisesHeard=").append(noisesHeard).toString();
     }
 
+    /** Debug totals for the raid probe: path requests, granted-but-no-path, starved fallbacks. */
+    long[] pathCounters() { return new long[] {pathsAsked, pathsFailed, pathsStarved}; }
+
     protected boolean starved() { return PathBudget.starved(refusals); }
     protected void forgive() { refusals = 0; }
 

@@ -82,6 +82,7 @@ public final class JonaCraftWildlife implements ModInitializer {
         WildlifeSounds.register();
         WildlifeEntities.register();
         WildlifeRuntime.loadConfig();
+        RaidDebug.register();
         ServerEntityEvents.ENTITY_LOAD.register((entity, level) -> {
             if (entity instanceof Wolf wolf) {
                 LOADED.add(attach(wolf));
@@ -170,6 +171,7 @@ public final class JonaCraftWildlife implements ModInitializer {
                                 })
                                 .executes(context -> fishTier(context.getSource(),
                                         StringArgumentType.getString(context, "tier")))))
+                        .then(RaidDebug.command())
                         .then(Commands.literal("noises").executes(context -> noises(context.getSource())))
                         .then(Commands.literal("noise").then(Commands.argument("range",
                                         FloatArgumentType.floatArg(1f, NoiseBuffer.MAX_RANGE))
