@@ -1,4 +1,10 @@
 {
+  "fabric:load_conditions": [
+    {
+      "condition": "jonacraft_industry:feature_enabled",
+      "feature": "press"
+    }
+  ],
   "type": "jonacraft_industry:pressing",
   "ingredient": {
     "item": "minecraft:melon_seeds"

@@ -54,8 +54,9 @@ public final class IndustryConfig {
         debris = DebrisRule.Settings.from(values);
         features = FeatureSwitches.from(values);
         JonaCraftCore.LOGGER.info("JonaCraft Industry config: debris.accumulation={}, debris.max_layers={}, debris.logs_per_layer={}, "
-                        + "press.enabled={}, gauge.enabled={}",
-                debris.accumulation(), debris.maxLayers(), debris.logsPerLayer(), features.press(), features.gauge());
+                        + "press.enabled={}, gauge.enabled={}, chute.enabled={}, belt.enabled={}",
+                debris.accumulation(), debris.maxLayers(), debris.logsPerLayer(), features.press(), features.gauge(),
+                features.chute(), features.belt());
     }
 
     private static void writeDefaults(Path path) {
@@ -72,7 +73,11 @@ public final class IndustryConfig {
                         + "# Screw press: presses seeds into seed oil and press cake (true/false).\n"
                         + "press.enabled=" + FeatureSwitches.DEFAULTS.press() + "\n"
                         + "# Power gauge: shows the power of a shaft line (true/false). Off, it still passes rotation on.\n"
-                        + "gauge.enabled=" + FeatureSwitches.DEFAULTS.gauge() + "\n");
+                        + "gauge.enabled=" + FeatureSwitches.DEFAULTS.gauge() + "\n"
+                        + "# Wooden chute: moves single items downwards from containers or dropped items (true/false).\n"
+                        + "chute.enabled=" + FeatureSwitches.DEFAULTS.chute() + "\n"
+                        + "# Conveyor belt: shaft-driven horizontal item transport (true/false).\n"
+                        + "belt.enabled=" + FeatureSwitches.DEFAULTS.belt() + "\n");
             }
         } catch (Exception exception) {
             JonaCraftCore.LOGGER.warn("JonaCraft Industry: could not write default config {}", path, exception);

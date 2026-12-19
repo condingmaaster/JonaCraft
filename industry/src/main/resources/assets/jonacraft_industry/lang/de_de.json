@@ -79,5 +79,12 @@
   "status.jonacraft_industry.output_full": "Ausgabe voll",
   "status.jonacraft_industry.no_rotation": "Keine Drehung",
   "status.jonacraft_industry.too_slow": "Zu langsam (%s/%s)",
-  "status.jonacraft_industry.disabled": "Abgeschaltet"
+  "status.jonacraft_industry.disabled": "Abgeschaltet",
+  "block.jonacraft_industry.chute": "Holzrutsche",
+  "tooltip.jonacraft_industry.chute": "Lässt einzelne Gegenstände aus dem Behälter darüber oder fallen gelassene Gegenstände in den Block darunter fallen",
+  "tooltip.jonacraft_industry.chute.place": "An die Seite eines Blocks gesetzt, rutscht sie einen Block tiefer zu dieser Seite; langsamer als ein Trichter, ohne Antrieb",
+  "block.jonacraft_industry.belt": "Förderband",
+  "tooltip.jonacraft_industry.belt": "Trägt Gegenstände zum Block davor: ein weiteres Band, eine Rutsche, eine Maschine oder einen Behälter",
+  "tooltip.jonacraft_industry.belt.power": "Braucht eine drehende Welle an irgendeinem Band der Strecke; nimmt 1 Leistung je Band",
+  "message.jonacraft_industry.belt.status": "Band: %s Gegenstand/Gegenstände - %s"
 }

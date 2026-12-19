@@ -6,15 +6,17 @@ package io.github.codingjona.jonacraft.industry.logic;
  * <p>A <em>source</em> offers a number of power units per tick. <em>Shafts</em> (and other sources, which
  * pass rotation through) transmit it along their own axis only. <em>Gearboxes</em> transmit it to all six
  * sides, so a network may branch, turn corners and close into loops. <em>Consumers</em> end a line and draw
- * what reaches them. {@link #evaluate} walks outwards from one source over a {@link Grid} lookup and
+ * what reaches them. <em>Belts</em> are small consumers that also pass rotation on to both horizontal axes,
+ * so one shaft drives a whole belt line: every belt reached takes one unit first, the machines share the
+ * rest equally, and only on a line without machines do belts take a second unit (and run faster). {@link #evaluate} walks outwards from one source over a {@link Grid} lookup and
  * splits that source's supply among the consumers it reaches.
  *
  * <p>Guarantees: the walk is iterative, visits every cell at most once (so a loop is one network, walked
  * once, and gives no more power than a line), follows a fixed order (axes X, Y, Z, negative direction
  * before positive, first found first served) and never holds more than
  * {@link #MAX_NODES} cells; whatever lies beyond that is simply not reached. The shares of all consumers
- * add up to exactly the supply when at least one consumer is reached and to nothing otherwise: power is
- * never created. Several sources on one line are evaluated one by one and their shares add up at the
+ * add up to exactly the supply when at least one machine is reached, to at most two units per belt on a
+ * line of belts only, and to nothing otherwise: power is never created. Several sources on one line are evaluated one by one and their shares add up at the
  * consumer (see {@link RotationIntake}).
  */
 public final class RotationNetwork {
@@ -22,6 +24,8 @@ public final class RotationNetwork {
     public static final int MAX_NODES = 64;
     /** Upper bound of the power one source may offer per tick. */
     public static final int MAX_POWER = 64;
+    /** Most a belt takes from one source: one unit always first, a second one only on a line without machines. */
+    public static final int BELT_DEMAND = 2;
 
     public static final int AXIS_X = 0;
     public static final int AXIS_Y = 1;
@@ -29,7 +33,7 @@ public final class RotationNetwork {
     /** A consumer with this axis accepts rotation from every side. */
     public static final int ANY_AXIS = -1;
 
-    public enum Kind { NONE, SHAFT, SOURCE, CONSUMER, GEARBOX }
+    public enum Kind { NONE, SHAFT, SOURCE, CONSUMER, GEARBOX, BELT }
 
     /** What occupies one cell. Shafts and sources have a real axis; consumers may use {@link #ANY_AXIS}. */
     public record Part(Kind kind, int axis) {
@@ -40,21 +44,32 @@ public final class RotationNetwork {
             if ((kind == Kind.SHAFT || kind == Kind.SOURCE) && axis == ANY_AXIS) {
                 throw new IllegalArgumentException("Transmitting parts need an axis");
             }
-            if (kind == Kind.GEARBOX && axis != ANY_AXIS) throw new IllegalArgumentException("A gearbox has no axis");
+            if ((kind == Kind.GEARBOX || kind == Kind.BELT) && axis != ANY_AXIS) {
+                throw new IllegalArgumentException("Gearboxes and belts have no axis");
+            }
         }
 
         /** The one gearbox part: it has no axis of its own. */
         public static final Part GEARBOX = new Part(Kind.GEARBOX, ANY_AXIS);
+        /** The one belt part: a small consumer that passes rotation on along both horizontal axes. */
+        public static final Part BELT = new Part(Kind.BELT, ANY_AXIS);
 
         public static Part shaft(int axis) { return new Part(Kind.SHAFT, axis); }
         public static Part source(int axis) { return new Part(Kind.SOURCE, axis); }
         /** A consumer that accepts rotation only from shafts lying on {@code axis} (its two faces on it). */
         public static Part consumer(int axis) { return new Part(Kind.CONSUMER, axis); }
 
-        boolean transmits() { return kind == Kind.SHAFT || kind == Kind.SOURCE || kind == Kind.GEARBOX; }
+        boolean transmits() { return kind == Kind.SHAFT || kind == Kind.SOURCE || kind == Kind.GEARBOX || kind == Kind.BELT; }
 
-        /** Whether this part passes rotation on along {@code along}: its own axis, or any for a gearbox. */
-        boolean transmitsAlong(int along) { return kind == Kind.GEARBOX || (transmits() && axis == along); }
+        /** Whether this part draws a share of the supply. */
+        boolean consumes() { return kind == Kind.CONSUMER || kind == Kind.BELT; }
+
+        /** Whether this part passes rotation on along {@code along}: its own axis, any for a gearbox, X or Z for a belt. */
+        boolean transmitsAlong(int along) {
+            if (kind == Kind.GEARBOX) return true;
+            if (kind == Kind.BELT) return along == AXIS_X || along == AXIS_Z;
+            return transmits() && axis == along;
+        }
     }
 
     /** Lookup of the part in a cell. Must answer {@link Part#NONE} (or null) for anything not loaded. */
@@ -71,6 +86,7 @@ public final class RotationNetwork {
         private final int[] power = new int[MAX_NODES];
         private int count;
         private int consumers;
+        private int belts;
         private int supply;
         private boolean truncated;
 
@@ -79,9 +95,12 @@ public final class RotationNetwork {
         public int y(int node) { return ys[node]; }
         public int z(int node) { return zs[node]; }
         public Kind kind(int node) { return parts[node].kind(); }
-        /** Consumers: their share. Shafts, gearboxes and sources: the supply turning them. */
+        /** Consumers and belts: their share. Shafts, gearboxes and sources: the supply turning them. */
         public int power(int node) { return power[node]; }
+        /** Machines and belts reached (the power gauge shows this as its machine count). */
         public int consumers() { return consumers; }
+        /** Belts among {@link #consumers}. */
+        public int belts() { return belts; }
         /** The supply after clamping to 0..{@link #MAX_POWER}. */
         public int supply() { return supply; }
         /** True when more connected parts existed than {@link #MAX_NODES} allows. */
@@ -90,7 +109,7 @@ public final class RotationNetwork {
         /** Sum of all consumer shares. */
         public int delivered() {
             int sum = 0;
-            for (int node = 0; node < count; node++) if (parts[node].kind() == Kind.CONSUMER) sum += power[node];
+            for (int node = 0; node < count; node++) if (parts[node].consumes()) sum += power[node];
             return sum;
         }
 
@@ -144,20 +163,34 @@ public final class RotationNetwork {
                         break search;
                     }
                     result.add(nx, ny, nz, neighbour);
-                    if (neighbour.kind() == Kind.CONSUMER) result.consumers++;
+                    if (neighbour.consumes()) result.consumers++;
+                    if (neighbour.kind() == Kind.BELT) result.belts++;
                 }
             }
         }
 
-        int consumers = result.consumers;
-        int share = consumers == 0 ? 0 : result.supply / consumers;
-        int remainder = consumers == 0 ? 0 : result.supply % consumers;
-        int offset = consumers == 0 ? 0 : Math.floorMod(turn, consumers);
-        int seen = 0;
+        // Belts first: one unit each while it lasts, the turn deciding who waits when there is too little.
+        int belts = result.belts;
+        int machines = result.consumers - belts;
+        int left = result.supply;
+        int beltUnits = belts == 0 ? 0 : Math.min(left, belts * (machines == 0 ? BELT_DEMAND : 1));
+        left -= beltUnits;
+        int beltShare = belts == 0 ? 0 : beltUnits / belts;
+        int beltRemainder = belts == 0 ? 0 : beltUnits % belts;
+        int beltOffset = belts == 0 ? 0 : Math.floorMod(turn, belts);
+        int share = machines == 0 ? 0 : left / machines;
+        int remainder = machines == 0 ? 0 : left % machines;
+        int offset = machines == 0 ? 0 : Math.floorMod(turn, machines);
+        int seenMachines = 0;
+        int seenBelts = 0;
         for (int node = 0; node < result.count; node++) {
-            if (result.parts[node].kind() == Kind.CONSUMER) {
-                result.power[node] = share + (Math.floorMod(seen - offset, consumers) < remainder ? 1 : 0);
-                seen++;
+            Kind kind = result.parts[node].kind();
+            if (kind == Kind.CONSUMER) {
+                result.power[node] = share + (Math.floorMod(seenMachines - offset, machines) < remainder ? 1 : 0);
+                seenMachines++;
+            } else if (kind == Kind.BELT) {
+                result.power[node] = beltShare + (Math.floorMod(seenBelts - beltOffset, belts) < beltRemainder ? 1 : 0);
+                seenBelts++;
             } else {
                 result.power[node] = result.supply;
             }

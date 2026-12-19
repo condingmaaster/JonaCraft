@@ -47,6 +47,7 @@ public final class JonaCraftIndustryClient implements ClientModInitializer {
                 needle.render(gauge, partialTick, poseStack, buffers, light, overlay);
             };
         });
+        BlockEntityRenderers.register(JonaCraftIndustry.BELT_ENTITY, BeltRenderer::new);
         BlockEntityRenderers.register(JonaCraftIndustry.SAW_BENCH_ENTITY, context ->
                 new RotatingPartRenderer<>(rotorModel(IndustryIds.SAW_BENCH), JonaCraftIndustryClient::aimSaw));
         ModelLoadingPlugin.register(context -> {

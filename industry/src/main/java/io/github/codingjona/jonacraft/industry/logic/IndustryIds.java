@@ -22,11 +22,15 @@ public final class IndustryIds {
     public static final String PRESSING = "pressing";
     /** In-line gauge that shows the power its shaft line carries. */
     public static final String POWER_GAUGE = "power_gauge";
+    /** Wooden gravity chute: moves single items down or diagonally down, no power. */
+    public static final String CHUTE = "chute";
+    /** Shaft-driven conveyor belt. */
+    public static final String BELT = "belt";
 
     /** Paths registered as blocks (each also has a block item and a block entity of the same path). */
-    public static final List<String> BLOCKS = List.of(HAND_MILL, SHAFT, WATER_WHEEL, SAW_BENCH, GEARBOX, SCREW_PRESS, POWER_GAUGE);
+    public static final List<String> BLOCKS = List.of(HAND_MILL, SHAFT, WATER_WHEEL, SAW_BENCH, GEARBOX, SCREW_PRESS, POWER_GAUGE, CHUTE, BELT);
     /** Wooden blocks: mined with an axe; all others in {@link #BLOCKS} need a pickaxe. */
-    public static final List<String> AXE_BLOCKS = List.of(SHAFT, WATER_WHEEL, SAW_BENCH, GEARBOX, SCREW_PRESS, POWER_GAUGE);
+    public static final List<String> AXE_BLOCKS = List.of(SHAFT, WATER_WHEEL, SAW_BENCH, GEARBOX, SCREW_PRESS, POWER_GAUGE, CHUTE, BELT);
     /** Blocks whose model is split into a static part and a "_rotor" model turned by the renderer. */
     public static final List<String> ROTOR_BLOCKS = List.of(HAND_MILL, SHAFT, WATER_WHEEL, SAW_BENCH, GEARBOX, SCREW_PRESS, POWER_GAUGE);
     /** Processing machines: blocks with the shared slots, screen, hopper faces and shaft input. */
@@ -64,7 +68,9 @@ public final class IndustryIds {
     /** Config feature names (keys {@code <feature>.enabled}) usable in that condition. */
     public static final String FEATURE_PRESS = "press";
     public static final String FEATURE_GAUGE = "gauge";
-    public static final List<String> FEATURES = List.of(FEATURE_PRESS, FEATURE_GAUGE);
+    public static final String FEATURE_CHUTE = "chute";
+    public static final String FEATURE_BELT = "belt";
+    public static final List<String> FEATURES = List.of(FEATURE_PRESS, FEATURE_GAUGE, FEATURE_CHUTE, FEATURE_BELT);
 
     public static String id(String path) { return MOD_ID + ":" + path; }
 

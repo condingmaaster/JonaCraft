@@ -71,7 +71,7 @@ import java.util.Map;
  * starting or stopping, or an external data change. In between, the client predicts the rotor with
  * {@link MillMotion}; nothing is sent per tick.
  */
-public final class ProcessingBlockEntity extends BlockEntity implements MenuProvider, RotationReceiver, WorldlyContainer {
+public final class ProcessingBlockEntity extends BlockEntity implements MenuProvider, RotationReceiver, WorldlyContainer, ItemTransfer.Receiver {
     private static final String[] STRING_KEYS = {"inputId", "outputId", "extraId", "vesselId"};
     private static final String[] NUMBER_KEYS = {"schema", "inputCount", "outputCount", "extraCount", "vesselCount", "seed",
             "rolls", "rotation", "progress"};
@@ -307,7 +307,26 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
     }
 
     private boolean acceptsVessel(ItemStack stack) {
-        return !stack.isEmpty() && stack.getComponentsPatch().isEmpty() && recipes().isVessel(idOf(stack.getItem()));
+        return machine.usesVessels() && !stack.isEmpty() && stack.getComponentsPatch().isEmpty()
+                && recipes().isVessel(idOf(stack.getItem()));
+    }
+
+    /**
+     * One item from a chute or belt: through any face but the bottom, into the input or (vessels) the
+     * vessel slot, only while there is room for it. Never takes part of it and never drops anything.
+     */
+    @Override public boolean receive(ItemStack one, Direction face, boolean simulate) {
+        if (one.isEmpty() || face == Direction.DOWN || !machine.enabled()) return false;
+        boolean vessel = acceptsVessel(one);
+        if (!vessel && !accepts(one)) return false;
+        container.reconcileAll();
+        String id = idOf(one.getItem());
+        if (MillSlots.capacity(state, vessel ? MillSlots.VESSEL : MillSlots.INPUT, id, true, recipes()) < 1) return false;
+        if (simulate) return true;
+        int accepted = vessel ? state.insertVessel(id, 1, recipes()) : state.insert(id, 1, recipes());
+        if (accepted < 1) return false;
+        markDirty();
+        return true;
     }
 
     /** Quick-insert of the held stack: into the input, or into the vessel slot for vessels. */

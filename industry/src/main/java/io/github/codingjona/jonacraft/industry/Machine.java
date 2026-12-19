@@ -75,7 +75,7 @@ public final class Machine {
     /** False while the machine's feature is switched off in the config. */
     public boolean enabled() { return feature.isEmpty() || IndustryConfig.features().enabled(feature); }
     /** Machines with recipes that fill vessels show and accept the vessel slot. */
-    public boolean usesVessels() { return fallback.usesVessels(); }
+    public boolean usesVessels() { return recipes.vessels(); }
     /**
      * Played once per crank. The mill keeps the vanilla grindstone turn, which is a stone wheel being
      * turned by hand and fits; the saw bench uses one of its own saw strokes instead of a stone sound.
@@ -107,7 +107,7 @@ public final class Machine {
 
     /** Plain stacks of an item that one of this machine's recipes uses as its vessel. */
     public boolean acceptsVessel(Level level, ItemStack stack) {
-        return !stack.isEmpty() && stack.getComponentsPatch().isEmpty()
+        return usesVessels() && !stack.isEmpty() && stack.getComponentsPatch().isEmpty()
                 && table(level).isVessel(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString());
     }
 }

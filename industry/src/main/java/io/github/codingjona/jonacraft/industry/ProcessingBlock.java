@@ -51,7 +51,9 @@ public abstract class ProcessingBlock extends BaseEntityBlock implements Rotatio
 
     protected abstract Machine machine();
 
+    /** A machine switched off in the config is no consumer: it takes no share of a line's power. */
     @Override public RotationNetwork.Part rotationPart(BlockState state) {
+        if (!machine().enabled()) return RotationNetwork.Part.NONE;
         Direction.Axis facing = state.getValue(FACING).getAxis();
         return RotationNetwork.Part.consumer(RotationPart.axisIndex(
                 facing == Direction.Axis.X ? Direction.Axis.Z : Direction.Axis.X));

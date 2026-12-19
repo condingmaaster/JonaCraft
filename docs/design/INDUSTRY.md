@@ -185,7 +185,7 @@ Added after the section above; where the two differ, this one is current (the sa
 
 Shared base: the hand mill's block entity, menu and screen are now `ProcessingBlockEntity`, `ProcessingMenu` and `client/ProcessingScreen`, parameterised by a `Machine` (name, recipe family, sound). `ProcessingBlock` holds the interaction rule, facing and shaft faces; `HandMillBlock` and `SawBenchBlock` only add their shape. A further one-input machine needs: a `MachineRecipe.Kind`, a `Machine`, a block subclass, a rotor model with an aim function for `RotatingPartRenderer`, the language keys `<category>.jonacraft_industry.<name>.*` and `textures/gui/container/<name>.png`. Both machines share `MillState` (saved schema 2), so everything said about the mill's slots, by-product rolls, hopper faces (top and sides insert, bottom extracts), shaft faces (left and right), power-to-speed rule, persistence and conservation holds for the saw bench unchanged. The block entity ids `hand_mill` and `saw_bench` and the saved `Mill` tag are unchanged, so existing mills load as before.
 
-Saw bench (`jonacraft_industry:saw_bench`, crafted from planks, an iron ingot, logs and a shaft): recipe type `jonacraft_industry:sawing`, same JSON schema as milling. 55 recipes ship: every vanilla log, wood, stripped log and stripped wood (stems and hyphae for the nether woods) gives 6 planks of its kind (crafting gives 4), bamboo blocks give 3 bamboo planks (crafting gives 2), any plank gives 3 sticks (crafting gives 2 per plank), and guarded optional entries do the same for Terra's maple, redwood and larch. Each log has a 50 % chance of one `jonacraft_industry:sawdust` in the by-product slot; four sawdust craft one paper. Sound: `AXE_STRIP`, at most every 30 ticks while cutting. The blade (four thin steel squares turned against each other, on an arbor across the bench) is the rotor; it turns whenever the bench holds rotation, at three times the millstone's speed. The outline is the bench without the blade. The saw bench screen currently uses a copy of the mill's panel artwork.
+Saw bench (`jonacraft_industry:saw_bench`, crafted from planks, an iron ingot, logs and a shaft): recipe type `jonacraft_industry:sawing`, same JSON schema as milling. 59 recipes ship: every vanilla log, wood, stripped log and stripped wood (stems and hyphae for the nether woods) gives 6 planks of its kind (crafting gives 4), bamboo blocks give 3 bamboo planks (crafting gives 2), any plank gives 3 sticks (crafting gives 2 per plank), and guarded optional entries do the same for Terra's maple, redwood, larch and alder. Each log has a 50 % chance of one `jonacraft_industry:sawdust` in the by-product slot; four sawdust craft one paper. Sound: `AXE_STRIP`, at most every 30 ticks while cutting. The blade (four thin steel squares turned against each other, on an arbor across the bench) is the rotor; it turns whenever the bench holds rotation, at three times the millstone's speed. The outline is the bench without the blade. The saw bench screen currently uses a copy of the mill's panel artwork.
 
 Milling additions: guarded optional recipes for Terra's `gentian` (blue dye), `edelweiss` (white), `alpine_aster` (purple) and `mountain_heather` (pink), 2 dye each like the vanilla small flowers.
 
@@ -259,8 +259,9 @@ Server evidence (flat world, saw bench at 5 -60 5 fed 64 oak logs by `data merge
   - `TOO_SLOW` shows "Too slow (power/needed)".
   - It is also part of the right-click status line, and it is saved as the diagnostic `Status` tag.
 - **Config switches** in `config/jonacraft_industry.properties`: `press.enabled=true` and `gauge.enabled=true`.
-  - Switched off, the crafting recipes are not loaded (Fabric load condition `jonacraft_industry:feature_enabled`), and the creative tab hides the block.
-  - Blocks already placed stay: a disabled press keeps its items, does nothing and shows "Switched off". A disabled gauge still passes rotation and only refuses to read.
+  - Switched off, the crafting recipes and the five pressing recipes are not loaded (Fabric load condition `jonacraft_industry:feature_enabled`), and the creative tab hides the block.
+  - Blocks already placed stay: a disabled press keeps its items, does nothing, shows "Switched off" and is **no consumer** in the rotation grid, so it takes no share of a line's power. A disabled gauge still passes rotation and only refuses to read.
+  - Only machines whose recipe family has a vessel slot (the press) accept vessels; a datapack recipe with a vessel for the mill or saw bench is ignored with a log line instead of opening an invisible slot.
   - The blocks stay registered, so worlds never lose blocks when a switch changes.
 - **Recipes:**
   - Press: `LHL / I I / PPP` (log, shaft, iron ingot, planks).
@@ -300,6 +301,10 @@ One water source at -3 -60 0 makes the three ring positions under the wheel flow
 
 Side observation: `/item replace` on the output slot is applied relative to what the slot last handed out (the existing container design for hoppers). Without a prior read it adds instead of replacing, and refused items drop at the block. This was test scaffolding only; hoppers and players read first.
 
+Second run (QA fixes, port 25613):
+- Hoppers: a hopper on top with 20 wheat seeds and one on the east side with 5 bottles emptied completely into the press in 12 s (3 batches done, 8 seeds and 2 bottles waiting: 20 seeds and 5 bottles accounted for).
+- `press.enabled=false` on restart: the server loaded 1499 recipes instead of 1506 (5 pressing recipes, the press and the torch recipe gone). The press showed `disabled` with its items intact (4 seeds, 1 bottle, 4 oil, 4 cake = the 20 seeds and 5 bottles of the first run). The gauge read `Machines: 0`. A hand mill put on the wheel's other side got the whole 8 power (`Machines: 1`) instead of half. A hopper with 8 seeds beside the disabled press kept all 8.
+
 ### Not shown
 - Nothing was looked at in a client:
   - the rendering of the press and gauge models
@@ -309,6 +314,39 @@ Side observation: `/item replace` on the output slot is applied relative to what
   - the status text in the screen (layout, truncation, colours)
   - the vessel slot GUI texture
   - the sounds in game
-- Hopper insertion of bottles into the vessel slot from the sides was not tested on the server (only in the self-test).
-- A config switch actually set to false was not run on a server (only in the self-test and code paths).
 - Textures and models are a first, original pass made with scripts. They are not final art.
+
+## Item transport: wooden chute and conveyor belt
+
+First step of physical item transport. No redstone of any kind, no filters or sorters yet. Switches: `chute.enabled` and `belt.enabled` in `config/jonacraft_industry.properties` (default true); off removes the recipes (feature load condition), the creative tab entries and all behaviour, items already inside stay where they are.
+
+### Rules and numbers
+
+- **Wooden chute** (`jonacraft_industry:chute`; 4 planks and a wooden slab make 2; axe). Pure gravity, no power. Every 16 ticks (0.8 s; a vanilla hopper moves one item every 8 ticks) it moves one item. It holds at most one item. It pulls from the inventory above (through that block's bottom face, so a machine gives only its output and by-product) or catches item entities lying in its basin, and passes the item to the block below, or, when placed against the side of a block, to the block one down and one towards that side. The target takes it through its top face: another chute, a machine's input, a belt (lands in the middle of the segment) or any vanilla container. Never up, never sideways on the same level, no filter. Idle chutes sleep 40 ticks (woken sooner by a neighbour change); a refused item is retried every 20 ticks.
+- **Conveyor belt** (`jonacraft_industry:belt`; 3 leather, 2 planks and a shaft make 3; axe). Items travel away from the player who placed it and are handed to the block in front: the next belt (from behind: starts at the back edge; from the side: starts in the middle, which makes corners), a chute, a machine (side input) or a container. A refused front item stops there and the items behind close up; nothing is ever dropped. Up to 4 items per segment, one quarter of a block apart. Belts accept items from chutes, hoppers and droppers through the top, the back and the sides, never from the front or from below.
+- **Power.** A belt is a small consumer in the rotation network that also passes rotation on along both horizontal axes, so one shaft or gearbox touching any belt drives the whole connected line (not upwards or downwards). Every belt is served first with 1 unit; machines share the rest equally. A line without machines takes up to 2 per belt. Speed: power 0 stops (status "no rotation"), power 1 = 2.5 s per block, power 2 or more = 1.25 s per block. Belts count as machines on the power gauge. Status (empty hand on the belt): items carried and disabled / no input / no rotation / output full / running, using the shared machine status.
+- **Conservation.** An item is always in exactly one real inventory: a container, a chute's one slot, a belt's intake slot or its track (saved per item with its position), or a machine. Every move is one item and is simulated on the target before the source gives it up. Breaking a chute or belt drops everything on it; a damaged save entry that cannot go back on the track is dropped at the block instead of vanished (and kept in the save until then). Sync to clients only when the track changes (items added, removed, blocked or speed changed); clients move items by the same rules in between.
+- **Performance.** A chute or belt looks only at its one source and its one target. Empty belts and idle chutes do no work per tick beyond a time check.
+
+### Server evidence (headless, flat world, port 25614)
+
+Line: chest with wheat -> chute -> hand mill on a water wheel (gearboxes and a vertical shaft carry the rotation down) -> chute under the mill -> 3 belts -> chest. Gauge: 1 source, power 8, machines 4 (mill and three belts); belts got 1 each, the mill 5.
+
+| Moment | Wheat left | Flour, by place | Total |
+|---|---|---|---|
+| 14 s after 16 wheat in | 3 (mill input) | mill 1, lower chute 1, belts 3 + 2, end chest 6 | 3 + 13 = 16 |
+| Right after stop and restart | 0 | belts 2 + 2 + 2, end chest 10 | 16 |
+| 25 s after restart | 0 | end chest 16 | 16 |
+| End chest filled with stone, 8 more wheat, 25 s | 0 | belt 2 and 3: 4 each, both "output full", 0 item entities | 8 |
+| Middle belt broken (`setblock ... destroy`) | 0 | 4 flour + the belt as item entities, last belt still 4 | 8 |
+| Chest emptied, belt replaced, 15 s | 0 | the last belt's 4 arrived in the end chest | 8 |
+
+Side chute: a chute placed facing east above stone, fed by a hopper (3 sticks) and a dropped stack of 5 wheat, put exactly 3 sticks and 5 wheat into the chest one down and one east within 15 s; no item entities left. Logs of the three runs: zero ERROR or Exception lines.
+
+### Not shown
+
+- Nothing on a client: the item ride rendering, the chute and belt models and textures (first pass, original), corner looks and the status message are unverified in a game window.
+- No slopes; belts are flat only. Items standing on a belt are not pushed (entity pushing not built).
+- No sounds for chute or belt.
+- Chunk unload and reload while running was covered only by a full server restart, not by walking away from the line.
+- A chute feeding a machine's side input diagonally and a belt feeding a machine directly were not run on the server (only through the shared insertion code and the self-test).
