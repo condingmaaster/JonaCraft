@@ -211,6 +211,43 @@ public final class DeerLogic {
         return absentTicks >= limit;
     }
 
+    /**
+     * A following calf that has neither come CALF_MIN_PROGRESS closer to its mother nor moved CALF_MIN_MOVE itself
+     * within CALF_STUCK_TICKS is stuck (the second condition keeps a calf trailing a walking mother from counting).
+     */
+    public static final double CALF_MIN_PROGRESS = 0.5;
+    public static final double CALF_MIN_MOVE = 1.0;
+    public static final int CALF_STUCK_TICKS = 40;
+    /** A stuck calf steps this far sideways (and SIDESTEP_AHEAD forwards) before it heads for its mother again. */
+    public static final double SIDESTEP_WIDTH = 2.0;
+    public static final double SIDESTEP_AHEAD = 1.0;
+    /** Longest a sidestep walk may take before the calf heads for its mother again. */
+    public static final int SIDESTEP_TICKS = 40;
+
+    /**
+     * Whether a calf walking to its mother is stuck: in {@code elapsed} ticks since the reference distance was taken
+     * it has not come CALF_MIN_PROGRESS closer, and has itself moved less than CALF_MIN_MOVE ({@code moved}). Paths
+     * ignore mobs, so a calf walking straight at a mob without AI (or a boat, a minecart) would otherwise press
+     * against it for ever, and one walking at a standing herd member would shove it along slowly.
+     */
+    public static boolean calfStuck(double referenceDistance, double distance, double moved, long elapsed) {
+        if (!(referenceDistance >= 0) || !(distance >= 0) || elapsed < CALF_STUCK_TICKS) return false;
+        return referenceDistance - distance < CALF_MIN_PROGRESS && moved < CALF_MIN_MOVE;
+    }
+
+    /**
+     * Offset {x, z} of a sidestep point from the calf: SIDESTEP_WIDTH to one side ({@code side} +1 left, -1 right of
+     * the way to the mother) and SIDESTEP_AHEAD forwards. {@code dx, dz} is the way from calf to mother.
+     */
+    public static double[] sidestep(double dx, double dz, int side) {
+        double length = Math.sqrt(dx * dx + dz * dz);
+        if (!(length > 1.0e-6)) return new double[] {SIDESTEP_WIDTH * (side < 0 ? -1 : 1), 0.0};
+        double fx = dx / length, fz = dz / length;
+        double s = side < 0 ? -1.0 : 1.0;
+        // Left of (fx, fz) is (-fz, fx).
+        return new double[] {fx * SIDESTEP_AHEAD - fz * SIDESTEP_WIDTH * s, fz * SIDESTEP_AHEAD + fx * SIDESTEP_WIDTH * s};
+    }
+
     /** A calm mother walks back to her calf when it is farther than RETURN_DISTANCE. */
     public static boolean motherReturns(double calfDistance) {
         return calfDistance > RETURN_DISTANCE;

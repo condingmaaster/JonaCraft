@@ -126,6 +126,12 @@ final class DeerGoal extends Goal {
     private HoldReason holdEnd;
     private int cooldowns;
     private int calls, answers, adoptions, returns, waits, slowed;
+    private int calfPaths, calfNoPath, sidesteps;
+    // Calf side: progress towards the mother while following, and the sidestep around a blocking mob.
+    private double calfProgressRef, calfProgressX, calfProgressZ;
+    private long calfProgressAt = Long.MIN_VALUE;
+    private long sidestepUntil = Long.MIN_VALUE;
+    private int sidestepSide = 1;
 
     DeerGoal(DeerEntity deer) {
         this.deer = deer;
@@ -617,6 +623,8 @@ final class DeerGoal extends Goal {
                 action == WildlifeAction.FLEE, following);
         if (mode != calfMode) {
             nextCalfPath = now;
+            calfProgressAt = Long.MIN_VALUE;
+            sidestepUntil = Long.MIN_VALUE;
             if (calfMode == CalfMode.NO_MOTHER) deer.getNavigation().stop();
         }
         calfMode = mode;
@@ -717,10 +725,45 @@ final class DeerGoal extends Goal {
                     calfMode = CalfMode.STAY;
                     return;
                 }
+                // Walking around something: let the sidestep finish (or time out) before heading for her again.
+                if (now < sidestepUntil && !deer.getNavigation().isDone()) return;
+                if (calfProgressAt == Long.MIN_VALUE || calfProgressRef - distance >= DeerLogic.CALF_MIN_PROGRESS) {
+                    calfProgressRef = distance;
+                    calfProgressAt = now;
+                    calfProgressX = deer.getX();
+                    calfProgressZ = deer.getZ();
+                } else if (DeerLogic.calfStuck(calfProgressRef, distance,
+                        Math.hypot(deer.getX() - calfProgressX, deer.getZ() - calfProgressZ),
+                        AdapterMath.elapsedTicks(now, calfProgressAt))) {
+                    // Paths ignore mobs: a straight walk into a deer that does not give way never ends. Step aside;
+                    // keep the side while it works, switch when no path leads there.
+                    double[] step = DeerLogic.sidestep(mother.getX() - deer.getX(), mother.getZ() - deer.getZ(),
+                            sidestepSide);
+                    int refusedBefore = refusals;
+                    double speed = DeerLogic.calfGait(calfMode, distance).speed();
+                    if (walkTo(deer.getX() + step[0], deer.getY(), deer.getZ() + step[1], speed, run, now)) {
+                        sidesteps++;
+                        sidestepUntil = now + DeerLogic.SIDESTEP_TICKS;
+                        nextCalfPath = sidestepUntil;
+                    } else if (refusals != refusedBefore + 1) {
+                        sidestepSide = -sidestepSide;
+                    } else {
+                        return;
+                    }
+                    calfProgressRef = distance;
+                    calfProgressAt = now;
+                    calfProgressX = deer.getX();
+                    calfProgressZ = deer.getZ();
+                    return;
+                }
                 if (now >= nextCalfPath || deer.getNavigation().isDone()) {
                     double speed = DeerLogic.calfGait(calfMode, distance).speed();
+                    int refusedBefore = refusals;
                     if (walkTo(mother.getX(), mother.getY(), mother.getZ(), speed, run, now)) {
                         nextCalfPath = now + (run ? CALF_RUN_REPATH_TICKS : CALF_FOLLOW_REPATH_TICKS);
+                        calfPaths++;
+                    } else if (refusals != refusedBefore + 1) {
+                        calfNoPath++;
                     }
                 }
             }
@@ -765,10 +808,12 @@ final class DeerGoal extends Goal {
                     : AdapterMath.elapsedTicks(deer.level().getGameTime(), motherLostSince);
             return String.format(Locale.ROOT,
                     "family: calf age=%d growth=%.2f mother=%s motherLoaded=%s motherDead=%s motherLost=%dt "
-                            + "birthMother=%s motherDist=%.1f mode=%s calls=%d orphanCalls=%d adoptions=%d reunions=%d",
+                            + "birthMother=%s motherDist=%.1f mode=%s calls=%d orphanCalls=%d adoptions=%d reunions=%d"
+                            + " paths=%d noPath=%d sidesteps=%d navDone=%s",
                     deer.getAge(), DeerLogic.growth(deer.getAge()), mother == null ? "-" : mother.toString().substring(0, 8),
                     deer.mother() != null, deer.motherDead(), lost, birth == null ? "-" : birth.toString().substring(0, 8),
-                    motherDistance, calfMode, calls, orphanCalls, adoptions, reunions);
+                    motherDistance, calfMode, calls, orphanCalls, adoptions, reunions, calfPaths, calfNoPath, sidesteps,
+                    deer.getNavigation().isDone());
         }
         return String.format(Locale.ROOT,
                 "family: adult age=%d inLove=%s calves=%d nearestCalf=%s calfLag=%.1f lagCalf=%s fleeStep=%s hold=%s"

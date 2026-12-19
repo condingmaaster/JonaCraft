@@ -52,10 +52,28 @@ abstract class MonsterGoal extends Goal {
     private long noisesHeard;
     private boolean hadTarget;
 
+    // The flags this goal takes while it runs. While it does not run it holds none (see canUse).
+    private final EnumSet<Flag> ownFlags = EnumSet.noneOf(Flag.class);
+    private int ownPriority = Integer.MIN_VALUE;
+
     MonsterGoal(Monster mob, SmoothMoveControl control) {
         this.mob = mob;
         this.control = control;
         setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK));
+    }
+
+    /**
+     * Remembers the flags for running and leaves the goal flagless while it is idle. Vanilla's goal selector only asks
+     * {@code canUse} of a goal whose flags are free or held by a goal of a worse priority; with MOVE/LOOK held while
+     * idle, a goal at the priority of the random stroll (drowned, enderman, guardian) was not asked at all while the
+     * stroll ran, so it neither thought nor heard (a drowned ignored a noise 2 blocks away for 16 s). Flagless while
+     * idle, it is asked every evaluation and decides itself whether a running goal blocks it ({@link #blocked()}).
+     */
+    @Override
+    public void setFlags(EnumSet<Flag> flags) {
+        ownFlags.clear();
+        ownFlags.addAll(flags);
+        super.setFlags(EnumSet.noneOf(Flag.class));
     }
 
     /** Re-evaluates the mode; called at the tier's decision interval. */
@@ -70,7 +88,35 @@ abstract class MonsterGoal extends Goal {
     public boolean canUse() {
         if (!mob.isAlive() || mob.isPassenger() || mob.isNoAi()) return false;
         consider();
-        return engaged();
+        if (!engaged() || blocked()) return false;
+        // Take the flags only now: the selector then stops the goals holding them (as vanilla does for worse ones).
+        super.setFlags(ownFlags);
+        return true;
+    }
+
+    /**
+     * The vanilla rule the selector would have applied: a running goal sharing a flag blocks this one when its
+     * priority is better or equal, except a vanilla idle stroll at the same priority ({@link AdapterMath#goalBlocks}).
+     * A mob ridden and steered by another mob has MOVE and LOOK disabled.
+     */
+    private boolean blocked() {
+        if (ownFlags.isEmpty()) return false;
+        if (mob.getControllingPassenger() instanceof net.minecraft.world.entity.Mob) return true;
+        if (ownPriority == Integer.MIN_VALUE) {
+            for (WrappedGoal wrapped : mob.goalSelector.getAvailableGoals()) {
+                if (wrapped.getGoal() == this) ownPriority = wrapped.getPriority();
+            }
+        }
+        for (WrappedGoal wrapped : mob.goalSelector.getAvailableGoals()) {
+            if (!wrapped.isRunning() || wrapped.getGoal() == this) continue;
+            boolean shares = false;
+            for (Flag flag : wrapped.getFlags()) shares |= ownFlags.contains(flag);
+            if (AdapterMath.goalBlocks(ownPriority, wrapped.getPriority(), shares,
+                    wrapped.getGoal() instanceof net.minecraft.world.entity.ai.goal.RandomStrollGoal)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override
@@ -102,6 +148,7 @@ abstract class MonsterGoal extends Goal {
         mob.getNavigation().stop();
         refusals = 0;
         hearWalking = false;
+        super.setFlags(EnumSet.noneOf(Flag.class));
     }
 
     /** Cheap per-call observation (every goal-selector evaluation, i.e. every one or two ticks). */
@@ -390,8 +437,19 @@ abstract class MonsterGoal extends Goal {
                 String.format(java.util.Locale.ROOT, "goal: attachedGoals=%d thoughts=%d pathRequests=%d noPath=%d"
                                 + " starved=%d budget(granted=%d refused=%d perTick=%d)", attached(mob), thoughts, pathsAsked,
                         pathsFailed, pathsStarved, WildlifeRuntime.budget().granted(), WildlifeRuntime.budget().refused(),
-                        WildlifeRuntime.budget().perTick())
+                        WildlifeRuntime.budget().perTick()) + " running=" + runningGoals(mob)
         };
+    }
+
+    /** Running goals as {@code Name@priority}, for inspect: shows which vanilla goal holds the move flag. */
+    static String runningGoals(net.minecraft.world.entity.Mob mob) {
+        StringBuilder names = new StringBuilder();
+        for (WrappedGoal wrapped : mob.goalSelector.getAvailableGoals()) {
+            if (!wrapped.isRunning()) continue;
+            if (names.length() > 0) names.append(',');
+            names.append(wrapped.getGoal().getClass().getSimpleName()).append('@').append(wrapped.getPriority());
+        }
+        return names.length() == 0 ? "-" : names.toString();
     }
 
     /** Number of our goals on a monster; must be exactly one for an affected monster. */

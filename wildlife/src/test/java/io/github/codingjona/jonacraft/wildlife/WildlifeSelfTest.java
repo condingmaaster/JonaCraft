@@ -42,6 +42,8 @@ public final class WildlifeSelfTest {
         dolphinsAndSquid();
         drownedAndGuardian();
         waterQaFixes();
+        goalTies();
+        calfSidestep();
         System.out.println("WildlifeSelfTest passed: " + checks + " checks (pure logic, not Minecraft entities)");
     }
 
@@ -2913,6 +2915,62 @@ public final class WildlifeSelfTest {
         for (int id = 0; id < 10000; id++) if (SchoolLogic.scanTakes(100, 16, id, 77, 0.25)) hits++;
         check(hits > 2200 && hits < 2800);
         check(taken < visited);
+    }
+
+    // A goal at the priority of the vanilla random stroll: only that stroll yields to it at a tie.
+    private static void goalTies() {
+        // Same priority (7), shares MOVE: the idle stroll yields, any other tied goal still blocks (vanilla rule).
+        check(!AdapterMath.goalBlocks(7, 7, true, true));
+        check(AdapterMath.goalBlocks(7, 7, true, false));
+        // Better priorities always block (go to beach 5, swim up 6, attack 2), stroll or not.
+        check(AdapterMath.goalBlocks(7, 6, true, false) && AdapterMath.goalBlocks(7, 2, true, false));
+        check(AdapterMath.goalBlocks(7, 5, true, true));
+        // Worse priorities never block (look around 8), and nothing blocks without a shared flag.
+        check(!AdapterMath.goalBlocks(7, 8, true, false) && !AdapterMath.goalBlocks(7, 8, true, true));
+        check(!AdapterMath.goalBlocks(7, 2, false, false) && !AdapterMath.goalBlocks(7, 7, false, false));
+        // The skeleton (3) keeps the vanilla tie with flee-sun and avoid-wolf (3): those still block it.
+        check(AdapterMath.goalBlocks(3, 3, true, false));
+        // Exhaustive: the rule equals vanilla's "better or equal blocks" except for the tied idle stroll.
+        for (int own = 0; own < 10; own++) {
+            for (int other = 0; other < 10; other++) {
+                for (int bits = 0; bits < 4; bits++) {
+                    boolean shares = (bits & 1) != 0, stroll = (bits & 2) != 0;
+                    boolean vanilla = shares && other <= own;
+                    check(AdapterMath.goalBlocks(own, other, shares, stroll) == (vanilla && !(stroll && other == own)));
+                }
+            }
+        }
+    }
+
+    // A calf pressing against a mob that does not give way notices it and steps around.
+    private static void calfSidestep() {
+        int t = DeerLogic.CALF_STUCK_TICKS;
+        // Pinned: no progress, no movement, long enough.
+        check(DeerLogic.calfStuck(8.6, 8.6, 0.0, t));
+        check(!DeerLogic.calfStuck(8.6, 8.6, 0.0, t - 1));
+        // Shoving a standing deer along: a little progress and a little movement is still stuck.
+        check(DeerLogic.calfStuck(8.6, 8.3, 0.4, t));
+        // Real progress, or trailing a mother that walks away (moving but not closing), is not stuck.
+        check(!DeerLogic.calfStuck(8.6, 8.0, 0.6, t) && !DeerLogic.calfStuck(8.6, 8.6, 3.0, t));
+        check(!DeerLogic.calfStuck(Double.NaN, 1, 0, t) && !DeerLogic.calfStuck(-1, 1, 0, t)
+                && !DeerLogic.calfStuck(5, Double.NaN, 0, t));
+        // Sidestep: perpendicular SIDESTEP_WIDTH, forward SIDESTEP_AHEAD, sides opposite, any heading.
+        java.util.Random random = new java.util.Random(23);
+        for (int i = 0; i < 500; i++) {
+            double dx = random.nextGaussian() * 10, dz = random.nextGaussian() * 10;
+            double len = Math.hypot(dx, dz), fx = dx / len, fz = dz / len;
+            double[] left = DeerLogic.sidestep(dx, dz, 1), right = DeerLogic.sidestep(dx, dz, -1);
+            check(Math.abs(left[0] * fx + left[1] * fz - DeerLogic.SIDESTEP_AHEAD) < 1e-9);
+            check(Math.abs(right[0] * fx + right[1] * fz - DeerLogic.SIDESTEP_AHEAD) < 1e-9);
+            double sideL = -left[0] * fz + left[1] * fx, sideR = -right[0] * fz + right[1] * fx;
+            check(Math.abs(sideL - DeerLogic.SIDESTEP_WIDTH) < 1e-9 && Math.abs(sideR + DeerLogic.SIDESTEP_WIDTH) < 1e-9);
+        }
+        // Mother in +x: side +1 steps to +z, one block ahead.
+        double[] east = DeerLogic.sidestep(10, 0, 1);
+        check(Math.abs(east[0] - DeerLogic.SIDESTEP_AHEAD) < 1e-9 && Math.abs(east[1] - DeerLogic.SIDESTEP_WIDTH) < 1e-9);
+        // Degenerate (calf on top of her): a finite sideways step.
+        double[] zero = DeerLogic.sidestep(0, 0, -1);
+        check(zero[0] == -DeerLogic.SIDESTEP_WIDTH && zero[1] == 0.0);
     }
 
     private static void check(boolean value) {
