@@ -3,6 +3,8 @@ package io.github.codingjona.jonacraft.furniture;
 import io.github.codingjona.jonacraft.furniture.logic.Boxes;
 import io.github.codingjona.jonacraft.furniture.logic.FurnitureConfig;
 import io.github.codingjona.jonacraft.furniture.logic.FurnitureIds;
+import io.github.codingjona.jonacraft.furniture.logic.HeldLamp;
+import io.github.codingjona.jonacraft.furniture.logic.LampCharge;
 import io.github.codingjona.jonacraft.furniture.logic.LampFuel;
 import io.github.codingjona.jonacraft.furniture.logic.ShelfGroups;
 import io.github.codingjona.jonacraft.furniture.logic.ShelfLayout;
@@ -40,6 +42,7 @@ public final class FurnitureSelfTest {
         boxes();
         shelfLogic();
         lampLogic();
+        heldLampLogic();
         resources();
         shelfModels();
         System.out.println("FurnitureSelfTest passed: " + checks + " checks");
@@ -120,6 +123,133 @@ public final class FurnitureSelfTest {
         check(lamp[0] + lamp[3] == 16 && lamp[2] + lamp[5] == 16 && lamp[1] == 0, "standing lamp is centred on the floor");
         check(bounds(Boxes.WALL_OIL_LAMP)[5] == 16 && bounds(Boxes.WALL_OIL_LAMP)[1] > 0, "wall lamp is on the wall");
         check(new HashSet<>(FurnitureIds.allBlocks()).size() == FurnitureIds.allBlocks().size(), "duplicate ids");
+    }
+
+    // ------------------------------------------------------------------ lamp in the hand
+    private static void heldLampLogic() {
+        int bottle = LampFuel.TICKS_PER_BOTTLE;
+        // Full rule table of right-click into the air: other hand x (fuel, lit, water) -> action.
+        for (HeldLamp.Other other : HeldLamp.Other.values()) {
+            for (int fuel : new int[] {0, 1, bottle, LampFuel.CAPACITY - bottle, LampFuel.CAPACITY - bottle + 1,
+                    LampFuel.CAPACITY}) {
+                for (boolean lit : new boolean[] {false, true}) {
+                    for (boolean wet : new boolean[] {false, true}) {
+                        String at = other + " fuel=" + fuel + " lit=" + lit + " wet=" + wet;
+                        check(HeldLamp.decide(other, fuel, lit, wet, false) == HeldLamp.Action.DISABLED, "off " + at);
+                        HeldLamp.Action a = HeldLamp.decide(other, fuel, lit, wet, true);
+                        HeldLamp.Action expect;
+                        if (other == HeldLamp.Other.OIL) {
+                            expect = LampFuel.canFill(fuel) ? HeldLamp.Action.FILL : HeldLamp.Action.FULL;
+                        } else if (other == HeldLamp.Other.FIRE) {
+                            expect = lit ? HeldLamp.Action.ALREADY_LIT : wet ? HeldLamp.Action.WET
+                                    : fuel > 0 ? HeldLamp.Action.LIGHT : HeldLamp.Action.EMPTY;
+                        } else {
+                            expect = lit ? HeldLamp.Action.PUT_OUT : HeldLamp.Action.HINT;
+                        }
+                        check(a == expect, "decide " + at + " gave " + a + ", expected " + expect);
+                    }
+                }
+            }
+        }
+        // A few rows spelled out, so the table above cannot drift together with the code.
+        check(HeldLamp.decide(HeldLamp.Other.OIL, 0, false, false, true) == HeldLamp.Action.FILL, "oil fills an empty lamp");
+        check(HeldLamp.decide(HeldLamp.Other.OIL, LampFuel.CAPACITY, true, false, true) == HeldLamp.Action.FULL, "full");
+        check(HeldLamp.decide(HeldLamp.Other.OIL, bottle, true, true, true) == HeldLamp.Action.FILL,
+                "oil beats everything else, also lit and under water");
+        check(HeldLamp.decide(HeldLamp.Other.FIRE, 100, false, false, true) == HeldLamp.Action.LIGHT, "fire lights");
+        check(HeldLamp.decide(HeldLamp.Other.FIRE, 0, false, false, true) == HeldLamp.Action.EMPTY, "no oil, no light");
+        check(HeldLamp.decide(HeldLamp.Other.FIRE, 100, true, false, true) == HeldLamp.Action.ALREADY_LIT,
+                "fire on a lit lamp does not put it out");
+        check(HeldLamp.decide(HeldLamp.Other.NOTHING, 100, true, false, true) == HeldLamp.Action.PUT_OUT, "empty hand");
+        check(HeldLamp.decide(HeldLamp.Other.SOMETHING_ELSE, 100, true, false, true) == HeldLamp.Action.PUT_OUT,
+                "any other item in the other hand also puts a lit lamp out");
+        check(HeldLamp.decide(HeldLamp.Other.NOTHING, 100, false, false, true) == HeldLamp.Action.HINT, "hint");
+        check(HeldLamp.acts(HeldLamp.Action.FILL) && HeldLamp.acts(HeldLamp.Action.LIGHT)
+                && HeldLamp.acts(HeldLamp.Action.PUT_OUT) && !HeldLamp.acts(HeldLamp.Action.HINT)
+                && !HeldLamp.acts(HeldLamp.Action.FULL), "which actions swing the arm");
+
+        // Charge record: normalised, blank detection.
+        check(new LampCharge(-5, false, 77).fuel() == 0 && new LampCharge(Integer.MAX_VALUE, true, 1).fuel() == LampFuel.CAPACITY,
+                "charge clamps fuel");
+        check(new LampCharge(10, false, 99).since() == 0, "an unlit charge has no clock");
+        check(LampCharge.EMPTY.isBlank() && !new LampCharge(1, false, 0).isBlank() && !new LampCharge(0, true, 5).isBlank(),
+                "blank = no oil and not lit");
+        check(LampCharge.EMPTY.lit(10).equals(LampCharge.EMPTY), "an empty lamp cannot be lit");
+        check(new LampCharge(5, false, 0).lit(40).equals(new LampCharge(5, true, 40)), "lighting starts the clock");
+
+        // Fill: a whole bottle or nothing; lit lamps keep burning and keep their clock.
+        LampCharge c = LampCharge.EMPTY;
+        for (int i = 1; i <= LampFuel.BOTTLES; i++) {
+            c = HeldLamp.fill(c);
+            check(c.fuel() == i * bottle, "bottle " + i);
+        }
+        check(HeldLamp.fill(c).equals(c), "a fifth bottle changes nothing");
+        LampCharge burning = new LampCharge(1000, true, 300);
+        check(HeldLamp.fill(burning).equals(new LampCharge(1000 + bottle, true, 300)), "filling a lit lamp");
+
+        // Stepping: nothing before the interval, exactly one interval after it, no negative fuel, out at zero.
+        LampCharge lit = new LampCharge(1000, true, 1000);
+        check(HeldLamp.step(lit, 1000, true, false, true) == lit, "no change at the same tick");
+        check(HeldLamp.step(lit, 1000 + LampFuel.CHECK_INTERVAL - 1, true, false, true) == lit, "no change before 200");
+        check(HeldLamp.step(lit, 1200, true, false, true).equals(new LampCharge(800, true, 1200)), "one step of 200");
+        check(HeldLamp.step(lit, 900, true, false, true).equals(new LampCharge(1000, true, 900)),
+                "a clock that went backwards is reset, nothing charged");
+        check(HeldLamp.step(lit, 1_000_000, true, false, true).equals(new LampCharge(800, true, 1_000_000)),
+                "a long gap (not ticked, e.g. in a chest) costs one interval at most");
+        check(HeldLamp.step(new LampCharge(150, true, 0), 200, true, false, true).equals(new LampCharge(0, false, 0)),
+                "goes out at zero");
+        check(HeldLamp.step(new LampCharge(200, true, 0), 200, true, false, true).equals(new LampCharge(0, false, 0)),
+                "goes out when the last tick is used");
+        check(HeldLamp.step(new LampCharge(201, true, 0), 200, true, false, true).equals(new LampCharge(1, true, 200)),
+                "one tick left stays lit");
+        // Not in a hand, eyes under water or switched off: out, oil kept (minus the partial interval).
+        check(HeldLamp.step(lit, 1050, false, false, true).equals(new LampCharge(950, false, 0)), "other slot: out, 50 charged");
+        check(HeldLamp.step(lit, 1050, true, true, true).equals(new LampCharge(950, false, 0)), "water: out");
+        check(HeldLamp.step(lit, 1050, true, false, false).equals(new LampCharge(950, false, 0)), "switched off: out");
+        check(HeldLamp.step(lit, 5000, false, false, true).equals(new LampCharge(800, false, 0)), "gap charged one interval");
+        LampCharge off = new LampCharge(10, false, 0);
+        check(HeldLamp.step(off, 9999, true, false, true) == off && HeldLamp.step(off, 9999, false, true, true) == off,
+                "an unlit lamp never changes");
+        check(HeldLamp.stop(off, 50) == off, "stopping an unlit lamp changes nothing");
+        // A full tank burns exactly 4 x 24000 ticks through the 200-tick steps of one continuous hold.
+        LampCharge run = new LampCharge(LampFuel.CAPACITY, true, 0);
+        long now = 0;
+        long burnt = 0;
+        while (run.lit()) {
+            now += 1;
+            LampCharge next = HeldLamp.step(run, now, true, false, true);
+            check(next.fuel() >= 0 && next.fuel() <= run.fuel(), "fuel never negative or rising");
+            run = next;
+            check(now < 1_000_000, "terminates");
+        }
+        check(run.fuel() == 0 && now == LampFuel.CAPACITY, "a full tank lasts exactly " + LampFuel.CAPACITY + " ticks, took " + now);
+        // Conservation over random holds: fuel only ever goes down by what was charged.
+        Random rnd = new Random(4711);
+        for (int round = 0; round < 300; round++) {
+            LampCharge s = new LampCharge(rnd.nextInt(LampFuel.CAPACITY + 1), false, 0);
+            long t = rnd.nextInt(100000);
+            for (int i = 0; i < 200; i++) {
+                int before = s.fuel();
+                switch (rnd.nextInt(5)) {
+                    case 0 -> s = s.lit(t);
+                    case 1 -> s = HeldLamp.stop(s, t);
+                    case 2 -> s = HeldLamp.fill(s);
+                    default -> s = HeldLamp.step(s, t, rnd.nextInt(8) != 0, rnd.nextInt(20) == 0, true);
+                }
+                check(s.fuel() >= 0 && s.fuel() <= LampFuel.CAPACITY, "fuel in range");
+                check(!s.lit() || s.fuel() > 0, "lit implies oil");
+                if (before > s.fuel()) {
+                    check(before - s.fuel() <= LampFuel.CHECK_INTERVAL, "a step never charges more than one interval");
+                }
+                t += rnd.nextInt(400);
+            }
+        }
+        // Bar and tooltip numbers.
+        check(HeldLamp.barWidth(0) == 0 && HeldLamp.barWidth(1) == 1 && HeldLamp.barWidth(LampFuel.CAPACITY) == 13
+                && HeldLamp.barWidth(LampFuel.CAPACITY / 2) >= 6 && HeldLamp.barWidth(LampFuel.CAPACITY / 2) <= 7
+                && HeldLamp.barWidth(Integer.MAX_VALUE) == 13, "bar width 0..13");
+        check(HeldLamp.minutesLeft(0) == 0 && HeldLamp.minutesLeft(1) == 1 && HeldLamp.minutesLeft(bottle) == 20
+                && HeldLamp.minutesLeft(bottle + 1) == 21, "minutes left");
     }
 
     // ------------------------------------------------------------------ oil lamp
