@@ -232,18 +232,22 @@ public final class DeerLogic {
     }
 
     /**
-     * Foster mother for an orphan: the nearest adult without antlers within MOTHER_RANGE, otherwise the nearest
-     * adult within range. Returns the index or -1. Arrays are read up to {@code count}.
+     * Foster mother for an orphan, among all candidates within MOTHER_RANGE (in any order): the nearest doe (adult
+     * without antlers) that has no calf of her own, else the nearest doe, else the nearest adult without a calf,
+     * else the nearest adult. Returns the index or -1. Arrays are read up to {@code count}.
      */
-    public static int pickFoster(double[] distance, boolean[] adult, boolean[] antlers, int count) {
-        int doe = -1, any = -1;
-        int n = Math.min(count, Math.min(distance.length, Math.min(adult.length, antlers.length)));
+    public static int pickFoster(double[] distance, boolean[] adult, boolean[] antlers, boolean[] hasCalf, int count) {
+        int freeDoe = -1, doe = -1, freeAny = -1, any = -1;
+        int n = Math.min(Math.min(count, distance.length), Math.min(adult.length, Math.min(antlers.length, hasCalf.length)));
         for (int i = 0; i < n; i++) {
             double d = distance[i];
             if (!adult[i] || !(d <= MOTHER_RANGE)) continue;
             if (any < 0 || d < distance[any]) any = i;
-            if (!antlers[i] && (doe < 0 || d < distance[doe])) doe = i;
+            if (!hasCalf[i] && (freeAny < 0 || d < distance[freeAny])) freeAny = i;
+            if (antlers[i]) continue;
+            if (doe < 0 || d < distance[doe]) doe = i;
+            if (!hasCalf[i] && (freeDoe < 0 || d < distance[freeDoe])) freeDoe = i;
         }
-        return doe >= 0 ? doe : any;
+        return freeDoe >= 0 ? freeDoe : doe >= 0 ? doe : freeAny >= 0 ? freeAny : any;
     }
 }

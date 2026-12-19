@@ -20,10 +20,13 @@ import io.github.codingjona.jonacraft.wildlife.UtilitySelector.Decision;
 import io.github.codingjona.jonacraft.wildlife.UtilitySelector.Status;
 import io.github.codingjona.jonacraft.wildlife.WildlifeAction;
 import io.github.codingjona.jonacraft.wildlife.entity.DeerEntity.Posture;
+import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.BlockTags;
@@ -60,7 +63,6 @@ final class DeerGoal extends Goal {
     private static final int THREAT_MEMORY_TICKS = 100;
     /** Adults also hold back for calves of the herd (not only their own) within this distance. */
     private static final double GUARD_RANGE = 10.0;
-    private static final int FOSTER_CANDIDATES = 8;
     private static final int CALF_FOLLOW_REPATH_TICKS = 20;
     private static final int CALF_RUN_REPATH_TICKS = 10;
 
@@ -646,20 +648,30 @@ final class DeerGoal extends Goal {
     // An orphan (mother dead or never known, or out of reach for minutes) takes the nearest doe, or the nearest
     // adult, as mother; a mother that was only out of reach stays remembered and gets the calf back on return.
     private void adopt() {
-        List<DeerEntity> adults = deer.level().getEntitiesOfClass(DeerEntity.class,
-                deer.getBoundingBox().inflate(DeerLogic.MOTHER_RANGE, 6.0, DeerLogic.MOTHER_RANGE),
-                other -> other != deer && other.isAlive() && !other.isBaby());
-        int n = Math.min(adults.size(), FOSTER_CANDIDATES);
+        // One query also catches the other calves (a little wider, they may trail their mother), to know which
+        // does already have one. Every adult in range is a candidate; pickFoster scans them all for the nearest.
+        double reach = DeerLogic.MOTHER_RANGE + DeerLogic.FOLLOW_START;
+        List<DeerEntity> near = deer.level().getEntitiesOfClass(DeerEntity.class,
+                deer.getBoundingBox().inflate(reach, 6.0, reach), other -> other != deer && other.isAlive());
+        Set<UUID> mothers = new HashSet<>();
+        List<DeerEntity> adults = new ArrayList<>();
+        for (DeerEntity other : near) {
+            if (!other.isBaby()) adults.add(other);
+            else if (other.motherId() != null) mothers.add(other.motherId());
+        }
+        int n = adults.size();
         double[] distance = new double[n];
         boolean[] adult = new boolean[n];
         boolean[] antlers = new boolean[n];
+        boolean[] hasCalf = new boolean[n];
         for (int i = 0; i < n; i++) {
             DeerEntity other = adults.get(i);
             distance[i] = deer.distanceTo(other);
             adult[i] = true;
             antlers[i] = other.hasAntlers();
+            hasCalf[i] = mothers.contains(other.getUUID());
         }
-        int pick = DeerLogic.pickFoster(distance, adult, antlers, n);
+        int pick = DeerLogic.pickFoster(distance, adult, antlers, hasCalf, n);
         if (pick >= 0) {
             deer.foster(adults.get(pick));
             adoptions++;

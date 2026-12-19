@@ -2017,15 +2017,37 @@ public final class WildlifeSelfTest {
 
         // Foster mother: nearest doe in range, else nearest adult, never a calf or anything out of range.
         double[] dist = {3, 5, 9, 30};
+        boolean[] none = new boolean[4];
         check(DeerLogic.pickFoster(dist, new boolean[]{false, true, true, true},
-                new boolean[]{false, true, false, false}, 4) == 2);
+                new boolean[]{false, true, false, false}, none, 4) == 2);
         check(DeerLogic.pickFoster(dist, new boolean[]{false, true, true, true},
-                new boolean[]{false, true, true, false}, 4) == 1);
+                new boolean[]{false, true, true, false}, none, 4) == 1);
         check(DeerLogic.pickFoster(dist, new boolean[]{false, false, false, true},
-                new boolean[]{false, false, false, false}, 4) == -1);
+                new boolean[]{false, false, false, false}, none, 4) == -1);
         check(DeerLogic.pickFoster(dist, new boolean[]{true, true, true, true},
-                new boolean[]{false, false, false, false}, 0) == -1);
-        check(DeerLogic.pickFoster(new double[]{Double.NaN}, new boolean[]{true}, new boolean[]{false}, 1) == -1);
+                new boolean[]{false, false, false, false}, none, 0) == -1);
+        check(DeerLogic.pickFoster(new double[]{Double.NaN}, new boolean[]{true}, new boolean[]{false},
+                new boolean[]{false}, 1) == -1);
+        // A doe with her own calf only when no free doe is in range; then the nearest doe; a free adult before a
+        // busy one; and order does not matter (the nearest is found anywhere in the list, also past 8 entries).
+        boolean[] all = {true, true, true, true};
+        boolean[] does = new boolean[4];
+        check(DeerLogic.pickFoster(dist, all, does, new boolean[]{true, true, false, false}, 4) == 2);
+        check(DeerLogic.pickFoster(dist, all, does, new boolean[]{true, true, true, false}, 4) == 0);
+        check(DeerLogic.pickFoster(dist, all, new boolean[]{true, true, true, true},
+                new boolean[]{true, false, false, false}, 4) == 1);
+        check(DeerLogic.pickFoster(dist, all, new boolean[]{true, true, true, true},
+                new boolean[]{true, true, true, true}, 4) == 0);
+        check(DeerLogic.pickFoster(dist, all, new boolean[]{true, false, true, true},
+                new boolean[]{false, true, false, false}, 4) == 1);
+        int many = 20;
+        double[] far = new double[many];
+        boolean[] manyAdult = new boolean[many];
+        for (int i = 0; i < many; i++) {
+            far[i] = 20 - i * 0.5;
+            manyAdult[i] = true;
+        }
+        check(DeerLogic.pickFoster(far, manyAdult, new boolean[many], new boolean[many], many) == many - 1);
 
         // Adoption timing: a mother only out of reach keeps her calf for minutes, a dead or unknown one does not.
         check(!DeerLogic.shouldAdopt(true, false, DeerLogic.MOTHER_LOST_TICKS));
