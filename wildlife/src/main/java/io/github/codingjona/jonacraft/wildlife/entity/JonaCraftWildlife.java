@@ -3,6 +3,9 @@ package io.github.codingjona.jonacraft.wildlife.entity;
 import com.mojang.brigadier.arguments.BoolArgumentType;
 import com.mojang.brigadier.arguments.FloatArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.arguments.StringArgumentType;
+import io.github.codingjona.jonacraft.wildlife.Locomotion;
+import io.github.codingjona.jonacraft.wildlife.SchoolLogic;
 import io.github.codingjona.jonacraft.wildlife.MonsterLogic;
 import io.github.codingjona.jonacraft.wildlife.NoiseBuffer;
 import java.util.Collections;
@@ -23,9 +26,15 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.goal.WrappedGoal;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.animal.AbstractFish;
 import net.minecraft.world.entity.animal.Animal;
+import net.minecraft.world.entity.animal.Dolphin;
+import net.minecraft.world.entity.animal.Squid;
+import net.minecraft.world.entity.ai.goal.FollowFlockLeaderGoal;
 import net.minecraft.world.entity.animal.Wolf;
+import net.minecraft.world.entity.monster.Drowned;
 import net.minecraft.world.entity.monster.EnderMan;
+import net.minecraft.world.entity.monster.Guardian;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.monster.Pillager;
 import net.minecraft.world.entity.monster.Vindicator;
@@ -83,6 +92,12 @@ public final class JonaCraftWildlife implements ModInitializer {
                 attachFarm(animal);
             } else if (entity instanceof Villager villager) {
                 attachVillager(villager);
+            } else if (entity instanceof AbstractFish fish) {
+                attachFish(fish);
+            } else if (entity instanceof Dolphin dolphin) {
+                attachDolphin(dolphin);
+            } else if (entity instanceof Squid squid) {
+                attachSquid(squid);
             }
         });
         ServerEntityEvents.ENTITY_UNLOAD.register((entity, level) -> {
@@ -147,6 +162,14 @@ public final class JonaCraftWildlife implements ModInitializer {
                                 .executes(context -> stagger(context.getSource(),
                                         IntegerArgumentType.getInteger(context, "ticks")))))
                         .then(Commands.literal("target").executes(context -> target(context.getSource())))
+                        .then(Commands.literal("school").executes(context -> school(context.getSource())))
+                        .then(Commands.literal("fishtier").then(Commands.argument("tier", StringArgumentType.word())
+                                .suggests((context, builder) -> {
+                                    for (String option : new String[] {"auto", "active", "near", "far"}) builder.suggest(option);
+                                    return builder.buildFuture();
+                                })
+                                .executes(context -> fishTier(context.getSource(),
+                                        StringArgumentType.getString(context, "tier")))))
                         .then(Commands.literal("noises").executes(context -> noises(context.getSource())))
                         .then(Commands.literal("noise").then(Commands.argument("range",
                                         FloatArgumentType.floatArg(1f, NoiseBuffer.MAX_RANGE))
@@ -205,6 +228,22 @@ public final class JonaCraftWildlife implements ModInitializer {
         } else if (type == EntityType.ENDERMAN && monster instanceof EnderMan enderman && WildlifeRuntime.endermenEnabled()) {
             goal = new EndermanGoal(enderman, SmoothMoveControl.install(enderman));
             monster.goalSelector.addGoal(EndermanGoal.PRIORITY, goal);
+        } else if (type == EntityType.DROWNED && monster instanceof Drowned drowned
+                && (WildlifeRuntime.drownedEnabled() || WildlifeRuntime.drownedTactics())) {
+            // The vanilla DrownedMoveControl is kept. The range keeping is its own flagless goal so it can never
+            // interrupt the trident goal; the hearing goal carries it for inspect output.
+            DrownedRangeGoal range = null;
+            if (WildlifeRuntime.drownedTactics()) {
+                range = new DrownedRangeGoal(drowned);
+                monster.goalSelector.addGoal(DrownedRangeGoal.PRIORITY, range);
+            }
+            goal = new DrownedGoal(drowned, range);
+            monster.goalSelector.addGoal(DrownedGoal.PRIORITY, goal);
+        } else if (type == EntityType.GUARDIAN && monster instanceof Guardian guardian
+                && WildlifeRuntime.guardiansEnabled()) {
+            // Exactly the guardian type: the elder guardian (own type) stays completely vanilla.
+            goal = new GuardianGoal(guardian);
+            monster.goalSelector.addGoal(GuardianGoal.PRIORITY, goal);
         }
         return goal;
     }
@@ -251,6 +290,48 @@ public final class JonaCraftWildlife implements ModInitializer {
         villager.goalSelector.addGoal(0, new VillagerGoal(villager, control));
     }
 
+    /**
+     * Exactly the vanilla cod, salmon, tropical fish and pufferfish types, behind their config switches: one school
+     * goal at priority 3 (panic and fleeing from players outrank it) and, for schooling fish, the vanilla
+     * follow-the-leader goal wrapped at its own priority so its path to the leader pauses while the school goal steers.
+     * With the switch off nothing is added or replaced.
+     */
+    private static void attachFish(AbstractFish fish) {
+        SchoolLogic.Species species = FishSchoolGoal.speciesOf(fish.getType());
+        if (species == null || !WildlifeRuntime.fishEnabled(species) || FishSchoolGoal.find(fish) != null) return;
+        FishSchoolGoal school = new FishSchoolGoal(fish, species);
+        WrappedGoal flock = null;
+        for (WrappedGoal wrapped : fish.goalSelector.getAvailableGoals()) {
+            if (wrapped.getGoal() instanceof FollowFlockLeaderGoal) flock = wrapped;
+        }
+        if (flock != null) {
+            int priority = flock.getPriority();
+            net.minecraft.world.entity.ai.goal.Goal vanilla = flock.getGoal();
+            fish.goalSelector.removeGoal(vanilla);
+            fish.goalSelector.addGoal(priority, new FlockGate(vanilla, school));
+        }
+        fish.goalSelector.addGoal(FishSchoolGoal.PRIORITY, school);
+    }
+
+    /** Exactly the vanilla dolphin type, behind its switch: one pod goal (priority 3, see {@link DolphinPodGoal}). */
+    private static void attachDolphin(Dolphin dolphin) {
+        if (dolphin.getType() != EntityType.DOLPHIN || !WildlifeRuntime.dolphinsEnabled()
+                || DolphinPodGoal.find(dolphin) != null) {
+            return;
+        }
+        dolphin.goalSelector.addGoal(DolphinPodGoal.PRIORITY, new DolphinPodGoal(dolphin));
+    }
+
+    /** Vanilla squid and glow squid, each behind its own switch: one flagless drift goal after the vanilla goals. */
+    private static void attachSquid(Squid squid) {
+        EntityType<?> type = squid.getType();
+        if ((type != EntityType.SQUID && type != EntityType.GLOW_SQUID) || !SquidDriftGoal.enabledFor(squid)
+                || SquidDriftGoal.find(squid) != null) {
+            return;
+        }
+        squid.goalSelector.addGoal(SquidDriftGoal.PRIORITY, new SquidDriftGoal(squid));
+    }
+
     private static WildWolfGoal find(Wolf wolf) {
         for (WrappedGoal wrapped : wolf.goalSelector.getAvailableGoals()) {
             if (wrapped.getGoal() instanceof WildWolfGoal goal) return goal;
@@ -276,7 +357,7 @@ public final class JonaCraftWildlife implements ModInitializer {
             }
         }
         if (nearest == null) {
-            source.sendFailure(Component.literal("No wild wolf, bird, deer, farm animal, villager or affected monster within "
+            source.sendFailure(Component.literal("No wild wolf, bird, deer, farm animal, villager, water mob or affected monster within "
                     + (int) INSPECT_RANGE + " blocks."));
             return 0;
         }
@@ -298,6 +379,12 @@ public final class JonaCraftWildlife implements ModInitializer {
         if (entity instanceof Monster monster) return MonsterGoal.find(monster) != null;
         if (entity instanceof Animal animal && FarmAnimalGoal.speciesOf(animal.getType()) != null) return true;
         if (entity instanceof Villager villager && villager.getType() == EntityType.VILLAGER) return true;
+        if (entity instanceof AbstractFish fish && FishSchoolGoal.speciesOf(fish.getType()) != null) return true;
+        if (entity instanceof Dolphin dolphin && dolphin.getType() == EntityType.DOLPHIN) return true;
+        if (entity instanceof Squid squid && (squid.getType() == EntityType.SQUID
+                || squid.getType() == EntityType.GLOW_SQUID)) {
+            return true;
+        }
         return entity instanceof BirdEntity || entity instanceof DeerEntity;
     }
 
@@ -310,6 +397,21 @@ public final class JonaCraftWildlife implements ModInitializer {
             VillagerGoal goal = VillagerGoal.find(villager);
             return goal != null ? goal.describe() : new String[] {"villager: no wildlife goal attached (switch off),"
                     + " completely VANILLA; move control " + villager.getMoveControl().getClass().getSimpleName()};
+        }
+        if (entity instanceof Dolphin dolphin) {
+            DolphinPodGoal goal = DolphinPodGoal.find(dolphin);
+            return goal != null ? goal.describe() : new String[] {"dolphin: no pod goal attached (switch off),"
+                    + " completely VANILLA"};
+        }
+        if (entity instanceof Squid squid) {
+            SquidDriftGoal goal = SquidDriftGoal.find(squid);
+            return goal != null ? goal.describe() : new String[] {"squid: no drift goal attached (switch off),"
+                    + " completely VANILLA"};
+        }
+        if (entity instanceof AbstractFish fish) {
+            FishSchoolGoal goal = FishSchoolGoal.find(fish);
+            return goal != null ? goal.describe() : new String[] {"fish: no school goal attached (switch off),"
+                    + " completely VANILLA"};
         }
         if (entity instanceof Animal animal) {
             FarmAnimalGoal goal = FarmAnimalGoal.find(animal);
@@ -443,6 +545,103 @@ public final class JonaCraftWildlife implements ModInitializer {
             if (!(d >= best)) best = d;
         }
         return speed + String.format(java.util.Locale.ROOT, " parentDist=%.2f", best);
+    }
+
+    private static final double SCHOOL_RANGE = 48.0;
+
+    /**
+     * Diagnostics: per fish species within range, the count, how many are in water, how many school goals steer,
+     * the mode counts, centroid, mean and largest distance to the centroid, mean nearest-neighbour distance and the
+     * smallest water depth above a fish (blocks of water up to the surface, capped at 4). Also written to the log.
+     */
+    private static int school(CommandSourceStack source) {
+        Vec3 origin = source.getPosition();
+        AABB box = AABB.ofSize(origin, SCHOOL_RANGE * 2, SCHOOL_RANGE * 2, SCHOOL_RANGE * 2);
+        java.util.List<AbstractFish> all = source.getLevel().getEntitiesOfClass(AbstractFish.class, box,
+                f -> f.isAlive() && FishSchoolGoal.speciesOf(f.getType()) != null);
+        int lines = 0;
+        for (SchoolLogic.Species species : SchoolLogic.Species.values()) {
+            java.util.List<AbstractFish> fish = new java.util.ArrayList<>();
+            for (AbstractFish f : all) if (FishSchoolGoal.speciesOf(f.getType()) == species) fish.add(f);
+            if (fish.isEmpty()) continue;
+            int n = fish.size(), inWater = 0, running = 0;
+            java.util.EnumMap<FishSchoolGoal.Mode, Integer> modes = new java.util.EnumMap<>(FishSchoolGoal.Mode.class);
+            double[] xs = new double[n], ys = new double[n], zs = new double[n];
+            int minDepth = 4;
+            for (int i = 0; i < n; i++) {
+                AbstractFish f = fish.get(i);
+                xs[i] = f.getX();
+                ys[i] = f.getY();
+                zs[i] = f.getZ();
+                if (f.isInWater()) inWater++;
+                FishSchoolGoal goal = FishSchoolGoal.find(f);
+                if (goal != null) {
+                    if (goal.steering()) running++;
+                    modes.merge(goal.mode(), 1, Integer::sum);
+                }
+                int depth = 0;
+                net.minecraft.core.BlockPos.MutableBlockPos pos = f.blockPosition().mutable();
+                while (depth < 4 && source.getLevel().getFluidState(pos.move(0, 1, 0))
+                        .is(net.minecraft.tags.FluidTags.WATER)) {
+                    depth++;
+                }
+                minDepth = Math.min(minDepth, depth);
+            }
+            double cx = 0, cy = 0, cz = 0;
+            for (int i = 0; i < n; i++) {
+                cx += xs[i];
+                cy += ys[i];
+                cz += zs[i];
+            }
+            cx /= n;
+            cy /= n;
+            cz /= n;
+            double max = 0, nnSum = 0;
+            for (int i = 0; i < n; i++) {
+                max = Math.max(max, Math.sqrt(sq(xs[i] - cx) + sq(ys[i] - cy) + sq(zs[i] - cz)));
+                double nn = Double.MAX_VALUE;
+                for (int j = 0; j < n; j++) {
+                    if (j != i) nn = Math.min(nn, Math.sqrt(sq(xs[i] - xs[j]) + sq(ys[i] - ys[j]) + sq(zs[i] - zs[j])));
+                }
+                if (n > 1) nnSum += nn;
+            }
+            String line = String.format(java.util.Locale.ROOT, "school %s n=%d inWater=%d running=%d modes=%s"
+                            + " centroid=%.1f %.1f %.1f spread=%.2f maxSpread=%.2f nearestNeighbour=%.2f minWaterAbove=%d"
+                            + " t=%d", species, n, inWater, running, modes, cx, cy, cz,
+                    SchoolLogic.spread(xs, ys, zs, n), max, n > 1 ? nnSum / n : 0.0, minDepth,
+                    source.getLevel().getGameTime());
+            LOGGER.info(line);
+            source.sendSuccess(() -> Component.literal(line), false);
+            lines++;
+        }
+        if (lines == 0) {
+            source.sendFailure(Component.literal("No cod, salmon, tropical fish or pufferfish within "
+                    + (int) SCHOOL_RANGE + " blocks."));
+        }
+        return lines;
+    }
+
+    private static double sq(double v) {
+        return v * v;
+    }
+
+    /** Test aid (no player on a headless server): forces the tier of every water goal, or {@code auto}. */
+    private static int fishTier(CommandSourceStack source, String value) {
+        String key = value.toLowerCase(java.util.Locale.ROOT);
+        if (!key.equals("auto") && !key.equals("active") && !key.equals("near") && !key.equals("far")) {
+            source.sendFailure(Component.literal("Use auto, active, near or far."));
+            return 0;
+        }
+        Locomotion.Tier tier = switch (key) {
+            case "active" -> Locomotion.Tier.ACTIVE;
+            case "near" -> Locomotion.Tier.NEAR;
+            case "far" -> Locomotion.Tier.FAR;
+            default -> null;
+        };
+        WildlifeRuntime.forceWaterTier(tier);
+        source.sendSuccess(() -> Component.literal("Water mob tier " + (tier == null ? "measured from players"
+                : "forced to " + tier) + " (applies within a second)."), false);
+        return 1;
     }
 
     /** Diagnostics: every unexpired noise within reach of the command position, newest first. */

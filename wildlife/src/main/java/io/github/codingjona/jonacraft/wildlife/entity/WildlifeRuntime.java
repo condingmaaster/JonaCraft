@@ -39,6 +39,9 @@ public final class WildlifeRuntime {
     private static boolean vindicatorTactics = true;
     private static boolean witchTactics = true;
     private static boolean endermen = true;
+    private static boolean drowned = true;
+    private static boolean drownedTactics = true;
+    private static boolean guardians = true;
     private static boolean villagerHearing = true;
     private static boolean villagerHide = true;
     private static boolean villagerGait = true;
@@ -47,6 +50,15 @@ public final class WildlifeRuntime {
     private static boolean pigs = true;
     private static boolean chickens = true;
     private static boolean wariness = true;
+    private static boolean cod = true;
+    private static boolean salmon = true;
+    private static boolean tropicalFish = true;
+    private static boolean pufferfish = true;
+    private static boolean dolphins = true;
+    private static boolean squid = true;
+    private static boolean glowSquid = true;
+    // Test aid (a headless server has no player to measure distance to): null = tier by nearest player.
+    private static io.github.codingjona.jonacraft.wildlife.Locomotion.Tier forcedWaterTier;
     // Server thread only. Weak keys: a removed entity or a logged-out player never stays referenced.
     private static final Map<Entity, Long> STAGGER = new WeakHashMap<>();
     private static final Map<Entity, Long> PARRY = new WeakHashMap<>();
@@ -69,6 +81,9 @@ public final class WildlifeRuntime {
     public static boolean vindicatorTactics() { return vindicatorTactics; }
     public static boolean witchTactics() { return witchTactics; }
     public static boolean endermenEnabled() { return endermen; }
+    public static boolean drownedEnabled() { return drowned; }
+    public static boolean drownedTactics() { return drownedTactics; }
+    public static boolean guardiansEnabled() { return guardians; }
     public static boolean villagerHearing() { return villagerHearing; }
     public static boolean villagerHide() { return villagerHide; }
     public static boolean villagerGait() { return villagerGait; }
@@ -84,6 +99,25 @@ public final class WildlifeRuntime {
             case CHICKEN -> chickens;
         };
     }
+
+    /** Whether the school goal may be attached to this fish species (config switch). */
+    public static boolean fishEnabled(io.github.codingjona.jonacraft.wildlife.SchoolLogic.Species species) {
+        return switch (species) {
+            case COD -> cod;
+            case SALMON -> salmon;
+            case TROPICAL -> tropicalFish;
+            case PUFFER -> pufferfish;
+        };
+    }
+
+    public static boolean dolphinsEnabled() { return dolphins; }
+    public static boolean squidEnabled() { return squid; }
+    public static boolean glowSquidEnabled() { return glowSquid; }
+
+    /** Tier forced by the {@code fishtier} test command for every water goal; null when measured from players. */
+    public static io.github.codingjona.jonacraft.wildlife.Locomotion.Tier forcedWaterTier() { return forcedWaterTier; }
+
+    static void forceWaterTier(io.github.codingjona.jonacraft.wildlife.Locomotion.Tier tier) { forcedWaterTier = tier; }
 
     /** Kinds of player action a combat module can report through {@link #postPlayerAction}. */
     public enum PlayerAction { PARRY }
@@ -135,6 +169,7 @@ public final class WildlifeRuntime {
         NOISE.clear();
         STAGGER.clear();
         PARRY.clear();
+        forcedWaterTier = null;
         budget = new PathBudget(PathBudget.DEFAULT_PER_TICK);
     }
 
@@ -166,6 +201,11 @@ public final class WildlifeRuntime {
         vindicatorTactics = ConfigLogic.tactic(properties, ConfigLogic.TACTICS_VINDICATOR);
         witchTactics = ConfigLogic.tactic(properties, ConfigLogic.TACTICS_WITCH);
         endermen = ConfigLogic.monster(properties, ConfigLogic.ENDERMAN);
+        drowned = ConfigLogic.monster(properties, ConfigLogic.DROWNED);
+        drownedTactics = ConfigLogic.tactic(properties, ConfigLogic.TACTICS_DROWNED);
+        guardians = ConfigLogic.monster(properties, ConfigLogic.GUARDIAN);
+        LOGGER.info("Wildlife config: monsters.drowned={} tactics.drowned={} monsters.guardian={}", drowned,
+                drownedTactics, guardians);
         villagerHearing = ConfigLogic.villager(properties, ConfigLogic.VILLAGER_HEARING);
         // Hiding is a reaction to something heard, so it needs hearing as well.
         villagerHide = villagerHearing && ConfigLogic.villager(properties, ConfigLogic.VILLAGER_HIDE);
@@ -175,6 +215,15 @@ public final class WildlifeRuntime {
         pigs = ConfigLogic.animal(properties, ConfigLogic.ANIMAL_PIG);
         chickens = ConfigLogic.animal(properties, ConfigLogic.ANIMAL_CHICKEN);
         wariness = ConfigLogic.animal(properties, ConfigLogic.ANIMAL_WARINESS);
+        cod = ConfigLogic.water(properties, ConfigLogic.WATER_COD);
+        salmon = ConfigLogic.water(properties, ConfigLogic.WATER_SALMON);
+        tropicalFish = ConfigLogic.water(properties, ConfigLogic.WATER_TROPICAL);
+        pufferfish = ConfigLogic.water(properties, ConfigLogic.WATER_PUFFER);
+        dolphins = ConfigLogic.water(properties, ConfigLogic.WATER_DOLPHIN);
+        squid = ConfigLogic.water(properties, ConfigLogic.WATER_SQUID);
+        glowSquid = ConfigLogic.water(properties, ConfigLogic.WATER_GLOW_SQUID);
+        LOGGER.info("Wildlife config: water(cod={} salmon={} tropical_fish={} pufferfish={} dolphin={} squid={}"
+                + " glow_squid={})", cod, salmon, tropicalFish, pufferfish, dolphins, squid, glowSquid);
         LOGGER.info("Wildlife config: monsters.zombie={} monsters.skeleton={} monsters.hearing={} monsters.roam={}"
                         + " tactics(zombie={} skeleton={} spider={} creeper={})", zombies, skeletons, hearing, roam,
                 zombieTactics, skeletonTactics, spiderTactics, creeperTactics);

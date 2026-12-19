@@ -113,7 +113,7 @@ State after the run of 2026-12-18 (branch `agent/wildlife-birds-deer`). Deer, wo
 - The wolf adapter now uses gait speeds, the budget, the tier interval and the smooth control (wild wolves only).
 
 ### Zombie and skeleton (exactly `minecraft:zombie` and `minecraft:skeleton`)
-Husk, drowned, zombie villager, zombified piglin, stray, bogged and wither skeleton are not touched (type check). One goal each; targeting, attacks, damage, health, equipment, burning and drops are vanilla.
+Husk, drowned, zombie villager, zombified piglin, stray, bogged and wither skeleton are not touched by these goals (type check; drowned later got their own goals, see "Drowned and guardian"). One goal each; targeting, attacks, damage, health, equipment, burning and drops are vanilla.
 - Zombie (`ZombieGoal`, priority 1): wandering is vanilla but 25 % slower with a slow sway; APPROACH walks to a deterministic spread slot around the target (fan of up to six angles among zombies chasing the same target within 10 blocks) and hands over to the vanilla melee goal inside 3.5 blocks; INVESTIGATE walks to the last seen position or the loudest recent noise for at most 8 s; SEEK_SHADE for a burning zombie without a target (vanilla zombies have no flee-sun goal).
 - Skeleton (`SkeletonGoal`, priority 3, above the vanilla bow goal): RETREAT when the target is inside 4.5 blocks, REPOSITION to a sampled spot with a clear line when the target was unseen for 2 s; each move lasts at most 2.5 s and is followed by a 3 s pause in which only the vanilla bow goal acts. Vanilla already strafes and keeps a band while it sees the target; that is not replaced.
 - Noise: `WildlifeRuntime.postNoise(level, x, y, z, range, source, uuid)` feeds a per-level `NoiseBuffer` (32 entries, 10 s lifetime, merge within 3 blocks). The only source so far is a player breaking a block (range 16). `PLAYER_SPRINT` is defined but not fed.
@@ -369,8 +369,8 @@ Branch `agent/wildlife-farm-animals` (base `agent/core-dev-candidate-3`). Exactl
 1. Fox and rabbit (own goal sets with sleep/pounce and hop; same foundation, own switches).
 2. Horse, donkey, llama, camel (herd cohesion for untamed ones only; tamed/saddled stay vanilla).
 3. Goat; cat/ocelot (wild only); parrot; bee last (its own flight AI).
-4. Husk, drowned, stray as variants of the zombie/skeleton goals (villager, pillager, vindicator, witch, enderman: done, see below).
-5. Water mobs (cod, salmon, squid, dolphin): schooling with `groupVector` in 3D.
+4. Husk, stray as variants of the zombie/skeleton goals (villager, pillager, vindicator, witch, enderman: done, see below; drowned: own hearing and trident range goals, see "Drowned and guardian").
+5. Water mobs: prototype for cod, salmon, tropical fish, pufferfish, dolphin, squid, glow squid, drowned and guardian, see "Development prototype: water mobs" (own 3D logic, not `groupVector`). Elder guardian, turtle, axolotl, frog: not touched.
 
 ## Development prototype: villagers, illagers, witch, enderman
 Branch `agent/wildlife-more-mobs` (base `agent/core-dev-candidate-3`). Exactly `minecraft:villager`, `minecraft:pillager`, `minecraft:vindicator`, `minecraft:witch` and `minecraft:enderman`; one goal each, decisions pure (`VillagerLogic`, `RaiderLogic`, `EndermanLogic`, tested in `WildlifeSelfTest`). Every goal yields to vanilla for everything that matters; with its switch off nothing is attached and the mob is 100 % vanilla.
@@ -395,7 +395,7 @@ Priority 1 above the vanilla ranged attack (2), whose `stop()` only resets its o
 ### Enderman (switch `monsters.enderman`)
 Priority 7 (its vanilla stroll); freeze-when-looked-at (1), melee (2) and every target goal outrank it, and it does nothing while it has a target. A calm enderman that hears a noise of at least 0.25 (walls counted, fights not heard) turns toward it, drifts at speed 0.7 on budgeted paths, stops 6 blocks short (re-checked every tick) and lingers 3 s looking at the place. Sound never makes it hostile. Calm walking, also the vanilla stroll, goes through the smooth control. Staring, teleporting, block carrying, water and daylight stay vanilla.
 
-### Water mobs: not done, on purpose
+### Water mobs: not done, on purpose (superseded by "Development prototype: water mobs" at the end)
 The land foundation does not apply: cod/salmon/tropical fish use `FishMoveControl`, dolphins `SmoothSwimmingMoveControl`, drowned `DrownedMoveControl`, guardians `GuardianMoveControl`, squid have no move control (javap). `SmoothMoveControl.install` only replaces a plain `MoveControl`, and `PathBudget`/`Locomotion` are 2D ground logic. Schooling needs its own 3D steering on top of those controls; nothing was changed for water mobs.
 
 ### Config and diagnostics
@@ -555,3 +555,237 @@ Pure rules in `DeerLogic` (checked in `WildlifeSelfTest.deerFamily`); adapter in
 - **A real 6000-tick absence ending in adoption, and a mother that is unloaded across a chunk border** (not a missing UUID). Neither was observed.
 - **The fostered calf in the "mother killed" scene stayed FOLLOW at about 10.6 blocks for 30 s** and did not reach its foster doe. Several NoAI deer stood in a line between the two. The cause was not investigated: it may be those blocking entities, or a follow-path problem. In the reunion scene the calf did walk to its mother.
 
+
+## Development prototype: water mobs
+Branch `agent/wildlife-water-mobs` (base `agent/core-dev-candidate-3`). Exact vanilla types only. The pure maths is in `SchoolLogic` and is tested in `WildlifeSelfTest`; the entity glue is in `entity/FishSchoolGoal` and `entity/FlockGate`. Each species has its own switch (default on). With the switch off, nothing is attached or replaced and the mob is completely vanilla.
+
+### Fish schools (`minecraft:cod`, `minecraft:salmon`, `minecraft:tropical_fish`; `minecraft:pufferfish` separately)
+- **How vanilla fish move (javap).**
+  - `AbstractFish` goals, by priority:
+    - 0: panic.
+    - 2: flee from players within 8 blocks.
+    - 4: random swim (`canRandomSwim() = !isFollower()`).
+  - Schooling fish add `FollowFlockLeaderGoal` at 5. It has no flags. It recruits followers within 8 blocks, and its tick paths each follower straight at the leader every 10 ticks.
+  - `FishMoveControl` only moves along a path (`MOVE_TO` with navigation not done). Otherwise it sets speed 0 and adds +0.005 lift per tick while the eye is in water.
+  - In water, `travel` damps the velocity by 0.9 per tick and adds -0.005 when there is no target.
+- **School goal.**
+  - Runs at priority 3 with the MOVE flag. That puts it above the random swim; panic and fleeing from players still interrupt it, exactly as before.
+  - It does not pathfind. It sets the velocity directly each steering tick, minus the 0.005 lift, and turns body and head toward the movement, at most 14° per tick.
+  - Every think it reads:
+    - neighbours: one bounded `getEntities` call into a shared scratch list, at most 24 candidates, of which the nearest 6 of the same type are used;
+    - predators: axolotl, dolphin, drowned, guardian, elder guardian;
+    - the nearest player within 12 blocks;
+    - about 8 blocks: 5 probes 2 blocks ahead (forward, ±45°, up and down 35°), plus water 1 and 2 blocks above and 1 below. A probe counts as free when the block is loaded, the fluid is water and the block does not block motion.
+  - It allocates nothing per tick: preallocated arrays, a reused input object and a mutable block position.
+- **Boids, in `SchoolLogic.steer`.** The desired velocity is the sum of:
+  - **Cohesion:** a pull to the centroid of the neighbours, only beyond a comfort distance.
+  - **Separation:** a push out of personal space. Two fish in exactly the same spot still separate.
+  - **Alignment:** with the neighbours' velocities. It fades out for a fish far from the others, so a straggler closes up first instead of swimming parallel forever.
+  - **Leader pull:** weak, toward the vanilla leader.
+  - **Shared wander heading:** computed from the vanilla leader's UUID and the game time, so every fish of a school gets the same heading at the same tick and the school turns together without messages. At most about 2.5° of heading change per tick.
+  - **Avoidance:** pushes away from blocked probes and pulls toward the first free one; with everything blocked, it turns back. Weighted 2.5×, so a wall always wins.
+  - **Depth:** surface right above pushes down hard, near the surface gently; the bottom pushes up.
+  - **Flee vector.**
+
+  Then:
+  - The climb angle is capped.
+  - The speed is the species' cruise speed (cod 0.060, salmon 0.068, tropical 0.050 b/t). It is raised when the others are ahead and lowered to as little as 55 % when they are behind (that is what merges two half-schools), and set to the burst speed when fleeing.
+  - `velocityStep` limits the turn (8 to 12° per tick by species) and the acceleration (0.012 b/t per tick).
+  - On top of that: with the surface right above, the velocity never points up; with the bottom right below, never down.
+- **Search radius.** Twice the social radius (10 blocks for cod and salmon, 8 for tropical fish), and 3.2× while regrouping, so split-off fish see the school again. The nearest 6 are used either way.
+- **Scatter and regroup.**
+  - Triggers:
+    - a predator within 5 blocks;
+    - a player within 4 blocks;
+    - a player within 12 blocks who closed in by at least 0.05 blocks per tick since the last think;
+    - a neighbour of the same type that saw the threat itself (one-hop alarm; the alarm is not passed on further).
+  - 30 ticks of burst away from the threat. Fish split sideways by their side of the threat–school line, like a fountain; a fish exactly on the line picks a side from its seed. The leader pull is off during this.
+  - Then 160 ticks of REGROUP: doubled cohesion and the wider search.
+  - Most players within 8 blocks trigger the vanilla flee goal first (priority 2), which then simply takes over.
+- **FlockGate (vanilla school bookkeeping unchanged).**
+  - The vanilla `FollowFlockLeaderGoal` instance is removed and re-added at its own priority inside a wrapper.
+  - The wrapper passes `canUse`, `canContinueToUse`, `start` and `stop` straight through, so vanilla keeps recruiting followers, picking leaders and counting `schoolSize`.
+  - Only the tick (the path to the leader) is skipped, and only while the school goal is steering. In every other state it runs as before.
+  - The access widener opens `AbstractSchoolingFish.leader` and `schoolSize` for reading.
+- **Tiers.**
+  - Every 20 ticks the goal measures the nearest player: ACTIVE ≤ 16 blocks, NEAR ≤ 48, else FAR, with the usual hysteresis.
+  - ACTIVE thinks every 5 ticks and steers every tick. NEAR thinks every 10 and steers every 2nd tick, staggered by entity id.
+  - In FAR the goal does not run at all, so the fish is pure vanilla.
+  - Because a headless server has no player, `fishtier <auto|active|near|far>` forces the tier (test aid).
+- **Yields to vanilla when:**
+  - the fish is out of water (vanilla flopping);
+  - it is a passenger, leashed, or has a target;
+  - the tier is FAR or the switch is off;
+  - a pufferfish is puffed.
+- **Buckets and despawning.** Nothing is saved and no name tag is set. A name tag would stop despawning, so the debug name tags are deliberately not used for fish. `FromBucket` and `requiresCustomPersistence` stay purely vanilla, and a bucketed fish (new entity on release) simply gets a fresh goal.
+- **Pufferfish (`water.pufferfish`).** Solitary: they only keep their distance (separation, 2 blocks) and drift slowly at 0.025 b/t with their own wander, avoidance and depth. They never scatter, because puffing (vanilla, priority 1, flagless) is their defence, and the goal yields while they are puffed.
+
+### Config and diagnostics
+- **Keys.** New keys, default true; a missing key also counts as true:
+  - `water.enabled` (master switch);
+  - `water.cod`, `water.salmon`, `water.tropical_fish`, `water.pufferfish`.
+
+  They are independent of `monsters.*` and `animals.*`. Startup log: `Wildlife config: water(cod=.. salmon=.. tropical_fish=.. pufferfish=..)`.
+- **`inspect`** covers the four fish:
+  - species, tier (marked `(forced)` when forced), mode (SCHOOL/LEAD/SOLO/SCATTER/REGROUP/YIELD/VANILLA), running, yield reason;
+  - neighbours and the vanilla school role (`follows <id> at d`, `leads n`, `alone`);
+  - surface and bottom flags, blocked probes, escape probe;
+  - velocity and cruise speed, threat with distance and approach speed, scatter and regroup time left, alarm hop, side, scatter count;
+  - `fromBucket` and persistence.
+- **`school`** prints and logs one line per species within 48 blocks: n, inWater, running, mode counts, centroid, spread (mean distance to the centroid), maxSpread, mean nearest-neighbour distance, and minimum water above a fish (capped at 4).
+- **`debug true`** logs `fish <type> <id> scatters from <threat> at d blocks (hop h)`.
+- No lang entries, because nothing is visible to players: commands and log lines are developer English.
+
+### Evidence, fish (headless server in this worktree, flat world, forceloaded, no player, tier forced)
+- **Setup.**
+  - A 24×10×24 water tank, `fill 1 -59 1 24 -50 24 water` inside a hollow glass box. The top is open, so the water surface is at -50.
+  - Fish summoned at scattered positions: 10 cod, 6 salmon, 6 tropical fish, 3 pufferfish, plus 1 cod with `{FromBucket:1b}`.
+  - The `school` command was run at intervals.
+- **Run 3** (the final code of this group), spread = mean distance to the centroid:
+  - **Baseline, `fishtier far`, pure vanilla, 15 s after summoning:** `school COD n=11 ... modes={YIELD=11} spread=7.17 maxSpread=12.10 nearestNeighbour=3.13`, `SALMON ... spread=6.63`.
+  - **`fishtier active`:**
+    - after 10 s: COD `spread=5.11`, SALMON `3.35`;
+    - after 20 s: COD `spread=1.58 maxSpread=2.14 nearestNeighbour=1.03`, SALMON `1.37`;
+    - after 50 s: COD `spread=1.49`, SALMON `1.15`, TROPICAL `1.44`.
+
+    The tropical fish formed two vanilla schools of 3 (`LEAD=2`). Each school was tight early on (nearest neighbour 0.74 at 20 s), but the two stayed about 18 blocks apart (spread 8.93) until they met and merged (`spread=0.57` at 35 s). Pufferfish stayed `SOLO`, at a mean nearest-neighbour distance of 4.7–7.3 blocks.
+
+    Every fish was `inWater` the whole time, and `minWaterAbove` was ≥ 2 for cod and salmon in every sample after the start, i.e. at least two blocks of water above every fish.
+  - **Predator: a NoAI axolotl summoned at a random cod.**
+    - Log: `fish salmon f6a98bf6 scatters from axolotl at 4.9 blocks (hop 0)`, then `fish salmon c5fd9ded scatters from alarm:axolotl at 3.9 blocks (hop 1)` and four more alarm hops.
+    - COD after 3 s: `modes={SCATTER=11} spread=2.89 maxSpread=4.29` (before: 1.49).
+    - After the axolotl was killed: REGROUP `spread=3.17`, then SCHOOL `2.62`, and 30 s later `1.46`.
+  - **`fishtier near`:** schools stay together, with COD `spread=1.46` and `running=11`. **Back to `fishtier far`:** `running=0 modes={YIELD=11}`.
+  - **Counts unchanged at the end:** `Test passed, count: 11` (cod), `6`, `6`, `3`.
+  - **Bucket fish:** `Cod has the following entity data: 1b`, and inspect shows `fromBucket=true persistent=true`. It had joined a vanilla school (`vanilla=follows 24b946f4`), so buckets and despawn protection are untouched.
+- **Runs 1 and 2** found two faults, both fixed and covered by self-tests:
+  - After a scatter, cod split into two groups about 20 blocks apart and stayed apart (spread 7–10, maxSpread 16–18), because the search radius (5) was smaller than the gap. Fixed by the wider search and the regroup factor.
+  - A straggler kept swimming parallel to its school. Fixed by fading alignment with distance and by the catch-up speed.
+- **Self-tests** (`fishSchools()`):
+  - unit checks of every rule;
+  - a pure 1600-tick simulation of 10 fish per species with 3 seeds each, in the same 24×10×24 tank, with solid walls and the adapter's think and steer cadence. Mean spread over the last 300 ticks before the scatter is 1.0–1.5 (start 6.8–8.8); the scatter opens it more than 1.5×; mean spread over the last 200 ticks is below 2.5; no fish ever leaves the water, none ends in the top half block, and no NaN;
+  - a straggler 7.5 blocks out rejoins;
+  - pufferfish space out.
+
+  WildlifeSelfTest: 1110348 checks.
+
+### Not shown (fish)
+- **Anything a player sees.** Smooth turning on screen, the look of a school turning together, whether the velocity sync looks jerky on the client (vanilla sends fish motion only with the position updates). No client was started.
+- **A real player swimming at a school.** The approach trigger and the "player within 4" trigger only ran in self-tests. On the server only the predator path was triggered.
+- **Natural oceans and rivers:** waves, kelp, slopes, currents, many schools at once, performance with hundreds of fish. Only the glass tank was tested.
+- **Fish touching a wall or the surface.** Not measured directly; only via `minWaterAbove` and `inWater` counts.
+- **Bucketing or releasing a fish by hand.** Only `FromBucket` set by command was checked.
+
+### Client checklist for the owner (fish)
+1. In an ocean, dive near a cod or salmon school: do the fish swim as one group that turns together, without jitter, and keep off the surface and the shore?
+2. Swim fast straight at them: they burst apart sideways and come back together within a few seconds.
+3. Catch a fish in a bucket and release it: it behaves like the others and does not despawn.
+4. Tropical fish around a reef: smaller, tighter groups; pufferfish drift alone and still puff when you come close.
+5. Set `water.cod=false`: cod behave exactly like vanilla again.
+
+
+### Dolphin, squid and glow squid (careful additions)
+- **Dolphin pod return (`water.dolphin`, `entity/DolphinPodGoal`, priority 3, MOVE).** A dolphin that has strayed more than 10 blocks from the centre of the other dolphins within 24 blocks (up to 4 nearest, at least one mate) swims back towards that centre plus a small personal offset (1.5–3 blocks), at 1.2× speed, via the dolphin's own path navigation and its vanilla `SmoothSwimmingMoveControl`. It stops when it is within 5 blocks, after 100 ticks, or when anything vanilla wants to act, then waits 200 ticks.
+  - It only starts when no vanilla MOVE goal other than random swimming is running. Breathing (priority 0), treasure (1) and swimming with a player (2) outrank it anyway.
+  - Further start conditions: no target, empty mouth (item play stays vanilla), air at least 1200 (breathing stays vanilla), no guardian within 10 blocks, not FAR.
+  - Item play, boat following and fighting are not touched. Paths are shared with the land budget (`PathBudget`).
+  - Known cost: the vanilla jump goal (priority 5, MOVE+JUMP) cannot start while a return runs (at most 5 s, then a 10 s cooldown). Jumps are delayed, not changed.
+- **Squid and glow squid drift (`water.squid`, `water.glow_squid`, `entity/SquidDriftGoal`, priority 2, flagless).**
+  - A squid with a player within 6 blocks (3 while the player sneaks; spectators ignored) or a guardian, elder guardian, drowned or axolotl within 8 blocks drifts away at 0.12 b/t, gentler than vanilla's own random swim (0.2).
+  - If the water 2 blocks ahead is blocked, it tries turning 60° either way.
+  - It only writes the same movement vector that vanilla's random movement writes. Ink, flee after a hit, tentacles and stranding stay vanilla.
+  - It steps back completely for 100 ticks after being hurt (vanilla flee), out of water, as a passenger or leashed, and in the FAR tier.
+- **Pure rules** live in `WaterLogic` (straggler test, pod progress, pod offset, squid threat radius, drift vector) and are covered in `dolphinsAndSquid()`.
+- **Inspect** shows `pod:` (tier, state, running, yield reason, mates, centre distance, cooldown, air, returns/arrivals/giveUps/budgetRefusals) and `drift:` (tier, drifting, reason, threat and distance, vector, counts). The startup log line includes `dolphin=.. squid=.. glow_squid=..`.
+
+### Evidence, dolphin and squid (headless server, flat world, two glass water tanks, no player, tier forced active)
+- **Dolphin pod:** three dolphins together, one straggler in the far corner.
+  - Straggler after 3 s: `state=return running=true ... mates=3 centreDistance=9.2 ... returns=1`.
+  - 4 s later: `state=arrived ... arrivals=1`.
+  - At 30 s it had drifted out to 10.0 again and started a second return (`returns=2`). Budget refusals stayed at 2–3.
+  - `data get entity @s Air` read 4140 for all four dolphins: breathing is vanilla.
+  - Afterwards the dolphins idle near the bottom: vanilla random swimming stops after 100 ticks without a player close by (`noActionTime`), so pod returns are rare on a headless server.
+- **Squid vs a NoAI drowned 2 blocks away:**
+  - `drift: ... drifting=true reason=drifting (turned 0) threat=drowned dist=2.7`;
+  - x went 49.1 → 46.1 (4 s) → 43.2 (9 s), and the distance reached 7.9.
+  - After `damage ... minecraft:mob_attack by` the drowned: `reason=hurt: vanilla flee`.
+- **Glow squid vs a NoAI axolotl:** x 49.5 → 52.3 → 55.3, then `reason=calm` once out of range.
+- **Counts unchanged:** 4 dolphins, 1 squid, 1 glow squid.
+- WildlifeSelfTest: 1111379 checks.
+
+### Not shown (dolphin, squid)
+- **A real player.** Swimming with a dolphin, feeding it fish, the treasure hunt and squid reacting to a swimming player were not tested; no client was started.
+- **Pod returns in a natural ocean** with players around (the case where vanilla dolphins actually wander), and many pods at once.
+- **The look on the client:** whether the squid drift looks smooth (vanilla rotates the body from the movement vector) and whether dolphins visibly rejoin their pod.
+- **Guardian and elder guardian near squid in a real monument.** Only drowned and axolotl were used as threats.
+
+### Client checklist for the owner (dolphin, squid)
+1. In a warm ocean, watch a dolphin pod for a minute: a dolphin that wanders off comes back to the group; jumping, swimming alongside you (Dolphin's Grace) and treasure leading after feeding raw cod still work.
+2. Drop an item near dolphins: they still play with it.
+3. Swim slowly towards a squid: it drifts away before you reach it; sneaking lets you get closer; hit it and it still inks and flees.
+4. Set `water.dolphin=false` / `water.squid=false`: completely vanilla again.
+
+### Drowned and guardian
+- **Drowned hearing (`monsters.drowned`, `entity/DrownedGoal`, priority 7 = the vanilla random stroll, MOVE+LOOK).** Exactly `minecraft:drowned`. A drowned without a target walks to a noise it hears and searches there, using the zombie's hearing code (`MonsterGoal.listen`/`actHearing`; the global `monsters.hearing` switch also applies).
+  - At night it takes up any audible noise. By day it takes one up only while it is in water and the noise is in water too (`WaterLogic.drownedHears`).
+  - Go to water by day (1), trident and melee attacks (2), go to the beach at night (5) and swim up (6) all outrank it. Its move control stays the vanilla `DrownedMoveControl`, so hearing never fights the day/night water logic.
+  - Thinking is tiered by the nearest player's distance (shared water tier, `fishtier` forces it).
+- **Trident range (`monsters.tactics.drowned`, `entity/DrownedRangeGoal`, flagless).** The trident goal's `stop()` ends the throw charge, so this goal holds no flags and never touches navigation. It only acts while the vanilla trident goal is running and standing: trident in hand, path stopped, target within its 10-block radius and in sight.
+  - Target inside 4 blocks: it backs off until 6.5.
+  - On land it backs off with the vanilla strafe input (the move control will not step off ledges).
+  - While swimming the vanilla swim control ignores strafing, so it gets a horizontal push of 0.012 b/t away from the target (about 0.11 b/t at the drag limit), only into free water.
+  - Aiming, charging, throwing, melee drowned and targeting stay vanilla.
+- **Guardian (`monsters.guardian`, `entity/GuardianGoal`, priority 7 = the vanilla random stroll).** Exactly `minecraft:guardian`. **The elder guardian is completely untouched** (no goal attached).
+  - The laser goal (4) outranks it, and the goal does nothing while there is a target. The laser, its charge-up, the thorns spikes and targeting are never touched; the laser code was not changed at all.
+  - A calm guardian in water hears a noise in water (at least 0.25 loud, inside its home restriction if it has one). It turns, drifts closer at 0.7 on budgeted paths, stops 8 blocks short, brakes to 30 % of its speed and lingers 3 s looking at the place.
+  - Sound never sets a target.
+- **Pure rules** in `WaterLogic` (`drownedHears`, `drownedBackOff` with hysteresis, `drownedNudge`, `guardianInterested`, `guardianMayFollow`, `guardianStep`), covered in `drownedAndGuardian()`.
+- **Inspect** shows mode, tier, reason (including day refusals), inWater/swimming, trident, and the range line (`backing`, distance, backOffs, strafeTicks, swimTicks, blocked) for drowned. For guardians it shows step, reason, linger time, stops, refused noises, restriction and `laser=vanilla`. Startup log: `Wildlife config: monsters.drowned=.. tactics.drowned=.. monsters.guardian=..`.
+
+### Evidence, drowned and guardian (headless server, flat world, glass water tanks, no player, tier forced active)
+- **Drowned hearing by day.**
+  - Noise on land 11 blocks away (audible, loudness 0.48): not taken up, `dayRefusals=1`, stays `VANILLA`.
+  - Noise in water 17 blocks away: `mode=TURN reason=following noise in water (day)`, then `INVESTIGATE ... walking=true`.
+  - It moved only about 3 blocks closer in 13 s, from (3.5, 1.9) to (5.9, 3.9), before its interest ran out. Without a target a drowned is not in swim mode, so it walks along the bottom at vanilla's slow in-water walking pace.
+- **Trident drowned in water vs an invulnerable NoAI iron golem summoned 3 blocks away.**
+  - `range: backing=false distance=7.2 backOffs=1 swimTicks=39 blocked=0`: it pushed itself back from 3 to 7.2 blocks, against the tank wall.
+  - It kept throwing: the trident entities on the ground grew from 10 to 12 to 16, and it still held `"minecraft:trident"`.
+- **Trident drowned on land at night, same set-up.**
+  - At 3 s: `backing=true distance=5.6 strafeTicks=52`.
+  - At 8 s: `backing=false distance=6.6`; x went from 45 to 41.9.
+- **Guardian, noise 22.6 blocks away (rerun with the brake).**
+  - At 2 s: `DRIFT`. At 4 s: 11.3 blocks. At 6 s: `LINGER reason=stand-off reached` at 8.1 blocks. Then `VANILLA`.
+  - A second noise behind it: lingered at 7.7 blocks.
+  - In the first run, before the brake, it overshot to about 5.3–6.2 blocks.
+- **Elder guardian:** inspect at the elder found only the normal guardian 10.4 blocks away, so no goal is attached to the elder.
+- **Counts at the end:** 2 drowned, 1 guardian, 1 elder guardian.
+- WildlifeSelfTest: 1111918 checks.
+
+### Not shown (drowned, guardian)
+- **A real player.** A drowned spotting, chasing and throwing at a swimming player; the guardian laser at a player. No client was started. Only the golem target and test noises from the command (`EXTERNAL`) were used, not mining or sprinting.
+- **An ocean monument:** restriction, many guardians, elder guardians, mining fatigue. No monument was generated.
+- **Drowned hearing on land at night,** and in a real river or ocean. Underwater the walk is slow (vanilla physics), so hearing there is weak.
+- **The backing drowned against a slope or a ledge on land.** The vanilla strafe ledge check was not tested.
+- **The look on the client:** the drowned's swim back-pedal and the guardian's turn and drift.
+
+### Client checklist for the owner (drowned, guardian)
+1. Night, near a river with drowned: break a block on the shore; a drowned without a target comes looking.
+2. Swim at a trident drowned: it backs off a little when you get close and keeps throwing; melee drowned charge as before.
+3. Ocean monument: mine near a guardian without being seen; it turns, drifts closer and stops some blocks away. Once it spots you, the laser works exactly as before. Elder guardians behave exactly as before.
+4. `monsters.drowned=false`, `monsters.tactics.drowned=false`, `monsters.guardian=false`: completely vanilla again.
+
+### Second-opinion bug hunt and final combined run (water mobs)
+- **An independent scan by a smaller model found three real faults.** Each was checked against the code before it was fixed.
+  - The static goal maps (`WeakHashMap`) of fish, dolphins and squid held the goal strongly. The goal points back at its entity, so removed mobs were never collected. Fixed with weak values.
+  - The capped neighbour query counted every living entity, so a big school or other mobs could crowd a predator or a pod mate out of the 24 (or 8 or 16) slots. Fixed:
+    - fish query their own species, and predators in a separate small query;
+    - dolphins only count dolphins inside the pod sphere;
+    - squid only count possible threats.
+  - The dolphin javadoc claimed jumps stay vanilla, but the jump goal cannot start during a return. This is now documented as a known cost.
+- **Final combined run (all of it in one world, after the fixes):**
+  - 12 cod: `spread=1.48` after 20 s. A NoAI axolotl among them gave `modes={SCATTER=5, REGROUP=7} spread=6.67`, and 25 s after it was removed `spread=2.14`.
+  - Straggler dolphin: `returns=1 arrivals=1 centreDistance=4.8`.
+  - Trident drowned: backed off from 3 to 7.2 blocks (`swimTicks=39`).
+  - Squid: `drifting=true threat=drowned`.
+  - Guardian: `VANILLA` without noises.
+  - Counts unchanged: 12 cod, 4 dolphins, 1 squid, 2 drowned, 1 guardian.

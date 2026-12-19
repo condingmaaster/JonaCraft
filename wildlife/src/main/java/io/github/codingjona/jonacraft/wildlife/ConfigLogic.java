@@ -18,6 +18,9 @@ public final class ConfigLogic {
     public static final String TACTICS_VINDICATOR = "monsters.tactics.vindicator";
     public static final String TACTICS_WITCH = "monsters.tactics.witch";
     public static final String ENDERMAN = "monsters.enderman";
+    public static final String DROWNED = "monsters.drowned";
+    public static final String TACTICS_DROWNED = "monsters.tactics.drowned";
+    public static final String GUARDIAN = "monsters.guardian";
     public static final String VILLAGERS = "villagers.enabled";
     public static final String VILLAGER_HEARING = "villagers.hearing";
     public static final String VILLAGER_HIDE = "villagers.hide";
@@ -28,6 +31,14 @@ public final class ConfigLogic {
     public static final String ANIMAL_PIG = "animals.pig";
     public static final String ANIMAL_CHICKEN = "animals.chicken";
     public static final String ANIMAL_WARINESS = "animals.wariness";
+    public static final String WATER = "water.enabled";
+    public static final String WATER_COD = "water.cod";
+    public static final String WATER_SALMON = "water.salmon";
+    public static final String WATER_TROPICAL = "water.tropical_fish";
+    public static final String WATER_PUFFER = "water.pufferfish";
+    public static final String WATER_DOLPHIN = "water.dolphin";
+    public static final String WATER_SQUID = "water.squid";
+    public static final String WATER_GLOW_SQUID = "water.glow_squid";
 
     private ConfigLogic() {}
 
@@ -64,6 +75,12 @@ public final class ConfigLogic {
         return flag(p.getProperty(VILLAGERS), true) && flag(p.getProperty(key), true);
     }
 
+    /** A water-mob switch is on only when the water master switch and its own switch are on (default: on). */
+    public static boolean water(Properties properties, String key) {
+        Properties p = properties == null ? new Properties() : properties;
+        return flag(p.getProperty(WATER), true) && flag(p.getProperty(key), true);
+    }
+
     public static String defaults() {
         return "# JonaCraft Wildlife (development prototype)\n"
                 + "# Movement/positioning behaviour added to vanilla monsters. Damage, health and drops stay vanilla.\n"
@@ -82,6 +99,11 @@ public final class ConfigLogic {
                 + "# Endermen without a target turn towards noises and drift a few blocks closer; stare, teleport,\n"
                 + "# block carrying and water behaviour stay vanilla.\n"
                 + ENDERMAN + "=true\n"
+                + "# Drowned without a target walk to noises (by day only noises in water while in water); trident drowned\n"
+                + "# back off when a target comes within 4 blocks. Guardians (not elder guardians) without a target turn\n"
+                + "# towards noises in water and drift closer, stopping 8 blocks short. Attacks, the laser, targeting and\n"
+                + "# the day/night water logic stay vanilla.\n"
+                + DROWNED + "=true\n" + TACTICS_DROWNED + "=true\n" + GUARDIAN + "=true\n"
                 + "# Villagers (the vanilla brain is never replaced): look towards noises, hide indoors from nearby fights\n"
                 + "# through the vanilla bell reaction, smoother walking while calm.\n"
                 + VILLAGERS + "=true\n" + VILLAGER_HEARING + "=true\n" + VILLAGER_HIDE + "=true\n" + VILLAGER_GAIT + "=true\n"
@@ -91,6 +113,16 @@ public final class ConfigLogic {
                 + ANIMALS + "=true\n" + ANIMAL_COW + "=true\n" + ANIMAL_SHEEP + "=true\n" + ANIMAL_PIG + "=true\n"
                 + ANIMAL_CHICKEN + "=true\n"
                 + "# Step aside a couple of blocks when a player sprints straight at them (never a flight).\n"
-                + ANIMAL_WARINESS + "=true\n";
+                + ANIMAL_WARINESS + "=true\n"
+                + "# Fish swim in real schools (cohesion, spacing, alignment, turning together), keep off the surface\n"
+                + "# and the shore, scatter briefly from a predator or a player swimming at them and regroup. Panic,\n"
+                + "# fleeing players, buckets and despawning stay vanilla; far from players fish stay vanilla.\n"
+                + "# Pufferfish only keep their distance from each other and drift slowly; puffing stays vanilla.\n"
+                + WATER + "=true\n" + WATER_COD + "=true\n" + WATER_SALMON + "=true\n" + WATER_TROPICAL + "=true\n"
+                + WATER_PUFFER + "=true\n"
+                + "# Dolphins that strayed from the other dolphins around them swim back (breathing, treasure, swimming\n"
+                + "# with players, jumps, item play stay vanilla). Squid and glow squid drift away from a close player or\n"
+                + "# predator (ink and fleeing after a hit stay vanilla).\n"
+                + WATER_DOLPHIN + "=true\n" + WATER_SQUID + "=true\n" + WATER_GLOW_SQUID + "=true\n";
     }
 }
