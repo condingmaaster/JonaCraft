@@ -297,7 +297,8 @@ public final class BeltBlockEntity extends BlockEntity implements RotationReceiv
         if (one.isEmpty() || face == Direction.DOWN || !enabled()) return false;
         Direction facing = getBlockState().getValue(BeltBlock.FACING);
         if (face == facing) return false;
-        int position = face == facing.getOpposite() ? BeltTrack.BACK : BeltTrack.MIDDLE;
+        // A curve's track starts at the edge its feeder is on; everywhere else a side means "fell onto the middle".
+        int position = face == facing.getOpposite() || face == BeltBlock.feederSide(getBlockState()) ? BeltTrack.BACK : BeltTrack.MIDDLE;
         if (!track.canInsert(position)) return false;
         if (simulate) return true;
         track.insert(one.copyWithCount(1), position);
