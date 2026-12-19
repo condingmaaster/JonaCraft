@@ -50,10 +50,16 @@ public record ClientDetail(int itemDistance, int partDistance, int particleEvery
                 explicit(v.get(PARTICLE_EVERY), base.particleEvery));
     }
 
+    /**
+     * The rule shared by every module's performance knob: a whole number is explicit (clamped into its range by
+     * the constructor); missing, blank, "auto", "profile" or other text leaves the profile's value.
+     */
     private static int explicit(String value, int fallback) {
         if (value == null) return fallback;
+        String v = value.trim();
+        if (v.isEmpty() || v.equalsIgnoreCase("auto") || v.equalsIgnoreCase("profile")) return fallback;
         try {
-            return Integer.parseInt(value.trim());
+            return Integer.parseInt(v);
         } catch (NumberFormatException e) {
             return fallback;
         }

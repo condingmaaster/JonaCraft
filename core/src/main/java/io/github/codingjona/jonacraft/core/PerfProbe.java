@@ -10,7 +10,8 @@ package io.github.codingjona.jonacraft.core;
 public final class PerfProbe {
     /** Read by every hook first; written only by the perf command on the server thread. */
     public static volatile boolean enabled;
-    private static volatile PerfLedger ledger = new PerfLedger();
+    // Placeholder (one tick sample) until the first start; the full ledger is only allocated by start().
+    private static volatile PerfLedger ledger = new PerfLedger(1);
     private static final int MAX_DEPTH = 32;
     private static final int[] STACK = new int[MAX_DEPTH];
     private static int depth;
@@ -33,25 +34,34 @@ public final class PerfProbe {
 
     public static boolean isMod(int module) { return module != PerfLedger.VANILLA; }
 
-    /** Server thread: opens a section for {@code module}; returns its start time. */
+    /** Low bits of a section's start value that carry the stack depth at entry (start times lose 32 ns). */
+    private static final long DEPTH_BITS = 31L;
+
+    /**
+     * Server thread: opens a section for {@code module}; returns its start value: the start time with the stack
+     * depth at entry in the low five bits. {@link #exit} restores that depth, so a section that threw (its exit
+     * never ran) is repaired by the next exit of an outer section, not only at the next tick.
+     */
     public static long enter(int module) {
-        if (depth < MAX_DEPTH) STACK[depth] = module;
-        depth++;
-        return System.nanoTime();
+        int at = Math.min(depth, MAX_DEPTH - 1);
+        STACK[at] = module;
+        depth = at + 1;
+        long start = (System.nanoTime() & ~DEPTH_BITS) | at;
+        return start == 0L ? 1L : start;
     }
 
     /** Server thread: closes the section opened by {@link #enter}. A zero start (hook was off at entry) is ignored. */
     public static void exit(int module, PerfLedger.Section section, long start) {
         if (start == 0L) return;
-        long nanos = System.nanoTime() - start;
-        if (depth > 0) depth--;
-        ledger.record(module, section, nanos, depth == 0);
+        int at = (int) (start & DEPTH_BITS);
+        long nanos = Math.max(0L, System.nanoTime() - (start & ~DEPTH_BITS));
+        depth = at;
+        ledger.record(module, section, nanos, at == 0);
     }
 
     /** Server thread: module of the innermost open section, or {@link PerfLedger#VANILLA}. */
     public static int currentModule() {
-        if (depth <= 0) return PerfLedger.VANILLA;
-        return depth <= MAX_DEPTH ? STACK[depth - 1] : PerfLedger.VANILLA;
+        return depth <= 0 ? PerfLedger.VANILLA : STACK[Math.min(depth, MAX_DEPTH) - 1];
     }
 
     /** Server thread, start of a server tick. Also repairs the stack if a section threw. */

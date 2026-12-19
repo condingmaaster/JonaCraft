@@ -3,12 +3,22 @@
 Status: first measured pass, 2026-12-19. All server numbers were taken headless on one development PC. Absolute
 milliseconds will differ on other machines; the ratios between rows are what matter.
 
-## 1. Diagnostics (always in the jar, op only)
+## 1. Diagnostics (in the jar, hooks only on request, op only)
 
-`/jonacraft perf start|stop|report` (permission level 2) and `/jonacraft profile`.
+`/jonacraft perf start|stop|report|digest` (permission level 2) and `/jonacraft profile`.
 
-- **Off by default and cheap when off.** Every hook is a mixin in Core. Each one first reads one volatile boolean
-  (`PerfProbe.enabled`) and returns. Nothing is allocated when it is off.
+- **The measuring hooks are not loaded by default.** They are mixins in Core, behind a mixin config plugin
+  (`PerfMixinPlugin`) that decides once at startup. A normal player or server has not a single hook woven into
+  Minecraft's classes. The log says which case applies: `JonaCraft perf hooks: not applied (default; ...)` or
+  `JonaCraft perf hooks: applied (diagnostics requested at startup)`.
+- **To measure**, set `diagnostics.hooks=true` in `config/jonacraft/core.properties`, or start Java with
+  `-Djonacraft.perf=true` (the system property, when given, wins over the file), then restart. Without the hooks,
+  `perf start` and `perf report` refuse and say exactly this. `perf digest` and `/jonacraft profile` work either way.
+- **Never blocks startup.** The config is `required: false` with `defaultRequire 0`: if Minecraft code changes and an
+  injection point is missing, that hook is skipped with a log line instead of crashing the game.
+- **The profile and every module knob work without the hooks.** They are plain settings, not measurements.
+- **Cheap even when loaded.** Each loaded hook first reads one volatile boolean (`PerfProbe.enabled`) and returns
+  until `perf start`. The one-hour tick ring is allocated by `start`, not before.
 - **What `start` measures** until `stop` or until the server stops:
   - MSPT per tick: mean, p50, p95, p99, max. A ring of 72 000 ticks is kept, which is one hour.
   - Entities and block entities ticked per tick: all of them, vanilla included.
@@ -26,20 +36,24 @@ milliseconds will differ on other machines; the ratios between rows are what mat
     worlds can be compared. It is computed only while perf is on.
 - **`/jonacraft perf digest x1 z1 x2 z2 [detail]`** hashes every block of the chunks in a box.
   - It only uses chunks that are already loaded, at most 256.
-  - `detail` writes per-chunk block counts to `world/jonacraft/`.
-  - It runs on the server thread and takes several seconds for 256 chunks. Debug use only.
+  - `detail` writes per-chunk block counts to `world/jonacraft/` (counted per block state, named once per chunk).
+  - Sections of plain air are hashed in one step. It runs on the server thread and takes about 4 s for 256
+    Highlands chunks. Debug use only.
 - Every report line is also written to the server log.
 - **Attribution notes:**
   - Wildlife wraps the vanilla fish `FollowFlockLeaderGoal` in its own `FlockGate`. So in the vanilla "far" tier,
     the follow-leader pathing shows up under wildlife.
-  - A goal that throws leaves the section stack off until the next tick, when `startTick` resets it. A throwing goal
-    crashes the server anyway.
+  - Each section's start value carries its nesting depth, so a section that threw without closing is repaired by the
+    enclosing section's end (and at the latest by the next tick). The worldgen state of each worker thread is
+    stamped with the measurement it belongs to; state left from before a `stop`/`start` is discarded, not recorded.
 
 ## 2. Method
 
 - **Driver.** `candidate/perf/scenarios.py` writes the console scripts. `candidate/perf/perf_driver.py` runs them:
   it starts `./gradlew --no-daemon :candidate:runServer` in a git-ignored `candidate/run`, waits for `Done (`, sends
-  the commands over stdin, and ends with `stop`.
+  the commands over stdin, and ends with `stop`. Before starting it sets `diagnostics.hooks=true` in
+  `candidate/run/config/jonacraft/core.properties` (other keys stay); `--untouched-config` skips that, to check a
+  default start.
 - **Server.** server-port 25631, `max-tick-time=-1`, `online-mode=false`, view and simulation distance 8, seed
   12345. `spawn-animals=true` plus `gamerule doMobSpawning false`. Daylight and weather cycles off, time 18000,
   difficulty normal.
@@ -153,6 +167,18 @@ Highlands runs, two per profile:
   - Profile pairs differ in the same way and by the same amount (terra and water blocks: 117 changed for the
     balanced/balanced control against 75–185 for the profile pairs, out of about 33 000).
   - So the full digest cannot prove independence. The terrain digest and the placement counts can.
+- **Citrine draws (QA round).** `CaveCrystalFeature` used to draw its random numbers only after a world read
+  succeeded, so a read that depends on chunk order also shifted every later roll. It now draws all offsets, face
+  orders and size rolls for every attempt up front, before reading the world. Re-run, two fresh balanced worlds
+  (Highlands, seed 12345, same box; this time with structures on, the runs above had `generate-structures=false`):
+  - terrain digest `6bf39fe0df6bc4f6` over 576 chunks in both runs; 968 terra and 26 670 vanilla placements in both;
+  - the full digest still differs in 212 of 256 chunks. Sculk changed in 154 chunks (31 616 blocks), ores in 118,
+    vanilla stone blobs (diorite, andesite, granite), and water in 11 chunks (88 blocks);
+  - citrine still differs in 32 chunks (66 clusters of about 300), and **every one of those chunks also has changed
+    sculk or ores**. The clusters grow from stone faces next to air, and those faces are what the vanilla blobs
+    and sculk change. The draw order was not the main cause; what is left follows vanilla's order dependence;
+  - stream numbers unchanged: region A 20 springs, ends WATER 15 / POND 4 / LENGTH 1, `streamcheck` 0 of 11 475
+    recorded cells changed.
 - **Static check.** `WorldgenDataSelfTest.profileIndependence` scans every terra `.java` and `.json` source. It fails
   if any of them mentions the profile (`PerformanceProfile`, `performance_profile`, `JonaCraftCore.profile`) or the
   probe. Path separators are normalised to `/`.
@@ -173,8 +199,12 @@ balanced. The aliases low/medium/default/high are also accepted.
   profile. The profile keys are written commented out in the default files, so they follow the profile until someone
   uncomments them.
 - **Balanced is exactly the behaviour from before the profile existed.**
-- **Invalid values.** An unknown profile value makes Core fall back to all of its defaults, with a warning, the same
-  as any other invalid value in that file.
+- **Invalid values.** An unknown profile value (a typo) gives balanced with a warning in the log; every other value
+  in `core.properties` is kept. That is as lenient as the modules.
+- **Explicit module values, one rule for all three modules.** A whole number is explicit and is clamped into the
+  knob's range (so `0` or `-5` give the minimum). A missing key, a blank value, `auto`, `profile` or any other text
+  means "not set", and the profile decides. Ranges: fish think interval 2–40 ticks, all draw distances 8–128 blocks,
+  particle thinning 1–8. The default config files say the same next to each key.
 
 | Knob | Module, side | performance | balanced | ultra | Explicit key (wins) | Evidence |
 |---|---|---|---|---|---|---|

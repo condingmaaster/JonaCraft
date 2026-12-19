@@ -49,10 +49,8 @@ public final class JonaCraftIndustryClient implements ClientModInitializer {
                     new RotatingPartRenderer<>(rotorModel(IndustryIds.POWER_GAUGE), JonaCraftIndustryClient::aimNeedle);
             RotatingPartRenderer<PowerGaugeBlockEntity> axle =
                     new RotatingPartRenderer<>(rotorModel(IndustryIds.SHAFT), JonaCraftIndustryClient::aimGaugeAxle);
-            return (gauge, partialTick, poseStack, buffers, light, overlay) -> {
-                axle.render(gauge, partialTick, poseStack, buffers, light, overlay);
-                needle.render(gauge, partialTick, poseStack, buffers, light, overlay);
-            };
+            // Axle first, then the needle in front of it; the part distance applies (see CompositeRenderer).
+            return new CompositeRenderer<>(List.of(axle, needle));
         });
         BlockEntityRenderers.register(JonaCraftIndustry.BELT_ENTITY, BeltRenderer::new);
         BlockEntityRenderers.register(JonaCraftIndustry.SAW_BENCH_ENTITY, context ->
@@ -70,9 +68,7 @@ public final class JonaCraftIndustryClient implements ClientModInitializer {
                     new RotatingPartRenderer<>(rotorModel(IndustryIds.GEARBOX), (box, partial, turn) -> aimGear(box, partial, turn, Direction.Axis.X)),
                     new RotatingPartRenderer<>(rotorModel(IndustryIds.GEARBOX), (box, partial, turn) -> aimGear(box, partial, turn, Direction.Axis.Y)),
                     new RotatingPartRenderer<>(rotorModel(IndustryIds.GEARBOX), (box, partial, turn) -> aimGear(box, partial, turn, Direction.Axis.Z)));
-            return (box, partialTick, poseStack, buffers, light, overlay) -> {
-                for (RotatingPartRenderer<ShaftBlockEntity> axle : axles) axle.render(box, partialTick, poseStack, buffers, light, overlay);
-            };
+            return new CompositeRenderer<>(axles);
         });
         // The wheel is three blocks across; it stays visible from further away than small parts (128 on balanced).
         BlockEntityRenderers.register(JonaCraftIndustry.WATER_WHEEL_ENTITY, context ->

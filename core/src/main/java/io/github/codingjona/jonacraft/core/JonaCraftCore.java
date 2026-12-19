@@ -45,6 +45,9 @@ public final class JonaCraftCore implements ModInitializer {
         }
         final CoreConfig selected = config;
         profile = selected.profile();
+        if (selected.profileWarning() != null) LOGGER.warn("JonaCraft Core: {}", selected.profileWarning());
+        LOGGER.info("JonaCraft perf hooks {}", PerfHooks.enabled() ? "loaded (/jonacraft perf available)"
+                : "not loaded (default; " + PerfHooks.CONFIG_KEY + "=true in core.properties to measure)");
         // Modules without a compile dependency on Core read the profile from Fabric's object share.
         FabricLoader.getInstance().getObjectShare().put(PerformanceProfile.SHARE_KEY, profile.id());
         LOGGER.info("JonaCraft performance profile: {}", profile.id());
@@ -88,6 +91,11 @@ public final class JonaCraftCore implements ModInitializer {
                         }))
                         .then(Commands.literal("perf").requires(source -> source.hasPermission(2))
                                 .then(Commands.literal("start").executes(context -> {
+                                    if (!PerfHooks.enabled()) {
+                                        context.getSource().sendFailure(Component.literal(PerfHooks.HOW_TO_ENABLE));
+                                        LOGGER.info("perf: {}", PerfHooks.HOW_TO_ENABLE);
+                                        return 0;
+                                    }
                                     PerfProbe.start();
                                     context.getSource().sendSuccess(() -> Component.literal(
                                             "JonaCraft perf: counters reset, measuring"), true);
@@ -108,6 +116,11 @@ public final class JonaCraftCore implements ModInitializer {
                                                 .then(Commands.literal("detail")
                                                         .executes(context -> digest(context, true))))))))
                                 .then(Commands.literal("report").executes(context -> {
+                                    if (!PerfHooks.enabled()) {
+                                        context.getSource().sendFailure(Component.literal(PerfHooks.HOW_TO_ENABLE));
+                                        LOGGER.info("perf: {}", PerfHooks.HOW_TO_ENABLE);
+                                        return 0;
+                                    }
                                     for (String line : PerfProbe.ledger().describe()) {
                                         LOGGER.info(line);
                                         context.getSource().sendSuccess(() -> Component.literal(line), false);

@@ -239,8 +239,19 @@ public final class FurnitureSelfTest {
         dist.setProperty(FurnitureConfig.SHELF_ITEM_DISTANCE, "far");
         check(FurnitureConfig.parse(dist).shelfItemDistance("performance") == FurnitureConfig.PERFORMANCE_SHELF_DISTANCE,
                 "nonsense distance follows profile");
+        // Same rule as wildlife and industry: whole numbers clamp (0 and negatives too), blank/auto follow the profile.
+        for (String low : List.of("0", "-5", "3")) {
+            dist.setProperty(FurnitureConfig.SHELF_ITEM_DISTANCE, low);
+            check(FurnitureConfig.parse(dist).shelfItemDistance("balanced") == FurnitureConfig.MIN_DISTANCE,
+                    "clamped low " + low);
+        }
+        for (String unset : List.of("", "  ", "auto", "AUTO", "profile")) {
+            dist.setProperty(FurnitureConfig.SHELF_ITEM_DISTANCE, unset);
+            check(FurnitureConfig.parse(dist).shelfItemDistance("performance")
+                    == FurnitureConfig.PERFORMANCE_SHELF_DISTANCE, "unset follows profile '" + unset + "'");
+        }
         for (FurnitureConfig c : List.of(new FurnitureConfig(true), new FurnitureConfig(false),
-                new FurnitureConfig(true, 32))) {
+                new FurnitureConfig(true, 32), new FurnitureConfig(true, 8))) {
             Properties back = new Properties();
             try {
                 back.load(new java.io.StringReader(c.toFileText()));

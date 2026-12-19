@@ -6,8 +6,10 @@ import java.util.Properties;
 /**
  * Immutable settings of {@code config/jonacraft_furniture.properties}. Parsing never throws; bad values fall back.
  *
- * <p>{@code shelfItemDistance} is the distance in blocks up to which shelf contents are drawn; 0 means "not set",
- * so the performance profile (docs/design/PERFORMANCE.md) decides, see {@link #shelfItemDistance(String)}.
+ * <p>{@code shelfItemDistance} is the distance in blocks up to which shelf contents are drawn. In the file, as for
+ * every module's performance knob, a whole number is explicit and clamped into 8-128 (so 0 or -5 give 8); missing,
+ * blank, "auto", "profile" or other text means "not set" and the performance profile (docs/design/PERFORMANCE.md)
+ * decides, see {@link #shelfItemDistance(String)}. In the record, {@link #UNSET} (0) stands for "not set".
  */
 public record FurnitureConfig(boolean oilLamp, int shelfItemDistance) {
     public static final String FILE = "jonacraft_furniture.properties";
@@ -19,16 +21,18 @@ public record FurnitureConfig(boolean oilLamp, int shelfItemDistance) {
     /** Vanilla's block entity render distance; balanced and ultra keep it. */
     public static final int DEFAULT_SHELF_DISTANCE = 64;
     public static final int PERFORMANCE_SHELF_DISTANCE = 24;
-    public static final FurnitureConfig DEFAULTS = new FurnitureConfig(true, 0);
+    /** Record value for "not set, follow the profile"; never produced from a number in the file. */
+    public static final int UNSET = 0;
+    public static final FurnitureConfig DEFAULTS = new FurnitureConfig(true, UNSET);
 
     public FurnitureConfig {
-        if (shelfItemDistance != 0) {
+        if (shelfItemDistance != UNSET) {
             shelfItemDistance = Math.max(MIN_DISTANCE, Math.min(MAX_DISTANCE, shelfItemDistance));
         }
     }
 
     public FurnitureConfig(boolean oilLamp) {
-        this(oilLamp, 0);
+        this(oilLamp, UNSET);
     }
 
     public static FurnitureConfig parse(Properties p) {
@@ -41,7 +45,7 @@ public record FurnitureConfig(boolean oilLamp, int shelfItemDistance) {
      * balanced and ultra 64). {@code profile} is the shared string from Core, or null without Core (balanced).
      */
     public int shelfItemDistance(String profile) {
-        if (shelfItemDistance != 0) return shelfItemDistance;
+        if (shelfItemDistance != UNSET) return shelfItemDistance;
         String p = profile == null ? "" : profile.trim().toLowerCase(Locale.ROOT);
         return p.equals("performance") || p.equals("low") ? PERFORMANCE_SHELF_DISTANCE : DEFAULT_SHELF_DISTANCE;
     }
@@ -60,16 +64,20 @@ public record FurnitureConfig(boolean oilLamp, int shelfItemDistance) {
                 + "). Unset, it follows the\n"
                 + "# profile in config/jonacraft/core.properties (performance " + PERFORMANCE_SHELF_DISTANCE
                 + ", otherwise " + DEFAULT_SHELF_DISTANCE + "). A value set here wins.\n"
-                + (shelfItemDistance == 0 ? "#" + SHELF_ITEM_DISTANCE + "=" + DEFAULT_SHELF_DISTANCE
+                + "# Any whole number is clamped into its range; blank, auto or other text follows the profile.\n"
+                + (shelfItemDistance == UNSET ? "#" + SHELF_ITEM_DISTANCE + "=" + DEFAULT_SHELF_DISTANCE
                         : SHELF_ITEM_DISTANCE + "=" + shelfItemDistance) + "\n";
     }
 
-    private static int distance(String v) {
-        if (v == null) return 0;
+    /** Same rule as the other modules: a whole number is explicit (clamped to 8-128), anything else is unset. */
+    private static int distance(String value) {
+        if (value == null) return UNSET;
+        String v = value.trim();
+        if (v.isEmpty() || v.equalsIgnoreCase("auto") || v.equalsIgnoreCase("profile")) return UNSET;
         try {
-            return Math.max(0, Integer.parseInt(v.trim()));
+            return Math.max(MIN_DISTANCE, Math.min(MAX_DISTANCE, Integer.parseInt(v)));
         } catch (NumberFormatException e) {
-            return 0;
+            return UNSET;
         }
     }
 

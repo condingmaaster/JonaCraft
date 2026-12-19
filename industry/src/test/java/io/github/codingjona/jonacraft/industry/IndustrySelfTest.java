@@ -116,6 +116,7 @@ public final class IndustrySelfTest {
         beltSlopes();
         beltShaping();
         clientDetail();
+        rendererDistances();
         System.out.println("IndustrySelfTest passed: " + checks + " checks");
     }
 
@@ -4310,6 +4311,32 @@ public final class IndustrySelfTest {
     // -------------------------------------------------------------- helpers
 
     /** Client draw caps: profile mapping (docs/design/PERFORMANCE.md) and "an explicit value always wins". */
+    /**
+     * Every block entity renderer in the client package must answer getViewDistance (so the profile's distances
+     * apply), and none may be registered as a bare lambda (that silently keeps Minecraft's fixed 64 blocks).
+     */
+    private static void rendererDistances() throws IOException {
+        Path client = Path.of("src", "main", "java", "io", "github", "codingjona", "jonacraft", "industry", "client");
+        if (!Files.isDirectory(client)) client = Path.of("industry").resolve(client);
+        check(Files.isDirectory(client));
+        int renderers = 0;
+        try (var files = Files.list(client)) {
+            for (Path file : files.filter(f -> f.toString().endsWith(".java")).toList()) {
+                String source = Files.readString(file);
+                if (source.contains("implements BlockEntityRenderer")) {
+                    renderers++;
+                    check(source.contains("public int getViewDistance()"));
+                }
+            }
+        }
+        check(renderers >= 3);   // rotating part, belt, composite
+        String registration = Files.readString(client.resolve("JonaCraftIndustryClient.java"));
+        // A renderer lambda takes six arguments: (entity, partialTick, poseStack, buffers, light, overlay) -> ...
+        check(!java.util.regex.Pattern.compile("\\(\\s*\\w+(\\s*,\\s*\\w+){5}\\s*\\)\\s*->")
+                .matcher(registration).find());
+        check(registration.contains("BlockEntityRenderers.register"));
+    }
+
     private static void clientDetail() {
         check(ClientDetail.defaults(PerformanceProfile.BALANCED).equals(new ClientDetail(64, 64, 1)));
         check(ClientDetail.defaults(PerformanceProfile.BALANCED).wheelDistance() == 128);
@@ -4327,6 +4354,11 @@ public final class IndustrySelfTest {
             check(one.itemDistance() == 16 && one.partDistance() == ClientDetail.defaults(p).partDistance()
                     && one.particleEvery() == ClientDetail.defaults(p).particleEvery());
             check(ClientDetail.resolve(Map.of(ClientDetail.ITEM_DISTANCE, "far"), p).equals(ClientDetail.defaults(p)));
+            // The rule shared with wildlife and furniture: blank, "auto" and "profile" follow the profile too.
+            for (String unset : List.of("", " ", "auto", "Profile")) {
+                check(ClientDetail.resolve(Map.of(ClientDetail.ITEM_DISTANCE, unset, ClientDetail.PART_DISTANCE, unset,
+                        ClientDetail.PARTICLE_EVERY, unset), p).equals(ClientDetail.defaults(p)));
+            }
         }
         ClientDetail wild = ClientDetail.resolve(Map.of(ClientDetail.ITEM_DISTANCE, "-5",
                 ClientDetail.PART_DISTANCE, "100000", ClientDetail.PARTICLE_EVERY, "0"), PerformanceProfile.BALANCED);

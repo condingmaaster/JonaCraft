@@ -100,6 +100,7 @@ public final class IndustryConfig {
                         + "belt_carry.enabled=" + FeatureSwitches.DEFAULTS.beltCarry() + "\n"
                         + "# Client draw caps. Unset, they follow the profile in config/jonacraft/core.properties\n"
                         + "# (docs/design/PERFORMANCE.md); remove the # to fix a value, which then wins over the profile.\n"
+                        + "# Any whole number is clamped into its range; blank, auto or other text follows the profile.\n"
                         + "# Blocks up to which items on belts are drawn (8-128; performance 24, otherwise 64).\n"
                         + "#" + ClientDetail.ITEM_DISTANCE + "=64\n"
                         + "# Blocks up to which turning parts are drawn, the water wheel twice as far (8-128;\n"

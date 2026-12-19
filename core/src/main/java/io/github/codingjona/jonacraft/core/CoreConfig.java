@@ -9,9 +9,13 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.Properties;
 
-/** Global runtime safety limits. Invalid configuration is not silently rewritten. */
+/**
+ * Global runtime safety limits. Invalid configuration is not silently rewritten. An invalid scheduler value rejects
+ * the whole file (the caller falls back to the defaults); an unknown {@code profile} only falls back to balanced and
+ * is reported in {@link #profileWarning()}, so a typo there never drops the scheduler settings.
+ */
 public record CoreConfig(int schemaVersion, int queueCapacity, int perModuleCapacity,
-                         int maxTasksPerTick, long budgetNanos, PerformanceProfile profile) {
+                         int maxTasksPerTick, long budgetNanos, PerformanceProfile profile, String profileWarning) {
     public static final int SCHEMA = 1;
     public static final int MAX_FILE_BYTES = 64 * 1024;
 
@@ -23,6 +27,12 @@ public record CoreConfig(int schemaVersion, int queueCapacity, int perModuleCapa
             throw new IllegalArgumentException("Invalid Core configuration bounds or schema");
         }
         java.util.Objects.requireNonNull(profile, "profile");
+    }
+
+    /** No profile warning. */
+    public CoreConfig(int schemaVersion, int queueCapacity, int perModuleCapacity, int maxTasksPerTick,
+                      long budgetNanos, PerformanceProfile profile) {
+        this(schemaVersion, queueCapacity, perModuleCapacity, maxTasksPerTick, budgetNanos, profile, null);
     }
 
     /** Scheduler limits only; the performance profile is {@link PerformanceProfile#BALANCED}. */
@@ -38,13 +48,23 @@ public record CoreConfig(int schemaVersion, int queueCapacity, int perModuleCapa
 
     public static CoreConfig parse(Properties properties) {
         CoreConfig d = defaults();
+        String raw = properties.getProperty(PerformanceProfile.CONFIG_KEY);
+        PerformanceProfile profile;
+        String warning = null;
+        try {
+            profile = PerformanceProfile.parse(raw);
+        } catch (IllegalArgumentException e) {
+            profile = PerformanceProfile.BALANCED;
+            warning = "Unknown profile '" + raw.trim() + "' in core.properties (performance | balanced | ultra);"
+                    + " using balanced";
+        }
         return new CoreConfig(
                 readInt(properties, "schemaVersion", d.schemaVersion()),
                 readInt(properties, "queueCapacity", d.queueCapacity()),
                 readInt(properties, "perModuleCapacity", d.perModuleCapacity()),
                 readInt(properties, "maxTasksPerTick", d.maxTasksPerTick()),
                 readLong(properties, "budgetNanos", d.budgetNanos()),
-                PerformanceProfile.parse(properties.getProperty(PerformanceProfile.CONFIG_KEY)));
+                profile, warning);
     }
 
     public static CoreConfig load(Path file) throws IOException {
@@ -58,6 +78,9 @@ public record CoreConfig(int schemaVersion, int queueCapacity, int perModuleCapa
                         # (see docs/design/PERFORMANCE.md). An explicit value in a module's own config wins.
                         # World generation is the same in every profile.
                         profile=balanced
+                        # Measuring hooks behind /jonacraft perf (op only). Off: they are not even loaded into
+                        # the game; read once at startup (or start Java with -Djonacraft.perf=true).
+                        diagnostics.hooks=false
                         schemaVersion=1
                         queueCapacity=4096
                         perModuleCapacity=256
