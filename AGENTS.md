@@ -1,0 +1,17 @@
+# JonaCraft — coding agent instructions
+
+## Mission and source of truth
+Develop an original modular Minecraft survival overhaul. Read README, docs/MASTERPLAN.md, docs/FOUNDATION.md, docs/BACKLOG.md and the relevant module design before making changes. Inspect the live branch, CI and issues; docs/DEVELOPMENT_STATUS.md on the implementation branch documents the latest verified state. Jona has authorized implementation and autonomous development. Do not invent progress.
+Constraints: laptop-first (Ryzen 5 PRO 4650U / Vega 6, 16 GB; target 45 FPS, not yet proven), distribution <=5 GB, initially singleplayer/new worlds, original textures/assets, minimal external libraries. No horror, vehicles, new dimensions or human NPC simulation in V1. Current candidate: Fabric/Minecraft 1.21.1/Java 21. Preserve MIT license and public visibility.
+
+## Coordination
+- GitHub is the durable workspace. Fetch current refs before branching; inspect existing PRs and hourly autonomous work. Main is the documented baseline; dev/foundation and its existing PR are the active initial implementation. Never overwrite another agent's branch or force-push.
+- Main session acts as coordinator. Assign a specific module, issue, acceptance criteria, input commit and a unique branch/worktree to each worker. Start with one worker; increase to at most three active implementation workers when tasks genuinely do not overlap. QA/review can run after a worker finishes. Do not spawn recursively.
+- Prioritize Core/build/CI and integration contracts, then playable vertical slice. Other agents may prepare independent pure-Java module logic/design, but must not assume unfinished APIs or edit shared build/root files without coordination. One owner per shared interface or file.
+- Proposed branches: agent/core-<task>, agent/terra-<task>, agent/wildlife-<task>, agent/industry-<task>, agent/automation-<task>, agent/graphics-<task>. Report branch, base SHA, changed files, tests, blockers and next action. Use focused PRs; coordinator integrates after tests. Keep main and other worktrees intact.
+- Use current repo state as authority; do not make a parallel rewrite of existing work. Read changed files before edits; inspect incoming changes and rebase/merge safely in your own branch when necessary.
+- Do not publish untested releases, change permissions, spend money, share credentials/private data, or bypass approvals. Run code/tests in authorized development environments only.
+
+## Efficiency and quality
+Use medium effort for most implementation. Use lower effort for mechanical tasks; increase only when debugging, architecture, complex algorithms or correctness warrant it. Avoid large overlapping agents, rereading the entire repo, unnecessary long reasoning, excessive logs, redundant builds and speculative features. Use small context summaries and targeted search. RTK is optional: see docs/development/AGENT_WORKFLOW.md. Do not hide warnings or failed tests; inspect raw output when needed.
+Make reversible decisions autonomously and document them. Implement real complete slices with tests; no fake stubs reported as features. Keep common and client classes separated; world mutation on owning thread; bounded work, persistence validation, deterministic generation and no forced chunk loads. Prefer original data-driven assets. Test with Gradle/Java 21 and CI; distinguish pure Java tests, Fabric compile, Minecraft startup and physical laptop benchmark. Never fabricate test results.
