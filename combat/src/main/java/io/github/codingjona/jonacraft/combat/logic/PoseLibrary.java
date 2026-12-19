@@ -130,6 +130,13 @@ public final class PoseLibrary {
                 new Key(0.45f, pose(R_ARM_X, -0.6f, L_ARM_X, -0.6f, BODY_X, 0.4f, R_LEG_X, -0.3f, L_LEG_X, 0.3f,
                         FP_Y, -0.13f, FP_ROT_X, -0.35f)),
                 new Key(1f, NEUTRAL)));
+        // Tackle: dive in with both arms forward, body bent over the lead leg, then straighten up slowly.
+        ANIMS.put(Move.TACKLE, List.of(new Key(0f, NEUTRAL),
+                new Key(0.15f, pose(BODY_X, 0.55f, R_ARM_X, -1.5f, L_ARM_X, -1.5f, R_ARM_Y, -0.2f, L_ARM_Y, 0.2f,
+                        R_LEG_X, -0.7f, L_LEG_X, 0.5f, FP_Z, -0.2f, FP_Y, -0.06f, FP_ROT_X, -0.3f)),
+                new Key(0.4f, pose(BODY_X, 0.5f, R_ARM_X, -1.3f, L_ARM_X, -1.3f, R_LEG_X, -0.5f, L_LEG_X, 0.4f,
+                        FP_Z, -0.12f, FP_Y, -0.08f, FP_ROT_X, -0.2f)),
+                new Key(1f, NEUTRAL)));
         // Parry: quick snap of the shield arm and torso, then settle.
         ANIMS.put(Move.PARRY, List.of(new Key(0f, NEUTRAL),
                 new Key(0.25f, pose(L_ARM_X, -0.45f, L_ARM_Y, 0.3f, BODY_Y, -0.25f, FP_X, 0.05f, FP_Z, -0.06f)),

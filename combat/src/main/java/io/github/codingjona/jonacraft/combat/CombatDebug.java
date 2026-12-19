@@ -20,7 +20,9 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec3;
@@ -69,6 +71,22 @@ final class CombatDebug {
         src.sendSuccess(() -> Component.literal(msg), false);
     }
 
+    private static String armor(LivingEntity t) {
+        return String.format(Locale.ROOT, "%.1f", t.getAttributeValue(Attributes.ARMOR));
+    }
+
+    /** Turns the target to look at the fake actor (so a turn-away is measurable); returns its yaw before the move. */
+    private static float faceActor(LivingEntity target, FakePlayer fake) {
+        double dx = fake.getX() - target.getX();
+        double dz = fake.getZ() - target.getZ();
+        float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
+        target.setYRot(yaw);
+        target.yRotO = yaw;
+        target.setYBodyRot(yaw);
+        target.setYHeadRot(yaw);
+        return yaw;
+    }
+
     private static String fmt(Vec3 v) {
         return String.format(Locale.ROOT, "(%.2f, %.2f, %.2f)", v.x, v.y, v.z);
     }
@@ -104,13 +122,29 @@ final class CombatDebug {
         say(src, move + " BEFORE " + target.getType().getDescriptionId() + " " + probe(target));
         switch (move) {
             case "kick", "roundhouse" -> {
+                float yawBefore = faceActor(target, fake);
+                Vec3 posBefore = target.position();
                 Reject r = CombatServer.handle(fake, new MoveRequest(MoveRequest.KICK, (byte) 0, id));
                 say(src, move + " request -> " + r + " move=" + CombatServer.stateOf(fake).move()
                         + " stamina=" + CombatServer.stateOf(fake).stamina()
                         + " wildlife bridge calls=" + CombatServer.wildlife.calls());
-                later(now + 8, () -> say(src, move + " AFTER(+8) " + probe(target)));
-                later(now + 25, () -> {
-                    say(src, move + " AFTER(+25) " + probe(target));
+                double[] maxSpeed = {0};
+                for (int k = 1; k <= 14; k++) {
+                    final int kk = k;
+                    later(now + k, () -> {
+                        Vec3 v = target.getDeltaMovement();
+                        maxSpeed[0] = Math.max(maxSpeed[0], Math.hypot(v.x, v.z));
+                        if (kk == 3 || kk == 6) {
+                            say(src, move + " +" + kk + " " + probe(target));
+                        }
+                    });
+                }
+                later(now + 14, () -> say(src, move + " CHECK hspeed max over 14 ticks=" + String.format(Locale.ROOT, "%.3f", maxSpeed[0])
+                        + " blocks/tick, yaw change=" + String.format(Locale.ROOT, "%.1f",
+                        Math.abs(net.minecraft.util.Mth.wrapDegrees(target.getYRot() - yawBefore))) + " degrees, moved "
+                        + String.format(Locale.ROOT, "%.2f", target.position().subtract(posBefore).horizontalDistance()) + " blocks"));
+                later(now + 30, () -> {
+                    say(src, move + " AFTER(+30) " + probe(target));
                     CombatServer.debugRemove(fake);
                 });
             }
@@ -158,13 +192,39 @@ final class CombatDebug {
                 later(now + 7, () -> CombatServer.debugRemove(fake));
             }
             case "heavy" -> {
+                // the fake actor is never ticked by vanilla: give it a full attack strength so the release is accepted
+                fake.attackStrengthTicker = 1000;
+                faceActor(target, fake);
+                target.setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.IRON_CHESTPLATE));
                 Reject r = CombatServer.handle(fake, new MoveRequest(MoveRequest.HEAVY_START, (byte) 0, id));
-                say(src, "heavy charge -> " + r);
-                later(now + 20, () -> {
+                say(src, "heavy charge -> " + r + " target armour " + armor(target));
+                later(now + 30, () -> {
                     Reject r2 = CombatServer.handle(fake, new MoveRequest(MoveRequest.HEAVY_RELEASE, (byte) 0, id));
-                    say(src, "heavy release after 20 ticks -> " + r2 + " (fake actor is never ticked: attack strength "
-                            + fake.getAttackStrengthScale(0.5f) + ")");
-                    say(src, "heavy AFTER " + probe(target));
+                    say(src, "heavy release after 30 ticks (full charge) -> " + r2 + " attack strength "
+                            + fake.getAttackStrengthScale(0.5f) + " target armour right after " + armor(target)
+                            + " armourBroken=" + Reactions.armorBroken(target));
+                    say(src, "heavy +0 " + probe(target));
+                });
+                later(now + 60, () -> say(src, "heavy +30 after the hit: " + probe(target) + " armour " + armor(target)));
+                later(now + 128, () -> say(src, "heavy +98 after the hit (still reduced): armour " + armor(target)
+                        + " armourBroken=" + Reactions.armorBroken(target)));
+                later(now + 136, () -> {
+                    say(src, "heavy +106 after the hit (restored): armour " + armor(target) + " armourBroken="
+                            + Reactions.armorBroken(target));
+                    CombatServer.debugRemove(fake);
+                });
+            }
+            case "tackle" -> {
+                faceActor(target, fake);
+                CombatServer.debugSprint(fake, 12);
+                Reject r = CombatServer.handle(fake, new MoveRequest(MoveRequest.KICK, (byte) 0, id));
+                say(src, "tackle request (kick key while sprinting) -> " + r + " move=" + CombatServer.stateOf(fake).move()
+                        + " stamina=" + CombatServer.stateOf(fake).stamina() + " sprinting after=" + fake.isSprinting());
+                for (int k : new int[] {1, 4, 10, 20}) {
+                    later(now + k, () -> say(src, "tackle +" + k + " " + probe(target)));
+                }
+                later(now + 50, () -> {
+                    say(src, "tackle AFTER(+50) " + probe(target));
                     CombatServer.debugRemove(fake);
                 });
             }
@@ -173,6 +233,10 @@ final class CombatDebug {
                 CombatServer.debugRemove(fake);
                 Reaction r = Reaction.byId(move);
                 int ticks = CombatServer.catalog.reactionTicks(r);
+                if (target instanceof net.minecraft.world.entity.Mob mob) {
+                    mob.setTarget(fake);
+                    say(src, move + " target set to the fake player; goals running first: " + Reactions.describe(target, now));
+                }
                 var outcome = Reactions.apply(target, r, ticks, now);
                 say(src, move + " applied for " + ticks + " ticks -> " + outcome + " " + probe(target));
                 later(now + 2, () -> say(src, move + " +2 " + probe(target)));
@@ -187,7 +251,7 @@ final class CombatDebug {
                         + " calls=" + CombatServer.wildlife.calls() + " " + probe(target));
             }
             default -> {
-                say(src, "unknown move '" + move + "' (kick, roundhouse, throw, takedown, reject, dodge, heavy, stagger, stumble, stun, knockdown)");
+                say(src, "unknown move '" + move + "' (kick, roundhouse, throw, takedown, tackle, reject, dodge, heavy, stagger, stumble, stun, knockdown)");
                 CombatServer.debugRemove(fake);
                 return 0;
             }

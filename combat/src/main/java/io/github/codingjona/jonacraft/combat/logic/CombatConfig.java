@@ -16,7 +16,7 @@ public record CombatConfig(boolean enabled, Set<Move> enabledMoves, float stamin
 
     /** Switchable moves (one {@code moves.<id>} key each). Combo steps share {@code moves.combo}. */
     public static final Set<Move> SWITCHABLE = EnumSet.of(Move.DODGE, Move.KICK, Move.ROUNDHOUSE, Move.HEAVY,
-            Move.GRAB, Move.THROW, Move.TAKEDOWN, Move.COMBO_1, Move.PARRY);
+            Move.GRAB, Move.THROW, Move.TAKEDOWN, Move.TACKLE, Move.COMBO_1, Move.PARRY);
 
     public static final CombatConfig DEFAULTS = new CombatConfig(true, EnumSet.copyOf(SWITCHABLE), 100f, 0.6f, 20,
             25, 6, 10, 30, 0.5f, 10, 30, 2.0f, 0.5f, 0.9f, false, false, 1.0f, 2.0f, true, true, true);

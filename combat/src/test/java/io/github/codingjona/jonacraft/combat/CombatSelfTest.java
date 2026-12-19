@@ -70,7 +70,18 @@ public final class CombatSelfTest {
     private static void catalog() {
         MoveCatalog c = defaults();
         check(c.get(Move.DODGE).active() == 5, "dodge i-frames 5");
-        check(c.get(Move.KICK).windup() == 4 && c.get(Move.KICK).recovery() == 8, "kick timings");
+        check(c.get(Move.KICK).total() == 6, "kick is a fast 6 tick move");
+        check(c.get(Move.KICK).knockback() <= 0.15f && c.get(Move.ROUNDHOUSE).knockback() <= 0.15f, "kicks have hardly any knockback");
+        check(c.get(Move.KICK).turn() >= 120 && c.get(Move.KICK).turn() <= 160 && c.get(Move.ROUNDHOUSE).turn() >= 120
+                && c.get(Move.ROUNDHOUSE).turn() <= 160, "kicks turn the target 120-160 degrees away");
+        check(c.get(Move.KICK).reaction() == Reaction.STUMBLE && c.get(Move.KICK).stagger() == 12, "kick makes the target stumble 12 ticks");
+        check(!c.get(Move.KICK).group().equals(c.get(Move.ROUNDHOUSE).group()), "kick has its own cooldown group");
+        check(c.get(Move.HEAVY).reaction() == Reaction.STUN && c.get(Move.HEAVY).stagger() == 15, "heavy stuns 15 ticks");
+        check(c.get(Move.HEAVY).x("armor_cut", 0) == 0.5f && c.get(Move.HEAVY).x("armor_ticks", 0) == 100f, "heavy armour break numbers");
+        check(c.get(Move.HEAVY).knockback() <= 0.6f, "heavy knockback is moderate");
+        MoveSpec tk = c.get(Move.TACKLE);
+        check(tk.damage() == 1f && tk.knockback() == 0.5f && tk.lift() == 0.25f && tk.reaction() == Reaction.KNOCKDOWN
+                && tk.stagger() == 30 && tk.x("runup", 0) > 0, "tackle numbers");
         check(c.get(Move.ROUNDHOUSE).group().equals("kick"), "roundhouse shares kick cooldown");
         check(c.get(Move.THROW).group().equals("grapple"), "throw group");
         check(c.get(Move.HEAVY).multMax() == 1.75f, "heavy mult max");
@@ -90,7 +101,7 @@ public final class CombatSelfTest {
         o.setProperty("move.dodge.active", "9999");
         MoveCatalog t = MoveCatalog.parse(MoveCatalog.bundledDefaults(), o);
         check(t.get(Move.KICK).windup() == 7, "override applied");
-        check(t.get(Move.KICK).cost() == 20f, "broken override keeps data value");
+        check(t.get(Move.KICK).cost() == 15f, "broken override keeps data value");
         check(t.get(Move.DODGE).active() == 200, "override clamped");
     }
 
@@ -135,11 +146,12 @@ public final class CombatSelfTest {
         s.request(Move.DODGE, 50, false, true);
         check(s.pollActivation(50) == Move.DODGE, "dodge activates on request tick");
         check(s.pollActivation(50) == Move.NONE, "activation fires once");
-        // roundhouse and kick share a cooldown group
+        // kick has its own cooldown group, the roundhouse another
         s = fresh();
         s.request(Move.KICK, 0, false, true);
         MoveSpec k = defaults().get(Move.KICK);
-        check(s.request(Move.ROUNDHOUSE, k.total(), false, true) == Reject.COOLDOWN, "kick group cooldown");
+        check(s.request(Move.KICK, k.total(), false, true) == Reject.COOLDOWN, "kick cooldown after recovery");
+        check(s.request(Move.ROUNDHOUSE, k.total(), false, true) == Reject.OK, "roundhouse is not blocked by the kick cooldown");
     }
 
     private static void stamina() {
