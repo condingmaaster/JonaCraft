@@ -18,6 +18,7 @@ public final class WildlifeClient implements ClientModInitializer {
     public static final ModelLayerLocation OWL = layer("owl");
     public static final ModelLayerLocation RAVEN = layer("raven");
     public static final ModelLayerLocation DEER = layer("deer");
+    public static final ModelLayerLocation DEER_FAWN = layer("deer_fawn");
 
     /** Render scale per species: model pixels are shared, the real sizes differ. */
     public static final float SONGBIRD_SCALE = 0.75f;
@@ -33,6 +34,7 @@ public final class WildlifeClient implements ClientModInitializer {
         bird(WildlifeEntities.OWL, OWL, BirdKind.OWL, OWL_SCALE, "owl_asleep", "owl");
         bird(WildlifeEntities.RAVEN, RAVEN, BirdKind.RAVEN, RAVEN_SCALE, null, "raven");
         EntityModelLayerRegistry.registerModelLayer(DEER, DeerModel::createLayer);
+        EntityModelLayerRegistry.registerModelLayer(DEER_FAWN, DeerModel::createFawnLayer);
         EntityRendererRegistry.register(WildlifeEntities.DEER, DeerRenderer::new);
     }
 

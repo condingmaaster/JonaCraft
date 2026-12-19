@@ -2,6 +2,9 @@ package io.github.codingjona.jonacraft.wildlife.entity;
 
 import io.github.codingjona.jonacraft.wildlife.AdapterMath;
 import io.github.codingjona.jonacraft.wildlife.AnimalMind;
+import io.github.codingjona.jonacraft.wildlife.DeerLogic;
+import io.github.codingjona.jonacraft.wildlife.DeerLogic.CalfMode;
+import io.github.codingjona.jonacraft.wildlife.DeerLogic.FleeStep;
 import io.github.codingjona.jonacraft.wildlife.HerdLogic;
 import io.github.codingjona.jonacraft.wildlife.Locomotion;
 import io.github.codingjona.jonacraft.wildlife.Locomotion.IdleAct;
@@ -19,6 +22,7 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
@@ -51,6 +55,11 @@ final class DeerGoal extends Goal {
     private static final int CONSUME_TICKS = 60;
     private static final int FLEE_REPATH_TICKS = 20;
     private static final int THREAT_MEMORY_TICKS = 100;
+    /** Adults also hold back for calves of the herd (not only their own) within this distance. */
+    private static final double GUARD_RANGE = 10.0;
+    private static final int FOSTER_CANDIDATES = 8;
+    private static final int CALF_FOLLOW_REPATH_TICKS = 20;
+    private static final int CALF_RUN_REPATH_TICKS = 10;
 
     private final DeerEntity deer;
     private boolean scheduled;
@@ -77,6 +86,20 @@ final class DeerGoal extends Goal {
     private final double[] herdX = new double[HerdLogic.MAX_NEIGHBOURS];
     private final double[] herdZ = new double[HerdLogic.MAX_NEIGHBOURS];
     private DeerEntity fleeLeader;
+    // Family state. Calf side: mode towards the mother. Adult side: own calves and the calf furthest behind.
+    private CalfMode calfMode = CalfMode.NO_MOTHER;
+    private double motherDistance = -1;
+    private boolean following;
+    private long motherLostSince = Long.MIN_VALUE;
+    private long nextCalfPath;
+    private long lastCall = -1_000_000L;
+    private DeerEntity ownCalf;
+    private double ownCalfDistance;
+    private int calves;
+    private DeerEntity laggingCalf;
+    private double calfLag;
+    private FleeStep fleeStep = FleeStep.RUN;
+    private int calls, answers, adoptions, returns, waits, slowed;
 
     DeerGoal(DeerEntity deer) {
         this.deer = deer;
@@ -89,12 +112,13 @@ final class DeerGoal extends Goal {
 
     @Override
     public void stop() {
-        // Interrupted (panic after being hurt): drop everything and decide afresh afterwards.
+        // Interrupted: by panic after being hurt (run), or by breeding/tempting (stand); decide afresh afterwards.
         deer.getNavigation().stop();
-        deer.setPosture(Posture.FLEE);
+        boolean panic = deer.getLastHurtByMob() != null || deer.isOnFire() || deer.isFreezing();
+        deer.setPosture(panic ? Posture.FLEE : Posture.STAND);
         consuming = false;
         needsPath = true;
-        activity = Activity.FLEEING;
+        activity = panic ? Activity.FLEEING : Activity.IDLE;
     }
 
     @Override
@@ -108,6 +132,11 @@ final class DeerGoal extends Goal {
         if (AdapterMath.decisionDue(now, nextDecision, interval)) {
             nextDecision = now + interval;
             think(now);
+            if (deer.isBaby()) decideCalf(now);
+        }
+        if (deer.isBaby() && calfMode != CalfMode.NO_MOTHER) {
+            calf(now);
+            return;
         }
         if (pending != Status.RUNNING) return;
         switch (action) {
@@ -134,6 +163,7 @@ final class DeerGoal extends Goal {
             activity = Activity.IDLE;
             idleSlot = Long.MIN_VALUE;
             refusals = 0;
+            fleeStep = FleeStep.RUN;
         }
     }
 
@@ -142,7 +172,9 @@ final class DeerGoal extends Goal {
         threat = 0f;
         Vec3 seen = null;
         Player player = level.getNearestPlayer(deer, PLAYER_RANGE);
-        if (player != null && !player.isSpectator() && player.isAlive()) {
+        // A player holding deer food is no threat: the vanilla tempt goal lets the deer follow them instead.
+        if (player != null && !player.isSpectator() && player.isAlive()
+                && !DeerEntity.isDeerFood(player.getMainHandItem()) && !DeerEntity.isDeerFood(player.getOffhandItem())) {
             float t = AdapterMath.threatFromDistance(deer.distanceTo(player), PLAYER_RANGE, player.isShiftKeyDown());
             if (t > threat) {
                 threat = t;
@@ -181,9 +213,13 @@ final class DeerGoal extends Goal {
                     threat = Math.max(threat, HERD_ALARM);
                     seen = theirs.threatPos;
                 }
-                if (fleeLeader == null || other.getUUID().compareTo(fleeLeader.getUUID()) < 0) fleeLeader = other;
+                // Calves run to their mothers and never lead the herd's flight.
+                if (!other.isBaby() && (fleeLeader == null || other.getUUID().compareTo(fleeLeader.getUUID()) < 0)) {
+                    fleeLeader = other;
+                }
             }
         }
+        if (!deer.isBaby()) perceiveCalves(herd, seen != null ? seen : threatPos);
         double[] centre = HerdLogic.centroid(herdX, herdZ, herdSize);
         herdDistance = centre == null ? 0.0 : Math.hypot(centre[0] - deer.getX(), centre[1] - deer.getZ());
         leader = fleeLeader == null || deer.getUUID().compareTo(fleeLeader.getUUID()) < 0;
@@ -313,7 +349,25 @@ final class DeerGoal extends Goal {
     }
 
     private void flee(long now) {
+        // Holding back for a calf: slow to a trot, or stop and look back while the threat is not too close.
+        double threatDistance = threatPos == null ? Double.NaN
+                : Math.hypot(threatPos.x - deer.getX(), threatPos.z - deer.getZ());
+        FleeStep step = DeerLogic.fleeStep(calfLag, threatDistance);
+        if (step != fleeStep) {
+            if (step == FleeStep.WAIT) waits++;
+            else if (step == FleeStep.SLOW) slowed++;
+            fleeStep = step;
+        }
+        if (step == FleeStep.WAIT && laggingCalf != null) {
+            deer.getNavigation().stop();
+            deer.getLookControl().setLookAt(laggingCalf, 30f, 30f);
+            deer.setPosture(Posture.ALERT);
+            needsPath = true;
+            activity = Activity.FLEEING;
+            return;
+        }
         deer.setPosture(Posture.FLEE);
+        if (!deer.getNavigation().isDone()) deer.getNavigation().setSpeedModifier(fleeSpeed());
         if ((needsPath || deer.getNavigation().isDone()) && now >= nextFleePath) {
             Vec3 destination = null;
             if (!leader && fleeLeader != null && fleeLeader.goal() != null && fleeLeader.goal().fleeDestination != null) {
@@ -328,7 +382,7 @@ final class DeerGoal extends Goal {
                 activity = Activity.IDLE;
                 return;
             }
-            if (walkTo(destination.x, destination.y, destination.z, gaitSpeed(), true, now)) {
+            if (walkTo(destination.x, destination.y, destination.z, fleeSpeed(), true, now)) {
                 needsPath = false;
                 nextFleePath = now + FLEE_REPATH_TICKS;
                 fleeDestination = destination;
@@ -347,6 +401,16 @@ final class DeerGoal extends Goal {
         }
         idleSlot = slot;
         deer.setPosture(threat > 0f ? Posture.ALERT : Posture.STAND);
+        if (ownCalf != null && DeerLogic.motherReturns(ownCalfDistance)) {
+            // A mother does not wander off: she walks back to a calf that has fallen behind (or called for her).
+            idleAct = IdleAct.SHIFT;
+            deer.getLookControl().setLookAt(ownCalf, 30f, 30f);
+            double speed = ownCalfDistance > 2 * DeerLogic.RETURN_DISTANCE
+                    ? Locomotion.Gait.TROT.speed() : Locomotion.Gait.WALK.speed();
+            if (walkTo(ownCalf.getX(), ownCalf.getY(), ownCalf.getZ(), speed, false, now)) returns++;
+            else idleSlot = Long.MIN_VALUE; // not this budget slot: try again next tick
+            return;
+        }
         float sociability = deer.mind().personality().sociability();
         double[] group = Locomotion.groupVector(deer.getX(), deer.getZ(), herdX, herdZ, herdSize,
                 COHESION_RADIUS * (1.0 - sociability / 3.0), SEPARATION_RADIUS);
@@ -377,6 +441,153 @@ final class DeerGoal extends Goal {
         }
     }
 
+    private double fleeSpeed() {
+        return DeerLogic.fleeSpeed(fleeStep == FleeStep.WAIT ? FleeStep.SLOW : fleeStep, gaitSpeed());
+    }
+
+    // ---- Family ---------------------------------------------------------------------------------------------
+
+    // Adult side, at decision time: own calves (any distance in the herd box) and the calf furthest behind in a
+    // flight among own calves and calves of the herd within GUARD_RANGE.
+    private void perceiveCalves(List<DeerEntity> herd, Vec3 threatAt) {
+        ownCalf = null;
+        ownCalfDistance = 0.0;
+        calves = 0;
+        laggingCalf = null;
+        calfLag = 0.0;
+        UUID me = deer.getUUID();
+        double tx = threatAt == null ? Double.NaN : threatAt.x, tz = threatAt == null ? Double.NaN : threatAt.z;
+        for (DeerEntity other : herd) {
+            if (!other.isBaby()) continue;
+            boolean mine = me.equals(other.motherId());
+            double d = deer.distanceTo(other);
+            if (!mine && d > GUARD_RANGE) continue;
+            if (mine) {
+                calves++;
+                if (ownCalf == null || d < ownCalfDistance) {
+                    ownCalf = other;
+                    ownCalfDistance = d;
+                }
+            }
+            double lag = DeerLogic.lagBehind(deer.getX(), deer.getZ(), other.getX(), other.getZ(), tx, tz);
+            if (lag > calfLag) {
+                calfLag = lag;
+                laggingCalf = other;
+            }
+        }
+    }
+
+    // Calf side, at decision time: find (or adopt) the mother and choose the mode towards her.
+    private void decideCalf(long now) {
+        DeerEntity mother = deer.mother();
+        if (mother == null) {
+            if (motherLostSince == Long.MIN_VALUE) motherLostSince = now;
+            if (AdapterMath.elapsedTicks(now, motherLostSince) >= DeerLogic.MOTHER_LOST_TICKS) {
+                adopt();
+                motherLostSince = now;
+                mother = deer.mother();
+            }
+        }
+        if (mother != null) motherLostSince = Long.MIN_VALUE;
+        motherDistance = mother == null ? -1.0 : deer.distanceTo(mother);
+        DeerGoal hers = mother == null ? null : mother.goal();
+        boolean motherFleeing = hers != null && hers.action == WildlifeAction.FLEE;
+        boolean motherResting = mother != null && mother.posture() == Posture.LIE;
+        CalfMode mode = DeerLogic.calfMode(motherDistance, motherFleeing, motherResting,
+                action == WildlifeAction.FLEE, following);
+        if (mode != calfMode) {
+            nextCalfPath = now;
+            if (calfMode == CalfMode.NO_MOTHER) deer.getNavigation().stop();
+        }
+        calfMode = mode;
+        following = mode == CalfMode.FOLLOW || mode == CalfMode.RUN_TO_MOTHER;
+        if (DeerLogic.calfCalls(mode, motherDistance, AdapterMath.elapsedTicks(now, lastCall))) {
+            lastCall = now;
+            calls++;
+            if (hers != null) hers.hearCalf(deer, now);
+        }
+    }
+
+    // The mother hears her calf call: she turns to it and, if it is far, walks back in her next idle slot.
+    private void hearCalf(DeerEntity calf, long now) {
+        answers++;
+        ownCalf = calf;
+        ownCalfDistance = deer.distanceTo(calf);
+        idleSlot = Long.MIN_VALUE;
+        if (action == WildlifeAction.IDLE) deer.getLookControl().setLookAt(calf, 30f, 30f);
+    }
+
+    // An orphan (mother dead, unloaded or never known) takes the nearest doe, or the nearest adult, as mother.
+    private void adopt() {
+        List<DeerEntity> adults = deer.level().getEntitiesOfClass(DeerEntity.class,
+                deer.getBoundingBox().inflate(DeerLogic.MOTHER_RANGE, 6.0, DeerLogic.MOTHER_RANGE),
+                other -> other != deer && other.isAlive() && !other.isBaby());
+        int n = Math.min(adults.size(), FOSTER_CANDIDATES);
+        double[] distance = new double[n];
+        boolean[] adult = new boolean[n];
+        boolean[] antlers = new boolean[n];
+        for (int i = 0; i < n; i++) {
+            DeerEntity other = adults.get(i);
+            distance[i] = deer.distanceTo(other);
+            adult[i] = true;
+            antlers[i] = other.hasAntlers();
+        }
+        int pick = DeerLogic.pickFoster(distance, adult, antlers, n);
+        if (pick >= 0) {
+            deer.setMother(adults.get(pick));
+            adoptions++;
+        }
+    }
+
+    // A calf with a mother: stay close, copy her grazing, lie down beside her, run to her when she flees.
+    private void calf(long now) {
+        DeerEntity mother = deer.mother();
+        if (mother == null) {
+            calfMode = CalfMode.NO_MOTHER;
+            following = false;
+            return;
+        }
+        double distance = deer.distanceTo(mother);
+        switch (calfMode) {
+            case LIE_BY -> {
+                deer.getNavigation().stop();
+                deer.setPosture(Posture.LIE);
+                activity = Activity.RESTING;
+            }
+            case STAY -> {
+                activity = deer.getNavigation().isDone() ? Activity.IDLE : Activity.MOVING;
+                deer.setPosture(mother.posture() == Posture.GRAZE ? Posture.GRAZE : Posture.STAND);
+                long slot = Locomotion.idleSlot(now, deer.getId());
+                if (slot != idleSlot) {
+                    idleSlot = slot;
+                    idleAct = Locomotion.idleAct(AdapterMath.seed(deer.getUUID()), slot);
+                    if (idleAct == IdleAct.LOOK_LEFT || idleAct == IdleAct.LOOK_RIGHT) {
+                        glance(deer.getYRot() + (idleAct == IdleAct.LOOK_LEFT ? -70f : 70f));
+                    } else {
+                        deer.getLookControl().setLookAt(mother, 20f, 20f);
+                    }
+                }
+            }
+            default -> {
+                boolean run = calfMode == CalfMode.RUN_TO_MOTHER;
+                deer.setPosture(run ? Posture.FLEE : Posture.STAND);
+                activity = run ? Activity.FLEEING : Activity.MOVING;
+                if (!run && distance <= DeerLogic.FOLLOW_STOP) {
+                    deer.getNavigation().stop();
+                    following = false;
+                    calfMode = CalfMode.STAY;
+                    return;
+                }
+                if (now >= nextCalfPath || deer.getNavigation().isDone()) {
+                    double speed = DeerLogic.calfGait(calfMode, distance).speed();
+                    if (walkTo(mother.getX(), mother.getY(), mother.getZ(), speed, run, now)) {
+                        nextCalfPath = now + (run ? CALF_RUN_REPATH_TICKS : CALF_FOLLOW_REPATH_TICKS);
+                    }
+                }
+            }
+        }
+    }
+
     private void glance(float yaw) {
         double rad = Math.toRadians(yaw);
         deer.getLookControl().setLookAt(deer.getX() - Math.sin(rad) * 6.0, deer.getEyeY(), deer.getZ() + Math.cos(rad) * 6.0,
@@ -402,7 +613,22 @@ final class DeerGoal extends Goal {
                 String.format(Locale.ROOT, "herd: neighbours=%d distanceToCentroid=%.1f cohesionRadius=%.1f fleeLeader=%s",
                         herdSize, herdDistance, COHESION_RADIUS,
                         action != WildlifeAction.FLEE ? "-" : leader ? "self" : fleeLeader.getUUID().toString().substring(0, 8)),
+                describeFamily(),
                 deer.control().describe()
         };
+    }
+
+    private String describeFamily() {
+        if (deer.isBaby()) {
+            UUID mother = deer.motherId();
+            return String.format(Locale.ROOT,
+                    "family: calf age=%d growth=%.2f mother=%s motherLoaded=%s motherDist=%.1f mode=%s calls=%d adoptions=%d",
+                    deer.getAge(), DeerLogic.growth(deer.getAge()), mother == null ? "-" : mother.toString().substring(0, 8),
+                    deer.mother() != null, motherDistance, calfMode, calls, adoptions);
+        }
+        return String.format(Locale.ROOT,
+                "family: adult age=%d inLove=%s calves=%d nearestCalf=%s calfLag=%.1f fleeStep=%s waits=%d slowed=%d returns=%d answers=%d",
+                deer.getAge(), deer.isInLove(), calves, ownCalf == null ? "-" : String.format(Locale.ROOT, "%.1f", ownCalfDistance),
+                calfLag, fleeStep, waits, slowed, returns, answers);
     }
 }

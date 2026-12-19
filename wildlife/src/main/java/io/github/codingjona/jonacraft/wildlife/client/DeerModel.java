@@ -12,21 +12,27 @@ import net.minecraft.client.model.geom.builders.PartDefinition;
 import net.minecraft.util.Mth;
 
 /**
- * Original deer: a 9-pixel barrel behind a deeper 6-pixel chest with raised withers, 8-pixel legs jointed at
- * the knee, a short neck carried forward at about 40 degrees, and a skull that tapers through a muzzle into a
- * narrow nose. Everything hangs from one "deer" part at hip height so the animal can settle onto the ground.
+ * Original deer in two builds that share part names and the posing code.
+ *
+ * <p>Adult: a 9-pixel barrel behind a deeper 6-pixel chest with raised withers, 8-pixel legs jointed at the knee,
+ * a short neck carried forward at about 40 degrees, and a skull that tapers through a muzzle into a narrow nose.
+ *
+ * <p>Fawn (calf): its own proportions, not the adult scaled down: a short 4-pixel-wide body, long thin legs
+ * (9 pixels against a 5-pixel body), a more upright neck, a skull as wide as the body with a short muzzle, and
+ * large ears. No antlers. The renderer scales it from 0.5 at birth to 0.72 when grown.
+ *
+ * <p>Everything hangs from one "deer" part at hip height so the animal can settle onto the ground.
  */
 public final class DeerModel extends HierarchicalModel<DeerEntity> {
-    private static final float NECK_REST = 0.7f;
-    private static final float HEAD_REST = -0.55f;
-    private static final float NECK_GRAZE = 2.35f;
-    private static final float HEAD_GRAZE = -1.27f;
-    /** While grazing the shoulders sink and the forelegs straddle, so the short neck reaches the ground. */
-    private static final float GRAZE_SHOULDER_DROP = 1.5f;
-    private static final float GRAZE_PITCH = 0.07f;
-    private static final float GRAZE_STRADDLE = 0.42f;
-    private static final float HALF_LENGTH = 5f;
+    /** Pose tuning of one build (radians and model pixels). */
+    public record Shape(float neckRest, float headRest, float neckGraze, float headGraze, float grazeShoulderDrop,
+                        float grazePitch, float grazeStraddle, float halfLength, float lieDrop, float earRest) {}
 
+    public static final Shape ADULT = new Shape(0.7f, -0.55f, 2.35f, -1.27f, 1.5f, 0.07f, 0.42f, 5f, 7f, 0.75f);
+    /** The fawn keeps its head higher; when it copies its mother's grazing it can only sniff at the grass. */
+    public static final Shape FAWN = new Shape(0.42f, -0.38f, 2.05f, -0.95f, 2.0f, 0.12f, 0.55f, 4f, 8f, 0.95f);
+
+    private final Shape shape;
     private final ModelPart root;
     private final ModelPart deer;
     private final ModelPart neck;
@@ -41,6 +47,11 @@ public final class DeerModel extends HierarchicalModel<DeerEntity> {
     private float partial;
 
     public DeerModel(ModelPart root) {
+        this(root, ADULT);
+    }
+
+    public DeerModel(ModelPart root, Shape shape) {
+        this.shape = shape;
         this.root = root;
         this.deer = root.getChild("deer");
         this.neck = deer.getChild("neck");
@@ -64,12 +75,12 @@ public final class DeerModel extends HierarchicalModel<DeerEntity> {
                         .texOffs(28, 0).addBox(-2.5f, -7f, -7f, 5, 8, 6, new CubeDeformation(0.2f)),
                 PartPose.offset(0f, 16f, 0f));
         PartDefinition neck = deer.addOrReplaceChild("neck", CubeListBuilder.create().texOffs(0, 16)
-                .addBox(-1.5f, -5f, -1.5f, 3, 6, 3), PartPose.offsetAndRotation(0f, -4.5f, -6f, NECK_REST, 0f, 0f));
+                .addBox(-1.5f, -5f, -1.5f, 3, 6, 3), PartPose.offsetAndRotation(0f, -4.5f, -6f, ADULT.neckRest, 0f, 0f));
         PartDefinition head = neck.addOrReplaceChild("head", CubeListBuilder.create()
                         .texOffs(12, 16).addBox(-2f, -3.5f, -2.5f, 4, 4, 4)
                         .texOffs(28, 16).addBox(-1.5f, -2.5f, -4.5f, 3, 3, 2)
                         .texOffs(38, 16).addBox(-1f, -1.5f, -6.5f, 2, 2, 2),
-                PartPose.offsetAndRotation(0f, -4.5f, 0f, HEAD_REST, 0f, 0f));
+                PartPose.offsetAndRotation(0f, -4.5f, 0f, ADULT.headRest, 0f, 0f));
         head.addOrReplaceChild("ear_left", CubeListBuilder.create().texOffs(46, 16)
                 .addBox(-1f, -3f, -0.5f, 2, 3, 1), PartPose.offsetAndRotation(1.6f, -3f, 1f, 0f, 0f, 0.75f));
         head.addOrReplaceChild("ear_right", CubeListBuilder.create().texOffs(46, 16).mirror()
@@ -83,18 +94,55 @@ public final class DeerModel extends HierarchicalModel<DeerEntity> {
         head.addOrReplaceChild("antler_right", antler, PartPose.offsetAndRotation(-1.1f, -3.3f, 0.2f, -0.3f, 0f, -0.3f));
         deer.addOrReplaceChild("tail", CubeListBuilder.create().texOffs(52, 16)
                 .addBox(-1f, 0f, 0f, 2, 3, 1), PartPose.offsetAndRotation(0f, -5.5f, 7f, 0.35f, 0f, 0f));
-        leg(deer, "leg_front_left", 12, 1.4f, -4.5f);
-        leg(deer, "leg_front_right", 12, -1.4f, -4.5f);
-        leg(deer, "leg_hind_left", 28, 1.4f, 5.5f);
-        leg(deer, "leg_hind_right", 28, -1.4f, 5.5f);
+        leg(deer, "leg_front_left", 12, 26, 20, 26, 4, 4, 1.4f, -4.5f, false);
+        leg(deer, "leg_front_right", 12, 26, 20, 26, 4, 4, -1.4f, -4.5f, false);
+        leg(deer, "leg_hind_left", 28, 26, 36, 26, 4, 4, 1.4f, 5.5f, false);
+        leg(deer, "leg_hind_right", 28, 26, 36, 26, 4, 4, -1.4f, 5.5f, false);
         return LayerDefinition.create(mesh, 64, 32);
     }
 
-    private static void leg(PartDefinition deer, String name, int u, float x, float z) {
-        PartDefinition upperLeg = deer.addOrReplaceChild(name, CubeListBuilder.create().texOffs(u, 26)
-                .addBox(-1f, 0f, -1f, 2, 4, 2), PartPose.offset(x, 0f, z));
-        upperLeg.addOrReplaceChild("lower", CubeListBuilder.create().texOffs(u + 8, 26)
-                .addBox(-1f, 0f, -1f, 2, 4, 2, new CubeDeformation(-0.15f, 0f, -0.15f)), PartPose.offset(0f, 4f, 0f));
+    /**
+     * Fawn build, texture {@code deer_fawn.png} (64x32). UV map: barrel 0,0; chest 22,0; skull 38,0; muzzle 38,9;
+     * nose 48,9; neck 0,12; ear 12,12; tail 18,12; front leg upper/lower 0,19 / 8,19; hind leg 16,19 / 24,19.
+     */
+    public static LayerDefinition createFawnLayer() {
+        MeshDefinition mesh = new MeshDefinition();
+        PartDefinition deer = mesh.getRoot().addOrReplaceChild("deer", CubeListBuilder.create()
+                        .texOffs(0, 0).addBox(-2f, -5f, -1.5f, 4, 5, 7)
+                        .texOffs(22, 0).addBox(-2f, -5.5f, -5f, 4, 6, 4, new CubeDeformation(0.15f)),
+                PartPose.offset(0f, 15f, 0f));
+        PartDefinition neck = deer.addOrReplaceChild("neck", CubeListBuilder.create().texOffs(0, 12)
+                .addBox(-1.5f, -4f, -1.5f, 3, 4, 3), PartPose.offsetAndRotation(0f, -4f, -4f, FAWN.neckRest, 0f, 0f));
+        PartDefinition head = neck.addOrReplaceChild("head", CubeListBuilder.create()
+                        .texOffs(38, 0).addBox(-2.5f, -4f, -3f, 5, 4, 5)
+                        .texOffs(38, 9).addBox(-1.5f, -2.5f, -5f, 3, 2, 2)
+                        .texOffs(48, 9).addBox(-1f, -2.2f, -6f, 2, 2, 1, new CubeDeformation(-0.1f)),
+                PartPose.offsetAndRotation(0f, -3.5f, 0f, FAWN.headRest, 0f, 0f));
+        head.addOrReplaceChild("ear_left", CubeListBuilder.create().texOffs(12, 12)
+                .addBox(-1f, -4f, -0.5f, 2, 4, 1), PartPose.offsetAndRotation(2.0f, -3.4f, 0.8f, 0f, 0f, FAWN.earRest));
+        head.addOrReplaceChild("ear_right", CubeListBuilder.create().texOffs(12, 12).mirror()
+                .addBox(-1f, -4f, -0.5f, 2, 4, 1), PartPose.offsetAndRotation(-2.0f, -3.4f, 0.8f, 0f, 0f, -FAWN.earRest));
+        // No antlers on a calf; the empty parts keep one part tree for both builds.
+        head.addOrReplaceChild("antler_left", CubeListBuilder.create(), PartPose.ZERO);
+        head.addOrReplaceChild("antler_right", CubeListBuilder.create(), PartPose.ZERO);
+        deer.addOrReplaceChild("tail", CubeListBuilder.create().texOffs(18, 12)
+                .addBox(-1f, 0f, 0f, 2, 2, 1), PartPose.offsetAndRotation(0f, -4.6f, 5.3f, 0.35f, 0f, 0f));
+        leg(deer, "leg_front_left", 0, 19, 8, 19, 4, 5, 1.2f, -3.3f, true);
+        leg(deer, "leg_front_right", 0, 19, 8, 19, 4, 5, -1.2f, -3.3f, true);
+        leg(deer, "leg_hind_left", 16, 19, 24, 19, 4, 5, 1.2f, 4.1f, true);
+        leg(deer, "leg_hind_right", 16, 19, 24, 19, 4, 5, -1.2f, 4.1f, true);
+        return LayerDefinition.create(mesh, 64, 32);
+    }
+
+    private static void leg(PartDefinition deer, String name, int u, int v, int lowerU, int lowerV, int upperLength,
+                            int lowerLength, float x, float z, boolean thin) {
+        PartDefinition upperLeg = deer.addOrReplaceChild(name, CubeListBuilder.create().texOffs(u, v)
+                .addBox(-1f, 0f, -1f, 2, upperLength, 2, thin ? new CubeDeformation(-0.15f, 0f, -0.15f) : CubeDeformation.NONE),
+                PartPose.offset(x, 0f, z));
+        float lowerShrink = thin ? -0.3f : -0.15f;
+        upperLeg.addOrReplaceChild("lower", CubeListBuilder.create().texOffs(lowerU, lowerV)
+                .addBox(-1f, 0f, -1f, 2, lowerLength, 2, new CubeDeformation(lowerShrink, 0f, lowerShrink)),
+                PartPose.offset(0f, upperLength, 0f));
     }
 
     @Override
@@ -132,9 +180,9 @@ public final class DeerModel extends HierarchicalModel<DeerEntity> {
 
         // Neck and head: rest pose, lowered to graze or drink, raised when alert, stretched forward in flight.
         float calm = fleeing ? 0f : alert;
-        float neckRot = NECK_REST + (NECK_GRAZE - NECK_REST) * down + (0.22f - NECK_REST) * calm
+        float neckRot = shape.neckRest + (shape.neckGraze - shape.neckRest) * down + (0.22f - shape.neckRest) * calm
                 + (fleeing ? 0.25f * alert : 0f);
-        float headRot = HEAD_REST + (HEAD_GRAZE - HEAD_REST) * down + (-0.2f - HEAD_REST) * calm
+        float headRot = shape.headRest + (shape.headGraze - shape.headRest) * down + (-0.2f - shape.headRest) * calm
                 + (fleeing ? -0.25f * alert : 0f);
         float look = 1f - down;
         neck.xRot = neckRot + headPitch * Mth.DEG_TO_RAD * 0.3f * look;
@@ -144,11 +192,11 @@ public final class DeerModel extends HierarchicalModel<DeerEntity> {
         if (down > 0.9f) head.xRot += Mth.sin(age * 0.45f) * 0.06f;
         if (down > 0f) {
             // Shoulders sink: the body tips about the hips, the hind legs stay upright, the forelegs straddle.
-            float pitch = GRAZE_PITCH * down;
-            neck.y += GRAZE_SHOULDER_DROP * down;
+            float pitch = shape.grazePitch * down;
+            neck.y += shape.grazeShoulderDrop * down;
             deer.xRot += pitch;
-            deer.y += HALF_LENGTH * Mth.sin(pitch);
-            float straddle = GRAZE_STRADDLE * down;
+            deer.y += shape.halfLength * Mth.sin(pitch);
+            float straddle = shape.grazeStraddle * down;
             upper[0].xRot += -pitch - straddle;
             upper[1].xRot += -pitch + straddle;
             upper[2].xRot += -pitch;
@@ -157,8 +205,8 @@ public final class DeerModel extends HierarchicalModel<DeerEntity> {
 
         // Ears: turned forward when alert, an occasional flick otherwise.
         float flick = Math.max(0f, Mth.sin(age * 0.23f + id)) > 0.97f ? 0.35f : 0f;
-        earLeft.zRot = 0.75f - 0.35f * alert + flick;
-        earRight.zRot = -0.75f + 0.35f * alert;
+        earLeft.zRot = shape.earRest - 0.35f * alert + flick;
+        earRight.zRot = -shape.earRest + 0.35f * alert;
         earLeft.yRot = -0.3f * alert;
         earRight.yRot = 0.3f * alert;
 
@@ -169,7 +217,7 @@ public final class DeerModel extends HierarchicalModel<DeerEntity> {
         // Lying down: the belly settles on the ground, the upper legs fold forward along it and the thinner
         // lower legs double back inside them, so only the folded knees show ahead of the chest.
         if (lying > 0f) {
-            deer.y += 7f * lying;
+            deer.y += shape.lieDrop * lying;
             for (int i = 0; i < 4; i++) {
                 upper[i].xRot = -1.5f * lying;
                 lower[i].xRot = 3.0f * lying;
