@@ -3,6 +3,13 @@ plugins {
 }
 version = "0.1.0-alpha.1"
 base.archivesName.set("jonacraft-terra")
+loom {
+    mixin {
+        // Loom adds the Mixin annotation processor; it validates the injection target against the mapped
+        // Minecraft jar at compile time and writes this refmap into the jar.
+        defaultRefmapName.set("jonacraft_terra.refmap.json")
+    }
+}
 dependencies {
     implementation(project(path = ":core", configuration = "namedElements"))
     minecraft("com.mojang:minecraft:${property("minecraft_version")}")

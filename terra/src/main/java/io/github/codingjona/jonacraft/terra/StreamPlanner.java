@@ -32,6 +32,12 @@ import java.util.Set;
  * {@link #NOTCH} blocks is cut as a notch (the channel keeps its level through the rim), a higher rise fills a
  * tarn up to {@link #NOTCH} below the rim and the outlet notch drains it. The flood depends only on the pit and
  * the terrain, so two streams entering the same basin plan the same tarn.
+ *
+ * <p>Before a pit is flooded, the terrain is asked whether water already stands there ({@link Terrain#water}: in
+ * the game the noise aquifer's lakes above sea level). If so the stream ends at that lake: its mouth is the first
+ * column whose ground lies at or below the lake surface, with the water at the surface. The writer banks every
+ * dry cell beside a mouth and leaves fluid cells alone, so a lake that is really there takes the stream in, and
+ * a lake that is missing (a wrong answer) leaves a pond held by its banks.
  */
 public final class StreamPlanner {
     /** Distance between path lattice points in blocks. */
@@ -43,14 +49,22 @@ public final class StreamPlanner {
     /** Lattice steps after which the stream widens from two to three columns. */
     public static final int WIDE_NODES = 32;
     /** Highest rim above a pit (blocks) that a stream can still leave the basin over. */
-    public static final int MAX_RISE = 8;
+    public static final int MAX_RISE = 20;
     /** Rim heights up to this many blocks above the water are cut through instead of filled. */
     public static final int NOTCH = 2;
     /** Lattice points a basin flood may visit, and the farthest it may go from its pit (lattice steps). */
-    public static final int MAX_FLOOD = 256;
-    public static final int FLOOD_RADIUS = 16;
+    public static final int MAX_FLOOD = 1024;
+    public static final int FLOOD_RADIUS = 32;
     /** Basin escapes (notches, tarns, flats) per stream. */
-    public static final int MAX_ESCAPES = 8;
+    public static final int MAX_ESCAPES = 16;
+
+    /**
+     * Basin bounds of a plan. {@link #BOUNDS} holds the values above, which the game uses; other values are for
+     * tuning experiments ({@code /jonacraft_terra streamtune}), which never write a block.
+     */
+    public record Bounds(int maxRise, int maxFlood, int floodRadius, int maxEscapes) {}
+
+    public static final Bounds BOUNDS = new Bounds(MAX_RISE, MAX_FLOOD, FLOOD_RADIUS, MAX_ESCAPES);
     private static final long SALT = 0x6A6F6E6173747265L; // "jonastre"
     private static final int[][] DIRECTIONS = {{1, 0}, {0, 1}, {-1, 0}, {0, -1}, {1, 1}, {-1, 1}, {-1, -1}, {1, -1}};
     private static final int[][] SIDES = {{1, 0}, {0, 1}, {-1, 0}, {0, -1}};
@@ -62,7 +76,21 @@ public final class StreamPlanner {
     @FunctionalInterface
     public interface Terrain {
         int surface(int x, int z);
+
+        /**
+         * The y of the highest block of surface water standing on the ground of the column (a lake or pool
+         * above sea level), or {@link #NO_WATER} where the first block above the ground is not water. Asked only
+         * at pits of a path (at most {@link #MAX_ESCAPES} + 1 times per plan). Must be pure like
+         * {@link #surface}; it may be wrong: a stream that ends at a lake that is not there ends in a pond held
+         * by its banks.
+         */
+        default int water(int x, int z) {
+            return NO_WATER;
+        }
     }
+
+    /** {@link Terrain#water} where there is no surface water. */
+    public static final int NO_WATER = Integer.MIN_VALUE;
 
     /**
      * Tuning of the planner.
@@ -99,8 +127,11 @@ public final class StreamPlanner {
         }
     }
 
-    /** Why a stream stopped: ground at sea level, no way down within the bounds, or the length limit. */
-    public enum End { WATER, POND, LENGTH }
+    /**
+     * Why a stream stopped: ground at sea level, a lake above sea level (its mouth joins the lake surface), no
+     * way down within the bounds, or the length limit.
+     */
+    public enum End { WATER, LAKE, POND, LENGTH }
 
     /**
      * One water column: block x/z, the y of its top source ({@code water}) and of its lowest source
@@ -165,6 +196,11 @@ public final class StreamPlanner {
      * or too flat. Deterministic in (seed, cell, params, terrain).
      */
     public static Stream plan(long seed, int cellX, int cellZ, Params params, Terrain terrain) {
+        return plan(seed, cellX, cellZ, params, terrain, BOUNDS);
+    }
+
+    /** Like {@link #plan(long, int, int, Params, Terrain)} with other basin bounds (tuning experiments). */
+    public static Stream plan(long seed, int cellX, int cellZ, Params params, Terrain terrain, Bounds bounds) {
         long state = seed ^ SALT ^ cellX * 0x9E3779B97F4A7C15L ^ cellZ * 0xC2B2AE3D27D4EB4FL;
         state = mix(state);
         if (unit(state) >= params.springChance()) return null;
@@ -188,7 +224,7 @@ public final class StreamPlanner {
         nodes.add(new long[] {nodeX, nodeZ});
         visited.add(key(nodeX, nodeZ));
         End end = End.LENGTH;
-        int escapes = 0, notches = 0;
+        int escapes = 0, notches = 0, lake = NO_WATER;
         while (nodes.size() < params.maxNodes()) {
             long[] current = nodes.get(nodes.size() - 1);
             int cx = (int) current[0], cz = (int) current[1];
@@ -215,7 +251,14 @@ public final class StreamPlanner {
                 visited.add(key(bestX, bestZ));
                 continue;
             }
-            Escape escape = escapes < MAX_ESCAPES ? escape(lattice, cx, cz) : null;
+            // A pit under standing water above sea level: the stream ends where it reaches the lake surface.
+            int surfaceWater = terrain.water(cx * SPACING, cz * SPACING);
+            if (surfaceWater != NO_WATER && surfaceWater > params.seaLevel() && surfaceWater >= height) {
+                lake = surfaceWater;
+                end = End.LAKE;
+                break;
+            }
+            Escape escape = escapes < bounds.maxEscapes() ? escape(lattice, cx, cz, bounds) : null;
             if (escape == null) {
                 end = End.POND;
                 break;
@@ -282,6 +325,7 @@ public final class StreamPlanner {
         centre.add(new long[] {x, z, level});
         put(water, x, z, level, Math.min(level, springSurface - 1));
         boolean mouth = false;
+        End reached = null;
         rasterise:
         for (int i = 1; i < nodes.size(); i++) {
             int dx = Integer.signum((int) (nodes.get(i)[0] - nodes.get(i - 1)[0]));
@@ -300,10 +344,20 @@ public final class StreamPlanner {
                 x += sx;
                 z += sz;
                 int ground = lattice.surface(x, z) - 1;
+                int above = Math.min(level, tarnWater.getOrDefault(key(x, z), Integer.MAX_VALUE));
                 level = Math.min(level, tarnWater.getOrDefault(key(x, z), ground));
                 if (ground <= sea) {
                     level = sea;
                     mouth = true;
+                    reached = End.WATER;
+                } else if (lake != NO_WATER && ground <= lake && above >= lake) {
+                    // The lake shore: the first column whose ground lies at or below the lake surface, joined at
+                    // that surface, reached by water that is not below it yet. (A column of a lower tarn on the
+                    // way, with water below the lake surface, is no shore; if no shore follows, the stream ends
+                    // in a pond.)
+                    level = lake;
+                    mouth = true;
+                    reached = End.LAKE;
                 }
                 centre.add(new long[] {x, z, level});
                 put(water, x, z, level, Math.min(level, ground));
@@ -319,13 +373,25 @@ public final class StreamPlanner {
             }
         }
         if (mouth) {
-            end = End.WATER;
-        } else if (end == End.WATER) {
-            // The last lattice point is at sea level + 1 but no column reached the sea-level ground: end as a
-            // pond rather than at a step above the water.
+            end = reached;
+        } else if (end == End.WATER || end == End.LAKE) {
+            // The last lattice point is at sea level + 1 (or under the lake) but no column reached the water's
+            // ground: end as a pond rather than at a step above the water.
             end = End.POND;
         }
-        if (end != End.WATER) {
+        if (end == End.LAKE) {
+            // Columns beside the mouth (or on a diagonal shore) whose ground lies below the lake surface stand in
+            // the lake: they hold water up to the surface like the lake around them, so no step of falling water
+            // is written into the lake (where vanilla would turn it into sources) and, if the lake is missing,
+            // their banks hold that water like the mouth's.
+            for (int[] w : water.values()) {
+                if (w[0] < lake) {
+                    w[1] = Math.min(w[1], lake);
+                    w[0] = lake;
+                }
+            }
+        }
+        if (end != End.WATER && end != End.LAKE) {
             // A small pond where the slope runs out; only where the ground holds the water.
             for (int px = -POND_RADIUS; px <= POND_RADIUS; px++) {
                 for (int pz = -POND_RADIUS; pz <= POND_RADIUS; pz++) {
@@ -390,7 +456,7 @@ public final class StreamPlanner {
      * is found within {@link #MAX_FLOOD} points and {@link #FLOOD_RADIUS}. Ties go to the lower point, then to
      * the lower key, so the result does not depend on anything but the pit and the terrain.
      */
-    private static Escape escape(Lattice lattice, int px, int pz) {
+    private static Escape escape(Lattice lattice, int px, int pz, Bounds bounds) {
         int pit = lattice.height(px, pz);
         PriorityQueue<long[]> queue = new PriorityQueue<>((a, b) -> a[0] != b[0] ? Long.compare(a[0], b[0])
                 : a[1] != b[1] ? Long.compare(a[1], b[1]) : Long.compare(a[2], b[2]));
@@ -404,7 +470,7 @@ public final class StreamPlanner {
             long node = head[2];
             if (taken.contains(node) || head[0] > cost.get(node)) continue;
             int spill = (int) head[0];
-            if (spill - pit > MAX_RISE || taken.size() >= MAX_FLOOD) return null;
+            if (spill - pit > bounds.maxRise() || taken.size() >= bounds.maxFlood()) return null;
             if (head[1] < pit) {
                 Tarn tarn = null;
                 if (spill - pit > NOTCH) {
@@ -419,7 +485,7 @@ public final class StreamPlanner {
             int nx = keyX(node), nz = keyZ(node);
             for (int[] side : SIDES) {
                 int mx = nx + side[0], mz = nz + side[1];
-                if (Math.abs(mx - px) > FLOOD_RADIUS || Math.abs(mz - pz) > FLOOD_RADIUS) continue;
+                if (Math.abs(mx - px) > bounds.floodRadius() || Math.abs(mz - pz) > bounds.floodRadius()) continue;
                 long next = key(mx, mz);
                 if (taken.contains(next)) continue;
                 int height = lattice.height(mx, mz);
