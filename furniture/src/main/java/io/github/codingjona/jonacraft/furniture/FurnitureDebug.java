@@ -4,6 +4,15 @@ import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.context.CommandContext;
 import io.github.codingjona.jonacraft.furniture.logic.LampCharge;
 import io.github.codingjona.jonacraft.furniture.logic.LampFuel;
+import java.util.List;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
 import net.fabricmc.fabric.api.entity.FakePlayer;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -30,9 +39,36 @@ final class FurnitureDebug {
     private FurnitureDebug() {
     }
 
+    private record Task(long at, Runnable run) {
+    }
+
+    private static final java.util.List<Task> TASKS = new java.util.ArrayList<>();
+
+    /** Runs {@code run} on the server thread {@code ticks} game ticks from now. */
+    static void later(ServerLevel level, long ticks, Runnable run) {
+        TASKS.add(new Task(level.getGameTime() + ticks, run));
+    }
+
+    static void tick(net.minecraft.server.MinecraftServer server) {
+        if (TASKS.isEmpty()) {
+            return;
+        }
+        long now = server.overworld().getGameTime();
+        java.util.List<Task> due = new java.util.ArrayList<>();
+        for (java.util.Iterator<Task> it = TASKS.iterator(); it.hasNext();) {
+            Task t = it.next();
+            if (t.at <= now) {
+                due.add(t);
+                it.remove();
+            }
+        }
+        due.forEach(t -> t.run.run());
+    }
+
     static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(Commands.literal("jonacraft_furniture_debug").requires(s -> s.hasPermission(2))
-                .then(Commands.literal("heldlamp").executes(FurnitureDebug::heldLamp)));
+                .then(Commands.literal("heldlamp").executes(FurnitureDebug::heldLamp))
+                .then(Commands.literal("placebreak").executes(FurnitureDebug::placeBreak)));
     }
 
     static void report(CommandSourceStack src, String what, boolean ok, String detail) {
@@ -202,5 +238,89 @@ final class FurnitureDebug {
         }
         fake.getInventory().clearContent();
         return summary(src, "heldlamp");
+    }
+
+    // ------------------------------------------------------------------ placing and breaking keep the oil
+    private static int placeBreak(CommandContext<CommandSourceStack> ctx) {
+        CommandSourceStack src = ctx.getSource();
+        ServerLevel level = src.getLevel();
+        FakePlayer fake = fake(src);
+        Item lamp = lampItem();
+        BlockPos base = BlockPos.containing(src.getPosition()).offset(3, -1, 3);
+        BlockPos wallSupport = base.offset(2, 1, 0);
+        level.setBlock(base, Blocks.STONE.defaultBlockState(), 3);
+        level.setBlock(base.above(), Blocks.AIR.defaultBlockState(), 3);
+        level.setBlock(wallSupport, Blocks.STONE.defaultBlockState(), 3);
+        level.setBlock(wallSupport.east(), Blocks.AIR.defaultBlockState(), 3);
+
+        // Lit lamp with 30000 ticks of oil, placed on top of the stone.
+        ItemStack stack = new ItemStack(lamp);
+        LampComponents.set(stack, new LampCharge(30000, true, level.getGameTime()));
+        fake.setItemInHand(InteractionHand.MAIN_HAND, stack);
+        BlockPos at = base.above();
+        stack.useOn(new UseOnContext(level, fake, InteractionHand.MAIN_HAND, stack,
+                new BlockHitResult(Vec3.atCenterOf(base).add(0, 0.5, 0), Direction.UP, base, false)));
+        BlockState state = level.getBlockState(at);
+        OilLampBlockEntity be = level.getBlockEntity(at) instanceof OilLampBlockEntity b ? b : null;
+        report(src, "place lit lamp: lit block with the same oil level and fuel",
+                state.is(JonaCraftFurniture.BLOCKS.get("oil_lamp")) && state.getValue(OilLamps.LIT)
+                        && state.getValue(OilLamps.OIL) == LampFuel.level(30000) && be != null && be.fuel() == 30000,
+                "state=" + state + " fuel=" + (be == null ? "no block entity" : be.fuel()));
+
+        // Wall lamp from an unlit lamp with oil: clicked on the east face of a stone block.
+        ItemStack wallStack = new ItemStack(lamp);
+        LampComponents.set(wallStack, new LampCharge(50000, false, 0));
+        fake.setItemInHand(InteractionHand.MAIN_HAND, wallStack);
+        wallStack.useOn(new UseOnContext(level, fake, InteractionHand.MAIN_HAND, wallStack,
+                new BlockHitResult(Vec3.atCenterOf(wallSupport).add(0.5, 0, 0), Direction.EAST, wallSupport, false)));
+        BlockState wallState = level.getBlockState(wallSupport.east());
+        report(src, "place unlit lamp on a wall: wall lamp, unlit, oil kept",
+                wallState.is(JonaCraftFurniture.BLOCKS.get("wall_oil_lamp")) && !wallState.getValue(OilLamps.LIT)
+                        && level.getBlockEntity(wallSupport.east()) instanceof OilLampBlockEntity w && w.fuel() == 50000,
+                "state=" + wallState);
+
+        // After 60 ticks the standing lamp has burned about 60 and is broken with a pickaxe: it drops unlit with the
+        // oil that is left (charged up to now), not stacking; the wall lamp drops with exactly 50000.
+        later(level, 60, () -> {
+            OilLampBlockEntity lit = (OilLampBlockEntity) level.getBlockEntity(at);
+            int burning = lit == null ? -1 : lit.fuel();
+            fake.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.IRON_PICKAXE));
+            AABB area = new AABB(base).inflate(8);
+            level.getEntitiesOfClass(ItemEntity.class, area).forEach(ItemEntity::discard);
+            fake.gameMode.destroyBlock(at);
+            fake.gameMode.destroyBlock(wallSupport.east());
+            List<ItemEntity> drops = level.getEntitiesOfClass(ItemEntity.class, area);
+            ItemStack standing = null;
+            ItemStack wall = null;
+            for (ItemEntity e : drops) {
+                int fuel = LampComponents.get(e.getItem()).fuel();
+                if (fuel == 50000) {
+                    wall = e.getItem();
+                } else if (fuel > 0) {
+                    standing = e.getItem();
+                }
+            }
+            LampCharge sc = standing == null ? null : LampComponents.get(standing);
+            report(src, "break lit lamp: drops unlit with the oil left (30000 minus about 60 burnt), stack of 1",
+                    sc != null && !sc.lit() && sc.fuel() >= 30000 - 70 && sc.fuel() <= 30000 - 50
+                            && standing.getMaxStackSize() == 1,
+                    "dropped=" + sc + " blockEntityBeforeBreak=" + burning + " drops=" + drops.size());
+            LampCharge wc = wall == null ? null : LampComponents.get(wall);
+            report(src, "break wall lamp: drops with exactly its 50000, unlit, stack of 1",
+                    wc != null && !wc.lit() && wc.fuel() == 50000 && wall.getMaxStackSize() == 1, "dropped=" + wc);
+            // An empty lamp drops as a plain lamp that stacks with every other plain lamp.
+            level.setBlock(at, JonaCraftFurniture.BLOCKS.get("oil_lamp").defaultBlockState(), 3);
+            level.getEntitiesOfClass(ItemEntity.class, area).forEach(ItemEntity::discard);
+            fake.gameMode.destroyBlock(at);
+            List<ItemEntity> plain = level.getEntitiesOfClass(ItemEntity.class, area);
+            report(src, "break empty lamp: plain lamp without component",
+                    plain.size() == 1 && !plain.get(0).getItem().has(LampComponents.LAMP_CHARGE)
+                            && plain.get(0).getItem().getMaxStackSize() == 64,
+                    "drops=" + plain.size());
+            level.getEntitiesOfClass(ItemEntity.class, area).forEach(ItemEntity::discard);
+            fake.getInventory().clearContent();
+            summary(src, "placebreak");
+        });
+        return 1;
     }
 }

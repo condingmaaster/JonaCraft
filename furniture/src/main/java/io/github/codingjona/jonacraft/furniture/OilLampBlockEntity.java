@@ -1,8 +1,11 @@
 package io.github.codingjona.jonacraft.furniture;
 
+import io.github.codingjona.jonacraft.furniture.logic.LampCharge;
 import io.github.codingjona.jonacraft.furniture.logic.LampFuel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.component.DataComponentMap;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -59,6 +62,32 @@ public class OilLampBlockEntity extends BlockEntity {
             fuel = LampFuel.burn(fuel, now, lastBurn);
             burning = false;
             setChanged();
+        }
+    }
+
+    /** Placing a lamp item: takes over its oil (the lit state is in the block state; the first check starts burning). */
+    @Override
+    protected void applyImplicitComponents(DataComponentInput input) {
+        super.applyImplicitComponents(input);
+        LampCharge charge = input.get(LampComponents.LAMP_CHARGE);
+        if (charge != null) {
+            fuel = LampFuel.clamp(charge.fuel());
+            setChanged();
+        }
+    }
+
+    /**
+     * Breaking: the lamp drops with its oil (charged up to now if it burns) and unlit, so it is never found lit in
+     * a drop; an empty lamp adds nothing and drops as a plain, stackable lamp.
+     */
+    @Override
+    protected void collectImplicitComponents(DataComponentMap.Builder components) {
+        super.collectImplicitComponents(components);
+        int left = burning && level != null ? LampFuel.burn(fuel, level.getGameTime(), lastBurn) : fuel;
+        LampCharge charge = new LampCharge(left, false, 0L);
+        if (!charge.isBlank()) {
+            components.set(LampComponents.LAMP_CHARGE, charge);
+            components.set(DataComponents.MAX_STACK_SIZE, LampComponents.CHARGED_STACK);
         }
     }
 

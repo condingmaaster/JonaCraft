@@ -7,7 +7,13 @@
       "entries": [
         {
           "type": "minecraft:item",
-          "name": "jonacraft_furniture:oil_lamp"
+          "name": "jonacraft_furniture:oil_lamp",
+          "functions": [
+            {
+              "function": "minecraft:copy_components",
+              "source": "block_entity"
+            }
+          ]
         }
       ],
       "conditions": [

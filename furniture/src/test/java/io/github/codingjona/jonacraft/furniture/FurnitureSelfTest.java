@@ -44,6 +44,7 @@ public final class FurnitureSelfTest {
         lampLogic();
         heldLampLogic();
         resources();
+        heldLampResources();
         shelfModels();
         System.out.println("FurnitureSelfTest passed: " + checks + " checks");
     }
@@ -250,6 +251,62 @@ public final class FurnitureSelfTest {
                 && HeldLamp.barWidth(Integer.MAX_VALUE) == 13, "bar width 0..13");
         check(HeldLamp.minutesLeft(0) == 0 && HeldLamp.minutesLeft(1) == 1 && HeldLamp.minutesLeft(bottle) == 20
                 && HeldLamp.minutesLeft(bottle + 1) == 21, "minutes left");
+    }
+
+    /** Data and language files of the lamp in the hand. */
+    private static void heldLampResources() throws IOException {
+        // Breaking either lamp block keeps the oil: its loot table copies the block entity's components.
+        for (String id : FurnitureIds.LAMPS) {
+            String loot = Files.readString(DATA.resolve("loot_table/blocks/" + id + ".json"));
+            check(loot.contains("\"minecraft:copy_components\"") && loot.contains("\"block_entity\""),
+                    id + " loot table copies the block entity components");
+            check(loot.contains("\"jonacraft_furniture:oil_lamp\"") && loot.contains("survives_explosion"),
+                    id + " still drops the oil lamp");
+        }
+        for (String lang : List.of("en_us", "de_de")) {
+            String text = Files.readString(ASSETS.resolve("lang/" + lang + ".json"));
+            for (String key : List.of("item.jonacraft_furniture.oil_lamp.oil", "item.jonacraft_furniture.oil_lamp.no_oil",
+                    "item.jonacraft_furniture.oil_lamp.lit", "item.jonacraft_furniture.oil_lamp.hint",
+                    "message.jonacraft_furniture.oil_lamp.held_hint")) {
+                check(text.contains("\"" + key + "\""), lang + " has " + key);
+            }
+        }
+        // Config: defaults, parsing, fallbacks, the auto switch and the profile interval.
+        FurnitureConfig d = FurnitureConfig.DEFAULTS;
+        check(d.handheld() && d.serverLight() == FurnitureConfig.ServerLight.AUTO && d.lightLevel() == 13, "handheld defaults");
+        check(d.serverLightActive(false) && !d.serverLightActive(true), "auto: on, but off next to the dynamic-light mod");
+        Properties p = new Properties();
+        p.setProperty("handheld.server_light", " ON ");
+        check(FurnitureConfig.parse(p).serverLightActive(true) && FurnitureConfig.parse(p).serverLightActive(false), "on");
+        p.setProperty("handheld.server_light", "off");
+        check(!FurnitureConfig.parse(p).serverLightActive(false), "off");
+        p.setProperty("handheld.server_light", "banana");
+        check(FurnitureConfig.parse(p).serverLight() == FurnitureConfig.ServerLight.AUTO, "bad value falls back to auto");
+        p.setProperty("handheld.server_light", "on");
+        p.setProperty("handheld.enabled", "false");
+        check(!FurnitureConfig.parse(p).serverLightActive(false) && !FurnitureConfig.parse(p).handheld(), "feature off = no server light");
+        p.setProperty("handheld.enabled", "true");
+        p.setProperty("oil_lamp.enabled", "false");
+        check(!FurnitureConfig.parse(p).serverLightActive(false), "oil lamp off = no server light");
+        for (String level : new String[] {"0", "-3", "99", "x", ""}) {
+            Properties q = new Properties();
+            q.setProperty("handheld.light_level", level);
+            int v = FurnitureConfig.parse(q).lightLevel();
+            check(v >= 1 && v <= 15, "level in range for '" + level + "': " + v);
+        }
+        Properties q = new Properties();
+        q.setProperty("handheld.light_level", "9");
+        check(FurnitureConfig.parse(q).lightLevel() == 9, "explicit level");
+        check(FurnitureConfig.lightInterval(null) == 10 && FurnitureConfig.lightInterval("balanced") == 10
+                && FurnitureConfig.lightInterval(" Performance ") == 20 && FurnitureConfig.lightInterval("ultra") == 10,
+                "interval follows the profile");
+        FurnitureConfig custom = new FurnitureConfig(true, 32, false, FurnitureConfig.ServerLight.OFF, 7);
+        Properties back = new Properties();
+        back.load(new java.io.StringReader(custom.toFileText()));
+        check(FurnitureConfig.parse(back).equals(custom), "handheld config round trip");
+        Properties defaults = new Properties();
+        defaults.load(new java.io.StringReader(d.toFileText()));
+        check(FurnitureConfig.parse(defaults).equals(d), "default config file round trip");
     }
 
     // ------------------------------------------------------------------ oil lamp

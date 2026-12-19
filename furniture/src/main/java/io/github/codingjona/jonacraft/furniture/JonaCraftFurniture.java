@@ -113,6 +113,7 @@ public final class JonaCraftFurniture implements ModInitializer {
         // Through a tag with an optional entry: independent of mod load order and absent without Industry.
         FuelRegistry.INSTANCE.add(SAWDUST_FUEL, SAWDUST_BURN_TICKS);
 
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(FurnitureDebug::tick);
         CommandRegistrationCallback.EVENT.register((dispatcher, registry, environment) -> FurnitureDebug.register(dispatcher));
 
         LOGGER.info("JonaCraft Furniture ready: {} blocks, seat entity, storage and oil lamp block entities; "
