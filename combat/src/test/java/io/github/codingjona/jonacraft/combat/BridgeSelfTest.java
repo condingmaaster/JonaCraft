@@ -47,7 +47,93 @@ public final class BridgeSelfTest {
         }
     }
 
+    /** Stand-in for Core's capability key, registry and core class. */
+    public record FakeKey(String id) {}
+
+    public static final class FakeRegistry {
+        final java.util.Map<FakeKey, Object> entries = new java.util.HashMap<>();
+
+        public java.util.Optional<Object> find(FakeKey key) {
+            return java.util.Optional.ofNullable(entries.get(key));
+        }
+    }
+
+    public static final class FakeCore {
+        static final FakeRegistry REGISTRY = new FakeRegistry();
+
+        public static FakeRegistry capabilities() {
+            return REGISTRY;
+        }
+    }
+
+    /** Same shape as Core's PlayerStaminaModifier (parameter Player there). */
+    public interface FakeModifier {
+        FakeKey KEY = new FakeKey("jonacraft:player_stamina_modifier");
+
+        float regenFactor(Object player);
+
+        float maxFactor(Object player);
+    }
+
+    static void stamina() {
+        ClassLoader cl = BridgeSelfTest.class.getClassLoader();
+        List<String> log = new ArrayList<>();
+        String mod = FakeModifier.class.getName();
+        String core = FakeCore.class.getName();
+
+        StaminaBridge none = StaminaBridge.resolve(cl, mod, core, log::add);
+        CombatSelfTest.check(!none.enabled() && log.size() == 1 && none.regenFactor("steve") == 1f
+                && none.maxFactor("steve") == 1f, "no modifier registered: off, factors exactly 1");
+
+        float[] value = {0.6f, 0.9f};
+        FakeCore.REGISTRY.entries.put(FakeModifier.KEY, new FakeModifier() {
+            public float regenFactor(Object player) {
+                return value[0];
+            }
+
+            public float maxFactor(Object player) {
+                return value[1];
+            }
+        });
+        log.clear();
+        StaminaBridge on = StaminaBridge.resolve(cl, mod, core, log::add);
+        CombatSelfTest.check(on.enabled() && log.isEmpty(), "registered modifier resolves");
+        CombatSelfTest.check(on.regenFactor("steve") == 0.6f && on.maxFactor("steve") == 0.9f, "factors forwarded");
+        value[0] = 0.01f;
+        value[1] = 7f;
+        CombatSelfTest.check(on.regenFactor("steve") == StaminaBridge.MIN_REGEN && on.maxFactor("steve") == 1f,
+                "factors clamped: may slow, never stop or boost");
+        value[0] = Float.NaN;
+        CombatSelfTest.check(on.regenFactor("steve") == 1f && on.regenFactor(null) == 1f, "NaN and null -> 1");
+
+        FakeCore.REGISTRY.entries.put(FakeModifier.KEY, new FakeModifier() {
+            public float regenFactor(Object player) {
+                throw new IllegalStateException("boom");
+            }
+
+            public float maxFactor(Object player) {
+                return 0.5f;
+            }
+        });
+        log.clear();
+        StaminaBridge throwing = StaminaBridge.resolve(cl, mod, core, log::add);
+        CombatSelfTest.check(throwing.regenFactor("steve") == 1f && !throwing.enabled() && log.size() == 1,
+                "a throwing modifier disables the bridge once");
+        CombatSelfTest.check(throwing.maxFactor("steve") == 1f && log.size() == 1, "then silent factors of 1");
+        FakeCore.REGISTRY.entries.clear();
+
+        log.clear();
+        StaminaBridge missing = StaminaBridge.resolve(cl, "io.github.codingjona.jonacraft.core.Nope", core, log::add);
+        CombatSelfTest.check(!missing.enabled() && log.size() == 1 && missing.regenFactor("steve") == 1f,
+                "no Core: off, one log line");
+        log.clear();
+        StaminaBridge noKey = StaminaBridge.resolve(cl, String.class.getName(), core, log::add);
+        CombatSelfTest.check(!noKey.enabled() && log.size() == 1, "class without KEY: off");
+        CombatSelfTest.check(!StaminaBridge.OFF.enabled() && StaminaBridge.OFF.maxFactor("steve") == 1f, "OFF bridge");
+    }
+
     static void run() {
+        stamina();
         ClassLoader cl = BridgeSelfTest.class.getClassLoader();
         List<String> log = new ArrayList<>();
 

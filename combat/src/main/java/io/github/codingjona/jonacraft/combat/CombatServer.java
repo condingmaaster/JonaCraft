@@ -96,6 +96,7 @@ public final class CombatServer {
     private static final Set<UUID> DEBUG_ACTORS = new HashSet<>();
     /** Optional hooks into the wildlife module (set at init when it is loaded). */
     static WildlifeBridge wildlife = WildlifeBridge.OFF;
+    static volatile StaminaBridge stamina = StaminaBridge.OFF;
 
     private CombatServer() {}
 
@@ -266,6 +267,9 @@ public final class CombatServer {
                 regen *= 0.5f;
             }
             float maxFactor = food == 0 ? 0.5f : 1f;
+            // Optional modifier from another module via Core (exactly 1 when absent).
+            regen *= stamina.regenFactor(p);
+            maxFactor *= stamina.maxFactor(p);
             Move before = a.state.move();
             boolean wasCharging = a.state.charging();
             if (wasCharging && (!p.isAlive() || p.isSpectator() || !config.enabled())) {

@@ -1,0 +1,18 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "io.github.codingjona.jonacraft.survival.mixin",
+  "plugin": "io.github.codingjona.jonacraft.survival.SurvivalMixinPlugin",
+  "compatibilityLevel": "JAVA_21",
+  "refmap": "jonacraft_survival.refmap.json",
+  "mixins": [
+    "BiomeAccessor",
+    "BottleItemMixin",
+    "FoodDataMixin",
+    "LivingEntityMixin",
+    "PlayerMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
