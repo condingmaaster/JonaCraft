@@ -150,7 +150,7 @@ Pure and tested only: `SpeciesProfile.deer()`, `HerdLogic`, `Locomotion.groupVec
 2. Deer entity on the foundation: grazing with head-down pose, alert posture, herd cohesion/separation and leader-follow when fleeing, idle scheduler.
 3. Woodpecker, owl, raven on `BirdEntity` (own models and textures); lower perches inside the canopy for small birds.
 4. Wolf pack cohesion and idle life; persistence of needs.
-5. Remaining vanilla animals (cow, sheep, pig, chicken, fox, rabbit): smooth control, gaits, idle scheduler, herd vectors; regression checks for breeding, leads and farms.
+5. Remaining vanilla animals: cow, mooshroom, sheep, pig and chicken are done (see "Development prototype: farm animals"); fox and rabbit remain.
 6. Further monsters in this order: creeper (approach and fuse positioning), spider (wall and flank approach), then husk/drowned/stray as variants of the existing two goals, each behind its own config switch.
 7. More noise sources (`PLAYER_SPRINT`, doors, explosions), and optional Simple Voice Chat compatibility through its official plugin API (compileOnly, not bundled, only active when the mod is installed, switchable): the player's microphone level becomes an EXTERNAL noise event.
 
@@ -326,3 +326,48 @@ How it feels and whether it is fair: whether flanking zombies are readable (you 
 
 ### Still open (tactics)
 Stable attack order per group (freeze it at arrival); skeleton cover/hide evidence; stagger and parry for skeleton, spider and creeper; a combat module calling the hooks.
+
+## Development prototype: farm animals
+Branch `agent/wildlife-farm-animals` (base `agent/core-dev-candidate-3`). Exactly `minecraft:cow`, `minecraft:mooshroom`, `minecraft:sheep`, `minecraft:pig` and `minecraft:chicken` get one goal each (`entity/FarmAnimalGoal`); the decisions are pure (`FarmLogic`, tested in `WildlifeSelfTest`).
+
+**Mooshroom: included on purpose.** `MushroomCow` extends `Cow` and registers no goals of its own (javap), so its goal set is identical; it herds only with mooshrooms (same entity type), uses the cow tuning and the `animals.cow` switch. Shearing and stew milking are interactions and stay vanilla.
+
+### What the animals do
+- **Herd cohesion.** Once per idle slot (cow 4 s, sheep 3.5 s, pig 3 s, chicken 1.5 s, staggered by entity id) a bounded neighbour query (same entity type, fixed 12-block box, chickens 8, at most the 4 nearest) feeds `Locomotion.groupVector`: beyond the cohesion radius (cow/pig 6, sheep 5, chicken 4) the animal walks back to about half the radius (at most 6 blocks); closer than the separation radius (1.8 / 1.6 / 1.6 / 0.9) it takes a 1.5-block step away, so they do not stack.
+- **Group shift.** Only the herd leader (lowest entity id among itself and its neighbours) shifts now and then (on average every 5th slot, pig 4th, chicken 6th; a lone animal half as often), 3-5 blocks (chicken 2-3); the others follow by cohesion. Followers never wander off alone.
+- **Idle life** (`FarmLogic.idleAct`, deterministic per animal and slot, no glance twice in a row): GRAZE (head down to the grass in front through the vanilla look-control pitch; chickens peck in 6-tick bobs), glance left/right/back, look at a player within 8 blocks, plain pause. Weights per species (cow 45 % graze, chicken 60 % peck). Sheep keep the vanilla `EatBlockGoal` (it outranks our goal), so they still eat grass and regrow wool.
+- **Smooth gait.** Our own walks use walk speed 0.8 (step aside 1.15) through `SmoothMoveControl` (ramp, arrival easing, turn limit, look-ahead). New rule `Locomotion.smoothing(..., ownMoveOnly)`: for farm animals the control is OFF (plain `MoveControl.tick`) whenever our goal is not the one moving, i.e. during panic, tempt, breed, follow-parent, eat-grass, leash pulls and a vanilla stroll. Babies, leashed, ridden animals and passengers are exempt anyway.
+- **Mild wariness** (`animals.wariness`): every 5 ticks the nearest player within 8 blocks is sampled; if they sprint, are within 5 blocks and close in at >= 0.12 blocks/tick, the animal steps 2-2.5 blocks sideways (preferred side per individual, never toward the player), at most once per 3 s. Never when that player holds the animal's breeding item, never on a lead. Up to four candidate cells, each needs standing room and a complete path of at most 6 nodes; if none (a small pen) it does nothing. It never flees.
+- **Pens / no path.** Every move of ours needs a complete (`Path.canReach`) path of at most 16 nodes to a cell with standing room; otherwise it is given up quietly and the next move waits 1, 2, 4, then 8 slots (`FarmLogic.retrySlots`). A penned animal whose herd mates stand outside asks at most about once per 8 slots and never presses against the fence. Paths go through the shared `PathBudget`.
+
+### Vanilla farming compatibility (how it is guaranteed)
+- **Priority.** The goal is added at the priority of the animal's own `WaterAvoidingRandomStrollGoal`, read at runtime (javap of `registerGoals`: cow/chicken 5, sheep/pig 6; sheep eat-grass 5). Float, panic, breed, tempt (also the pig's carrot-on-a-stick tempt), follow-parent and the sheep's eat-grass have lower numbers and interrupt our goal at once; a vanilla stroll that is already running is never interrupted. While our goal runs it holds MOVE and LOOK and so stands in for the stroll and `LookAtPlayerGoal`/`RandomLookAroundGoal`. No stroll goal found: nothing is attached.
+- **Yield list** (goal neither starts nor continues; vanilla is in charge): no AI, leashed, passenger, carrying a rider (saddled pig), in love (`isInLove`), the exact `PanicGoal` condition (`getLastHurtByMob() != null`, on fire, freezing), in water, tempted (a non-spectator within 10 blocks holding a breeding item in either hand, the `TemptGoal` rule, checked every 10 ticks).
+- Untouched: breeding items and love mode, baby growth, follow-parent, leads and fence knots, shearing and wool regrowth, milking, egg laying (`Chicken.aiStep`), saddles and riding, panic, persistence and despawn, spawn eggs, drops. Nothing is written to the entity's NBT.
+- **Switch off** (`animals.enabled=false` or the species key): no goal is attached and the move control is not replaced; the animal is 100 % vanilla. `inspect` then reports `no wildlife goal attached (switch off), completely VANILLA; move control MoveControl`.
+
+### Config
+`animals.enabled`, `animals.cow` (also mooshroom), `animals.sheep`, `animals.pig`, `animals.chicken`, `animals.wariness`; all default true, a key missing in an older file counts as true; read at server start.
+
+### Diagnostics
+`/jonacraft_wildlife inspect` on a farm animal: `farm <SPECIES>: mode=IDLE act=<act> | DRIFT | SHIFT | STEP_ASIDE | YIELD(<reason>) vanilla in charge | VANILLA (a vanilla goal of equal or higher priority is running)`, `herd: mates distanceToCentroid cohesion leader failures retryAfterSlot`, `goal: attachedGoals idleActs drifts shifts stepAsides stepAsideBlocked pathRequests rejected refused budget(...)` and the movement line. `/jonacraft_wildlife trace <ticks>` also accepts farm animals and logs mode, mates, centroid distance, the ramped speed and, for a baby, `parentDist`.
+
+### Evidence
+- `:wildlife:check :wildlife:build` pass; WildlifeSelfTest 356628 checks (new: smoothing with `ownMoveOnly` equals the old rule when off and is OFF for every vanilla-driven move; idle schedule per species; drift toward the herd, no move when spaced, separation step, bounded neighbours; leader and shift frequency; wariness trigger incl. food, lead, walking, distance; step-aside cells sideways and never toward the player; a pen with no free cell does nothing; bounded cell tests; path acceptance; the retry back-off bounds a penned animal's requests; config switches).
+- **Headless server: blocked, no behaviour evidence.** On the dev candidate (flat world with explicit layers, 36 forceloaded chunks, no player) every summoned cow and sheep disappeared within about a second, also with `animals.enabled=false` (log `animals(cow=false sheep=false pig=false chicken=false wariness=false)`), with and without NBT, with `PersistenceRequired:1b` and with a custom name (no death message). While present it was not ticked: `Cow has the following entity data: [0.5d, -60.0d, 0.5d]` with Motion `[0.0d, 0.0d, 0.0d]` repeated, then `execute as @e ...` returned nothing. An iron golem summoned in the same chunk moved (`[7.01d, -60.0d, 0.89d]`) and stayed. The tactics run above saw villagers vanish the same way. Since it also happens with the switch off, the farm goal is not the cause; the cause was not found in this run. Herd drift, idle acts, the speed ramp, baby follow, the love-mode and leash yields and the pen numbers are therefore **not verified in a running game**.
+- Prepared scenario for the next run (after fixing the vanishing; try a normal world, an explicit difficulty, the candidate without other modules): four of each kind 10-14 blocks apart (centroid distance over time from `data get ... Pos` and `trace`), a baby cow 6 blocks from an adult (`parentDist`), a cow with `{InLove:600}` (expect `YIELD(inLove)`), a cow with `{leash:[I;x,y,z]}` to an oak fence (NBT format checked with javap of `Leashable.readLeashData`; expect `YIELD(leashed)`), three sheep in a 5x5 fenced pen with two herd mates outside (expect `rejected` growing slowly, `retryAfterSlot` up to 8 slots ahead, `refused` near 0), and the same with `animals.enabled=false`. Breeding itself cannot be triggered without a player (feeding is a player interaction); the yield is shown with the `InLove` NBT instead.
+
+### Client checklist for the owner
+1. A field of cows, sheep, pigs, chickens: do they keep loosely together, graze/peck with head-down pauses, glance around, look at you now and then, move a few blocks as a group? Any jitter or stacking?
+2. Walk slowly at them: nothing. Sprint straight at one from close range: it steps aside a couple of blocks, never runs off. Hold wheat/seeds/carrots: no stepping aside, they follow you as in vanilla.
+3. Breeding: feed two, they breed, the baby follows its parent and grows up. Leads: lead one, tie it to a fence, it stands. Saddled pig with a carrot on a stick rides as before.
+4. A 5x5 pen with some animals inside and others outside: the penned ones stay calm, no pressing against the fence.
+5. Shear a sheep (wool regrows after eating grass), milk a cow, get stew from a mooshroom, chickens lay eggs.
+6. Hit one: vanilla panic. Then `animals.enabled=false`: everything exactly vanilla.
+
+### Remaining mobs, prioritised
+1. Fox and rabbit (own goal sets with sleep/pounce and hop; same foundation, own switches).
+2. Horse, donkey, llama, camel (herd cohesion for untamed ones only; tamed/saddled stay vanilla).
+3. Goat; cat/ocelot (wild only); parrot; bee last (its own flight AI).
+4. Husk, drowned, stray as variants of the zombie/skeleton goals; enderman, witch, pillager later.
+5. Water mobs (cod, salmon, squid, dolphin): schooling with `groupVector` in 3D.
