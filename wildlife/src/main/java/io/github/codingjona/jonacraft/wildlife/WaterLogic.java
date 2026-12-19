@@ -129,6 +129,14 @@ public final class WaterLogic {
     }
 
     /**
+     * Whether a hearing approach or search point (or the end of its path) may be walked to: at night any, by day only
+     * one that is under water, so a drowned following a noise by day never steps onto a sunny shore.
+     */
+    public static boolean drownedWaypoint(boolean day, boolean pointInWater) {
+        return !day || pointInWater;
+    }
+
+    /**
      * Trident range keeping. Only while the vanilla trident goal is running and standing (in range, sight, no path):
      * start below {@link #DROWNED_BACK_OFF}, continue until {@link #DROWNED_BACK_OFF_UNTIL}.
      */

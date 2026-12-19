@@ -2807,6 +2807,9 @@ public final class WildlifeSelfTest {
         check(!WaterLogic.squidYieldsToFlee(true, 100) && !WaterLogic.squidYieldsToFlee(false, 5));
         // Hurt timestamp ahead of tickCount (entity reloaded): no yield, the drift is not stuck.
         check(!WaterLogic.squidYieldsToFlee(true, -3));
+        // Drowned by day: dry approach/search points are refused, wet ones allowed; at night everything is allowed.
+        check(!WaterLogic.drownedWaypoint(true, false) && WaterLogic.drownedWaypoint(true, true));
+        check(WaterLogic.drownedWaypoint(false, false) && WaterLogic.drownedWaypoint(false, true));
     }
 
     private static void check(boolean value) {

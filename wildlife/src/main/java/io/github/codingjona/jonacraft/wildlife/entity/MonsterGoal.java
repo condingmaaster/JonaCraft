@@ -259,13 +259,15 @@ abstract class MonsterGoal extends Goal {
                 mob.getLookControl().setLookAt(h.x(), h.y() + 1.5, h.z(), 30f, 30f);
                 if (now < hearPathAt) return;
                 double[] point = h.approach();
-                if (!mob.level().isLoaded(BlockPos.containing(point[0], point[1], point[2]))) {
+                if (!mob.level().isLoaded(BlockPos.containing(point[0], point[1], point[2]))
+                        || !waypointAllowed(point[0], point[1], point[2])) {
                     approachFailed(h, now);
                     return;
                 }
                 pathsAsked++;
                 if (!acquire(now, false)) return;
                 Path path = nav.createPath(point[0], point[1], point[2], 1);
+                if (path != null && !pathEndAllowed(path)) path = null;
                 if (path != null && path.canReach() && nav.moveTo(path, speed)) {
                     hearWalking = true;
                     hearAside = !h.direct();
@@ -288,7 +290,8 @@ abstract class MonsterGoal extends Goal {
                 lookAround(now);
                 if (now < hearPathAt) return;
                 double[] point = h.searchPoint(AdapterMath.seed(mob.getUUID()));
-                if (!mob.level().isLoaded(BlockPos.containing(point[0], point[1], point[2]))) {
+                if (!mob.level().isLoaded(BlockPos.containing(point[0], point[1], point[2]))
+                        || !waypointAllowed(point[0], point[1], point[2])) {
                     h.nextSearchPoint();
                     hearPathAt = now + RETRY_TICKS;
                     return;
@@ -296,7 +299,7 @@ abstract class MonsterGoal extends Goal {
                 pathsAsked++;
                 if (!acquire(now, false)) return;
                 Path path = nav.createPath(point[0], point[1], point[2], 1);
-                if (path != null && nav.moveTo(path, speed * 0.8)) {
+                if (path != null && pathEndAllowed(path) && nav.moveTo(path, speed * 0.8)) {
                     hearWalking = true;
                 } else {
                     h.nextSearchPoint();
@@ -305,6 +308,15 @@ abstract class MonsterGoal extends Goal {
             }
             default -> { }
         }
+    }
+
+    /** Whether a hearing approach or search point may be walked to; the drowned refuses dry points by day. */
+    protected boolean waypointAllowed(double x, double y, double z) { return true; }
+
+    // The end of a path is checked like a waypoint (a path to a wet point can still end on the shore).
+    private boolean pathEndAllowed(Path path) {
+        Node end = path.getEndNode();
+        return end == null || waypointAllowed(end.x + 0.5, end.y, end.z + 0.5);
     }
 
     /** Slow individual sweep of the head while standing. */

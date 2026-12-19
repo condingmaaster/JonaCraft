@@ -5,7 +5,9 @@ import io.github.codingjona.jonacraft.wildlife.MonsterLogic;
 import io.github.codingjona.jonacraft.wildlife.WaterLogic;
 import java.util.Locale;
 import net.minecraft.core.BlockPos;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.world.entity.monster.Drowned;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.item.Items;
 
 /**
@@ -27,6 +29,7 @@ final class DrownedGoal extends MonsterGoal {
     private boolean following;
     private String reason = "-";
     private long dayRefusals;
+    private long dryWaypoints;
 
     DrownedGoal(Drowned drowned, DrownedRangeGoal range) {
         super(drowned, null);
@@ -64,8 +67,7 @@ final class DrownedGoal extends MonsterGoal {
         }
         if (phase != MonsterLogic.Hearing.Phase.IDLE) {
             boolean day = drowned.level().isDay();
-            boolean noiseInWater = GuardianGoal.nearWater(drowned.level(),
-                    BlockPos.containing(hearing.x(), hearing.y(), hearing.z()), probe);
+            boolean noiseInWater = submerged(hearing.x(), hearing.y(), hearing.z());
             if (!WaterLogic.drownedHears(day, drowned.isInWater(), noiseInWater)) {
                 hearing.stop();
                 phase = MonsterLogic.Hearing.Phase.IDLE;
@@ -78,6 +80,30 @@ final class DrownedGoal extends MonsterGoal {
         }
         following = phase != MonsterLogic.Hearing.Phase.IDLE;
         if (!following) forgive();
+    }
+
+    /**
+     * By day every approach and search point (and the end of its path) must be in water too, so a search around a
+     * noise at the shore never leads onto a sunny beach.
+     */
+    @Override
+    protected boolean waypointAllowed(double x, double y, double z) {
+        boolean allowed = WaterLogic.drownedWaypoint(drowned.level().isDay(), submerged(x, y, z));
+        if (!allowed) dryWaypoints++;
+        return allowed;
+    }
+
+    /**
+     * Strictly in water: the block itself or the block above it holds water (a block just broken under water is air
+     * for a few ticks, but has water above it). A block that only touches water at its side does not count.
+     */
+    private boolean submerged(double x, double y, double z) {
+        Level level = drowned.level();
+        probe.set(x, y, z);
+        if (!level.isLoaded(probe)) return false;
+        if (level.getFluidState(probe).is(FluidTags.WATER)) return true;
+        probe.move(0, 1, 0);
+        return level.isLoaded(probe) && level.getFluidState(probe).is(FluidTags.WATER);
     }
 
     @Override
@@ -93,8 +119,9 @@ final class DrownedGoal extends MonsterGoal {
 
     @Override
     protected String detail(long now) {
-        return String.format(Locale.ROOT, "tier=%s reason=%s day=%s inWater=%s swimming=%s dayRefusals=%d trident=%s"
-                        + " | %s", GuardianGoal.tierText(tier), reason, drowned.level().isDay(), drowned.isInWater(),
-                drowned.isSwimming(), dayRefusals, drowned.isHolding(Items.TRIDENT), tacticSummary());
+        return String.format(Locale.ROOT, "tier=%s reason=%s day=%s inWater=%s swimming=%s dayRefusals=%d dryWaypoints=%d"
+                        + " trident=%s | %s", GuardianGoal.tierText(tier), reason, drowned.level().isDay(),
+                drowned.isInWater(), drowned.isSwimming(), dayRefusals, dryWaypoints, drowned.isHolding(Items.TRIDENT),
+                tacticSummary());
     }
 }

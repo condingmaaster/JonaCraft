@@ -794,3 +794,7 @@ Branch `agent/wildlife-water-mobs` (base `agent/core-dev-candidate-3`). Exact va
 - **Fish think stagger.** When a goal starts, its first think is staggered by entity id (`AdapterMath.firstDecisionTick`), and so is the first tier refresh. Before, every fish of a freshly loaded chunk thought on the same tick from then on. Self-test: consecutive ids cover every tick of one interval.
 - **Dolphin budget back-off.** A refused path budget now retries on the dolphin's next own stagger slot (`PathBudget.nextSlot`, 1–4 ticks ahead). Before, it retried every tick, and each retry reran the goal scan, the guardian search and the pod measurement.
 - **Squid hit check every tick.** The "hit by a mob within 100 ticks" check (`WaterLogic.squidYieldsToFlee`) now runs every tick before the drift writes its vector. Before, it ran only at think time, so the drift could overwrite vanilla's flee vector for up to 10–20 ticks after a hit.
+- **Drowned stay in the water by day.**
+  - A noise now only counts as "in water" when its block or the block above it holds water. Before, a block that only touched water at its side counted.
+  - By day, every hearing approach point, search point and path end must be under water as well (`WaterLogic.drownedWaypoint`, the new `MonsterGoal.waypointAllowed` hook). Refused points show as `dryWaypoints` in inspect.
+  - Not covered: a path whose middle crosses a dry block (only its end is checked).
