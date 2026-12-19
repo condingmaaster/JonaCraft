@@ -1,6 +1,7 @@
 package io.github.codingjona.jonacraft.combat.client.mixin;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import io.github.codingjona.jonacraft.combat.client.ClientAnim;
 import io.github.codingjona.jonacraft.combat.client.ClientReactions;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.world.entity.LivingEntity;
@@ -21,6 +22,7 @@ abstract class LivingEntityRendererMixin {
             at = @At("TAIL"), require = 0)
     private void jonacraftCombat$reactionRotation(LivingEntity entity, PoseStack poseStack, float ageInTicks,
             float bodyYaw, float partialTick, float scale, CallbackInfo ci) {
+        ClientAnim.applyRoot(entity, poseStack, ageInTicks); // the player's own move pose: turn and lean at the hips
         ClientReactions.applyRotations(entity, poseStack, ageInTicks);
     }
 }

@@ -66,6 +66,29 @@ public final class ClientAnim {
         model.leftLeg.zRot += p[PoseLibrary.L_LEG_Z];
     }
 
+    /** Height of the hips above the feet: the pivot of the root turn and lean (blocks, model scale 1). */
+    private static final double HIP = 0.75;
+
+    /**
+     * Called at the end of {@code LivingEntityRenderer.setupRotations} (third person, every player model): turns and
+     * tilts the whole model around its hips for the root channels. The stack origin is at the feet, the frame is
+     * rotated to the body yaw, and the entity's front is -Z there, so a positive yaw turns it to the left and a
+     * forward lean is a negative rotation about X (a positive one tips the head backwards).
+     */
+    public static void applyRoot(Entity entity, PoseStack pose, float ageInTicks) {
+        if (!(entity instanceof Player) || !JonaCraftCombat.config().animThirdPerson()) {
+            return;
+        }
+        float[] p = PLAYBACK.poseAt(entity.getId(), ageInTicks);
+        if (p == null || (p[PoseLibrary.ROOT_YAW] == 0f && p[PoseLibrary.ROOT_PITCH] == 0f)) {
+            return;
+        }
+        pose.translate(0.0, HIP, 0.0);
+        pose.mulPose(Axis.YP.rotation(p[PoseLibrary.ROOT_YAW]));
+        pose.mulPose(Axis.XP.rotation(-p[PoseLibrary.ROOT_PITCH]));
+        pose.translate(0.0, -HIP, 0.0);
+    }
+
     /** Called right after the first pushPose of ItemInHandRenderer.renderArmWithItem (first person, main hand). */
     public static void applyFirstPerson(Player player, boolean mainHand, float partialTick, PoseStack pose) {
         if (!mainHand || !JonaCraftCombat.config().animFirstPerson()) {

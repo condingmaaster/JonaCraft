@@ -95,6 +95,26 @@ final class PoseSelfTest {
         var k = cat.get(Move.KICK);
         float active = (k.windup() + 1) / (float) k.total();
         CombatSelfTest.check(PoseLibrary.sample(Move.KICK, active)[PoseLibrary.R_LEG_X] < -1.2f, "kick extended when active");
+        // the hip throw visibly turns and bends the whole body, deepest at the launch tick (end of the wind-up)
+        var th = cat.get(Move.THROW);
+        float launch = th.windup() / (float) th.total();
+        float[] atLaunch = PoseLibrary.sample(Move.THROW, launch);
+        CombatSelfTest.check(atLaunch[PoseLibrary.ROOT_PITCH] >= 0.6f, "hip throw bends forward at the launch " + atLaunch[PoseLibrary.ROOT_PITCH]);
+        CombatSelfTest.check(Math.abs(atLaunch[PoseLibrary.ROOT_YAW]) >= 0.3f, "hip throw pivots at the launch");
+        float peakYaw = 0f;
+        for (int i = 0; i <= 100; i++) {
+            peakYaw = Math.max(peakYaw, Math.abs(PoseLibrary.sample(Move.THROW, i / 100f)[PoseLibrary.ROOT_YAW]));
+        }
+        CombatSelfTest.check(peakYaw >= 0.5f, "hip throw turns the hips by at least 0.5 rad: " + peakYaw);
+        CombatSelfTest.check(PoseLibrary.sample(Move.TACKLE, 0.15f)[PoseLibrary.ROOT_PITCH] >= 0.6f, "tackle leans in");
+        float[] chargeEnd = PoseLibrary.sample(Move.HEAVY, 0.18f);
+        CombatSelfTest.check(PoseLibrary.CHARGE[PoseLibrary.ROOT_YAW] < -0.3f && chargeEnd[PoseLibrary.ROOT_YAW] > 0.3f,
+                "heavy winds the body up and unwinds it through the hit");
+        var kk = cat.get(Move.KICK);
+        float contact = kk.windup() / (float) kk.total();
+        CombatSelfTest.check(PoseLibrary.sample(Move.KICK, contact)[PoseLibrary.R_LEG_X] < -1.0f,
+                "snap kick leg is nearly out when the kick activates (tick " + kk.windup() + " of " + kk.total() + ")");
+        CombatSelfTest.check(PoseLibrary.CHANNELS == PoseLibrary.NAMES.length, "every channel has a name");
         CombatSelfTest.check(CombatState.stepMove(3, true) == Move.HOOK, "hook is the unarmed finisher");
         playback();
     }
