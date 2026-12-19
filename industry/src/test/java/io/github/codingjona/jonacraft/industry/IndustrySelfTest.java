@@ -3707,6 +3707,17 @@ public final class IndustrySelfTest {
 
     /** sounds.json parses, matches the registered events both ways, every file is Ogg, subtitles in both languages. */
     private static void sounds() throws IOException {
+        // Belt sound rule: one emitter in every BELT_SOUND_SPACING belts of a straight line, either axis.
+        int alongX = 0, alongZ = 0;
+        for (int i = -8; i < 8; i++) {
+            if (TransportRules.beltEmits(i, 5)) alongX++;
+            if (TransportRules.beltEmits(-3, i)) alongZ++;
+        }
+        equal(16 / TransportRules.BELT_SOUND_SPACING, alongX);
+        equal(16 / TransportRules.BELT_SOUND_SPACING, alongZ);
+        equal(1.0f, TransportRules.beltPitch(BeltTrack.SLOW));
+        check(Math.abs(TransportRules.beltPitch(BeltTrack.FAST) - 1.2f) < 1e-6);
+        check(TransportRules.BELT_SOUND_VOICES > 0 && TransportRules.BELT_SOUND_VOICES <= 8);
         Map<String, Object> sounds = object(json(ASSETS + "sounds.json"));
         equal(Set.copyOf(IndustryIds.SOUND_EVENTS), sounds.keySet());
         Map<String, Object> en = object(json(ASSETS + "lang/en_us.json"));
@@ -3718,9 +3729,18 @@ public final class IndustrySelfTest {
             check(en.get(subtitle) instanceof String s && !s.isBlank());
             check(de.get(subtitle) instanceof String s && !s.isBlank());
             List<Object> files = list(entry.get("sounds"));
-            check(files.size() >= 3);
+            if (IndustryIds.LOOP_SOUNDS.contains(event)) equal(1, files.size());
+            else check(files.size() >= 3);
             for (Object file : files) {
-                String name = (String) file;
+                String name;
+                if (file instanceof String plain) {
+                    name = plain;
+                } else {
+                    Map<String, Object> described = object(file);
+                    name = (String) described.get("name");
+                    Object distance = described.get("attenuation_distance");
+                    check(distance == null || ((Number) distance).intValue() > 0 && ((Number) distance).intValue() <= 16);
+                }
                 check(name.startsWith(IndustryIds.MOD_ID + ":"));
                 try (InputStream in = open(ASSETS + "sounds/" + name.substring(IndustryIds.MOD_ID.length() + 1) + ".ogg")) {
                     byte[] head = in.readNBytes(4);

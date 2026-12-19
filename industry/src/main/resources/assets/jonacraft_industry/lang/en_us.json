@@ -88,5 +88,8 @@
   "tooltip.jonacraft_industry.belt.power": "Needs a turning shaft at any belt of the line; takes 1 power per belt",
   "message.jonacraft_industry.belt.status": "Belt: %s item(s) - %s",
   "status.jonacraft_industry.line_too_long": "Line too long (more than %s belts)",
-  "status.jonacraft_industry.belt_too_slow": "Too slow: the line needs %s power, gets %s"
+  "status.jonacraft_industry.belt_too_slow": "Too slow: the line needs %s power, gets %s",
+  "subtitles.jonacraft_industry.block.belt.run": "Conveyor belt rumbles",
+  "subtitles.jonacraft_industry.block.chute.drop": "Chute drops an item",
+  "subtitles.jonacraft_industry.block.power_gauge.click": "Gauge clicks"
 }

@@ -6,6 +6,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
@@ -112,6 +113,8 @@ public final class PowerGaugeBlock extends Block implements EntityBlock, Rotatio
         if (!player.getMainHandItem().isEmpty()) return InteractionResult.PASS;
         if (!level.isClientSide && level.getBlockEntity(pos) instanceof PowerGaugeBlockEntity gauge) {
             player.displayClientMessage(gauge.readingText(), true);
+            level.playSound(null, pos, JonaCraftIndustry.GAUGE_SOUND, SoundSource.BLOCKS, 0.5f,
+                    0.95f + level.random.nextFloat() * 0.1f);
         }
         return InteractionResult.sidedSuccess(level.isClientSide);
     }

@@ -143,6 +143,10 @@ public final class JonaCraftIndustry implements ModInitializer {
     public static final MachineRecipe.Kind PRESSING = new MachineRecipe.Kind(IndustryIds.PRESSING, true);
     /** Own synthesized creak of the screw press (see industry/SOUND_SOURCES.md). */
     public static final SoundEvent PRESS_SOUND = SoundEvent.createVariableRangeEvent(id(IndustryIds.SOUND_PRESS));
+    /** Own synthesized transport sounds (see industry/SOUND_SOURCES.md): belt loop, chute drop, gauge click. */
+    public static final SoundEvent BELT_SOUND = SoundEvent.createVariableRangeEvent(id(IndustryIds.SOUND_BELT));
+    public static final SoundEvent CHUTE_SOUND = SoundEvent.createVariableRangeEvent(id(IndustryIds.SOUND_CHUTE));
+    public static final SoundEvent GAUGE_SOUND = SoundEvent.createVariableRangeEvent(id(IndustryIds.SOUND_GAUGE));
     public static final Machine SCREW_PRESS_MACHINE = new Machine(IndustryIds.SCREW_PRESS, PRESSING,
             MillRecipes.pressingDefaults(), () -> JonaCraftIndustry.SCREW_PRESS_ENTITY, () -> JonaCraftIndustry.SCREW_PRESS_MENU,
             PRESS_SOUND, 0.5f, 1.0f, MachinePower.SCREW_PRESS_MIN, IndustryIds.FEATURE_PRESS);
@@ -231,6 +235,9 @@ public final class JonaCraftIndustry implements ModInitializer {
         Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id(IndustryIds.WATER_WHEEL), WATER_WHEEL_ENTITY);
         // Registered whether switched on or not, so worlds that contain them always load (see FeatureSwitches).
         Registry.register(BuiltInRegistries.SOUND_EVENT, id(IndustryIds.SOUND_PRESS), PRESS_SOUND);
+        Registry.register(BuiltInRegistries.SOUND_EVENT, id(IndustryIds.SOUND_BELT), BELT_SOUND);
+        Registry.register(BuiltInRegistries.SOUND_EVENT, id(IndustryIds.SOUND_CHUTE), CHUTE_SOUND);
+        Registry.register(BuiltInRegistries.SOUND_EVENT, id(IndustryIds.SOUND_GAUGE), GAUGE_SOUND);
         Registry.register(BuiltInRegistries.RECIPE_TYPE, id(IndustryIds.PRESSING), PRESSING.type());
         Registry.register(BuiltInRegistries.RECIPE_SERIALIZER, id(IndustryIds.PRESSING), PRESSING.serializer());
         Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.SCREW_PRESS), SCREW_PRESS);

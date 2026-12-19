@@ -6,6 +6,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.WorldlyContainer;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
@@ -83,6 +84,11 @@ public final class ChuteBlockEntity extends BlockEntity implements WorldlyContai
         held.shrink(1);
         if (held.isEmpty()) held = ItemStack.EMPTY;
         setChanged();
+        // One drop sound where the item leaves a run of chutes, not at every chute it passes.
+        if (!(level.getBlockEntity(target) instanceof ChuteBlockEntity)) {
+            level.playSound(null, pos, JonaCraftIndustry.CHUTE_SOUND, SoundSource.BLOCKS, 0.35f,
+                    0.92f + level.random.nextFloat() * 0.16f);
+        }
         return true;
     }
 

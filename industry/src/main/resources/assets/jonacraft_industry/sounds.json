@@ -23,5 +23,48 @@
       "jonacraft_industry:press/2",
       "jonacraft_industry:press/3"
     ]
+  },
+  "block.belt.run": {
+    "subtitle": "subtitles.jonacraft_industry.block.belt.run",
+    "sounds": [
+      {
+        "name": "jonacraft_industry:belt/run",
+        "attenuation_distance": 10
+      }
+    ]
+  },
+  "block.chute.drop": {
+    "subtitle": "subtitles.jonacraft_industry.block.chute.drop",
+    "sounds": [
+      {
+        "name": "jonacraft_industry:chute/1",
+        "attenuation_distance": 12
+      },
+      {
+        "name": "jonacraft_industry:chute/2",
+        "attenuation_distance": 12
+      },
+      {
+        "name": "jonacraft_industry:chute/3",
+        "attenuation_distance": 12
+      }
+    ]
+  },
+  "block.power_gauge.click": {
+    "subtitle": "subtitles.jonacraft_industry.block.power_gauge.click",
+    "sounds": [
+      {
+        "name": "jonacraft_industry:gauge/1",
+        "attenuation_distance": 8
+      },
+      {
+        "name": "jonacraft_industry:gauge/2",
+        "attenuation_distance": 8
+      },
+      {
+        "name": "jonacraft_industry:gauge/3",
+        "attenuation_distance": 8
+      }
+    ]
   }
 }

@@ -17,6 +17,27 @@ public final class TransportRules {
     /** Ticks a belt whose front item was refused waits before it tries again. */
     public static final int BELT_RETRY = 10;
 
+    /** Belt sound: one emitter every this many segments along a line (by {@code x + z}), not one per belt. */
+    public static final int BELT_SOUND_SPACING = 4;
+    /** Ticks between two starts of the belt loop: its seamless core is 2.0 s long. */
+    public static final int BELT_SOUND_LOOP = 40;
+    /** At most this many belt loops start on one client in one loop period, however many belts run. */
+    public static final int BELT_SOUND_VOICES = 4;
+    /** Belts farther than this from the player start no loop (the sound fades out by 10 blocks anyway). */
+    public static final int BELT_SOUND_RANGE = 12;
+
+    /** Whether the belt at {@code (x, z)} is one of the few that carry the line's running sound. */
+    public static boolean beltEmits(int x, int z) {
+        return Math.floorMod(x + z, BELT_SOUND_SPACING) == 0;
+    }
+
+    /** Pitch of the belt loop: 1.0 at the slow speed, up to 1.2 at the fast one. */
+    public static float beltPitch(int speed) {
+        if (speed <= BeltTrack.SLOW) return 1.0f;
+        float t = Math.min(1f, (speed - BeltTrack.SLOW) / (float) (BeltTrack.FAST - BeltTrack.SLOW));
+        return 1.0f + 0.2f * t;
+    }
+
     /** Read-only view of a target or source inventory, as far as one item of one kind is concerned. */
     public interface SlotView {
         int size();
