@@ -43,7 +43,11 @@ public final class RotationNetwork {
     /** A consumer with this axis accepts rotation from every side. */
     public static final int ANY_AXIS = -1;
 
-    public enum Kind { NONE, SHAFT, SOURCE, CONSUMER, GEARBOX, BELT }
+    /**
+     * {@link #SLOPE_POS} and {@link #SLOPE_NEG} are sloped belts: their surface climbs one block towards
+     * +axis or -axis over their one block of length (axis X or Z).
+     */
+    public enum Kind { NONE, SHAFT, SOURCE, CONSUMER, GEARBOX, BELT, SLOPE_POS, SLOPE_NEG }
 
     /** How the belts of one evaluation fare; the same for every belt of the line. */
     public enum BeltLine {
@@ -78,7 +82,26 @@ public final class RotationNetwork {
             if ((kind == Kind.GEARBOX || kind == Kind.BELT) && axis != ANY_AXIS) {
                 throw new IllegalArgumentException("Gearboxes and belts have no axis");
             }
+            if ((kind == Kind.SLOPE_POS || kind == Kind.SLOPE_NEG) && axis != AXIS_X && axis != AXIS_Z) {
+                throw new IllegalArgumentException("Sloped belts climb along X or Z");
+            }
         }
+
+        /** A sloped belt whose surface climbs towards {@code (dx, dz)}, one of the four horizontal steps. */
+        public static Part slope(int dx, int dz) {
+            if (Math.abs(dx) + Math.abs(dz) != 1) throw new IllegalArgumentException("Invalid slope direction");
+            int axis = dx != 0 ? AXIS_X : AXIS_Z;
+            return new Part(dx + dz > 0 ? Kind.SLOPE_POS : Kind.SLOPE_NEG, axis);
+        }
+
+        /** A belt of any shape: flat or sloped. */
+        public boolean belt() { return kind == Kind.BELT || kind == Kind.SLOPE_POS || kind == Kind.SLOPE_NEG; }
+
+        boolean sloped() { return kind == Kind.SLOPE_POS || kind == Kind.SLOPE_NEG; }
+
+        /** Climbing direction of a sloped belt (0 for anything else). */
+        int riseX() { return sloped() && axis == AXIS_X ? (kind == Kind.SLOPE_POS ? 1 : -1) : 0; }
+        int riseZ() { return sloped() && axis == AXIS_Z ? (kind == Kind.SLOPE_POS ? 1 : -1) : 0; }
 
         /** The one gearbox part: it has no axis of its own. */
         public static final Part GEARBOX = new Part(Kind.GEARBOX, ANY_AXIS);
@@ -90,18 +113,46 @@ public final class RotationNetwork {
         /** A consumer that accepts rotation only from shafts lying on {@code axis} (its two faces on it). */
         public static Part consumer(int axis) { return new Part(Kind.CONSUMER, axis); }
 
-        boolean transmits() { return kind == Kind.SHAFT || kind == Kind.SOURCE || kind == Kind.GEARBOX || kind == Kind.BELT; }
+        boolean transmits() { return kind == Kind.SHAFT || kind == Kind.SOURCE || kind == Kind.GEARBOX || belt(); }
 
         /** Whether this part draws a share of the supply. */
-        boolean consumes() { return kind == Kind.CONSUMER || kind == Kind.BELT; }
+        boolean consumes() { return kind == Kind.CONSUMER || belt(); }
 
-        /** Whether this part passes rotation on along {@code along}: its own axis, any for a gearbox, X or Z for a belt. */
+        /**
+         * Whether this part passes rotation on along {@code along} to a part beside it on the same level: its
+         * own axis, any for a gearbox, X or Z for a flat belt, the climbing axis for a sloped one.
+         */
         boolean transmitsAlong(int along) {
             if (kind == Kind.GEARBOX) return true;
             if (kind == Kind.BELT) return along == AXIS_X || along == AXIS_Z;
             return transmits() && axis == along;
         }
     }
+
+    /**
+     * Whether two belts {@code (dx, dy, dz)} apart (b minus a, one horizontal step, dy -1..1) form one line.
+     * Flat belts join any flat belt beside them on the same level. A sloped belt joins what lies at its low
+     * end (one step against its climb, same level) and at its high end (one step along its climb, one up).
+     * The rule is symmetric, so the walk finds the same line from either end.
+     */
+    public static boolean beltsJoin(Part a, Part b, int dx, int dy, int dz) {
+        if (!a.belt() || !b.belt() || Math.abs(dx) + Math.abs(dz) != 1 || Math.abs(dy) > 1) return false;
+        if (!a.sloped() && !b.sloped()) return dy == 0;
+        if (a.sloped() && !b.sloped()) return endOf(a, dx, dy, dz);
+        if (!a.sloped()) return endOf(b, -dx, -dy, -dz);
+        if (a.kind != b.kind || a.axis != b.axis) return false;
+        // Two slopes climbing the same way: one sits at the high end of the other.
+        return (dx == a.riseX() && dz == a.riseZ() && dy == 1) || (dx == -a.riseX() && dz == -a.riseZ() && dy == -1);
+    }
+
+    /** Whether the cell {@code (dx, dy, dz)} from a sloped belt is its low end or its high end. */
+    private static boolean endOf(Part slope, int dx, int dy, int dz) {
+        boolean low = dx == -slope.riseX() && dz == -slope.riseZ() && dy == 0;
+        boolean high = dx == slope.riseX() && dz == slope.riseZ() && dy == 1;
+        return low || high;
+    }
+
+    private static final int[][] HORIZONTAL = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
 
     /** Lookup of the part in a cell. Must answer {@link Part#NONE} (or null) for anything not loaded. */
     @FunctionalInterface public interface Grid {
@@ -165,6 +216,19 @@ public final class RotationNetwork {
             zs[count] = z;
             parts[count] = part;
             count++;
+            if (part.consumes()) consumers++;
+            if (part.belt()) belts++;
+        }
+
+        /**
+         * Whether one more part of this kind fits its budget; marks the result truncated when not. Belts
+         * beyond {@link #MAX_BELTS} are skipped (the walk goes on); other parts beyond {@link #MAX_NODES}
+         * end the walk.
+         */
+        private boolean admit(Part part) {
+            boolean fits = part.belt() ? belts < MAX_BELTS : count - belts < MAX_NODES;
+            if (!fits) truncated = true;
+            return fits;
         }
     }
 
@@ -185,6 +249,31 @@ public final class RotationNetwork {
         for (int next = 0; next < result.count; next++) {
             Part part = result.parts[next];
             if (!part.transmits()) continue;
+            if (part.belt()) {
+                // Belts: the four sides on the same level, and one level up and down for slopes.
+                for (int[] step : HORIZONTAL) {
+                    int axis = step[0] != 0 ? AXIS_X : AXIS_Z;
+                    for (int dy = -1; dy <= 1; dy++) {
+                        int nx = result.xs[next] + step[0];
+                        int ny = result.ys[next] + dy;
+                        int nz = result.zs[next] + step[1];
+                        if (result.find(nx, ny, nz) >= 0) continue;
+                        Part neighbour = partAt(grid, nx, ny, nz);
+                        boolean joins;
+                        if (neighbour.belt()) joins = beltsJoin(part, neighbour, step[0], dy, step[1]);
+                        else if (dy != 0 || !part.transmitsAlong(axis)) joins = false;
+                        else joins = neighbour.transmits() ? neighbour.transmitsAlong(axis)
+                                : neighbour.kind() == Kind.CONSUMER && (neighbour.axis() == ANY_AXIS || neighbour.axis() == axis);
+                        if (!joins) continue;
+                        if (!result.admit(neighbour)) {
+                            if (neighbour.belt()) continue;
+                            break search;
+                        }
+                        result.add(nx, ny, nz, neighbour);
+                    }
+                }
+                continue;
+            }
             for (int axis = AXIS_X; axis <= AXIS_Z; axis++) {
                 if (!part.transmitsAlong(axis)) continue;
                 for (int sign = -1; sign <= 1; sign += 2) {
@@ -196,18 +285,11 @@ public final class RotationNetwork {
                     boolean joins = neighbour.transmits() ? neighbour.transmitsAlong(axis)
                             : neighbour.kind() == Kind.CONSUMER && (neighbour.axis() == ANY_AXIS || neighbour.axis() == axis);
                     if (!joins) continue;
-                    if (neighbour.kind() == Kind.BELT) {
-                        if (result.belts >= MAX_BELTS) {
-                            result.truncated = true;          // belts beyond the budget: skip them, keep walking
-                            continue;
-                        }
-                    } else if (result.count - result.belts >= MAX_NODES) {
-                        result.truncated = true;
+                    if (!result.admit(neighbour)) {
+                        if (neighbour.belt()) continue;
                         break search;
                     }
                     result.add(nx, ny, nz, neighbour);
-                    if (neighbour.consumes()) result.consumers++;
-                    if (neighbour.kind() == Kind.BELT) result.belts++;
                 }
             }
         }
@@ -227,7 +309,7 @@ public final class RotationNetwork {
             if (kind == Kind.CONSUMER) {
                 result.power[node] = share + (Math.floorMod(seenMachines - offset, machines) < remainder ? 1 : 0);
                 seenMachines++;
-            } else if (kind == Kind.BELT) {
+            } else if (result.parts[node].belt()) {
                 result.power[node] = perBelt;
             } else {
                 result.power[node] = result.supply;

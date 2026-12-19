@@ -115,7 +115,7 @@ public final class BeltBlockEntity extends BlockEntity implements RotationReceiv
     /** Hands the front item to the block in front: simulate, commit there, then remove here. */
     private void deliver(Level level, BlockPos pos, BlockState state, long now) {
         Direction facing = state.getValue(BeltBlock.FACING);
-        BlockPos target = pos.relative(facing);
+        BlockPos target = BeltBlock.frontTarget(level, pos, state);
         ItemStack front = track.front();
         Direction face = facing.getOpposite();
         if (ItemTransfer.insert(level, target, face, front, true) && ItemTransfer.insert(level, target, face, front, false)) {

@@ -4,6 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import io.github.codingjona.jonacraft.industry.BeltBlock;
 import io.github.codingjona.jonacraft.industry.BeltBlockEntity;
+import io.github.codingjona.jonacraft.industry.BeltSlope;
 import io.github.codingjona.jonacraft.industry.logic.BeltTrack;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
@@ -35,6 +36,7 @@ public final class BeltRenderer implements BlockEntityRenderer<BeltBlockEntity> 
         BlockState state = belt.getBlockState();
         if (!state.hasProperty(BeltBlock.FACING)) return;
         Direction facing = state.getValue(BeltBlock.FACING);
+        BeltSlope slope = state.hasProperty(BeltBlock.SLOPE) ? state.getValue(BeltBlock.SLOPE) : BeltSlope.FLAT;
         float limit = BeltTrack.LENGTH;
         int index = 0;
         for (BeltTrack.Entry<ItemStack> entry : belt.track().entries()) {
@@ -42,9 +44,16 @@ public final class BeltRenderer implements BlockEntityRenderer<BeltBlockEntity> 
             position = Math.max(position, entry.position());
             limit = position - BeltTrack.GAP;
             float along = position / BeltTrack.LENGTH - 0.5f;
+            // On a slope the surface climbs (or falls) one block over the segment, at 45 degrees.
+            float lift = switch (slope) {
+                case UP -> along + 0.5f;
+                case DOWN -> 0.5f - along;
+                case FLAT -> 0.0f;
+            };
             pose.pushPose();
-            pose.translate(0.5 + facing.getStepX() * along, SURFACE + 0.02 + index * 0.001, 0.5 + facing.getStepZ() * along);
+            pose.translate(0.5 + facing.getStepX() * along, SURFACE + lift + 0.02 + index * 0.001, 0.5 + facing.getStepZ() * along);
             pose.mulPose(Axis.YP.rotationDegrees(-facing.toYRot()));
+            if (slope != BeltSlope.FLAT) pose.mulPose(Axis.XP.rotationDegrees(slope == BeltSlope.UP ? 45.0f : -45.0f));
             pose.mulPose(Axis.XP.rotationDegrees(90.0f));
             pose.scale(SCALE, SCALE, SCALE);
             items.renderStatic(entry.item(), ItemDisplayContext.FIXED, light, OverlayTexture.NO_OVERLAY, pose, buffers,
