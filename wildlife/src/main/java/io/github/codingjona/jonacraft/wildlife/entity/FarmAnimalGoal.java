@@ -7,12 +7,17 @@ import io.github.codingjona.jonacraft.wildlife.FarmLogic.Plan;
 import io.github.codingjona.jonacraft.wildlife.FarmLogic.Species;
 import io.github.codingjona.jonacraft.wildlife.HerdLogic;
 import io.github.codingjona.jonacraft.wildlife.Locomotion;
+import io.github.codingjona.jonacraft.wildlife.NoiseBuffer;
+import io.github.codingjona.jonacraft.wildlife.RhythmLogic;
+import io.github.codingjona.jonacraft.wildlife.Spot;
+import io.github.codingjona.jonacraft.wildlife.WaterSearch;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.goal.WaterAvoidingRandomStrollGoal;
@@ -32,6 +37,8 @@ import net.minecraft.world.phys.Vec3;
  * it holds MOVE and LOOK and thereby stands in for the aimless stroll and look-around: herd cohesion, a group
  * shift now and then, idle acts, and a step aside from a sprinting player. It yields entirely (vanilla takes over)
  * while the animal is in love, tempted, panicking, leashed, ridden, carrying a rider, in water or without AI.
+ * Needs: a slow transient thirst sends the animal to water only along a short complete path (never against a
+ * fence); at night it sleeps in place (no herd queries, a cheap wake check for noise and players).
  * Server thread only; all state is transient.
  */
 public final class FarmAnimalGoal extends Goal {
@@ -41,6 +48,7 @@ public final class FarmAnimalGoal extends Goal {
     private static final double WARY_SCAN = 8.0;
     private static final int MOVE_TIMEOUT_TICKS = 100;
     private static final int PENDING_TICKS = 10;
+    private static final double WAKE_PLAYER_RANGE = 6.0;
 
     private final Animal animal;
     private final Species species;
@@ -69,12 +77,25 @@ public final class FarmAnimalGoal extends Goal {
     private String lastYield = "-";
     // Counters for inspect.
     private long pathRequests, pathsRejected, pathsRefused, drifts, shifts, stepAsides, stepAsideBlocked, idleActs;
+    // Needs (transient): thirst, water search, night sleep.
+    private float thirst;
+    private long thirstAt = Long.MIN_VALUE;
+    private final WaterProbe probe;
+    private final WaterSearch.Sweep sweep = new WaterSearch.Sweep(FarmLogic.WATER_RADIUS);
+    private Spot water;
+    private int[] waterAt;
+    private long drinkUntil = Long.MIN_VALUE;
+    private boolean asleep;
+    private long sleepSince;
+    private long wakeHoldUntil = Long.MIN_VALUE;
+    private long drinks, waterTrips, waterRejected, sleeps, wakes;
 
     public FarmAnimalGoal(Animal animal, Species species, SmoothMoveControl control) {
         this.animal = animal;
         this.species = species;
         this.control = control;
         this.seed = AdapterMath.seed(animal.getUUID());
+        this.probe = new WaterProbe(animal.level());
         setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK));
     }
 
@@ -168,6 +189,13 @@ public final class FarmAnimalGoal extends Goal {
     @Override
     public void stop() {
         running = false;
+        if (asleep) {
+            // Interrupted (panic after a hit, tempted, bred, leashed): awake for a while.
+            asleep = false;
+            wakes++;
+            wakeHoldUntil = animal.level().getGameTime() + RhythmLogic.WAKE_HOLD_TICKS;
+        }
+        drinkUntil = Long.MIN_VALUE;
         if (control != null) control.setOwnMove(false);
         // Only our own walk is cancelled; the goal taking over sets its own path right after.
         if (plan != Plan.IDLE) animal.getNavigation().stop();
@@ -179,11 +207,21 @@ public final class FarmAnimalGoal extends Goal {
     public void tick() {
         long now = animal.level().getGameTime();
         PathNavigation nav = animal.getNavigation();
+        if (asleep) {
+            sleep(now);
+            return;
+        }
+        if (drinkUntil != Long.MIN_VALUE) {
+            drink(now);
+            return;
+        }
         if (WildlifeRuntime.wariness() && (now + animal.getId()) % WARY_CHECK_TICKS == 0 && checkWary(now)) return;
         if (plan != Plan.IDLE) {
             if (nav.isDone() || now > moveUntil) {
                 if (!nav.isDone()) nav.stop();
+                boolean arrived = plan == Plan.DRINK && nav.isDone();
                 plan = Plan.IDLE;
+                if (arrived) startDrink(now);
             } else {
                 return;
             }
@@ -205,9 +243,24 @@ public final class FarmAnimalGoal extends Goal {
         applyAct(now);
     }
 
-    // Once per slot: keep up with the herd, let the leader shift the herd, or pick an idle act.
+    // Once per slot: sleep at night, walk to reachable water when thirsty, keep up with the herd, let the leader
+    // shift the herd, or pick an idle act.
     private void newSlot(long now) {
         pending = null;
+        updateThirst(now, false);
+        if (WildlifeRuntime.animalSleep() && now >= wakeHoldUntil && !animal.isBaby()
+                && RhythmLogic.sleepDrive(RhythmLogic.Pattern.NIGHT_SLEEPING, animal.level().getDayTime())
+                >= RhythmLogic.SLEEP_DRIVE) {
+            asleep = true;
+            sleepSince = now;
+            sleeps++;
+            animal.getNavigation().stop();
+            act = FarmLogic.Act.PAUSE;
+            return;
+        }
+        if (WildlifeRuntime.animalWater() && thirst >= FarmLogic.THIRSTY && slot >= retryAfterSlot && seekWater(now)) {
+            return;
+        }
         List<Animal> herd = animal.level().getEntitiesOfClass(Animal.class,
                 animal.getBoundingBox().inflate(species.herdRange(), 3.0, species.herdRange()),
                 other -> other != animal && other.isAlive() && other.getType() == animal.getType());
@@ -240,6 +293,96 @@ public final class FarmAnimalGoal extends Goal {
         idleActs++;
     }
 
+    private void updateThirst(long now, boolean drinking) {
+        long elapsed = thirstAt == Long.MIN_VALUE ? 0L : AdapterMath.elapsedTicks(now, thirstAt);
+        if (thirstAt == Long.MIN_VALUE) thirst = (seed >>> 40) / (float) (1L << 24) * 0.2f;
+        else thirst = FarmLogic.thirst(thirst, elapsed, drinking);
+        thirstAt = now;
+    }
+
+    // Remembered spot first, else a capped sweep step around the pen; then one short complete path or nothing.
+    private boolean seekWater(long now) {
+        if (water == null) {
+            if (sweep.waiting(now)) return false;
+            BlockPos feet = animal.blockPosition();
+            water = sweep.step(probe, feet.getX(), feet.getY(), feet.getZ(), seed, WaterSearch.DEFAULT_PROBES, now, null,
+                    FarmLogic.WATER_RADIUS, false);
+            if (water == null) return false;
+        }
+        long rejectedBefore = pathsRejected;
+        moveToCell(now, new BlockPos(water.x(), water.y(), water.z()), Plan.DRINK);
+        if (plan == Plan.DRINK) {
+            waterTrips++;
+            return true;
+        }
+        if (pathsRejected > rejectedBefore) {
+            // Behind a fence or too far round: never offered again by this sweep, and the next try backs off.
+            waterRejected++;
+            sweep.failed(water, now);
+            water = null;
+        }
+        return false;
+    }
+
+    private void startDrink(long now) {
+        if (water == null) return;
+        if (!AdapterMath.withinReach(animal.getX() - (water.x() + 0.5), animal.getY() - water.y(),
+                animal.getZ() - (water.z() + 0.5), 1.3, 1.5)) {
+            // Stopped short (the spot taken by a herd mate): wait a growing number of slots before trying again.
+            failures++;
+            retryAfterSlot = slot + FarmLogic.retrySlots(failures);
+            return;
+        }
+        waterAt = WaterSearch.waterBeside(probe, water.x(), water.y(), water.z());
+        if (waterAt == null) {
+            sweep.failed(water, now);
+            water = null;
+            return;
+        }
+        updateThirst(now, false);
+        sweep.succeeded();
+        drinks++;
+        drinkUntil = now + FarmLogic.DRINK_TICKS;
+    }
+
+    private void drink(long now) {
+        if (waterAt != null) animal.getLookControl().setLookAt(waterAt[0] + 0.5, waterAt[1] + 0.6, waterAt[2] + 0.5, 10f, 40f);
+        if ((now + animal.getId()) % 10 != 0 && now < drinkUntil) return;
+        updateThirst(now, true);
+        if (thirst <= FarmLogic.QUENCHED || now >= drinkUntil) {
+            drinkUntil = Long.MIN_VALUE;
+            slot = Long.MIN_VALUE;
+        }
+    }
+
+    // Asleep: stands still with the head low; every few ticks a noise, a player close by or the morning wakes it.
+    private void sleep(long now) {
+        animal.getLookControl().setLookAt(animal.getX() - Math.sin(Math.toRadians(animal.getYRot())),
+                animal.getY() + 0.2, animal.getZ() + Math.cos(Math.toRadians(animal.getYRot())), 2f, 10f);
+        if ((now + animal.getId()) % RhythmLogic.WAKE_CHECK_TICKS != 0) return;
+        String why = null;
+        if (RhythmLogic.sleepDrive(RhythmLogic.Pattern.NIGHT_SLEEPING, animal.level().getDayTime()) < RhythmLogic.SLEEP_DRIVE) {
+            why = "morning";
+        } else if (animal.level() instanceof ServerLevel server) {
+            NoiseBuffer.Noise noise = WildlifeRuntime.noise(server).loudestAt(animal.getX(), animal.getY(), animal.getZ(),
+                    now, sleepSince);
+            if (noise != null && noise.loudnessAt(animal.getX(), animal.getY(), animal.getZ()) >= RhythmLogic.WAKE_LOUDNESS) {
+                why = "noise";
+            }
+        }
+        if (why == null) {
+            Player player = animal.level().getNearestPlayer(animal, WAKE_PLAYER_RANGE);
+            if (player != null && !player.isSpectator() && !player.isCreative() && !player.isShiftKeyDown()) why = "player";
+        }
+        if (why == null) return;
+        asleep = false;
+        slot = Long.MIN_VALUE;
+        if (!"morning".equals(why)) {
+            wakes++;
+            wakeHoldUntil = now + RhythmLogic.WAKE_HOLD_TICKS;
+        }
+    }
+
     /**
      * Budgeted, short, complete path to a standing cell near (x, z); anything else is given up quietly and the
      * next attempt waits a growing number of slots (an animal in a pen does not keep asking for the impossible).
@@ -256,9 +399,23 @@ public final class FarmAnimalGoal extends Goal {
         }
         pending = null;
         pathRequests++;
-        BlockPos cell = standingCell(x, z);
-        Path path = cell == null ? null : animal.getNavigation().createPath(cell, 0);
-        int maxNodes = kind == Plan.STEP_ASIDE ? FarmLogic.MAX_STEP_ASIDE_NODES : FarmLogic.MAX_PATH_NODES;
+        walkCell(now, standingCell(x, z), kind);
+    }
+
+    // The drinking spot is an exact cell; same budget, same complete-and-short rule.
+    private void moveToCell(long now, BlockPos cell, Plan kind) {
+        if (!WildlifeRuntime.budget().tryAcquire(now, animal.getId(), true)) {
+            pathsRefused++;
+            return;
+        }
+        pathRequests++;
+        walkCell(now, cell, kind);
+    }
+
+    private void walkCell(long now, BlockPos cell, Plan kind) {
+        Path path = cell == null || !animal.level().isLoaded(cell) ? null : animal.getNavigation().createPath(cell, 0);
+        int maxNodes = kind == Plan.STEP_ASIDE ? FarmLogic.MAX_STEP_ASIDE_NODES
+                : kind == Plan.DRINK ? FarmLogic.MAX_DRINK_NODES : FarmLogic.MAX_PATH_NODES;
         if (!FarmLogic.acceptPath(path != null, path != null && path.canReach(), path == null ? 0 : path.getNodeCount(),
                 maxNodes) || !animal.getNavigation().moveTo(path, speed(kind))) {
             pathsRejected++;
@@ -268,7 +425,7 @@ public final class FarmAnimalGoal extends Goal {
         }
         failures = 0;
         plan = kind;
-        moveUntil = now + MOVE_TIMEOUT_TICKS;
+        moveUntil = now + (kind == Plan.DRINK ? 2 * MOVE_TIMEOUT_TICKS : MOVE_TIMEOUT_TICKS);
         if (kind == Plan.DRIFT) drifts++;
         else if (kind == Plan.SHIFT) shifts++;
     }
@@ -366,7 +523,8 @@ public final class FarmAnimalGoal extends Goal {
 
     /** Short state for the trace log. */
     String traceInfo() {
-        String mode = running ? (plan == Plan.IDLE ? "IDLE/" + act : plan.name()) : "VANILLA";
+        String mode = running ? (asleep ? "SLEEP" : drinkUntil != Long.MIN_VALUE ? "DRINKING"
+                : plan == Plan.IDLE ? "IDLE/" + act : plan.name()) : "VANILLA";
         return String.format(Locale.ROOT, "%s mates=%d centroidDist=%.2f", mode, mates, centroidDistance);
     }
 
@@ -386,8 +544,25 @@ public final class FarmAnimalGoal extends Goal {
                                 + " stepAsideBlocked=%d pathRequests=%d rejected=%d refused=%d budget(granted=%d refused=%d)",
                         attached(animal), idleActs, drifts, shifts, stepAsides, stepAsideBlocked, pathRequests,
                         pathsRejected, pathsRefused, WildlifeRuntime.budget().granted(), WildlifeRuntime.budget().refused()),
+                String.format(Locale.ROOT, "needs: thirst=%.3f water=%s drinking=%s drinks=%d trips=%d rejected=%d"
+                                + " sweep(probes=%d failures=%d backoff=%dt) | sleep: asleep=%s sleeps=%d wakes=%d",
+                        thirst, water == null ? "-" : water.x() + "," + water.y() + "," + water.z(),
+                        drinkUntil != Long.MIN_VALUE, drinks, waterTrips, waterRejected, sweep.probes(), sweep.failures(),
+                        Math.max(0L, sweep.retryAt() - now), asleep, sleeps, wakes),
                 control == null ? "movement: vanilla control (not replaced)" : control.describe()
         };
+    }
+
+    float thirst() { return thirst; }
+    boolean asleep() { return asleep; }
+    boolean drinking() { return drinkUntil != Long.MIN_VALUE; }
+    long drinks() { return drinks; }
+
+    /** Debug setter for the needs command (thirst only; farm animals keep no other need). */
+    void setThirst(float value, long now) {
+        thirst = io.github.codingjona.jonacraft.wildlife.Needs.unit(value);
+        thirstAt = now;
+        slot = Long.MIN_VALUE;
     }
 
     Animal animal() { return animal; }

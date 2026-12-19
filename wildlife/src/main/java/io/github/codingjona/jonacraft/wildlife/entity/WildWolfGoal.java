@@ -3,6 +3,10 @@ package io.github.codingjona.jonacraft.wildlife.entity;
 import io.github.codingjona.jonacraft.wildlife.AdapterMath;
 import io.github.codingjona.jonacraft.wildlife.AnimalMind;
 import io.github.codingjona.jonacraft.wildlife.HerdLogic;
+import io.github.codingjona.jonacraft.wildlife.HomeRange;
+import io.github.codingjona.jonacraft.wildlife.NoiseBuffer;
+import io.github.codingjona.jonacraft.wildlife.RhythmLogic;
+import io.github.codingjona.jonacraft.wildlife.WaterSearch;
 import io.github.codingjona.jonacraft.wildlife.Locomotion;
 import io.github.codingjona.jonacraft.wildlife.Locomotion.IdleAct;
 import io.github.codingjona.jonacraft.wildlife.PathBudget;
@@ -17,7 +21,13 @@ import io.github.codingjona.jonacraft.wildlife.UtilitySelector.Status;
 import io.github.codingjona.jonacraft.wildlife.WildlifeAction;
 import java.util.EnumSet;
 import java.util.Objects;
+import net.fabricmc.fabric.api.attachment.v1.AttachmentRegistry;
+import net.fabricmc.fabric.api.attachment.v1.AttachmentType;
 import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.entity.ai.goal.Goal;
@@ -32,8 +42,9 @@ import net.minecraft.world.phys.Vec3;
 
 /**
  * Drives a wild (untamed, adult, unleashed, not fighting) vanilla wolf with the pure wildlife decision logic.
- * Tamed wolves never activate this goal. All state is transient and restarts fresh after a reload.
- * Runs only on the server thread as part of the wolf's own goal selector.
+ * Tamed wolves never activate this goal. Needs, up to three known water spots and the home range anchor are saved
+ * with the wolf through a Fabric data attachment (refreshed every {@link #SAVE_INTERVAL_TICKS} and on unload); the
+ * rest is transient. Runs only on the server thread as part of the wolf's own goal selector.
  */
 public final class WildWolfGoal extends Goal {
     /** Below float/panic/sit/avoid/leap/melee (1-5); shares 6 with the owner-only follow goal; above stroll (8). */
@@ -51,6 +62,14 @@ public final class WildWolfGoal extends Goal {
     private static final double PACK_RANGE = 16.0;
     private static final double PACK_COHESION = 8.0;
     private static final double PACK_SEPARATION = 1.5;
+
+    private static final int SEARCH_DRINK_TICKS = 200;
+    private static final double WAKE_PLAYER_RANGE = 8.0;
+    private static final float DESPERATE_THIRST = 0.8f;
+    static final long SAVE_INTERVAL_TICKS = 200;
+    /** Saved state of a vanilla wolf (needs, water, home); a plain compound so a removed mod leaves no codec behind. */
+    static final AttachmentType<CompoundTag> STATE = AttachmentRegistry.createPersistent(
+            ResourceLocation.fromNamespaceAndPath(JonaCraftWildlife.MOD_ID, "wolf_needs"), CompoundTag.CODEC);
 
     private enum Phase { TRAVEL, CONSUME }
 
@@ -80,13 +99,59 @@ public final class WildWolfGoal extends Goal {
     private long nextFleePathTick;
     private Spot knownWater;
     private boolean sittingByUs;
+    private final WaterProbe probe;
+    private final WaterSearch.Sweep sweep = new WaterSearch.Sweep();
+    private int[] waterAt;
+    private float sleepDrive;
+    private long restSince;
+    private long wakeHoldUntil = Long.MIN_VALUE;
+    private String wakeReason = "-";
+    private Locomotion.Tier lastTier;
+    private HomeRange home;
+    private boolean returningHome;
+    private long lastSave = Long.MIN_VALUE;
+    private int drinks, waterPaths, waterUnreachable, wakes, homeLegs, anchors;
 
     public WildWolfGoal(Wolf wolf, SmoothMoveControl control) {
         this.wolf = wolf;
         this.control = control;
-        this.mind = new AnimalMind(SPECIES, AdapterMath.personalityFor(wolf.getUUID()),
-                AdapterMath.initialNeeds(wolf.getUUID()));
+        this.probe = new WaterProbe(wolf.level());
+        CompoundTag saved = wolf.getAttached(STATE);
+        Needs initial = AdapterMath.initialNeeds(wolf.getUUID());
+        if (saved != null && saved.contains("Thirst")) {
+            initial = new Needs(saved.getFloat("Hunger"), saved.getFloat("Thirst"), saved.getFloat("Fatigue"), 0f);
+        }
+        this.mind = new AnimalMind(SPECIES, AdapterMath.personalityFor(wolf.getUUID()), initial);
+        if (saved != null) {
+            int minY = wolf.level().getMinBuildHeight(), maxY = wolf.level().getMaxBuildHeight();
+            long now = wolf.level().getGameTime();
+            if (saved.contains("Water", Tag.TAG_INT_ARRAY)) {
+                mind.restoreWater(WaterSearch.decode(saved.getIntArray("Water"), minY, maxY, now), now);
+            }
+            if (saved.contains("Home", Tag.TAG_INT_ARRAY)) home = HomeRange.decode(saved.getIntArray("Home"), minY, maxY);
+        }
         setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK));
+    }
+
+    /** Forces the attachment type to register during mod initialisation. */
+    static void registerState() {
+        Objects.requireNonNull(STATE);
+    }
+
+    /** Writes needs, known water and home into the wolf's attachment (saved with the entity). Wild wolves only. */
+    void save() {
+        if (!wild() || wolf.level().isClientSide()) return;
+        long now = wolf.level().getGameTime();
+        Needs n = mind.needs();
+        CompoundTag tag = new CompoundTag();
+        tag.putFloat("Hunger", n.hunger());
+        tag.putFloat("Thirst", n.thirst());
+        tag.putFloat("Fatigue", n.fatigue());
+        int[] water = WaterSearch.encode(mind.knownWater(now));
+        if (water.length > 0) tag.putIntArray("Water", water);
+        if (home != null) tag.putIntArray("Home", home.encode());
+        wolf.setAttached(STATE, tag);
+        lastSave = now;
     }
 
     /** Untamed, adult and not leashed: the only wolves this adapter may ever influence. */
@@ -159,6 +224,30 @@ public final class WildWolfGoal extends Goal {
         java.util.List<Wolf> pack = wolf.level().getEntitiesOfClass(Wolf.class,
                 wolf.getBoundingBox().inflate(PACK_RANGE, 4.0, PACK_RANGE),
                 other -> other != wolf && other.isAlive() && !other.isTame() && !other.isBaby());
+        if (WildlifeRuntime.wolfHome()) {
+            anchor(pack);
+            double homeDistance = home.distanceTo(wolf.getX(), wolf.getZ());
+            returningHome = HomeRange.returning(returningHome, homeDistance, HomeRange.WOLF_RADIUS);
+            if (returningHome) {
+                // Out of the home range (chased off, wandered after prey): trot back in legs.
+                if (!WildlifeRuntime.budget().tryAcquire(now, wolf.getId(), true)) {
+                    idleSlot = Long.MIN_VALUE;
+                    return false;
+                }
+                double[] leg = home.legToward(wolf.getX(), wolf.getZ(), HomeRange.RETURN_LEG);
+                int bx = (int) Math.floor(leg[0]), bz = (int) Math.floor(leg[1]);
+                int y = probe.loaded(bx, bz) ? probe.surface(bx, bz) : wolf.getBlockY();
+                if (!wolf.level().isLoaded(new BlockPos(bx, y, bz))
+                        || !wolf.getNavigation().moveTo(leg[0], y, leg[1], Locomotion.Gait.WALK.speed())) {
+                    return false;
+                }
+                homeLegs++;
+                idleAct = IdleAct.SHIFT;
+                idleUntil = now + 200;
+                idleMode = true;
+                return true;
+            }
+        }
         packSize = Math.min(pack.size(), HerdLogic.MAX_NEIGHBOURS);
         double[] xs = new double[packSize], zs = new double[packSize];
         for (int i = 0; i < packSize; i++) {
@@ -203,11 +292,31 @@ public final class WildWolfGoal extends Goal {
         return true;
     }
 
+    // Home anchor: kept while plausible, else taken from a pack mate within the range, else set here.
+    private void anchor(java.util.List<Wolf> pack) {
+        if (!HomeRange.stale(home, wolf.getX(), wolf.getZ())) return;
+        HomeRange adopted = null;
+        for (int i = 0; adopted == null && i < pack.size() && i < RhythmLogic.MAX_WATCH_MEMBERS; i++) {
+            WildWolfGoal theirs = JonaCraftWildlife.findWolfGoal(pack.get(i));
+            HomeRange h = theirs == null ? null : theirs.home;
+            if (h != null && h.distanceTo(wolf.getX(), wolf.getZ()) <= HomeRange.WOLF_RADIUS) adopted = h;
+        }
+        home = adopted != null ? adopted : new HomeRange(wolf.getBlockX(), wolf.getBlockY(), wolf.getBlockZ());
+        anchors++;
+    }
+
     private void think() {
         long now = wolf.level().getGameTime();
+        Locomotion.Tier tier = control == null ? null : control.tier();
         if (!scheduled) {
             nextDecision = AdapterMath.firstDecisionTick(now, wolf.getId(), interval());
             scheduled = true;
+        } else if (tier != lastTier) {
+            nextDecision = now;
+        }
+        lastTier = tier;
+        if (action == WildlifeAction.REST && Math.floorMod(now + wolf.getId(), RhythmLogic.WAKE_CHECK_TICKS) == 0) {
+            wakeCheck(now);
         }
         if (!AdapterMath.decisionDue(now, nextDecision, interval())) return;
         nextDecision = now + interval();
@@ -220,7 +329,30 @@ public final class WildWolfGoal extends Goal {
             action = decision.action();
             target = decision.target();
             resetExecution();
+            restSince = now;
         }
+        if (now - lastSave >= SAVE_INTERVAL_TICKS || lastSave > now) save();
+    }
+
+    // Resting: a noise or a player close by gets the wolf up (and keeps it up for a while).
+    private void wakeCheck(long now) {
+        String why = null;
+        if (wolf.level() instanceof ServerLevel server) {
+            NoiseBuffer.Noise noise = WildlifeRuntime.noise(server).loudestAt(wolf.getX(), wolf.getY(), wolf.getZ(), now,
+                    restSince);
+            if (noise != null && noise.loudnessAt(wolf.getX(), wolf.getY(), wolf.getZ()) >= RhythmLogic.WAKE_LOUDNESS) {
+                why = "noise";
+            }
+        }
+        if (why == null) {
+            Player player = wolf.level().getNearestPlayer(wolf, WAKE_PLAYER_RANGE);
+            if (player != null && !player.isSpectator() && !player.isCreative()) why = "player";
+        }
+        if (why == null) return;
+        wakes++;
+        wakeReason = why;
+        wakeHoldUntil = now + RhythmLogic.WAKE_HOLD_TICKS;
+        report(Status.COMPLETED, now);
     }
 
     private PerceptionSnapshot perceive(long now) {
@@ -236,16 +368,36 @@ public final class WildWolfGoal extends Goal {
             ItemEntity item = WolfPerception.nearestFood(wolf, wolf.position(), WolfPerception.FOOD_RADIUS, 3.0);
             if (item != null) food = new Spot(item.getBlockX(), item.getBlockY(), item.getBlockZ());
         }
-        if (needs.thirst() >= UtilitySelector.MIN_NEED) {
+        if (WildlifeRuntime.wolfWater()) {
+            knownWater = findWater(now, needs);
+        } else if (needs.thirst() >= UtilitySelector.MIN_NEED) {
             if (!WolfPerception.knownWaterValid(wolf, knownWater)) {
                 knownWater = WolfPerception.sampleWater(wolf, now / AdapterMath.DECISION_INTERVAL_TICKS);
             }
         } else {
             knownWater = null;
         }
-        boolean safeRest = threat <= 0f && wolf.onGround() && !wolf.isInWater();
+        sleepDrive = WildlifeRuntime.wolfSleep() && now >= wakeHoldUntil
+                ? RhythmLogic.sleepDrive(RhythmLogic.Pattern.DAY_RESTING, wolf.level().getDayTime()) : 0f;
+        HomeRange h = WildlifeRuntime.wolfHome() ? home : null;
+        boolean safeRest = threat <= 0f && wolf.onGround() && !wolf.isInWater() && now >= wakeHoldUntil
+                && (h == null || h.distanceTo(wolf.getX(), wolf.getZ()) <= HomeRange.WOLF_RADIUS);
         return new PerceptionSnapshot(wolf.getBlockX(), wolf.getBlockY(), wolf.getBlockZ(), threat, food, knownWater,
-                safeRest);
+                safeRest, false, sleepDrive, false);
+    }
+
+    // Same bounded sweep as the deer: memory first, then a capped number of probe columns per decision.
+    private Spot findWater(long now, Needs needs) {
+        if (needs.thirst() < UtilitySelector.MIN_NEED) return null;
+        if (action == WildlifeAction.DRINK && target != null) return null;
+        if (sweep.waiting(now) || mind.bestWater(now) != null) return null;
+        HomeRange h = WildlifeRuntime.wolfHome() ? home : null;
+        BlockPos feet = wolf.blockPosition();
+        Spot found = sweep.step(probe, feet.getX(), feet.getY(), feet.getZ(), AdapterMath.seed(wolf.getUUID()),
+                WaterSearch.DEFAULT_PROBES, now, h, HomeRange.WOLF_RADIUS + HomeRange.WATER_MARGIN,
+                needs.thirst() >= DESPERATE_THIRST);
+        if (found != null) mind.rememberWater(found, now);
+        return found;
     }
 
     private void execute(long now) {
@@ -261,6 +413,10 @@ public final class WildWolfGoal extends Goal {
     private void travelThenConsume(long now, boolean food) {
         if (target == null) {
             report(Status.BLOCKED, now);
+            return;
+        }
+        if (!food && WildlifeRuntime.wolfWater()) {
+            travelThenDrink(now);
             return;
         }
         PathNavigation navigation = wolf.getNavigation();
@@ -316,6 +472,64 @@ public final class WildWolfGoal extends Goal {
         }
     }
 
+    // Water found by the sweep: the target is the stand cell beside it; only complete paths are walked.
+    private void travelThenDrink(long now) {
+        PathNavigation navigation = wolf.getNavigation();
+        BlockPos pos = new BlockPos(target.x(), target.y(), target.z());
+        if (phase == Phase.CONSUME) {
+            navigation.stop();
+            if (waterAt != null) wolf.getLookControl().setLookAt(waterAt[0] + 0.5, waterAt[1] + 0.8, waterAt[2] + 0.5);
+            if (now >= phaseUntil || mind.needs().thirst() <= UtilitySelector.QUENCHED) report(Status.COMPLETED, now);
+            return;
+        }
+        if (!wolf.level().isLoaded(pos)) {
+            report(Status.BLOCKED, now);
+            return;
+        }
+        if (AdapterMath.withinReach(wolf.getX() - (target.x() + 0.5), wolf.getY() - target.y(),
+                wolf.getZ() - (target.z() + 0.5), 1.3, 1.5)) {
+            navigation.stop();
+            waterAt = WaterSearch.waterBeside(probe, target.x(), target.y(), target.z());
+            if (waterAt == null) {
+                mind.forgetWater(target);
+                sweep.failed(target, now);
+                report(Status.BLOCKED, now);
+                return;
+            }
+            mind.rememberWater(target, now);
+            sweep.succeeded();
+            drinks++;
+            activity = Activity.DRINKING;
+            phase = Phase.CONSUME;
+            phaseUntil = now + SEARCH_DRINK_TICKS;
+            return;
+        }
+        if (needsPath) {
+            if (!WildlifeRuntime.budget().tryAcquire(now, wolf.getId(), false)) {
+                if (PathBudget.starved(++refusals)) {
+                    refusals = 0;
+                    report(Status.BLOCKED, now);
+                }
+                return;
+            }
+            refusals = 0;
+            needsPath = false;
+            waterPaths++;
+            Path path = navigation.createPath(pos, 0);
+            if (path == null || !path.canReach()) {
+                waterUnreachable++;
+                sweep.failed(target, now);
+                mind.forgetWater(target);
+                report(Status.BLOCKED, now);
+                return;
+            }
+            navigation.moveTo(path, gaitSpeed());
+            activity = Activity.MOVING;
+        } else if (navigation.isDone()) {
+            report(Status.BLOCKED, now);
+        }
+    }
+
     // Consumes exactly one item from the nearest food stack at the target; false when none is left.
     private boolean eatOne(long now) {
         Vec3 center = new Vec3(target.x() + 0.5, target.y() + 0.5, target.z() + 0.5);
@@ -360,7 +574,8 @@ public final class WildWolfGoal extends Goal {
 
     // Decisions slow down with distance to the nearest player (simulation tier).
     private int interval() {
-        return control == null ? AdapterMath.DECISION_INTERVAL_TICKS : control.tier().decisionInterval();
+        int base = control == null ? AdapterMath.DECISION_INTERVAL_TICKS : control.tier().decisionInterval();
+        return RhythmLogic.decisionInterval(base, action == WildlifeAction.REST && WildlifeRuntime.wolfSleep());
     }
 
     // Walk, trot or sprint from the action and how pressing it is; the move control ramps toward it.
@@ -426,9 +641,35 @@ public final class WildWolfGoal extends Goal {
                         mind.personality().courage(), mind.personality().curiosity()),
                 String.format(root, "idle: act=%s active=%s | pack: mates=%d distanceToCentroid=%.1f cohesionRadius=%.1f",
                         idleAct, idleMode, packSize, packDistance, PACK_COHESION),
+                describeNeeds(),
                 control == null ? "movement: vanilla control (not replaced)" : control.describe()
         };
     }
+
+    private String describeNeeds() {
+        long now = wolf.level().getGameTime();
+        Spot best = mind.bestWater(now);
+        return String.format(java.util.Locale.ROOT,
+                "water: known=%d best=%s drinks=%d paths=%d unreachable=%d probes=%d failures=%d backoff=%dt"
+                        + " | rest: drive=%.2f resting=%s wakes=%d lastWake=%s | home: %s dist=%.1f returning=%s legs=%d"
+                        + " anchors=%d saved=%dt ago",
+                mind.waterMemories(now), best == null ? "-" : best.x() + "," + best.y() + "," + best.z(), drinks,
+                waterPaths, waterUnreachable, sweep.probes(), sweep.failures(), Math.max(0L, sweep.retryAt() - now),
+                sleepDrive, action == WildlifeAction.REST, wakes, wakeReason,
+                home == null ? "-" : home.x() + "," + home.y() + "," + home.z(),
+                home == null ? 0.0 : home.distanceTo(wolf.getX(), wolf.getZ()), returningHome, homeLegs, anchors,
+                lastSave == Long.MIN_VALUE ? -1L : now - lastSave);
+    }
+
+    AnimalMind mind() { return mind; }
+    WildlifeAction action() { return action; }
+    HomeRange home() { return home; }
+    boolean returningHome() { return returningHome; }
+    int drinks() { return drinks; }
+    int waterPaths() { return waterPaths; }
+    int waterUnreachable() { return waterUnreachable; }
+    int wakes() { return wakes; }
+    long probes() { return sweep.probes(); }
 
     Wolf wolf() { return wolf; }
 }

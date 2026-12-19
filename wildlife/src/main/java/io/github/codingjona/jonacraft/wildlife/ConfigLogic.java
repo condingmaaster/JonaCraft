@@ -31,6 +31,14 @@ public final class ConfigLogic {
     public static final String ANIMAL_PIG = "animals.pig";
     public static final String ANIMAL_CHICKEN = "animals.chicken";
     public static final String ANIMAL_WARINESS = "animals.wariness";
+    public static final String ANIMAL_DRINK = "animals.water";
+    public static final String ANIMAL_SLEEP = "animals.sleep";
+    public static final String DEER_WATER = "deer.water";
+    public static final String DEER_SLEEP = "deer.sleep";
+    public static final String DEER_HOME = "deer.home";
+    public static final String WOLF_WATER = "wolves.water";
+    public static final String WOLF_SLEEP = "wolves.sleep";
+    public static final String WOLF_HOME = "wolves.home";
     public static final String WATER = "water.enabled";
     public static final String WATER_COD = "water.cod";
     public static final String WATER_SALMON = "water.salmon";
@@ -114,6 +122,15 @@ public final class ConfigLogic {
                 + ANIMAL_CHICKEN + "=true\n"
                 + "# Step aside a couple of blocks when a player sprints straight at them (never a flight).\n"
                 + ANIMAL_WARINESS + "=true\n"
+                + "# Farm animals get thirsty slowly and walk to water only when it is reachable by a short complete\n"
+                + "# path (never pressing against a fence), and sleep in place at night (woken by noise or a hit).\n"
+                + ANIMAL_DRINK + "=true\n" + ANIMAL_SLEEP + "=true\n"
+                + "# Deer: thirst leads the herd to water (searched in loaded chunks only, remembered and saved);\n"
+                + "# daily rhythm with a midday doze and night sleep while one herd member keeps watch; a home range\n"
+                + "# they drift back to after a flight. false: the earlier behaviour of that part.\n"
+                + DEER_WATER + "=true\n" + DEER_SLEEP + "=true\n" + DEER_HOME + "=true\n"
+                + "# Wild wolves: the same water search, more rest by day than by night, a home range.\n"
+                + WOLF_WATER + "=true\n" + WOLF_SLEEP + "=true\n" + WOLF_HOME + "=true\n"
                 + "# Fish swim in real schools (cohesion, spacing, alignment, turning together), keep off the surface\n"
                 + "# and the shore, scatter briefly from a predator or a player swimming at them and regroup. Panic,\n"
                 + "# fleeing players, buckets and despawning stay vanilla; far from players fish stay vanilla.\n"

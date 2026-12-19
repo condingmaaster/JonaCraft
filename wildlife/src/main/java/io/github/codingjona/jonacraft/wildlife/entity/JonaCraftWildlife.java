@@ -82,6 +82,7 @@ public final class JonaCraftWildlife implements ModInitializer {
         WildlifeSounds.register();
         WildlifeEntities.register();
         WildlifeRuntime.loadConfig();
+        WildWolfGoal.registerState();
         RaidDebug.register();
         ServerEntityEvents.ENTITY_LOAD.register((entity, level) -> {
             if (entity instanceof Wolf wolf) {
@@ -104,7 +105,10 @@ public final class JonaCraftWildlife implements ModInitializer {
         ServerEntityEvents.ENTITY_UNLOAD.register((entity, level) -> {
             if (entity instanceof Wolf wolf) {
                 WildWolfGoal goal = find(wolf);
-                if (goal != null) LOADED.remove(goal);
+                if (goal != null) {
+                    LOADED.remove(goal);
+                    goal.save();
+                }
             } else if (entity instanceof Monster monster) {
                 MonsterGoal goal = MonsterGoal.find(monster);
                 if (goal != null) MONSTERS.remove(goal);
@@ -155,6 +159,23 @@ public final class JonaCraftWildlife implements ModInitializer {
                 Commands.literal(MOD_ID).requires(source -> source.hasPermission(2))
                         .then(Commands.literal("inspect").executes(context -> inspect(context.getSource())))
                         .then(Commands.literal("scare").executes(context -> scare(context.getSource())))
+                        .then(Commands.literal("needs").then(Commands.argument("hunger", FloatArgumentType.floatArg(0f, 1f))
+                                .then(Commands.argument("thirst", FloatArgumentType.floatArg(0f, 1f))
+                                        .then(Commands.argument("fatigue", FloatArgumentType.floatArg(0f, 1f))
+                                                .executes(context -> needs(context.getSource(),
+                                                        FloatArgumentType.getFloat(context, "hunger"),
+                                                        FloatArgumentType.getFloat(context, "thirst"),
+                                                        FloatArgumentType.getFloat(context, "fatigue"), 16))
+                                                .then(Commands.argument("radius", IntegerArgumentType.integer(1, 64))
+                                                        .executes(context -> needs(context.getSource(),
+                                                                FloatArgumentType.getFloat(context, "hunger"),
+                                                                FloatArgumentType.getFloat(context, "thirst"),
+                                                                FloatArgumentType.getFloat(context, "fatigue"),
+                                                                IntegerArgumentType.getInteger(context, "radius"))))))))
+                        .then(Commands.literal("herd").executes(context -> herd(context.getSource(), 32))
+                                .then(Commands.argument("radius", IntegerArgumentType.integer(1, 128))
+                                        .executes(context -> herd(context.getSource(),
+                                                IntegerArgumentType.getInteger(context, "radius")))))
                         .then(Commands.literal("trace").then(Commands.argument("ticks",
                                         IntegerArgumentType.integer(2, 1200))
                                 .executes(context -> trace(context.getSource(),
@@ -335,6 +356,8 @@ public final class JonaCraftWildlife implements ModInitializer {
         squid.goalSelector.addGoal(SquidDriftGoal.PRIORITY, new SquidDriftGoal(squid));
     }
 
+    static WildWolfGoal findWolfGoal(Wolf wolf) { return find(wolf); }
+
     private static WildWolfGoal find(Wolf wolf) {
         for (WrappedGoal wrapped : wolf.goalSelector.getAvailableGoals()) {
             if (wrapped.getGoal() instanceof WildWolfGoal goal) return goal;
@@ -422,6 +445,104 @@ public final class JonaCraftWildlife implements ModInitializer {
                     + " completely VANILLA; move control " + animal.getMoveControl().getClass().getSimpleName()};
         }
         return new String[0];
+    }
+
+    /**
+     * Test aid (op level 2): sets hunger, thirst and fatigue of every deer and wild wolf within the radius (farm
+     * animals: thirst only, they keep no other need). Fear is left as it is.
+     */
+    private static int needs(CommandSourceStack source, float hunger, float thirst, float fatigue, int radius) {
+        Vec3 origin = source.getPosition();
+        AABB box = AABB.ofSize(origin, radius * 2.0, radius * 2.0, radius * 2.0);
+        long now = source.getLevel().getGameTime();
+        int deer = 0, wolves = 0, farm = 0;
+        for (Entity entity : source.getLevel().getEntitiesOfClass(Entity.class, box, Entity::isAlive)) {
+            if (entity instanceof DeerEntity d) {
+                float fear = d.mind().needs().fear();
+                d.mind().override(new io.github.codingjona.jonacraft.wildlife.Needs(hunger, thirst, fatigue, fear));
+                deer++;
+            } else if (entity instanceof Wolf wolf && find(wolf) != null && find(wolf).wild()) {
+                io.github.codingjona.jonacraft.wildlife.AnimalMind mind = find(wolf).mind();
+                mind.override(new io.github.codingjona.jonacraft.wildlife.Needs(hunger, thirst, fatigue, mind.needs().fear()));
+                wolves++;
+            } else if (entity instanceof Animal animal && FarmAnimalGoal.find(animal) != null) {
+                FarmAnimalGoal.find(animal).setThirst(thirst, now);
+                farm++;
+            }
+        }
+        String text = String.format(java.util.Locale.ROOT,
+                "Needs set (hunger=%.2f thirst=%.2f fatigue=%.2f) on %d deer, %d wild wolves, %d farm animals (thirst).",
+                hunger, thirst, fatigue, deer, wolves, farm);
+        source.sendSuccess(() -> Component.literal(text), false);
+        return deer + wolves + farm;
+    }
+
+    /** Test aid: one line per deer, wild wolf and farm animal within the radius, then totals. */
+    private static int herd(CommandSourceStack source, int radius) {
+        Vec3 origin = source.getPosition();
+        AABB box = AABB.ofSize(origin, radius * 2.0, radius * 2.0, radius * 2.0);
+        java.util.Locale root = java.util.Locale.ROOT;
+        long now = source.getLevel().getGameTime();
+        int deer = 0, asleep = 0, sentinels = 0, drinking = 0, returning = 0, wolves = 0, farm = 0, farmAsleep = 0;
+        long drinks = 0, paths = 0, unreachable = 0, wakes = 0, probes = 0;
+        double thirst = 0;
+        java.util.List<String> lines = new java.util.ArrayList<>();
+        for (Entity entity : source.getLevel().getEntitiesOfClass(Entity.class, box, Entity::isAlive)) {
+            if (entity instanceof DeerEntity d && d.goal() != null) {
+                DeerGoal g = d.goal();
+                io.github.codingjona.jonacraft.wildlife.Needs n = d.mind().needs();
+                io.github.codingjona.jonacraft.wildlife.HomeRange home = d.home();
+                deer++;
+                if (g.asleep()) asleep++;
+                if (g.sentinel()) sentinels++;
+                if (d.posture() == DeerEntity.Posture.DRINK) drinking++;
+                if (g.returningHome()) returning++;
+                drinks += g.drinks();
+                paths += g.waterPaths();
+                unreachable += g.waterUnreachable();
+                wakes += g.wakes();
+                probes += g.probes();
+                thirst += n.thirst();
+                lines.add(String.format(root, " deer %s%s %s/%s pos=%.1f,%.1f,%.1f h=%.2f t=%.3f f=%.2f fear=%.2f%s%s"
+                                + " home=%.1f water=%d drinks=%d paths=%d/%d wakes=%d",
+                        d.getUUID().toString().substring(0, 8), d.isBaby() ? "(calf)" : "", g.action(), d.posture(),
+                        d.getX(), d.getY(), d.getZ(), n.hunger(), n.thirst(), n.fatigue(), n.fear(),
+                        g.asleep() ? " ASLEEP" : "", g.sentinel() ? " SENTINEL" : "",
+                        home == null ? -1.0 : home.distanceTo(d.getX(), d.getZ()), d.mind().waterMemories(now),
+                        g.drinks(), g.waterUnreachable(), g.waterPaths(), g.wakes()));
+            } else if (entity instanceof Wolf wolf && find(wolf) != null && find(wolf).wild()) {
+                WildWolfGoal g = find(wolf);
+                io.github.codingjona.jonacraft.wildlife.Needs n = g.mind().needs();
+                wolves++;
+                drinks += g.drinks();
+                paths += g.waterPaths();
+                unreachable += g.waterUnreachable();
+                wakes += g.wakes();
+                probes += g.probes();
+                lines.add(String.format(root, " wolf %s %s pos=%.1f,%.1f,%.1f h=%.2f t=%.3f f=%.2f home=%.1f water=%d"
+                                + " drinks=%d paths=%d/%d wakes=%d", wolf.getUUID().toString().substring(0, 8), g.action(),
+                        wolf.getX(), wolf.getY(), wolf.getZ(), n.hunger(), n.thirst(), n.fatigue(),
+                        g.home() == null ? -1.0 : g.home().distanceTo(wolf.getX(), wolf.getZ()),
+                        g.mind().waterMemories(now), g.drinks(), g.waterUnreachable(), g.waterPaths(), g.wakes()));
+            } else if (entity instanceof Animal animal && FarmAnimalGoal.find(animal) != null) {
+                FarmAnimalGoal g = FarmAnimalGoal.find(animal);
+                farm++;
+                if (g.asleep()) farmAsleep++;
+                lines.add(String.format(root, " %s %s %s pos=%.1f,%.1f,%.1f thirst=%.3f drinks=%d",
+                        animal.getType().toShortString(), animal.getUUID().toString().substring(0, 8), g.traceInfo(),
+                        animal.getX(), animal.getY(), animal.getZ(), g.thirst(), g.drinks()));
+            }
+        }
+        long day = source.getLevel().getDayTime() % 24000L;
+        String total = String.format(root, "herd t=%d day=%d: deer=%d asleep=%d sentinels=%d drinking=%d returning=%d"
+                        + " meanThirst=%.3f | wolves=%d | farm=%d asleep=%d | drinks=%d waterPaths=%d unreachable=%d"
+                        + " probes=%d wakes=%d | budget granted=%d refused=%d",
+                now, day, deer, asleep, sentinels, drinking, returning, deer == 0 ? 0.0 : thirst / deer, wolves, farm,
+                farmAsleep, drinks, paths, unreachable, probes, wakes, WildlifeRuntime.budget().granted(),
+                WildlifeRuntime.budget().refused());
+        source.sendSuccess(() -> Component.literal(total), false);
+        for (String line : lines) source.sendSuccess(() -> Component.literal(line), false);
+        return deer + wolves + farm;
     }
 
     /** Test aid: the nearest deer within range perceives a full threat at the command position. */

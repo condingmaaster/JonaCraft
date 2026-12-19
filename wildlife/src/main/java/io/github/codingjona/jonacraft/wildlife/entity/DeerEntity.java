@@ -62,6 +62,9 @@ public class DeerEntity extends Animal {
     private final SmoothMoveControl control;
     private AnimalMind mind;
     private Needs savedNeeds;
+    // Saved water records, decoded when the mind is created (the game time is needed to sanitise ticks).
+    private int[] savedWater;
+    private io.github.codingjona.jonacraft.wildlife.HomeRange home;
     private DeerGoal goal;
     private Vec3 startlePos;
     private long startleUntil = Long.MIN_VALUE;
@@ -178,9 +181,20 @@ public class DeerEntity extends Animal {
         if (mind == null) {
             mind = new AnimalMind(SpeciesProfile.deer(), AdapterMath.personalityFor(getUUID()),
                     savedNeeds != null ? savedNeeds : AdapterMath.initialNeeds(getUUID()));
+            if (savedWater != null) {
+                long now = level().getGameTime();
+                mind.restoreWater(io.github.codingjona.jonacraft.wildlife.WaterSearch.decode(savedWater,
+                        level().getMinBuildHeight(), level().getMaxBuildHeight(), now), now);
+                savedWater = null;
+            }
         }
         return mind;
     }
+
+    /** Home range anchor, or null before the first decision placed one. */
+    io.github.codingjona.jonacraft.wildlife.HomeRange home() { return home; }
+
+    void setHome(io.github.codingjona.jonacraft.wildlife.HomeRange anchor) { home = anchor; }
 
     /** Debug/test hook: makes this deer perceive a full threat at a position for a few seconds. */
     void startle(Vec3 where, long now) {
@@ -344,6 +358,11 @@ public class DeerEntity extends Animal {
             tag.putFloat("Thirst", needs.thirst());
             tag.putFloat("Fatigue", needs.fatigue());
         }
+        int[] water = mind != null
+                ? io.github.codingjona.jonacraft.wildlife.WaterSearch.encode(mind.knownWater(level().getGameTime()))
+                : savedWater;
+        if (water != null && water.length > 0) tag.putIntArray("Water", water);
+        if (home != null) tag.putIntArray("Home", home.encode());
         if (motherId != null) tag.putUUID("Mother", motherId);
         if (motherDead) tag.putBoolean("MotherDead", true);
         if (birthMotherId != null) tag.putUUID("BirthMother", birthMotherId);
@@ -357,6 +376,15 @@ public class DeerEntity extends Animal {
             savedNeeds = new Needs(tag.getFloat("Hunger"), tag.getFloat("Thirst"), tag.getFloat("Fatigue"), 0f);
             mind = null;
         }
+        if (tag.contains("Water", net.minecraft.nbt.Tag.TAG_INT_ARRAY)) {
+            savedWater = tag.getIntArray("Water");
+            mind = null;
+        }
+        // Sanitised: a malformed or out-of-world anchor is dropped and set anew at the next decision.
+        home = tag.contains("Home", net.minecraft.nbt.Tag.TAG_INT_ARRAY)
+                ? io.github.codingjona.jonacraft.wildlife.HomeRange.decode(tag.getIntArray("Home"),
+                        level().getMinBuildHeight(), level().getMaxBuildHeight())
+                : null;
         motherId = tag.hasUUID("Mother") && isBaby() ? tag.getUUID("Mother") : null;
         motherCache = null;
         motherDead = motherId != null && tag.getBoolean("MotherDead");

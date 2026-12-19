@@ -53,7 +53,18 @@ public final class FarmLogic {
     public enum Act { GRAZE, LOOK_LEFT, LOOK_RIGHT, LOOK_BACK, LOOK_PLAYER, PAUSE }
 
     /** Our own moves; IDLE = standing with an {@link Act}. */
-    public enum Plan { IDLE, DRIFT, SHIFT, STEP_ASIDE }
+    public enum Plan { IDLE, DRIFT, SHIFT, STEP_ASIDE, DRINK }
+
+    /** Thirst per tick (a farm animal gets thirsty in about a day and a quarter) and relief while drinking. */
+    public static final float THIRST_RATE = 1f / 24000;
+    public static final float DRINK_RELIEF = 1f / 80;
+    /** Walks to water from this thirst on, drinks until this low (at most {@link #DRINK_TICKS}). */
+    public static final float THIRSTY = 0.3f;
+    public static final float QUENCHED = 0.05f;
+    public static final int DRINK_TICKS = 100;
+    /** Water is only searched this close (a pen and its immediate surroundings) and walked to by a short path. */
+    public static final int WATER_RADIUS = 12;
+    public static final int MAX_DRINK_NODES = 24;
 
     /** Smallest group-vector length that is worth a walk. */
     public static final double PULL_MIN = 0.05;
@@ -201,6 +212,19 @@ public final class FarmLogic {
     public static int retrySlots(int failures) {
         if (failures <= 0) return 0;
         return Math.min(MAX_RETRY_SLOTS, 1 << Math.min(10, failures - 1));
+    }
+
+    /**
+     * Thirst after {@code elapsed} ticks, drinking or not. Catch-up after a long unobserved gap is clamped like
+     * {@link Needs#update}: never beyond {@link Needs#CATCH_UP_CEILING} by the gap alone, so no animal wakes up
+     * desperate (or dies) from a statistical jump. Invalid input is sanitised.
+     */
+    public static float thirst(float previous, long elapsed, boolean drinking) {
+        float before = Needs.unit(previous);
+        long t = Math.max(0L, Math.min(elapsed, Needs.MAX_CATCH_UP_TICKS));
+        float next = before + t * (drinking ? -DRINK_RELIEF : THIRST_RATE);
+        if (elapsed > Needs.MAX_CATCH_UP_TICKS && !drinking) next = Math.min(next, Math.max(before, Needs.CATCH_UP_CEILING));
+        return Needs.unit(next);
     }
 
     // SplitMix64 finalizer.
