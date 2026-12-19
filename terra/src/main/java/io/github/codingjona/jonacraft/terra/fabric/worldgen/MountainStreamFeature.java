@@ -1,0 +1,181 @@
+package io.github.codingjona.jonacraft.terra.fabric.worldgen;
+
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
+import io.github.codingjona.jonacraft.terra.StreamPlanner;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.TreeSet;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.WorldGenLevel;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.FallingBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.feature.Feature;
+import net.minecraft.world.level.levelgen.feature.FeaturePlaceContext;
+import net.minecraft.world.level.levelgen.feature.configurations.FeatureConfiguration;
+import net.minecraft.world.level.material.Fluids;
+
+/**
+ * Writes the planned mountain streams (see {@link StreamPlanner}) into one chunk. Runs once per chunk with no
+ * placement modifiers and writes only blocks of its own chunk, so it never touches a neighbour and the result
+ * does not depend on generation order. Every stream is planned from noise heights by every chunk it crosses.
+ *
+ * <p>Per water column: a source block one below the planned surface on a gravel/clay/stone bed, the ground
+ * above it opened, and at every step down a short falling/flowing water column like the one vanilla water
+ * forms itself. Neighbouring dry columns get a bank at the water level wherever the ground is lower. The
+ * placed water is already in its stable state, so no fluid ticks are scheduled.
+ */
+public final class MountainStreamFeature extends Feature<MountainStreamFeature.Config> {
+    /** Data-driven tuning, see {@link StreamPlanner.Params}; the sea level comes from the generator. */
+    public record Config(int cellSize, float springChance, int minSpringY, int maxSpringY, int maxNodes,
+            int minNodes, int minDrop) implements FeatureConfiguration {
+        public static final Codec<Config> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+                Codec.intRange(16, 1024).fieldOf("cell_size").forGetter(Config::cellSize),
+                Codec.floatRange(0, 1).fieldOf("spring_chance").forGetter(Config::springChance),
+                Codec.intRange(-64, 400).fieldOf("min_spring_y").forGetter(Config::minSpringY),
+                Codec.intRange(-64, 400).fieldOf("max_spring_y").forGetter(Config::maxSpringY),
+                Codec.intRange(2, 256).fieldOf("max_nodes").forGetter(Config::maxNodes),
+                Codec.intRange(2, 256).fieldOf("min_nodes").forGetter(Config::minNodes),
+                Codec.intRange(0, 256).fieldOf("min_drop").forGetter(Config::minDrop)
+        ).apply(instance, Config::new));
+
+        StreamPlanner.Params params(int seaLevel) {
+            return new StreamPlanner.Params(cellSize, springChance, minSpringY, maxSpringY, maxNodes, minNodes,
+                    minDrop, seaLevel);
+        }
+    }
+
+    private static final int CLEARANCE = 4;
+
+    public MountainStreamFeature() {
+        super(Config.CODEC);
+    }
+
+    @Override public boolean place(FeaturePlaceContext<Config> context) {
+        if (!HighlandsOnly.applies(context.chunkGenerator())) return false;
+        WorldGenLevel level = context.level();
+        ChunkPos chunk = new ChunkPos(context.origin());
+        StreamCache cache = StreamCache.of(level.getLevel(), context.chunkGenerator(),
+                context.config().params(context.chunkGenerator().getSeaLevel()));
+        int x0 = chunk.getMinBlockX(), z0 = chunk.getMinBlockZ(), x1 = chunk.getMaxBlockX(), z1 = chunk.getMaxBlockZ();
+
+        // Water columns of this chunk plus a one-block margin (their banks and steps reach into the chunk).
+        Map<Long, Integer> water = new HashMap<>();
+        for (StreamPlanner.Stream stream : cache.streamsIn(x0 - 1, z0 - 1, x1 + 1, z1 + 1)) {
+            for (StreamPlanner.Column column : stream.columns()) {
+                if (column.x() >= x0 - 1 && column.x() <= x1 + 1 && column.z() >= z0 - 1 && column.z() <= z1 + 1) {
+                    water.merge(StreamPlanner.key(column.x(), column.z()), column.water(), Math::min);
+                }
+            }
+        }
+        if (water.isEmpty()) return false;
+
+        boolean placed = false;
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        for (int x = x0; x <= x1; x++) {
+            for (int z = z0; z <= z1; z++) {
+                Integer own = water.get(StreamPlanner.key(x, z));
+                if (own != null) {
+                    int top = own;
+                    for (Direction side : Direction.Plane.HORIZONTAL) {
+                        Integer next = water.get(StreamPlanner.key(x + side.getStepX(), z + side.getStepZ()));
+                        if (next != null && next > top) top = next;
+                    }
+                    placed |= channel(level, pos, x, z, own, top);
+                } else {
+                    TreeSet<Integer> banks = new TreeSet<>();
+                    for (Direction side : Direction.Plane.HORIZONTAL) {
+                        Integer next = water.get(StreamPlanner.key(x + side.getStepX(), z + side.getStepZ()));
+                        if (next != null) banks.add(next);
+                    }
+                    for (int y : banks) bank(level, pos, x, y, z);
+                }
+            }
+        }
+        return placed;
+    }
+
+    /** One water column: water surface at {@code y}, the step water above it up to {@code top}. */
+    private static boolean channel(WorldGenLevel level, BlockPos.MutableBlockPos pos, int x, int z, int y, int top) {
+        BlockState at = level.getBlockState(pos.set(x, y, z));
+        if (!at.getFluidState().isEmpty()) return false; // already a river, lake or spring: leave it alone
+        int clearTo = y;
+        for (int above = y + 1; above <= y + CLEARANCE; above++) {
+            BlockState state = level.getBlockState(pos.set(x, above, z));
+            if (state.isAir() || state.is(BlockTags.LEAVES)) break;
+            if (!state.getFluidState().isEmpty() || state.is(BlockTags.LOGS)) return false; // water body or trunk
+            clearTo = above;
+        }
+        // Bed: keep the water from draining into a cave and give soil beds a gravel/clay/stone floor.
+        BlockState floor = level.getBlockState(pos.set(x, y - 1, z));
+        if (floor.isAir() || floor.canBeReplaced() || !floor.getFluidState().isEmpty()) {
+            level.setBlock(pos, Blocks.STONE.defaultBlockState(), 2);
+        } else {
+            BlockState below = level.getBlockState(pos.set(x, y - 2, z));
+            boolean supported = below.isSolid() && below.getFluidState().isEmpty();
+            int hash = hash(x, z);
+            BlockState bed = null;
+            if (floor.is(BlockTags.DIRT) || floor.is(BlockTags.SAND) || floor.is(Blocks.SNOW_BLOCK)) {
+                bed = hash % 10 < 6 && supported ? Blocks.GRAVEL.defaultBlockState()
+                        : hash % 10 < 8 ? Blocks.CLAY.defaultBlockState() : Blocks.MOSSY_COBBLESTONE.defaultBlockState();
+            } else if (floor.is(BlockTags.BASE_STONE_OVERWORLD) && hash % 10 < 3 && supported) {
+                bed = Blocks.GRAVEL.defaultBlockState();
+            }
+            if (bed != null) level.setBlock(pos.set(x, y - 1, z), bed, 2);
+        }
+        for (int above = y + 1; above <= clearTo; above++) {
+            level.setBlock(pos.set(x, above, z), Blocks.AIR.defaultBlockState(), 2);
+        }
+        level.setBlock(pos.set(x, y, z), Blocks.WATER.defaultBlockState(), 2);
+        // Step down from a higher neighbour: what vanilla water forms by itself there, a flowing cell at the
+        // upper level and falling water below it; none of it spreads sideways, so it needs no banks.
+        for (int step = y + 1; step <= top; step++) {
+            BlockState state = step == top
+                    ? Fluids.WATER.getFlowing(7, false).createLegacyBlock()
+                    : Fluids.WATER.getFlowing(8, true).createLegacyBlock();
+            level.setBlock(pos.set(x, step, z), state, 2);
+        }
+        return true;
+    }
+
+    /** Makes sure the dry column next to water at {@code y} holds it: fills air or plants with ground. */
+    private static void bank(WorldGenLevel level, BlockPos.MutableBlockPos pos, int x, int y, int z) {
+        BlockState at = level.getBlockState(pos.set(x, y, z));
+        if (!at.getFluidState().isEmpty() || (at.isSolid() && !at.canBeReplaced())) return;
+        int ground = y - 1;
+        BlockState material = null;
+        for (; ground >= y - 4; ground--) {
+            BlockState state = level.getBlockState(pos.set(x, ground, z));
+            if (state.isSolid() && !state.canBeReplaced() && state.getFluidState().isEmpty()) {
+                material = state;
+                break;
+            }
+        }
+        if (material == null) {
+            level.setBlock(pos.set(x, y, z), Blocks.MOSSY_COBBLESTONE.defaultBlockState(), 2);
+            return;
+        }
+        boolean grassy = material.is(Blocks.GRASS_BLOCK) || material.is(Blocks.PODZOL) || material.is(Blocks.MYCELIUM);
+        if (material.getBlock() instanceof FallingBlock || material.is(Blocks.SNOW_BLOCK)
+                || material.is(Blocks.POWDER_SNOW) || material.hasBlockEntity()) {
+            material = Blocks.STONE.defaultBlockState();
+        }
+        if (grassy) level.setBlock(pos.set(x, ground, z), Blocks.DIRT.defaultBlockState(), 2);
+        for (int fill = ground + 1; fill <= y; fill++) {
+            BlockState state = grassy ? (fill == y ? material : Blocks.DIRT.defaultBlockState()) : material;
+            level.setBlock(pos.set(x, fill, z), state, 2);
+        }
+    }
+
+    private static int hash(int x, int z) {
+        int h = x * 0x45D9F3B ^ z * 0x119DE1F3;
+        h ^= h >>> 16;
+        h *= 0x45D9F3B;
+        h ^= h >>> 16;
+        return h & 0x7FFFFFFF;
+    }
+}

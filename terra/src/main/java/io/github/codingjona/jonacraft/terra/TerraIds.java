@@ -152,6 +152,13 @@ public final class TerraIds {
     /** Placed features of the underground decoration step, in the order every biome lists them. */
     public static final List<String> CAVE_FEATURES = List.of("glowcap_patch", "crystal_patch_floor",
             "crystal_patch_ceiling");
+    /** Feature type (registered in code) and configured/placed feature of the Highlands mountain streams. */
+    public static final String STREAM_FEATURE_TYPE = "mountain_stream";
+    public static final String STREAM_FEATURE = "mountain_stream";
+    /** Feature types registered in code; configured features may use them as {@code type}. */
+    public static final List<String> FEATURE_TYPES = List.of(STREAM_FEATURE_TYPE);
+    /** Placed features added to biomes by code (every overworld biome, inert outside the Highlands preset). */
+    public static final List<String> CODE_FEATURES = List.of(STREAM_FEATURE);
     /** Dye recipes {@code <dye>_dye_from_<plant>}: plant path and vanilla dye colour. */
     public static final java.util.Map<String, String> DYES = java.util.Map.of(GENTIAN, "blue", EDELWEISS, "white",
             ALPINE_ASTER, "purple", MOUNTAIN_HEATHER, "pink", "glowcap_mushroom", "cyan");

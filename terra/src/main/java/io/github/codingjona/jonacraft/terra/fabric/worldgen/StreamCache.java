@@ -1,0 +1,199 @@
+package io.github.codingjona.jonacraft.terra.fabric.worldgen;
+
+import io.github.codingjona.jonacraft.terra.StreamPlanner;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.chunk.ChunkGenerator;
+import net.minecraft.world.level.levelgen.DensityFunction;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.levelgen.RandomState;
+
+/**
+ * Shared, bounded cache of noise heights and planned streams for one world. Values are pure functions of the
+ * seed, so dropping the cache or computing an entry twice on two worldgen threads changes nothing in the
+ * output. Heights come from the noise router's final density at a few points of the column, without loading
+ * or generating any chunk.
+ */
+public final class StreamCache {
+    private static final int MAX_HEIGHTS = 262_144;
+    private static final int MAX_STREAMS = 16_384;
+    /** Fixed scan start of {@link #densityHeight}: above most Highlands ground, below the highest peaks. */
+    private static final int START_Y = 256;
+    private static volatile StreamCache current;
+
+    private final ChunkGenerator generator;
+    private final RandomState random;
+    private final ServerLevel level;
+    private final StreamPlanner.Params params;
+    private final ConcurrentHashMap<Long, Integer> heights = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Long, Optional<StreamPlanner.Stream>> streams = new ConcurrentHashMap<>();
+    private final StreamPlanner.Terrain terrain = this::sampleHeight;
+    /** Noise column evaluations and the nanoseconds they took (debug statistics). */
+    final AtomicLong samples = new AtomicLong();
+    final AtomicLong sampleNanos = new AtomicLong();
+
+    private StreamCache(ServerLevel level, ChunkGenerator generator, StreamPlanner.Params params) {
+        this.level = level;
+        this.generator = generator;
+        this.random = level.getChunkSource().randomState();
+        this.params = params;
+    }
+
+    /** The cache for this world and parameters; replaces the previous one when either changed. */
+    public static StreamCache of(ServerLevel level, ChunkGenerator generator, StreamPlanner.Params params) {
+        StreamCache cache = current;
+        if (cache != null && cache.matches(level, generator, params)) return cache;
+        synchronized (StreamCache.class) {
+            cache = current;
+            if (cache == null || !cache.matches(level, generator, params)) {
+                cache = new StreamCache(level, generator, params);
+                current = cache;
+            }
+            return cache;
+        }
+    }
+
+    /** The cache of the running world, if streams were planned since the server started. */
+    public static StreamCache current() {
+        return current;
+    }
+
+    /** Drops every cached value (server stop). */
+    public static void clear() {
+        current = null;
+    }
+
+    private boolean matches(ServerLevel level, ChunkGenerator generator, StreamPlanner.Params params) {
+        return this.level == level && this.generator == generator && this.params.equals(params)
+                && this.random == level.getChunkSource().randomState();
+    }
+
+    public StreamPlanner.Params params() {
+        return params;
+    }
+
+    public ServerLevel level() {
+        return level;
+    }
+
+    private int sampleHeight(int x, int z) {
+        long key = StreamPlanner.key(x, z);
+        Integer known = heights.get(key);
+        if (known != null) return known;
+        long start = System.nanoTime();
+        int height = densityHeight(x, z);
+        sampleNanos.addAndGet(System.nanoTime() - start);
+        samples.incrementAndGet();
+        if (heights.size() >= MAX_HEIGHTS) heights.clear();
+        heights.put(key, height);
+        return height;
+    }
+
+    /** The vanilla answer (a full noise column, about 5 ms): reference for {@link #compare}. */
+    int exactHeight(int x, int z) {
+        return generator.getBaseHeight(x, z, Heightmap.Types.OCEAN_FLOOR_WG, level, random);
+    }
+
+    private double density(int x, int y, int z) {
+        return random.router().finalDensity().compute(new DensityFunction.SinglePointContext(x, y, z));
+    }
+
+    /**
+     * Height of the terrain surface (first non-solid block above the top solid one) from the final density
+     * alone. The chunk generator interpolates the density linearly between noise cell corners, so on cell
+     * corners in x and z (the planner lattice, multiples of 4) the surface lies exactly where the line between
+     * the two corner values around the zero crossing changes sign. The scan starts at a fixed height, so the
+     * result depends on x and z only; it walks down in two-cell steps while in air, or up while solid. It can
+     * differ from {@link #exactHeight} where terrain overhangs the start height or where a cave opens at the
+     * start height inside a peak; {@code /jonacraft_terra streams} reports the measured difference.
+     */
+    private int densityHeight(int x, int z) {
+        int cell = generator instanceof net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator noise
+                ? noise.generatorSettings().value().noiseSettings().getCellHeight() : 8;
+        int minY = level.getMinBuildHeight();
+        int maxY = level.getMaxBuildHeight();
+        int y = minY + Math.floorDiv(START_Y - minY, cell) * cell;
+        double d = density(x, y, z);
+        if (d > 0) {
+            while (y + cell < maxY) {
+                double above = density(x, y + cell, z);
+                if (above <= 0) return crossing(y, d, above, cell);
+                y += cell;
+                d = above;
+            }
+            return maxY;
+        }
+        while (y - 2 * cell >= minY) {
+            double below = density(x, y - 2 * cell, z);
+            if (below > 0) {
+                double middle = density(x, y - cell, z);
+                return middle > 0 ? crossing(y - cell, middle, d, cell) : crossing(y - 2 * cell, below, middle, cell);
+            }
+            y -= 2 * cell;
+            d = below;
+        }
+        return minY;
+    }
+
+    /** First non-solid block above {@code y0} when density falls linearly from {@code solid > 0} to {@code air <= 0}. */
+    private static int crossing(int y0, double solid, double air, int cell) {
+        double t = solid / (solid - air) * cell;
+        return y0 + Math.max(1, Math.min(cell, (int) Math.ceil(t)));
+    }
+
+    /** Maximum and mean absolute difference between the fast and the vanilla height on a lattice grid. */
+    String compare(int centreX, int centreZ, int count) {
+        int side = Math.max(1, (int) Math.sqrt(count));
+        int max = 0, worstX = 0, worstZ = 0;
+        long sum = 0, fastNanos = 0, exactNanos = 0;
+        for (int i = 0; i < side * side; i++) {
+            int x = Math.floorDiv(centreX, 4) * 4 + (i % side - side / 2) * 36;
+            int z = Math.floorDiv(centreZ, 4) * 4 + (i / side - side / 2) * 36;
+            long t0 = System.nanoTime();
+            int fast = densityHeight(x, z);
+            long t1 = System.nanoTime();
+            int exact = exactHeight(x, z);
+            exactNanos += System.nanoTime() - t1;
+            fastNanos += t1 - t0;
+            int diff = Math.abs(fast - exact);
+            sum += diff;
+            if (diff > max) {
+                max = diff;
+                worstX = x;
+                worstZ = z;
+            }
+        }
+        int n = side * side;
+        return String.format("height check: %d lattice points, max diff %d (at %d %d), mean diff %.3f;"
+                        + " fast %.3f ms, vanilla %.3f ms per point",
+                n, max, worstX, worstZ, sum / (double) n, fastNanos / 1e6 / n, exactNanos / 1e6 / n);
+    }
+
+    /** The stream of one spring cell (planned on first use). */
+    public Optional<StreamPlanner.Stream> stream(int cellX, int cellZ) {
+        long key = StreamPlanner.key(cellX, cellZ);
+        Optional<StreamPlanner.Stream> known = streams.get(key);
+        if (known != null) return known;
+        Optional<StreamPlanner.Stream> planned = Optional.ofNullable(
+                StreamPlanner.plan(level.getSeed(), cellX, cellZ, params, terrain));
+        if (streams.size() >= MAX_STREAMS) streams.clear();
+        streams.put(key, planned);
+        return planned;
+    }
+
+    /** Every stream with a column in the block rectangle (inclusive), in a fixed cell order. */
+    public List<StreamPlanner.Stream> streamsIn(int x0, int z0, int x1, int z1) {
+        int reach = params.reach();
+        List<StreamPlanner.Stream> found = new ArrayList<>();
+        for (int cx = StreamPlanner.cell(x0 - reach, params); cx <= StreamPlanner.cell(x1 + reach, params); cx++) {
+            for (int cz = StreamPlanner.cell(z0 - reach, params); cz <= StreamPlanner.cell(z1 + reach, params); cz++) {
+                stream(cx, cz).filter(s -> s.overlaps(x0, z0, x1, z1)).ifPresent(found::add);
+            }
+        }
+        return found;
+    }
+}

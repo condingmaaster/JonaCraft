@@ -54,6 +54,7 @@ public final class WorldgenDataSelfTest {
         worldgenReferences();
         featureOrder();
         highlands();
+        codeFeatures();
         System.out.println("WorldgenDataSelfTest passed: " + checks
                 + " checks (JSON structure only, Minecraft not launched)");
     }
@@ -1400,7 +1401,8 @@ public final class WorldgenDataSelfTest {
                     boolean placed = exists(DATA + "placed_feature/" + path + ".json");
                     boolean highlands = path.equals("highlands") && exists(DATA + "noise_settings/highlands.json")
                             && exists("data/jonacraft_terra/dimension_type/highlands.json");
-                    check(block || configured || placed || BIOMES.contains(path) || highlands,
+                    boolean featureType = folder.equals("configured_feature") && TerraIds.FEATURE_TYPES.contains(path);
+                    check(block || configured || placed || BIOMES.contains(path) || highlands || featureType,
                             "dangling id " + value + " in " + folder + "/" + file);
                     if (folder.equals("placed_feature") && configured) referenced.add("configured_feature/" + path);
                     if (!folder.equals("placed_feature") && !folder.equals("world_preset") && placed) {
@@ -1414,6 +1416,11 @@ public final class WorldgenDataSelfTest {
                 TerraIds.REDWOOD_MEGA_TREE, TerraIds.LARCH_TREE, TerraIds.LARCH_TALL_TREE)) {
             check(exists(DATA + "configured_feature/" + name + ".json"), "sapling feature file " + name);
             referenced.add("configured_feature/" + name);
+        }
+        // Highlands streams (and other code-placed features) are added to the biomes by code.
+        for (String name : TerraIds.CODE_FEATURES) {
+            check(exists(DATA + "placed_feature/" + name + ".json"), "code-placed feature file " + name);
+            referenced.add("placed_feature/" + name);
         }
         for (String folder : List.of("configured_feature", "placed_feature")) {
             for (String file : files(DATA + folder + "/")) {
@@ -1447,6 +1454,46 @@ public final class WorldgenDataSelfTest {
                 "order check detects a cycle");
         check(hasCommonOrder(List.of(List.of("9:a", "9:b", "9:c"), List.of("9:a", "9:x", "9:c"))),
                 "order check accepts compatible lists");
+    }
+
+    /**
+     * Features placed by code (TerraWorldgen) rather than by biome files: the mountain streams. Their files must
+     * match the codec in MountainStreamFeature, and no biome file may list them (they would run twice).
+     */
+    private static void codeFeatures() throws IOException {
+        for (String biome : BIOMES) {
+            List<String> all = new ArrayList<>();
+            strings(object(load(DATA + "biome/" + biome + ".json")).get("features"), null, all);
+            for (String name : TerraIds.CODE_FEATURES) {
+                check(!all.contains(TerraIds.id(name)), name + " is not listed by " + biome);
+            }
+        }
+        Map<String, Object> placed = placedFeature(TerraIds.id(TerraIds.STREAM_FEATURE));
+        check(list(placed.get("placement")).isEmpty(), "streams run once per chunk, at the chunk origin");
+        Map<String, Object> stream = object(load(DATA + "configured_feature/" + TerraIds.STREAM_FEATURE + ".json"));
+        check(TerraIds.id(TerraIds.STREAM_FEATURE_TYPE).equals(stream.get("type")) && stream.size() == 2,
+                "stream feature type");
+        Map<String, Object> config = object(stream.get("config"));
+        check(config.keySet().equals(Set.of("cell_size", "spring_chance", "min_spring_y", "max_spring_y", "max_nodes",
+                "min_nodes", "min_drop")), "stream config keys: " + config.keySet());
+        double cell = number(config, "cell_size");
+        check(cell == Math.rint(cell) && cell >= 16 && cell <= 1024 && cell % StreamPlanner.SPACING == 0,
+                "spring cell size");
+        check(number(config, "spring_chance") > 0 && number(config, "spring_chance") <= 1, "spring chance");
+        // Springs on slopes above the valleys and below the snow-capped summits of the 448-block Highlands world.
+        double low = number(config, "min_spring_y"), high = number(config, "max_spring_y");
+        check(low > 63 + 16 && low < high && high <= 383, "spring height band");
+        double maxNodes = number(config, "max_nodes"), minNodes = number(config, "min_nodes");
+        check(minNodes >= 2 && minNodes <= maxNodes && maxNodes <= 128, "path length limits");
+        check(number(config, "min_drop") >= 4, "streams must fall");
+        for (String key : config.keySet()) {
+            check(key.equals("spring_chance") || number(config, key) == Math.rint(number(config, key)),
+                    "integer stream setting " + key);
+        }
+        // The planner accepts the same values the codec does.
+        StreamPlanner.Params params = new StreamPlanner.Params((int) cell, number(config, "spring_chance"), (int) low,
+                (int) high, (int) maxNodes, (int) minNodes, (int) number(config, "min_drop"), 63);
+        check(params.reach() <= 1024, "bounded planning reach");
     }
 
     private static final List<String> CLIMATE_AXES = List.of("temperature", "humidity", "continentalness", "erosion",

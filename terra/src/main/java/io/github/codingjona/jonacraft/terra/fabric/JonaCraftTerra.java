@@ -1,6 +1,7 @@
 package io.github.codingjona.jonacraft.terra.fabric;
 
 import io.github.codingjona.jonacraft.terra.TerraIds;
+import io.github.codingjona.jonacraft.terra.fabric.worldgen.TerraWorldgen;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -227,6 +228,9 @@ public final class JonaCraftTerra implements ModInitializer {
         ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.FUNCTIONAL_BLOCKS).register(entries ->
                 entries.addAfter(Items.CHERRY_HANGING_SIGN,
                         TerraIds.SIGN_ITEMS.stream().map(items::get).toArray(Item[]::new)));
+
+        // Highlands streams: feature type, placement (inert outside Highlands worlds) and debug command.
+        TerraWorldgen.register(List.of());
 
         LOGGER.info("JonaCraft Terra loaded: {} blocks and {} sign blocks, {} wood families, data-driven biomes"
                 + " and preview presets", BLOCKS.size(), TerraIds.SIGN_BLOCKS.size(), WOODS.size());
