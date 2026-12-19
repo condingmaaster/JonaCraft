@@ -18,7 +18,7 @@ Who decides support:
 | Candle (1–4) | `CandleBlock.canSurvive` → `canSupportCenter(level, pos.below(), UP)` | **no** — `CandleBlock.updateShape` only handles water and calls `AbstractCandleBlock.updateShape`; `canSurvive` only gates placement |
 | Candle on cake | `CandleCakeBlock` (separate block) | untouched |
 | Flower pot, potted plants | **no `canSurvive` override** (always true) | no — place anywhere, floats over low blocks |
-| Skull / head (floor) | **no `canSurvive` override** | no — floats over low blocks |
+| Skull / head (floor, `SkullBlock`: skeleton, wither skeleton, zombie, player, creeper, dragon, piglin) | **no `canSurvive` override** (neither `SkullBlock` nor `AbstractSkullBlock`) | no — floats over low blocks |
 | End rod | directional, free-standing | — |
 | Sea pickle | `BushBlock.mayPlaceOn`: non-empty collision face at the top boundary or sturdy face | not touched (would need a separate rule) |
 | Amethyst cluster / buds | `isFaceSturdy(..., FULL)` on the attached face | not touched |
@@ -66,7 +66,9 @@ this also keeps the shape lookup free of recursion) or in `#jonacraft_building:n
 scaffolding, powder snow, fire, piston parts).
 
 Objects: tag `#jonacraft_building:low_support_objects` = lantern, soul lantern, torch, soul torch, redstone torch,
-`#minecraft:candles`, `#minecraft:flower_pots`. Hanging lanterns are always excluded. Furniture needs no ids: the rule
+`#minecraft:candles`, `#minecraft:flower_pots` and the seven floor heads (`skeleton_skull`, `wither_skeleton_skull`,
+`zombie_head`, `player_head`, `creeper_head`, `dragon_head`, `piglin_head`; no `*_wall_*` variant). Hanging lanterns
+are always excluded. Furniture needs no ids: the rule
 is shape based, so every block with a flat top surface works, including the JonaCraft side table.
 
 ### 2b. Survival / placement mixins
@@ -100,6 +102,27 @@ vanilla path.
    candle cakes and everything not seated) into a static field (client render thread only, synchronous); a
    `@ModifyArg` (index 2) on `addParticle` and a `@ModifyVariable(HEAD, argsOnly)` on the Vec3 of
    `addParticlesAndSound` add it.
+
+### 2d. Floor heads, end to end
+
+Checked piece by piece against the 1.21.1 bytecode (`javap` on the Loom-mapped merged jar):
+
+* **Tag**: all seven floor heads are in `low_support_objects`; the self-test asserts each id and that no wall variant
+  (`*_wall_skull`, `*_wall_head`) is listed. `WallSkullBlock` is not a `SkullBlock`, so wall heads also fail the
+  class pre-filter and stay vanilla whatever a data pack adds.
+* **Survival / placement**: neither `SkullBlock` nor `AbstractSkullBlock` overrides `canSurvive`, so heads are already
+  placeable on slabs, carpets, trapdoors and stairs and are never popped by neighbour or support updates. No survival
+  mixin is needed or added; this module only seats them.
+* **Seat offset**: footprint from the head's own shape, `SkullBlock.SHAPE` box(4, 0, 4, 12, 8, 12) and `PIGLIN_SHAPE`
+  box(3, 0, 3, 13, 8, 13). Bottom slab −0.5, carpet −15/16, closed bottom trapdoor −13/16, side table −2/16, bottom
+  stairs 0 (half the footprint on the upper step), wall shelf not supported (self-test, both footprints).
+* **Outline / collision**: `SkullBlock` has no own `getCollisionShape`, so the `getShape` mixin moves outline, ray
+  trace and collision together.
+* **Rendering**: `SkullBlockRenderer.render(SkullBlockEntity, ...)` contains exactly one `invokestatic renderSkull`
+  (bytecode offset 139); `client.SkullBlockRendererMixin` wraps it in push + translate(0, seatOffset, 0) / pop. It
+  uses the same `LowSupport.seatOffset` as model and shape, so the config switches (`low_support.enabled`,
+  `low_support.seating`, `low_support.head`) apply to the drawn head too. Cost per rendered floor head: a class check,
+  the tag check and the two `SeatCache` map lookups; the pose push/pop only for heads that are actually seated.
 
 ### Mixin targets (all verified with `javap -p -s -c` on the Loom-mapped merged 1.21.1 jar)
 
@@ -163,6 +186,21 @@ low_support.min_top_coverage=0.5  # 0.1..1; 0.5 lets centred objects stand on st
   Seating, collision evidence (armor stand dropped on the object, `data get entity ... Pos[1]`):
   lantern on bottom slab at y 101 — vanilla `101.5625d`, with the module `101.0625d`; flower pot — vanilla `101.375d`,
   with the module `100.875d`; reference lantern on stone `101.5625d` in both runs.
+
+* Floor heads (branch `agent/furniture-wallshelf-heads`): `BuildingSelfTest passed: 1776 checks` (adds head and
+  piglin-head footprints on every support, all seven floor head ids in the tag without wall variants, the renderer
+  mixin's target descriptor and seat call). Headless `:candidate:runServer`, flat world, forceloaded, exact lines of
+  `/jonacraft_building seat` after `setblock`:
+  `player_head` on smooth stone slab `offset=-0.5`; `dragon_head` on red carpet `offset=-0.9375`; `piglin_head` on
+  closed oak trapdoor `offset=-0.8125`; `skeleton_skull` on bottom oak stairs `offset=0.0`; `skeleton_wall_skull` over
+  a slab `offset=0.0 analyses(first)=0` (never analysed); `zombie_head` on the ground `offset=0.0`; `creeper_head` on
+  white carpet `offset=-0.9375`; `wither_skeleton_skull` on oak slab `offset=-0.5`; every second call
+  `analyses(next 1000)=0` (cached). After neighbour updates (stone set and removed beside and above the heads) and
+  swapping the supports (smooth stone slab → oak slab, red → blue carpet) all seven `execute if block` lines
+  `Test passed`, offsets unchanged. Collision: an armor stand dropped on the head on the slab came to rest at
+  `Pos[1]` `-59.0d` (vanilla would be −58.5), one on the reference head on the ground at `-58.5d`. (The reading for
+  the head on carpet is not used: its selector, `distance=..3` without `sort`, could also match the slab's stand.) Restart with `low_support.head=false`: config line `head=false`, the same
+  heads report `offset=0.0 analyses(first)=0`, still `Test passed`.
 
 ### What only a client can show
 

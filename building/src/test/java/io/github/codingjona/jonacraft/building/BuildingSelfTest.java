@@ -48,6 +48,13 @@ public final class BuildingSelfTest {
     static final double[] TORCH = {6, 6, 10, 10};
     static final double[] CANDLE = {7, 7, 9, 9};
     static final double[] FLOWER_POT = {5, 5, 11, 11};
+    /** Floor heads: {@code SkullBlock.SHAPE} box(4, 0, 4, 12, 8, 12) and {@code PIGLIN_SHAPE} box(3, 0, 3, 13, 8, 13). */
+    static final double[] HEAD = {4, 4, 12, 12};
+    static final double[] PIGLIN_HEAD = {3, 3, 13, 13};
+    /** Every vanilla 1.21.1 floor head/skull block ({@code SkullBlock}; the wall variants are {@code WallSkullBlock}). */
+    static final List<String> FLOOR_HEADS = List.of("minecraft:skeleton_skull", "minecraft:wither_skeleton_skull",
+            "minecraft:zombie_head", "minecraft:player_head", "minecraft:creeper_head", "minecraft:dragon_head",
+            "minecraft:piglin_head");
 
     public static void main(String[] args) throws IOException {
         shapes();
@@ -83,7 +90,7 @@ public final class BuildingSelfTest {
     }
 
     private static void shapes() {
-        for (double[] obj : List.of(LANTERN, TORCH, CANDLE, FLOWER_POT)) {
+        for (double[] obj : List.of(LANTERN, TORCH, CANDLE, FLOWER_POT, HEAD, PIGLIN_HEAD)) {
             String o = java.util.Arrays.toString(obj);
             expect("full block " + o, FULL, obj, true, 1, 0);
             expect("bottom slab " + o, BOTTOM_SLAB, obj, true, 0.5, -0.5);
@@ -348,8 +355,26 @@ public final class BuildingSelfTest {
                 && objects.contains("#minecraft:candles") && objects.contains("#minecraft:flower_pots"),
                 "default objects");
         check(!objects.contains("minecraft:wall_torch"), "wall torches stay vanilla");
-        check(objects.contains("minecraft:player_head") && objects.contains("minecraft:skeleton_skull"),
-                "floor heads take part");
+        for (String head : FLOOR_HEADS) {
+            check(objects.contains(head), "floor head missing from low_support_objects: " + head);
+            check(!objects.contains(head.replace("_skull", "_wall_skull").replace("_head", "_wall_head")),
+                    "wall variant of " + head + " must stay vanilla");
+        }
+        // Heads are drawn by a block entity renderer: the client mixin must translate the pose by the same
+        // seat offset as the model/shape path, only for floor heads, around the single renderSkull call.
+        String headMixin = Files.readString(MIXIN_SRC.resolve("client/SkullBlockRendererMixin.java"),
+                StandardCharsets.UTF_8);
+        check(headMixin.contains("LowSupport.seatOffset(state, level, skull.getBlockPos())")
+                && headMixin.contains("instanceof SkullBlock") && headMixin.contains("pose.pushPose()")
+                && headMixin.contains("pose.popPose()") && headMixin.contains("shift = At.Shift.AFTER"),
+                "head renderer mixin seats floor heads and restores the pose");
+        check(headMixin.contains("renderSkull(Lnet/minecraft/core/Direction;FFLcom/mojang/blaze3d/vertex/PoseStack;"
+                + "Lnet/minecraft/client/renderer/MultiBufferSource;ILnet/minecraft/client/model/SkullModelBase;"
+                + "Lnet/minecraft/client/renderer/RenderType;)V"), "renderSkull target descriptor (1.21.1)");
+        String glue = Files.readString(Path.of("src/main/java/io/github/codingjona/jonacraft/building/LowSupport.java"),
+                StandardCharsets.UTF_8);
+        check(glue.contains("|| block instanceof SkullBlock") && glue.contains("return \"head\";"),
+                "floor heads pass the class pre-filter and use the head config switch");
         for (Object o : objects) {
             check(!((String) o).contains("wall_"), "wall variants stay vanilla: " + o);
         }
