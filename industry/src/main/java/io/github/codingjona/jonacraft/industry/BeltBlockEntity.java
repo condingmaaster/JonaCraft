@@ -1,5 +1,6 @@
 package io.github.codingjona.jonacraft.industry;
 
+import io.github.codingjona.jonacraft.industry.logic.BeltShape;
 import io.github.codingjona.jonacraft.industry.logic.BeltTrack;
 import io.github.codingjona.jonacraft.industry.logic.IndustryIds;
 import io.github.codingjona.jonacraft.industry.logic.MachineStatus;
@@ -52,6 +53,7 @@ public final class BeltBlockEntity extends BlockEntity implements RotationReceiv
     private static final String STATUS_KEY = "Status";
     private static final String BLOCKED_KEY = "Blocked";
     private static final String SPILL_KEY = "Spill";
+    private static final String CARRY_KEY = "Carry";
     private static final int[] SLOTS = {0};
     private static final int[] NO_SLOTS = {};
 
@@ -61,6 +63,8 @@ public final class BeltBlockEntity extends BlockEntity implements RotationReceiv
     /** Items that could not be restored onto the track from a damaged save; dropped at the block next tick. */
     private final List<ItemStack> spill = new ArrayList<>();
     private int speed;
+    /** Whether this belt carries mobs and players: the server's switch, synced to clients with the belt. */
+    private boolean carries = true;
     private boolean blocked;
     private long retryAt;
     private boolean dirty;
@@ -120,6 +124,12 @@ public final class BeltBlockEntity extends BlockEntity implements RotationReceiv
     private static long soundTick = -1;
     private static int soundVoices;
 
+    /** Whether a point is within a range of the listener; set by the client (camera position), silent elsewhere. */
+    public interface Listener { boolean near(double x, double y, double z, double range); }
+
+    /** Set once by the client entry point; client classes stay out of this common class. */
+    public static volatile Listener listener = (x, y, z, range) -> false;
+
     /**
      * Client only: every few belts of a running line restart the seamless belt loop once per loop period,
      * all on the same tick, at most {@link TransportRules#BELT_SOUND_VOICES} per client. Played locally, so
@@ -127,14 +137,14 @@ public final class BeltBlockEntity extends BlockEntity implements RotationReceiv
      */
     private static void runningSound(Level level, BlockPos pos, int speed) {
         long now = level.getGameTime();
-        if (now % TransportRules.BELT_SOUND_LOOP != 0 || !TransportRules.beltEmits(pos.getX(), pos.getZ())) return;
+        if (now % TransportRules.beltSoundPeriod(speed) != 0 || !TransportRules.beltEmits(pos.getX(), pos.getZ())) return;
         if (soundTick != now) {
             soundTick = now;
             soundVoices = 0;
         }
         if (soundVoices >= TransportRules.BELT_SOUND_VOICES) return;
         double x = pos.getX() + 0.5, y = pos.getY() + 0.4, z = pos.getZ() + 0.5;
-        if (level.getNearestPlayer(x, y, z, TransportRules.BELT_SOUND_RANGE, false) == null) return;
+        if (!listener.near(x, y, z, TransportRules.BELT_SOUND_RANGE)) return;
         soundVoices++;
         level.playLocalSound(x, y, z, JonaCraftIndustry.BELT_SOUND, SoundSource.BLOCKS, 0.45f,
                 TransportRules.beltPitch(speed), false);
@@ -146,7 +156,8 @@ public final class BeltBlockEntity extends BlockEntity implements RotationReceiv
         BlockPos target = BeltBlock.frontTarget(level, pos, state);
         ItemStack front = track.front();
         Direction face = facing.getOpposite();
-        if (ItemTransfer.insert(level, target, face, front, true) && ItemTransfer.insert(level, target, face, front, false)) {
+        if (target != null && ItemTransfer.insert(level, target, face, front, true)
+                && ItemTransfer.insert(level, target, face, front, false)) {
             track.removeFront();
             blocked = false;
             dirty = true;
@@ -185,6 +196,10 @@ public final class BeltBlockEntity extends BlockEntity implements RotationReceiv
 
     public BeltTrack<ItemStack> track() { return track; }
     public int speed() { return speed; }
+    /** Server: the config switch; client: what the server sent. */
+    public boolean carries() {
+        return level != null && !level.isClientSide ? IndustryConfig.features().beltCarry() && enabled() : carries;
+    }
 
     /**
      * The rotation evaluation's word about the whole belt line (server side, renewed with every evaluation).
@@ -234,13 +249,24 @@ public final class BeltBlockEntity extends BlockEntity implements RotationReceiv
         seen.add(worldPosition);
         while (!open.isEmpty() && seen.size() <= RotationNetwork.MAX_BELTS) {
             BlockPos at = open.poll();
+            if (!level.isLoaded(at) || !(level.getBlockState(at).getBlock() instanceof BeltBlock)) continue;
+            BeltShape.Belt here = BeltBlock.belt(level.getBlockState(at));
+            RotationNetwork.Part part = BeltShape.part(here.shape(), here.fx(), here.fz());
+            // The same joins as the rotation walk: the four sides, one level up and down along slopes.
             for (Direction side : Direction.Plane.HORIZONTAL) {
-                BlockPos next = at.relative(side);
-                if (seen.contains(next) || !level.isLoaded(next)) continue;
-                if (!(level.getBlockEntity(next) instanceof BeltBlockEntity other)) continue;
-                if (other.liveNotice() == RotationNetwork.BeltLine.TOO_LONG) return true;
-                seen.add(next);
-                open.add(next);
+                for (int dy = -1; dy <= 1; dy++) {
+                    BlockPos next = at.relative(side).above(dy);
+                    if (seen.contains(next) || !level.isLoaded(next)) continue;
+                    BlockState nextState = level.getBlockState(next);
+                    if (!(nextState.getBlock() instanceof BeltBlock)) continue;
+                    BeltShape.Belt there = BeltBlock.belt(nextState);
+                    if (!RotationNetwork.beltsJoin(part, BeltShape.part(there.shape(), there.fx(), there.fz()),
+                            side.getStepX(), dy, side.getStepZ())) continue;
+                    if (!(level.getBlockEntity(next) instanceof BeltBlockEntity other)) continue;
+                    if (other.liveNotice() == RotationNetwork.BeltLine.TOO_LONG) return true;
+                    seen.add(next);
+                    open.add(next);
+                }
             }
         }
         return false;
@@ -342,6 +368,7 @@ public final class BeltBlockEntity extends BlockEntity implements RotationReceiv
             tag.put(SPILL_KEY, kept);
         }
         if (level != null && !level.isClientSide) {
+            tag.putBoolean(CARRY_KEY, carries());
             tag.putInt(POWER_KEY, rotation.lastRate());
             tag.putString(STATUS_KEY, status(false).key());
         }
@@ -369,5 +396,6 @@ public final class BeltBlockEntity extends BlockEntity implements RotationReceiv
                 : ItemStack.EMPTY;
         speed = Math.max(0, Math.min(BeltTrack.FAST, tag.getInt(SPEED_KEY)));
         blocked = tag.getBoolean(BLOCKED_KEY);
+        carries = !tag.contains(CARRY_KEY) || tag.getBoolean(CARRY_KEY);
     }
 }

@@ -1,5 +1,6 @@
 package io.github.codingjona.jonacraft.industry;
 
+import io.github.codingjona.jonacraft.industry.logic.BeltShape;
 import io.github.codingjona.jonacraft.industry.logic.BeltTrack;
 import io.github.codingjona.jonacraft.industry.logic.DebrisRule;
 import io.github.codingjona.jonacraft.industry.logic.FeatureSwitches;
@@ -111,6 +112,7 @@ public final class IndustrySelfTest {
         beltNetwork();
         transportFiles();
         beltSlopes();
+        beltShaping();
         System.out.println("IndustrySelfTest passed: " + checks + " checks");
     }
 
@@ -1111,6 +1113,180 @@ public final class IndustrySelfTest {
         equal(IndustryIds.id("block/belt"), object(variants.get("facing=east,slope=flat")).get("model"));
         Map<String, Object> slopeModel = object(json(ASSETS + "models/block/belt_slope.json"));
         check(object(slopeModel.get("textures")).containsKey("particle"));
+    }
+
+    /** Length of an Ogg Vorbis file in seconds: the last page's granule position over the sample rate. */
+    private static double oggSeconds(byte[] data) {
+        int last = -1;
+        for (int i = 0; i + 4 <= data.length; i++) {
+            if (data[i] == 'O' && data[i + 1] == 'g' && data[i + 2] == 'g' && data[i + 3] == 'S') last = i;
+        }
+        check(last >= 0);
+        long granule = 0;
+        for (int b = 7; b >= 0; b--) granule = (granule << 8) | (data[last + 6 + b] & 0xFF);
+        // The sample rate sits in the identification header: "\u0001vorbis", version (4 bytes), channels (1).
+        int id = -1;
+        for (int i = 0; i + 7 <= data.length && id < 0; i++) {
+            if (data[i] == 1 && data[i + 1] == 'v' && data[i + 2] == 'o' && data[i + 3] == 'r') id = i;
+        }
+        check(id >= 0);
+        int at = id + 12;
+        long rate = (data[at] & 0xFF) | (data[at + 1] & 0xFF) << 8 | (data[at + 2] & 0xFF) << 16 | (long) (data[at + 3] & 0xFF) << 24;
+        check(rate > 0);
+        return granule / (double) rate;
+    }
+
+    /** A map of belts and item takers for the shaping logic; keys "x,y,z". */
+    private static final class ShapeGrid implements BeltShape.Grid {
+        final Map<String, BeltShape.Belt> belts = new HashMap<>();
+        final Set<String> takers = new HashSet<>();
+
+        static String key(int x, int y, int z) { return x + "," + y + "," + z; }
+
+        @Override public BeltShape.Belt belt(int x, int y, int z) { return belts.get(key(x, y, z)); }
+        @Override public boolean takes(int x, int y, int z) { return takers.contains(key(x, y, z)); }
+        @Override public void shape(int x, int y, int z, BeltShape.Shape shape) {
+            BeltShape.Belt old = belts.get(key(x, y, z));
+            belts.put(key(x, y, z), new BeltShape.Belt(old.fx(), old.fz(), shape));
+        }
+
+        /** A player places an east-facing belt (not sneaking): its own shape, then its neighbours. */
+        void place(int x, int y, int z) {
+            BeltShape.Shape shape = BeltShape.placed(this, x, y, z, 1, 0);
+            belts.put(key(x, y, z), new BeltShape.Belt(1, 0, shape));
+            BeltShape.afterPlaced(this, x, y, z, 1, 0);
+        }
+
+        void remove(int x, int y, int z) {
+            belts.remove(key(x, y, z));
+            BeltShape.afterRemoved(this, x, y, z, 1, 0);
+        }
+
+        BeltShape.Shape at(int x, int y, int z) { return belts.get(key(x, y, z)).shape(); }
+    }
+
+    /**
+     * Slope shaping only where a line really ends: ramps built bottom-up and top-down, two lines stacked one
+     * block apart in every building order and offset (never shaped), flattening when a slope loses its reason,
+     * and front targets that follow the rotation joins.
+     */
+    private static void beltShaping() {
+        BeltShape.Shape flat = BeltShape.Shape.FLAT, up = BeltShape.Shape.UP, down = BeltShape.Shape.DOWN;
+        // Ramp bottom-up: each next belt one up and ahead.
+        ShapeGrid g = new ShapeGrid();
+        g.place(0, 0, 0);
+        g.place(1, 1, 0);
+        equal(up, g.at(0, 0, 0));
+        equal(flat, g.at(1, 1, 0));
+        g.place(2, 2, 0);
+        g.place(3, 2, 0);
+        equal(up, g.at(0, 0, 0));
+        equal(up, g.at(1, 1, 0));
+        equal(flat, g.at(2, 2, 0));
+        equal(flat, g.at(3, 2, 0));
+        // ...and its items go exactly up the ramp.
+        check(java.util.Arrays.equals(new int[]{1, 1, 0}, BeltShape.frontTarget(g, 0, 0, 0, g.belt(0, 0, 0))));
+        check(java.util.Arrays.equals(new int[]{2, 2, 0}, BeltShape.frontTarget(g, 1, 1, 0, g.belt(1, 1, 0))));
+        check(java.util.Arrays.equals(new int[]{3, 2, 0}, BeltShape.frontTarget(g, 2, 2, 0, g.belt(2, 2, 0))));
+        // Removing the upper slope: the lower one lost its high end and goes flat; the top run stays.
+        g.remove(1, 1, 0);
+        equal(flat, g.at(0, 0, 0));
+        equal(flat, g.at(2, 2, 0));
+        // Ramp top-down: the top run first, then each belt one down and behind.
+        g = new ShapeGrid();
+        g.place(2, 2, 0);
+        g.place(3, 2, 0);
+        g.place(1, 1, 0);
+        g.place(0, 0, 0);
+        equal(up, g.at(1, 1, 0));
+        equal(up, g.at(0, 0, 0));
+        equal(flat, g.at(2, 2, 0));
+        // Descent: top run, then belts one down and ahead; the bottom run continues flat.
+        g = new ShapeGrid();
+        g.place(0, 2, 0);
+        g.place(1, 1, 0);
+        g.place(2, 0, 0);
+        g.place(3, 0, 0);
+        equal(flat, g.at(0, 2, 0));
+        equal(down, g.at(1, 1, 0));
+        equal(down, g.at(2, 0, 0));
+        equal(flat, g.at(3, 0, 0));
+        check(java.util.Arrays.equals(new int[]{1, 1, 0}, BeltShape.frontTarget(g, 0, 2, 0, g.belt(0, 2, 0))));
+        check(java.util.Arrays.equals(new int[]{2, 0, 0}, BeltShape.frontTarget(g, 1, 1, 0, g.belt(1, 1, 0))));
+        check(java.util.Arrays.equals(new int[]{3, 0, 0}, BeltShape.frontTarget(g, 2, 0, 0, g.belt(2, 0, 0))));
+
+        // Two east lines one block apart: whichever is built first, in either direction, with the upper line
+        // shifted -1, 0 or +1 along the lower one: every belt stays flat.
+        for (int offset = -1; offset <= 1; offset++) {
+            for (int order = 0; order < 8; order++) {
+                boolean upperFirst = (order & 1) != 0, lowerBackwards = (order & 2) != 0, upperBackwards = (order & 4) != 0;
+                g = new ShapeGrid();
+                for (int line = 0; line < 2; line++) {
+                    boolean upper = (line == 0) == upperFirst;
+                    boolean backwards = upper ? upperBackwards : lowerBackwards;
+                    for (int i = 0; i < 5; i++) {
+                        int x = backwards ? 4 - i : i;
+                        if (upper) g.place(x + offset, 1, 0);
+                        else g.place(x, 0, 0);
+                    }
+                }
+                for (BeltShape.Belt belt : g.belts.values()) equal(flat, belt.shape());
+                // Items stay on their own line: the upper end does not drop onto the lower line.
+                check(BeltShape.frontTarget(g, 4 + offset, 1, 0, g.belt(4 + offset, 1, 0)) == null
+                        || BeltShape.frontTarget(g, 4 + offset, 1, 0, g.belt(4 + offset, 1, 0))[1] == 1);
+                check(java.util.Arrays.equals(new int[]{1, 0, 0}, BeltShape.frontTarget(g, 0, 0, 0, g.belt(0, 0, 0))));
+            }
+        }
+        // Something to hand to in front on the level (a chest): no climb.
+        g = new ShapeGrid();
+        g.takers.add(ShapeGrid.key(1, 0, 0));
+        g.place(1, 1, 0);
+        g.place(0, 0, 0);
+        equal(flat, g.at(0, 0, 0));
+        // A belt placed in front of a climbing slope on its level flattens it (one pass only).
+        g = new ShapeGrid();
+        g.place(1, 1, 0);
+        g.place(0, 0, 0);
+        equal(up, g.at(0, 0, 0));
+        g.place(1, 0, 0);
+        equal(flat, g.at(0, 0, 0));
+
+        // Front targets agree with the rotation joins: a slope going straight into an opposite slope, or a flat
+        // belt into the high end of a descending one on its level, hands nothing on.
+        g = new ShapeGrid();
+        g.belts.put("0,0,0", new BeltShape.Belt(1, 0, up));
+        g.belts.put("1,0,0", new BeltShape.Belt(1, 0, down));
+        check(BeltShape.frontTarget(g, 0, 0, 0, g.belt(0, 0, 0)) == null);
+        g = new ShapeGrid();
+        g.belts.put("0,0,0", new BeltShape.Belt(1, 0, flat));
+        g.belts.put("1,0,0", new BeltShape.Belt(1, 0, down));
+        check(BeltShape.frontTarget(g, 0, 0, 0, g.belt(0, 0, 0)) == null);
+        g = new ShapeGrid();
+        g.belts.put("0,0,0", new BeltShape.Belt(1, 0, flat));
+        g.belts.put("1,0,0", new BeltShape.Belt(0, 1, flat));                 // a corner onto a south belt
+        check(java.util.Arrays.equals(new int[]{1, 0, 0}, BeltShape.frontTarget(g, 0, 0, 0, g.belt(0, 0, 0))));
+        // Exhaustive: whenever a belt target is chosen, rotation joins the two belts.
+        BeltShape.Shape[] shapes = BeltShape.Shape.values();
+        int[][] facings = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        for (BeltShape.Shape mine : shapes) {
+            for (int[] f : facings) {
+                for (BeltShape.Shape theirs : shapes) {
+                    for (int dy = -1; dy <= 1; dy++) {
+                        g = new ShapeGrid();
+                        BeltShape.Belt self = new BeltShape.Belt(1, 0, mine);
+                        g.belts.put("0,0,0", self);
+                        BeltShape.Belt other = new BeltShape.Belt(f[0], f[1], theirs);
+                        g.belts.put(ShapeGrid.key(1, dy, 0), other);
+                        int[] target = BeltShape.frontTarget(g, 0, 0, 0, self);
+                        if (target != null) {
+                            equal(1, target[0]);
+                            check(RotationNetwork.beltsJoin(BeltShape.part(mine, 1, 0), BeltShape.part(theirs, f[0], f[1]),
+                                    1, target[1], 0));
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private static void transportFiles() throws IOException {
@@ -3729,7 +3905,23 @@ public final class IndustrySelfTest {
         equal(16 / TransportRules.BELT_SOUND_SPACING, alongX);
         equal(16 / TransportRules.BELT_SOUND_SPACING, alongZ);
         equal(1.0f, TransportRules.beltPitch(BeltTrack.SLOW));
-        check(Math.abs(TransportRules.beltPitch(BeltTrack.FAST) - 1.2f) < 1e-6);
+        check(Math.abs(TransportRules.beltPitch(BeltTrack.FAST) - 1.25f) < 1e-6);
+        // The loop file, the restart period and the pitch fit together: the core played at the pitch lasts exactly
+        // one period, and the file (core plus overlap) is at least that long, so there is never a gap.
+        double fileSeconds;
+        try (InputStream in = open(ASSETS + "sounds/belt/run.ogg")) {
+            fileSeconds = oggSeconds(in.readAllBytes());
+        }
+        check(Math.abs(fileSeconds - (TransportRules.BELT_SOUND_CORE + TransportRules.BELT_SOUND_OVERLAP)) < 0.01);
+        equal(TransportRules.BELT_SOUND_LOOP, (int) Math.round(TransportRules.BELT_SOUND_CORE * 20));
+        for (int speed : new int[]{BeltTrack.SLOW, BeltTrack.FAST}) {
+            float pitch = TransportRules.beltPitch(speed);
+            int period = TransportRules.beltSoundPeriod(speed);
+            check(Math.abs(TransportRules.BELT_SOUND_CORE * 20 / pitch - period) < 1e-6);
+            check(fileSeconds * 20 / pitch >= period);
+        }
+        equal(40, TransportRules.beltSoundPeriod(BeltTrack.SLOW));
+        equal(32, TransportRules.beltSoundPeriod(BeltTrack.FAST));
         check(TransportRules.BELT_SOUND_VOICES > 0 && TransportRules.BELT_SOUND_VOICES <= 8);
         Map<String, Object> sounds = object(json(ASSETS + "sounds.json"));
         equal(Set.copyOf(IndustryIds.SOUND_EVENTS), sounds.keySet());

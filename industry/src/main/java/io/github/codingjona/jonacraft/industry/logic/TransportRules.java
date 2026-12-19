@@ -19,7 +19,11 @@ public final class TransportRules {
 
     /** Belt sound: one emitter every this many segments along a line (by {@code x + z}), not one per belt. */
     public static final int BELT_SOUND_SPACING = 4;
-    /** Ticks between two starts of the belt loop: its seamless core is 2.0 s long. */
+    /** Length of the belt loop's seamless core in seconds; the file carries {@link #BELT_SOUND_OVERLAP} more. */
+    public static final double BELT_SOUND_CORE = 2.0;
+    /** Seconds the file runs past the core: a copy of its start that fades out while the next play fades in. */
+    public static final double BELT_SOUND_OVERLAP = 0.1;
+    /** Ticks between two starts of the belt loop at pitch 1.0: the core's length. */
     public static final int BELT_SOUND_LOOP = 40;
     /** At most this many belt loops start on one client in one loop period, however many belts run. */
     public static final int BELT_SOUND_VOICES = 4;
@@ -51,11 +55,17 @@ public final class TransportRules {
         return Math.floorMod(x + z, BELT_SOUND_SPACING) == 0;
     }
 
-    /** Pitch of the belt loop: 1.0 at the slow speed, up to 1.2 at the fast one. */
+    /**
+     * Pitch of the belt loop: 1.0 at the slow speed, 1.25 at the fast one. 1.25 plays the 2.0 s core in exactly
+     * 32 ticks, so the restart period stays a whole number of ticks and the loop has no gap.
+     */
     public static float beltPitch(int speed) {
-        if (speed <= BeltTrack.SLOW) return 1.0f;
-        float t = Math.min(1f, (speed - BeltTrack.SLOW) / (float) (BeltTrack.FAST - BeltTrack.SLOW));
-        return 1.0f + 0.2f * t;
+        return speed > BeltTrack.SLOW ? 1.25f : 1.0f;
+    }
+
+    /** Ticks between two starts of the belt loop at this speed: the core's length at the pitch it plays at. */
+    public static int beltSoundPeriod(int speed) {
+        return Math.round(BELT_SOUND_LOOP / beltPitch(speed));
     }
 
     /** Read-only view of a target or source inventory, as far as one item of one kind is concerned. */

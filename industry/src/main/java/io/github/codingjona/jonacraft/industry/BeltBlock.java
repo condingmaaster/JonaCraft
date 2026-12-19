@@ -1,6 +1,7 @@
 package io.github.codingjona.jonacraft.industry;
 
 import com.mojang.serialization.MapCodec;
+import io.github.codingjona.jonacraft.industry.logic.BeltShape;
 import io.github.codingjona.jonacraft.industry.logic.IndustryIds;
 import io.github.codingjona.jonacraft.industry.logic.RotationNetwork;
 import io.github.codingjona.jonacraft.industry.logic.TransportRules;
@@ -45,11 +46,13 @@ import java.util.List;
  * at any belt drives the whole connected line. No redstone of any kind.
  *
  * <p>Slopes ({@link #SLOPE}): a belt climbs or descends one block over its one block of length. They shape
- * themselves when placed, like rails: a belt placed below and behind another belt of the same direction
- * climbs to it, one placed below and in front of it descends from it, and an existing flat belt of the same
- * direction turns into the matching slope when the belt it would reach is placed. Sneaking places a flat
- * belt and changes nothing around it. A climbing belt hands its items to the block one up in front; a belt
- * whose front block takes nothing hands them to a descending belt of the same direction just below it.
+ * themselves when placed, like rails, but only where a line really ends ({@link BeltShape}): a belt placed
+ * below and behind the free back end of a same-direction belt climbs to it, one placed below and in front of
+ * its free front end descends from it, a flat belt turns into the matching slope when such a belt is placed,
+ * and a slope that lost its reason (its high end removed, or a belt placed where its items would now go on
+ * the level) goes back to flat. Lines stacked one block apart never shape each other. Sneaking places a flat
+ * belt and changes nothing around it. Items are handed on exactly where rotation joins
+ * ({@link BeltShape#frontTarget}).
  */
 public final class BeltBlock extends Block implements EntityBlock, RotationPart {
     public static final MapCodec<BeltBlock> CODEC = simpleCodec(BeltBlock::new);
@@ -58,11 +61,27 @@ public final class BeltBlock extends Block implements EntityBlock, RotationPart 
     /** Flat, climbing towards the front, or descending towards the front. */
     public static final EnumProperty<BeltSlope> SLOPE = EnumProperty.create("slope", BeltSlope.class);
     private static final VoxelShape SHAPE = Block.box(0, 0, 0, 16, 6, 16);
-    /** Shapes of sloped belts, by the direction the surface climbs towards: a low step and a high step. */
-    private static final VoxelShape RISE_NORTH = Shapes.or(Block.box(0, 0, 0, 16, 8, 16), Block.box(0, 8, 0, 16, 16, 8));
-    private static final VoxelShape RISE_SOUTH = Shapes.or(Block.box(0, 0, 0, 16, 8, 16), Block.box(0, 8, 8, 16, 16, 16));
-    private static final VoxelShape RISE_WEST = Shapes.or(Block.box(0, 0, 0, 16, 8, 16), Block.box(0, 8, 0, 8, 16, 16));
-    private static final VoxelShape RISE_EAST = Shapes.or(Block.box(0, 0, 0, 16, 8, 16), Block.box(8, 8, 0, 16, 16, 16));
+    /** Shapes of sloped belts, by the direction the surface climbs towards: four steps of 4 px, like the ramp. */
+    private static final VoxelShape RISE_NORTH = stairs(Direction.NORTH);
+    private static final VoxelShape RISE_SOUTH = stairs(Direction.SOUTH);
+    private static final VoxelShape RISE_WEST = stairs(Direction.WEST);
+    private static final VoxelShape RISE_EAST = stairs(Direction.EAST);
+
+    /** Four steps, 4, 8, 12 and 16 px high, each a quarter block deep, rising towards {@code rise}. */
+    private static VoxelShape stairs(Direction rise) {
+        VoxelShape shape = Shapes.empty();
+        for (int step = 0; step < 4; step++) {
+            int near = step * 4, far = near + 4;      // distance from the low edge, in pixels; the step is far high
+            VoxelShape box = switch (rise) {
+                case NORTH -> Block.box(0, 0, 16 - far, 16, far, 16 - near);
+                case SOUTH -> Block.box(0, 0, near, 16, far, far);
+                case WEST -> Block.box(16 - far, 0, 0, 16 - near, far, 16);
+                default -> Block.box(near, 0, 0, far, far, 16);
+            };
+            shape = Shapes.or(shape, box);
+        }
+        return shape.optimize();
+    }
 
     public BeltBlock(Properties properties) {
         super(properties);
@@ -88,26 +107,61 @@ public final class BeltBlock extends Block implements EntityBlock, RotationPart 
     }
 
     /**
-     * Where this belt hands its front item: the block in front (one up for a climbing belt); when that
-     * block takes nothing and just below it lies a descending belt of the same direction, that belt.
+     * Where this belt hands its front item, or null when nothing there may take it: the block in front (one
+     * up for a climbing belt), a belt there only when it joins this one as rotation does, else a joining
+     * descending belt just below it ({@link BeltShape#frontTarget}).
      */
     public static BlockPos frontTarget(Level level, BlockPos pos, BlockState state) {
+        int[] at = BeltShape.frontTarget(grid(level), pos.getX(), pos.getY(), pos.getZ(), belt(state));
+        return at == null ? null : new BlockPos(at[0], at[1], at[2]);
+    }
+
+    static BeltShape.Shape shapeOf(BeltSlope slope) {
+        return switch (slope) {
+            case FLAT -> BeltShape.Shape.FLAT;
+            case UP -> BeltShape.Shape.UP;
+            case DOWN -> BeltShape.Shape.DOWN;
+        };
+    }
+
+    static BeltSlope slopeOf(BeltShape.Shape shape) {
+        return switch (shape) {
+            case FLAT -> BeltSlope.FLAT;
+            case UP -> BeltSlope.UP;
+            case DOWN -> BeltSlope.DOWN;
+        };
+    }
+
+    static BeltShape.Belt belt(BlockState state) {
         Direction facing = state.getValue(FACING);
-        BlockPos front = pos.relative(facing);
-        if (state.getValue(SLOPE) == BeltSlope.UP) front = front.above();
-        if (!level.isLoaded(front)) return front;
-        if (level.getBlockEntity(front) instanceof ItemTransfer.Receiver || ItemTransfer.containerAt(level, front) != null) {
-            return front;
-        }
-        BlockPos below = front.below();
-        if (level.isLoaded(below)) {
-            BlockState under = level.getBlockState(below);
-            if (under.getBlock() instanceof BeltBlock && under.getValue(FACING) == facing
-                    && under.getValue(SLOPE) == BeltSlope.DOWN) {
-                return below;
+        return new BeltShape.Belt(facing.getStepX(), facing.getStepZ(), shapeOf(state.getValue(SLOPE)));
+    }
+
+    /** The level seen by {@link BeltShape}: belts, other blocks that take items, and reshaping (items stay). */
+    static BeltShape.Grid grid(Level level) {
+        return new BeltShape.Grid() {
+            @Override public BeltShape.Belt belt(int x, int y, int z) {
+                BlockPos at = new BlockPos(x, y, z);
+                if (!level.isLoaded(at)) return null;
+                BlockState state = level.getBlockState(at);
+                return state.getBlock() instanceof BeltBlock ? BeltBlock.belt(state) : null;
             }
-        }
-        return front;
+
+            @Override public boolean takes(int x, int y, int z) {
+                BlockPos at = new BlockPos(x, y, z);
+                if (!level.isLoaded(at) || level.getBlockState(at).getBlock() instanceof BeltBlock) return false;
+                return level.getBlockEntity(at) instanceof ItemTransfer.Receiver || ItemTransfer.containerAt(level, at) != null;
+            }
+
+            @Override public void shape(int x, int y, int z, BeltShape.Shape shape) {
+                BlockPos at = new BlockPos(x, y, z);
+                BlockState state = level.getBlockState(at);
+                if (state.getBlock() instanceof BeltBlock) {
+                    // Same block: the block entity and the items on it stay.
+                    level.setBlock(at, state.setValue(SLOPE, slopeOf(shape)), Block.UPDATE_ALL);
+                }
+            }
+        };
     }
 
     /**
@@ -119,8 +173,8 @@ public final class BeltBlock extends Block implements EntityBlock, RotationPart 
         super.stepOn(level, pos, state, entity);
         if (!(entity instanceof LivingEntity) || entity.isSteppingCarefully() || entity.isPassenger()
                 || !entity.onGround() || (entity instanceof Player player && player.getAbilities().flying)) return;
-        if (!IndustryConfig.features().beltCarry() || !IndustryConfig.features().enabled(IndustryIds.FEATURE_BELT)) return;
-        if (!(level.getBlockEntity(pos) instanceof BeltBlockEntity belt) || belt.speed() <= 0) return;
+        // Whether belts carry is decided by the server and synced with the belt (players move on their client).
+        if (!(level.getBlockEntity(pos) instanceof BeltBlockEntity belt) || !belt.carries() || belt.speed() <= 0) return;
         Direction facing = state.getValue(FACING);
         double target = TransportRules.carrySpeed(belt.speed());
         net.minecraft.world.phys.Vec3 motion = entity.getDeltaMovement();
@@ -133,11 +187,6 @@ public final class BeltBlock extends Block implements EntityBlock, RotationPart 
         entity.setDeltaMovement(motion.add(facing.getStepX() * push, 0, facing.getStepZ() * push));
     }
 
-    private static boolean sameBelt(Level level, BlockPos pos, Direction facing) {
-        BlockState state = level.getBlockState(pos);
-        return state.getBlock() instanceof BeltBlock && state.getValue(FACING) == facing;
-    }
-
     @Override protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
         builder.add(FACING, SLOPE);
     }
@@ -147,32 +196,23 @@ public final class BeltBlock extends Block implements EntityBlock, RotationPart 
         Direction facing = context.getHorizontalDirection();
         BlockState state = defaultBlockState().setValue(FACING, facing);
         if (context.isSecondaryUseActive()) return state;
-        Level level = context.getLevel();
         BlockPos pos = context.getClickedPos();
-        if (sameBelt(level, pos.relative(facing).above(), facing)) return state.setValue(SLOPE, BeltSlope.UP);
-        if (sameBelt(level, pos.relative(facing.getOpposite()).above(), facing)) return state.setValue(SLOPE, BeltSlope.DOWN);
-        return state;
+        BeltShape.Shape shape = BeltShape.placed(grid(context.getLevel()), pos.getX(), pos.getY(), pos.getZ(),
+                facing.getStepX(), facing.getStepZ());
+        return state.setValue(SLOPE, slopeOf(shape));
     }
 
     /**
-     * A placed belt (not sneaking) turns the flat belt of the same direction that would now reach it from
-     * below and behind into a climbing one, and the flat one just below and in front, which it now feeds
-     * from above, into a descending one. Only the block state changes; the items on them stay.
+     * A placed belt (not sneaking) shapes the same-direction belts one down behind and ahead of it that now
+     * have the reason to slope, and flattens neighbouring slopes that lost theirs ({@link BeltShape#afterPlaced}).
+     * Only block states change; the items on them stay.
      */
     @Override public void setPlacedBy(Level level, BlockPos pos, BlockState state, net.minecraft.world.entity.LivingEntity placer,
                                       ItemStack stack) {
         super.setPlacedBy(level, pos, state, placer, stack);
         if (level.isClientSide || (placer != null && placer.isShiftKeyDown())) return;
         Direction facing = state.getValue(FACING);
-        reshape(level, pos.relative(facing.getOpposite()).below(), facing, BeltSlope.UP);
-        reshape(level, pos.relative(facing).below(), facing, BeltSlope.DOWN);
-    }
-
-    private static void reshape(Level level, BlockPos at, Direction facing, BeltSlope slope) {
-        BlockState other = level.getBlockState(at);
-        if (other.getBlock() instanceof BeltBlock && other.getValue(FACING) == facing && other.getValue(SLOPE) == BeltSlope.FLAT) {
-            level.setBlock(at, other.setValue(SLOPE, slope), Block.UPDATE_ALL);
-        }
+        BeltShape.afterPlaced(grid(level), pos.getX(), pos.getY(), pos.getZ(), facing.getStepX(), facing.getStepZ());
     }
 
     @Override protected BlockState rotate(BlockState state, Rotation rotation) {
@@ -210,12 +250,20 @@ public final class BeltBlock extends Block implements EntityBlock, RotationPart 
         if (!level.isClientSide && level.getBlockEntity(pos) instanceof BeltBlockEntity belt) belt.wake();
     }
 
-    /** Breaking a belt drops every item on it; nothing is lost. */
+    /**
+     * Breaking a belt drops every item on it; nothing is lost. Slopes next to it that lose their reason (it
+     * was their high end) go back to flat, keeping their items.
+     */
     @Override protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean moving) {
-        if (!state.is(newState.getBlock()) && level.getBlockEntity(pos) instanceof BeltBlockEntity belt) {
+        boolean removed = !state.is(newState.getBlock());
+        if (removed && level.getBlockEntity(pos) instanceof BeltBlockEntity belt) {
             belt.dropAll();
         }
         super.onRemove(state, level, pos, newState, moving);
+        if (removed && !level.isClientSide) {
+            Direction facing = state.getValue(FACING);
+            BeltShape.afterRemoved(grid(level), pos.getX(), pos.getY(), pos.getZ(), facing.getStepX(), facing.getStepZ());
+        }
     }
 
     /** Empty hand: what the belt carries and why it does or does not run, in the action bar. */

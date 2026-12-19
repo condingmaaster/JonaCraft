@@ -52,8 +52,11 @@ public final class BeltRenderer implements BlockEntityRenderer<BeltBlockEntity> 
             };
             pose.pushPose();
             pose.translate(0.5 + facing.getStepX() * along, SURFACE + lift + 0.02 + index * 0.001, 0.5 + facing.getStepZ() * along);
+            // After this turn local +Z points along the facing for all four directions (south 0, west 90, north 180,
+            // east 270 degrees). A turn by a about local X sends +Z to (y = -sin a, z = cos a): the front edge
+            // rises for a = -45 (climbing) and falls for a = +45 (descending).
             pose.mulPose(Axis.YP.rotationDegrees(-facing.toYRot()));
-            if (slope != BeltSlope.FLAT) pose.mulPose(Axis.XP.rotationDegrees(slope == BeltSlope.UP ? 45.0f : -45.0f));
+            if (slope != BeltSlope.FLAT) pose.mulPose(Axis.XP.rotationDegrees(slope == BeltSlope.UP ? -45.0f : 45.0f));
             pose.mulPose(Axis.XP.rotationDegrees(90.0f));
             pose.scale(SCALE, SCALE, SCALE);
             items.renderStatic(entry.item(), ItemDisplayContext.FIXED, light, OverlayTexture.NO_OVERLAY, pose, buffers,
