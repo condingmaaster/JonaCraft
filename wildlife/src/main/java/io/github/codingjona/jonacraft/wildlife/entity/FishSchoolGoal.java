@@ -25,6 +25,7 @@ import net.minecraft.world.entity.animal.Pufferfish;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.entity.EntityTypeTest;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -65,16 +66,24 @@ final class FishSchoolGoal extends Goal {
     private final double[] want = new double[3];
     private final double[] vec = new double[3];
     private final double[] dirs = new double[SchoolLogic.PROBES * 3];
-    private final double[] candD2 = new double[SchoolLogic.MAX_CANDIDATES];
-    private final LivingEntity[] cand = new LivingEntity[SchoolLogic.MAX_CANDIDATES];
-    private final int[] pick = new int[SchoolLogic.MAX_NEIGHBOURS];
+    // Water current: push read at think time, drift integrated per steering step.
+    private final double[] push = new double[3];
+    private final double[] drift = new double[3];
+    // Streaming neighbour selection (filled by the scan predicate during one think).
+    private final double[] nearD2 = new double[SchoolLogic.MAX_NEIGHBOURS];
+    private final Object[] near = new Object[SchoolLogic.MAX_NEIGHBOURS];
+    private double scanX, scanY, scanZ;
+    private long scanNow;
+    private double scanRate = 1.0;
+    private int scanIndex, scanCount, lastScanned;
+    private FishSchoolGoal scanAlarm;
     private final BlockPos.MutableBlockPos probe = new BlockPos.MutableBlockPos();
     // Created once per goal (no per-think allocation): own species only, and predators only.
     private final Predicate<Entity> sameSpecies;
     private final Predicate<Entity> predators;
 
     private Locomotion.Tier tier = Locomotion.Tier.FAR;
-    private long nextTierCheck;
+    private long nextTierCheck = Long.MIN_VALUE;
     private long nextThink;
     private boolean running;
     private Mode mode = Mode.VANILLA;
@@ -94,13 +103,22 @@ final class FishSchoolGoal extends Goal {
     private int scatterSide;
     private int scatters;
     private double leaderDistance = Double.NaN;
+    // Confined-water check (tier refresh) and the motion averages shown by inspect.
+    private boolean confined;
+    private int extentX = -1, extentZ = -1;
+    private long motionTick = Long.MIN_VALUE;
+    private float motionYaw;
+    private double avgSpeed, avgTurn;
 
     FishSchoolGoal(AbstractFish fish, SchoolLogic.Species species) {
         this.fish = fish;
         this.species = species;
         this.ownSeed = AdapterMath.seed(fish.getUUID());
         setFlags(EnumSet.of(Flag.MOVE));
-        this.sameSpecies = e -> e != fish && e.isAlive() && e.getType() == fish.getType();
+        this.sameSpecies = e -> {
+            if (e != fish && e.isAlive() && e.getType() == fish.getType()) scan(e);
+            return false;
+        };
         this.predators = e -> e.isAlive() && isPredator(e.getType());
         GOALS.put(fish, new WeakReference<>(this));
     }
@@ -120,6 +138,17 @@ final class FishSchoolGoal extends Goal {
     }
 
     boolean steering() { return running; }
+
+    /** Mean x/z offset of the chosen neighbours from this fish (null without neighbours or while not steering). */
+    double[] neighbourOffset() {
+        if (!running || in.count <= 0) return null;
+        double x = 0, z = 0;
+        for (int i = 0; i < in.count; i++) {
+            x += in.nx[i] - fish.getX();
+            z += in.nz[i] - fish.getZ();
+        }
+        return new double[] {x / in.count, z / in.count};
+    }
     Mode mode() { return mode; }
     SchoolLogic.Species species() { return species; }
     Locomotion.Tier tier() { return tier; }
@@ -147,8 +176,12 @@ final class FishSchoolGoal extends Goal {
         cmd[0] = delta.x;
         cmd[1] = delta.y;
         cmd[2] = delta.z;
+        drift[0] = drift[1] = drift[2] = 0;
+        push[0] = push[1] = push[2] = 0;
         long now = fish.level().getGameTime();
-        nextThink = now;
+        // Staggered by entity id: all fish of a freshly loaded chunk start on the same tick, but must not all think
+        // on the same tick from then on.
+        nextThink = AdapterMath.firstDecisionTick(now, fish.getId(), Math.max(1, SchoolLogic.thinkInterval(tier)));
         mode = Mode.SCHOOL;
     }
 
@@ -174,9 +207,15 @@ final class FishSchoolGoal extends Goal {
 
     /** Cheap gate checked by the selector: switch, tier, water, and nothing vanilla-critical going on. */
     private boolean allowed(long now) {
-        if (now >= nextTierCheck || nextTierCheck - now > TIER_REFRESH_TICKS) {
+        if (nextTierCheck == Long.MIN_VALUE) {
+            // First call: tier now, later refreshes spread by entity id instead of all in the same tick.
+            refreshTier();
+            nextTierCheck = AdapterMath.firstDecisionTick(now + 1, fish.getId(), TIER_REFRESH_TICKS);
+        } else if (now >= nextTierCheck || nextTierCheck - now > TIER_REFRESH_TICKS) {
             refreshTier();
             nextTierCheck = now + TIER_REFRESH_TICKS + Math.floorMod(fish.getId(), 5);
+        } else {
+            sampleMotion(now);
         }
         String why = yieldReason();
         if (why != null) {
@@ -198,12 +237,53 @@ final class FishSchoolGoal extends Goal {
         if (fish.isLeashed()) return "leashed";
         if (fish.getTarget() != null) return "has target";
         if (fish instanceof Pufferfish puffer && puffer.getPuffState() != 0) return "puffed (vanilla)";
+        if (confined) return "confined water (vanilla idle)";
         return null;
     }
 
     private void refreshTier() {
         tier = waterTier(fish, tier);
+        sampleMotion(fish.level().getGameTime());
+        // Free water around the fish, at the tier refresh only (16 block lookups at most, every 20+ ticks).
+        if (tier != Locomotion.Tier.FAR && fish.isInWater() && WildlifeRuntime.fishEnabled(species)) {
+            BlockPos at = fish.blockPosition();
+            extentX = 1 + freeRun(at, 1, 0) + freeRun(at, -1, 0);
+            extentZ = 1 + freeRun(at, 0, 1) + freeRun(at, 0, -1);
+            confined = SchoolLogic.confined(extentX, extentZ, confined);
+        }
     }
+
+    private int freeRun(BlockPos at, int dx, int dz) {
+        Level level = fish.level();
+        int run = 0;
+        while (run < SchoolLogic.CONFINE_PROBE
+                && water(level, at.getX() + dx * (run + 1) + 0.5, at.getY() + 0.5, at.getZ() + dz * (run + 1) + 0.5)) {
+            run++;
+        }
+        return run;
+    }
+
+    /**
+     * Running averages of the real speed and of the yaw change per tick (whoever moves the fish, this goal or
+     * vanilla), for inspect and the {@code school} command: shows whether fish actually rest.
+     */
+    private void sampleMotion(long now) {
+        float yaw = fish.getYRot();
+        long dt = now - motionTick;
+        if (motionTick != Long.MIN_VALUE && dt > 0 && dt <= 40) {
+            double turn = Math.abs(Mth.wrapDegrees(yaw - motionYaw)) / dt;
+            double speed = fish.getDeltaMovement().length();
+            double a = Math.min(1.0, 0.05 * dt);
+            avgTurn += (turn - avgTurn) * a;
+            avgSpeed += (speed - avgSpeed) * a;
+        }
+        motionTick = now;
+        motionYaw = yaw;
+    }
+
+    boolean confined() { return confined; }
+    double avgSpeed() { return avgSpeed; }
+    double avgTurn() { return avgTurn; }
 
     /** Tier of a water mob from the nearest player (or the {@code fishtier} override); shared by all water goals. */
     static Locomotion.Tier waterTier(Entity mob, Locomotion.Tier previous) {
@@ -220,44 +300,39 @@ final class FishSchoolGoal extends Goal {
         // Neighbours (own species, capped) and predators (separate small query): bounded, into the shared scratch list.
         double reach = SchoolLogic.searchRadius(species, now < regroupUntil);
         double pr = SchoolLogic.PREDATOR_RADIUS;
+        // Own species: the k nearest are kept while the world iterates the box (the predicate adds nothing to any
+        // list), so the choice does not depend on the storage order; see SchoolLogic.offerNearest / scanTakes.
+        scanX = px;
+        scanY = py;
+        scanZ = pz;
+        scanNow = now;
+        scanRate = SchoolLogic.scanRate(lastScanned);
+        scanIndex = 0;
+        scanCount = 0;
+        scanAlarm = null;
         SCRATCH.clear();
         level.getEntities(LIVING, new AABB(px - reach, py - reach, pz - reach, px + reach, py + reach, pz + reach),
-                sameSpecies, SCRATCH, SchoolLogic.MAX_CANDIDATES);
+                sameSpecies, SCRATCH, 1);
         level.getEntities(LIVING, new AABB(px - pr, py - pr, pz - pr, px + pr, py + pr, pz + pr), predators, SCRATCH,
-                SchoolLogic.MAX_CANDIDATES + MAX_PREDATORS);
-        int count = 0;
+                MAX_PREDATORS);
+        lastScanned = scanIndex;
+        FishSchoolGoal alarm = scanAlarm;
+        scanAlarm = null;
         LivingEntity predator = null;
-        FishSchoolGoal alarm = null;
         double predatorD2 = Double.MAX_VALUE;
-        EntityType<?> own = fish.getType();
         for (int i = 0; i < SCRATCH.size(); i++) {
             LivingEntity other = SCRATCH.get(i);
-            if (other == fish) continue;
-            if (other.getType() == own) {
-                cand[count] = other;
-                candD2[count] = sq(other.getX() - px) + sq(other.getY() + other.getBbHeight() * 0.5 - py) + sq(other.getZ() - pz);
-                count++;
-                FishSchoolGoal goal = other instanceof AbstractFish f ? find(f) : null;
-                // Only a fish within the social radius passes its alarm on, not one seen by the wider search.
-                if (alarm == null && goal != null && goal.running && goal.mode == Mode.SCATTER
-                        && candD2[count - 1] <= species.radius() * species.radius()
-                        && goal.alarmHop < SchoolLogic.ALARM_HOPS
-                        && goal.scatterUntil - now > SchoolLogic.SCATTER_TICKS / 2) {
-                    alarm = goal;
-                }
-            } else if (isPredator(other.getType())) {
-                double d2 = fish.distanceToSqr(other);
-                if (d2 < predatorD2) {
-                    predatorD2 = d2;
-                    predator = other;
-                }
+            double d2 = fish.distanceToSqr(other);
+            if (d2 < predatorD2) {
+                predatorD2 = d2;
+                predator = other;
             }
         }
         SCRATCH.clear();
-        int n = SchoolLogic.nearest(candD2, count, SchoolLogic.MAX_NEIGHBOURS, pick);
+        int n = scanCount;
         in.count = n;
         for (int i = 0; i < n; i++) {
-            LivingEntity other = cand[pick[i]];
+            LivingEntity other = (LivingEntity) near[i];
             in.nx[i] = other.getX();
             in.ny[i] = other.getY() + other.getBbHeight() * 0.5;
             in.nz[i] = other.getZ();
@@ -273,7 +348,7 @@ final class FishSchoolGoal extends Goal {
                 in.nvz[i] = v.z;
             }
         }
-        for (int i = 0; i < count; i++) cand[i] = null;
+        for (int i = 0; i < n; i++) near[i] = null;
 
         // Vanilla school leader: a weak pull, and its seed gives the whole school the same wander heading.
         long seed = ownSeed;
@@ -293,6 +368,16 @@ final class FishSchoolGoal extends Goal {
         in.wx = vec[0];
         in.wy = vec[1];
         in.wz = vec[2];
+
+        // Water current at the fish (flowing water only; a source block has no flow).
+        probe.set(fish.getX(), fish.getY(), fish.getZ());
+        FluidState fluid = level.getFluidState(probe);
+        if (fluid.is(FluidTags.WATER) && !fluid.isSource()) {
+            Vec3 flow = fluid.getFlow(level, probe);
+            SchoolLogic.currentPush(flow.x, flow.y, flow.z, push);
+        } else {
+            push[0] = push[1] = push[2] = 0;
+        }
 
         // Blocks: five probes ahead plus surface and bottom checks.
         float yaw = SchoolLogic.yawOf(cmd[0], cmd[2], fish.getYRot());
@@ -421,17 +506,38 @@ final class FishSchoolGoal extends Goal {
         reason = "-";
     }
 
+    // One same-species candidate of the current think's scan: thinned past SCAN_FULL, k nearest kept, alarm noted.
+    private void scan(Entity other) {
+        scanIndex++;
+        double d2 = sq(other.getX() - scanX) + sq(other.getY() + other.getBbHeight() * 0.5 - scanY) + sq(other.getZ() - scanZ);
+        if (!SchoolLogic.scanTakes(d2, species.radius() * species.radius(), other.getId(), scanNow, scanRate)) return;
+        scanCount = SchoolLogic.offerNearest(nearD2, near, scanCount, SchoolLogic.MAX_NEIGHBOURS, d2, other);
+        if (scanAlarm == null && other instanceof AbstractFish f) {
+            FishSchoolGoal goal = find(f);
+            // Only a fish within the social radius passes its alarm on, not one seen by the wider search.
+            if (goal != null && goal.running && goal.mode == Mode.SCATTER
+                    && d2 <= species.radius() * species.radius()
+                    && goal.alarmHop < SchoolLogic.ALARM_HOPS
+                    && goal.scatterUntil - scanNow > SchoolLogic.SCATTER_TICKS / 2) {
+                scanAlarm = goal;
+            }
+        }
+    }
+
     private void steer(int ticks) {
         in.px = fish.getX();
         in.py = fish.getY() + fish.getBbHeight() * 0.5;
         in.pz = fish.getZ();
+        // Water current: the drift is integrated like vanilla's push on a free fish and the command goes on top of it
+        // (the push vanilla added this tick is part of the drift, so overwriting the velocity does not lose it).
+        SchoolLogic.carry(drift, push, ticks);
         // Resync with the real velocity after a knock-back or anything else that moved the fish.
         Vec3 delta = fish.getDeltaMovement();
-        if (sq(delta.x - cmd[0] * 0.9) + sq(delta.y - cmd[1] * 0.9) + sq(delta.z - cmd[2] * 0.9)
-                > RESYNC_DIFFERENCE * RESYNC_DIFFERENCE) {
-            cmd[0] = delta.x;
-            cmd[1] = delta.y;
-            cmd[2] = delta.z;
+        if (sq(delta.x - cmd[0] * 0.9 - drift[0]) + sq(delta.y - cmd[1] * 0.9 - drift[1])
+                + sq(delta.z - cmd[2] * 0.9 - drift[2]) > RESYNC_DIFFERENCE * RESYNC_DIFFERENCE) {
+            cmd[0] = delta.x - drift[0];
+            cmd[1] = delta.y - drift[1];
+            cmd[2] = delta.z - drift[2];
         }
         in.vx = cmd[0];
         in.vy = cmd[1];
@@ -442,7 +548,7 @@ final class FishSchoolGoal extends Goal {
         if (surfaceAbove && cmd[1] > 0) cmd[1] = 0;
         if (bottomBelow && cmd[1] < 0) cmd[1] = 0;
         double lift = fish.isEyeInFluid(FluidTags.WATER) ? MOVE_CONTROL_LIFT : 0.0;
-        fish.setDeltaMovement(cmd[0], cmd[1] - lift, cmd[2]);
+        fish.setDeltaMovement(cmd[0] + drift[0], cmd[1] - lift + drift[1], cmd[2] + drift[2]);
         float targetYaw = SchoolLogic.yawOf(cmd[0], cmd[2], fish.getYRot());
         float yaw = Mth.approachDegrees(fish.getYRot(), targetYaw, YAW_DEGREES_PER_TICK * ticks);
         fish.setYRot(yaw);
@@ -484,13 +590,17 @@ final class FishSchoolGoal extends Goal {
         return new String[] {
                 String.format(Locale.ROOT, "school: species=%s tier=%s%s mode=%s running=%s reason=%s",
                         species, tier, WildlifeRuntime.forcedWaterTier() != null ? "(forced)" : "", mode, running, reason),
-                String.format(Locale.ROOT, "neighbours=%d vanilla=%s inWater=%s surfaceAbove=%s bottomBelow=%s"
-                                + " blockedProbes=%s escape=%d", in.count, leader, fish.isInWater(), surfaceAbove,
+                String.format(Locale.ROOT, "neighbours=%d scanned=%d vanilla=%s inWater=%s surfaceAbove=%s"
+                                + " bottomBelow=%s blockedProbes=%s escape=%d", in.count, lastScanned, leader,
+                        fish.isInWater(), surfaceAbove,
                         bottomBelow, Integer.toBinaryString(blocked), lastEscape),
                 String.format(Locale.ROOT, "velocity=%.3f b/t (cruise %.3f) threat=%s dist=%.1f approach=%.3f"
                                 + " scatterLeft=%dt regroupLeft=%dt hop=%d side=%d scatters=%d", speed, species.cruise(),
                         threatName, threatDistance, approach, Math.max(0, scatterUntil - now),
                         Math.max(0, regroupUntil - now), alarmHop, scatterSide, scatters),
+                String.format(Locale.ROOT, "water: extent=%dx%d confined=%s avgSpeed=%.3f b/t avgTurn=%.1f deg/t"
+                                + " current=%.3f %.3f %.3f drift=%.3f %.3f %.3f", extentX, extentZ, confined, avgSpeed,
+                        avgTurn, push[0], push[1], push[2], drift[0], drift[1], drift[2]),
                 String.format(Locale.ROOT, "fromBucket=%s persistent=%s (vanilla, never written by this goal)",
                         fish.fromBucket(), fish.isPersistenceRequired() || fish.fromBucket())
         };

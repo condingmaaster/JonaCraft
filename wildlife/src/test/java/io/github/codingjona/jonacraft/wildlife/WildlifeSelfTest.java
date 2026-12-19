@@ -41,6 +41,7 @@ public final class WildlifeSelfTest {
         fishSchools();
         dolphinsAndSquid();
         drownedAndGuardian();
+        waterQaFixes();
         System.out.println("WildlifeSelfTest passed: " + checks + " checks (pure logic, not Minecraft entities)");
     }
 
@@ -2778,6 +2779,140 @@ public final class WildlifeSelfTest {
         // from a fast 0.45 b/t.
         check(WaterLogic.GUARDIAN_BRAKE > 0 && WaterLogic.GUARDIAN_BRAKE < 1
                 && 0.45 * WaterLogic.GUARDIAN_BRAKE / (1 - 0.9) < 1.5);
+    }
+
+    private static void waterQaFixes() {
+        // Stagger: fish loaded together (consecutive ids, same tick) start thinking on different ticks, all within
+        // one interval, so a fresh chunk does not think in lockstep.
+        for (int interval : new int[] {5, 10}) {
+            boolean[] used = new boolean[interval];
+            for (int id = 100; id < 100 + interval; id++) {
+                long first = AdapterMath.firstDecisionTick(1000, id, interval);
+                check(first >= 1000 && first < 1000 + interval);
+                used[(int) (first - 1000)] = true;
+            }
+            for (boolean u : used) check(u);
+        }
+        // Dolphin budget back-off: the retry lands on the entity's own stagger slot, 1-4 ticks ahead, where a fresh
+        // budget grants it (instead of rerunning the full start check every tick).
+        for (long now = 990; now < 1010; now++) {
+            for (int id = 0; id < 9; id++) {
+                long slot = PathBudget.nextSlot(now, id);
+                check(slot > now && slot <= now + PathBudget.STAGGER && Math.floorMod(slot + id, PathBudget.STAGGER) == 0);
+                check(new PathBudget(2).tryAcquire(slot, id, false));
+            }
+        }
+        // Squid: a hit by a mob makes the drift yield for 100 ticks (checked every tick by the adapter).
+        check(WaterLogic.squidYieldsToFlee(true, 0) && WaterLogic.squidYieldsToFlee(true, 99));
+        check(!WaterLogic.squidYieldsToFlee(true, 100) && !WaterLogic.squidYieldsToFlee(false, 5));
+        // Hurt timestamp ahead of tickCount (entity reloaded): no yield, the drift is not stuck.
+        check(!WaterLogic.squidYieldsToFlee(true, -3));
+        // Drowned by day: dry approach/search points are refused, wet ones allowed; at night everything is allowed.
+        check(!WaterLogic.drownedWaypoint(true, false) && WaterLogic.drownedWaypoint(true, true));
+        check(WaterLogic.drownedWaypoint(false, false) && WaterLogic.drownedWaypoint(false, true));
+        neighbourScan();
+        // Confined water: 2x2 and 3x3 tanks, a 2-wide canal and a 4x4 pool yield to vanilla; open water, a 3-wide
+        // river and a big pool do not. Hysteresis: once confined, a 5x5 spot is not yet open, 4x6 is.
+        check(SchoolLogic.confined(2, 2, false) && SchoolLogic.confined(3, 3, false));
+        check(SchoolLogic.confined(2, 9, false) && SchoolLogic.confined(4, 4, false));
+        check(!SchoolLogic.confined(9, 9, false) && !SchoolLogic.confined(3, 9, false) && !SchoolLogic.confined(5, 5, false));
+        check(SchoolLogic.confined(5, 5, true) && SchoolLogic.confined(3, 9, true));
+        check(!SchoolLogic.confined(4, 6, true) && !SchoolLogic.confined(9, 9, true));
+        int full = 1 + 2 * SchoolLogic.CONFINE_PROBE;
+        check(!SchoolLogic.confined(full, full, true));
+        // Water current: push = normalized flow * 0.014; still or broken flow gives none. The drift reaches vanilla's
+        // terminal speed (push / 0.1 = 0.14 b/t) and decays again in still water; several ticks at once equal single ticks.
+        double[] push = new double[3];
+        SchoolLogic.currentPush(3, 0, 4, push);
+        check(Math.abs(push[0] - 0.6 * 0.014) < 1e-12 && push[1] == 0 && Math.abs(push[2] - 0.8 * 0.014) < 1e-12);
+        SchoolLogic.currentPush(0, 0, 0, push);
+        check(push[0] == 0 && push[1] == 0 && push[2] == 0);
+        SchoolLogic.currentPush(Double.NaN, 1, 0, push);
+        check(push[0] == 0 && push[1] == 0 && push[2] == 0);
+        SchoolLogic.currentPush(1, 0, 0, push);
+        double[] drift = new double[3];
+        for (int t = 0; t < 200; t++) SchoolLogic.carry(drift, push, 1);
+        check(Math.abs(drift[0] - 0.14) < 1e-6 && drift[1] == 0 && drift[2] == 0);
+        double[] a = {0.05, 0.01, -0.02}, b = a.clone();
+        SchoolLogic.carry(a, push, 2);
+        SchoolLogic.carry(b, push, 1);
+        SchoolLogic.carry(b, push, 1);
+        check(Math.abs(a[0] - b[0]) < 1e-15 && Math.abs(a[1] - b[1]) < 1e-15 && Math.abs(a[2] - b[2]) < 1e-15);
+        double[] still = new double[3];
+        for (int t = 0; t < 60; t++) SchoolLogic.carry(drift, still, 1);
+        check(Math.abs(drift[0]) < 0.14 * 0.002);
+        double[] bad = {Double.NaN, Double.POSITIVE_INFINITY, 0};
+        SchoolLogic.carry(bad, push, 1);
+        check(bad[0] == 0 && bad[1] == 0);
+    }
+
+    private static void neighbourScan() {
+        // offerNearest keeps exactly the k nearest of a stream, sorted, whatever the order (random sets vs sort).
+        java.util.Random rnd = new java.util.Random(7);
+        int k = SchoolLogic.MAX_NEIGHBOURS;
+        for (int round = 0; round < 50; round++) {
+            int size = 1 + rnd.nextInt(60);
+            double[] all = new double[size];
+            double[] best = new double[k];
+            Object[] payload = new Object[k];
+            int count = 0;
+            for (int i = 0; i < size; i++) {
+                all[i] = rnd.nextDouble() * 100;
+                count = SchoolLogic.offerNearest(best, payload, count, k, all[i], i);
+            }
+            double[] original = all.clone();
+            java.util.Arrays.sort(all);
+            check(count == Math.min(k, size));
+            for (int i = 0; i < count; i++) {
+                check(best[i] == all[i]);
+                check(original[(Integer) payload[i]] == best[i]);
+            }
+        }
+        double[] b = new double[k];
+        Object[] p = new Object[k];
+        check(SchoolLogic.offerNearest(b, p, 0, k, Double.NaN, "x") == 0);
+        check(SchoolLogic.offerNearest(b, p, 0, k, -1, "x") == 0);
+        // Dense school: 20x15 fish 1 block apart, visited in x-sorted order (as entity storage does). The focal fish
+        // in the middle must get a balanced neighbour set (mean offset ~0); the old "first 24 found" cap saw only
+        // the western part and pulled the school west.
+        double fx = 10, fz = 7;
+        int count = 0;
+        int visited = 0, taken = 0;
+        double rate = SchoolLogic.scanRate(300);
+        for (int x = 0; x < 20; x++) {
+            for (int z = 0; z < 15; z++) {
+                if (x == fx && z == fz) continue;
+                double d2 = (x - fx) * (x - fx) + (z - fz) * (z - fz);
+                visited++;
+                if (!SchoolLogic.scanTakes(d2, 4.0 * 4.0, x * 100L + z, 1234L, rate)) continue;
+                taken++;
+                count = SchoolLogic.offerNearest(b, p, count, k, d2, new double[] {x - fx, z - fz});
+            }
+        }
+        check(count == k);
+        double mx = 0, mz = 0, oldX = 0;
+        for (int i = 0; i < count; i++) {
+            mx += ((double[]) p[i])[0];
+            mz += ((double[]) p[i])[1];
+            check(b[i] <= 2.0);
+        }
+        check(Math.abs(mx / count) < 0.5 && Math.abs(mz / count) < 0.5);
+        int firstN = 0;
+        for (int x = 0; x < 20 && firstN < SchoolLogic.MAX_CANDIDATES; x++) {
+            for (int z = 0; z < 15 && firstN < SchoolLogic.MAX_CANDIDATES; z++) {
+                oldX += x - fx;
+                firstN++;
+            }
+        }
+        check(oldX / firstN < -8);
+        // Everything within the social radius is always taken; farther candidates are sampled at about the rate, and
+        // the sample does not depend on the visiting order (a hash of candidate and tick).
+        check(SchoolLogic.scanTakes(15.9, 16.0, 1, 1, 0.01) && !SchoolLogic.scanTakes(Double.NaN, 16, 1, 1, 1));
+        check(SchoolLogic.scanRate(10) == 1.0 && Math.abs(SchoolLogic.scanRate(640) - 0.1) < 1e-9);
+        int hits = 0;
+        for (int id = 0; id < 10000; id++) if (SchoolLogic.scanTakes(100, 16, id, 77, 0.25)) hits++;
+        check(hits > 2200 && hits < 2800);
+        check(taken < visited);
     }
 
     private static void check(boolean value) {

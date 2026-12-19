@@ -572,7 +572,7 @@ Branch `agent/wildlife-water-mobs` (base `agent/core-dev-candidate-3`). Exact va
   - Runs at priority 3 with the MOVE flag. That puts it above the random swim; panic and fleeing from players still interrupt it, exactly as before.
   - It does not pathfind. It sets the velocity directly each steering tick, minus the 0.005 lift, and turns body and head toward the movement, at most 14° per tick.
   - Every think it reads:
-    - neighbours: one bounded `getEntities` call into a shared scratch list, at most 24 candidates, of which the nearest 6 of the same type are used;
+    - neighbours: one `getEntities` pass whose predicate keeps the nearest 6 of the same type itself (no list, no sort; see "QA fixes" below);
     - predators: axolotl, dolphin, drowned, guardian, elder guardian;
     - the nearest player within 12 blocks;
     - about 8 blocks: 5 probes 2 blocks ahead (forward, ±45°, up and down 35°), plus water 1 and 2 blocks above and 1 below. A probe counts as free when the block is loaded, the fluid is water and the block does not block motion.
@@ -789,3 +789,46 @@ Branch `agent/wildlife-water-mobs` (base `agent/core-dev-candidate-3`). Exact va
   - Squid: `drifting=true threat=drowned`.
   - Guardian: `VANILLA` without noises.
   - Counts unchanged: 12 cod, 4 dolphins, 1 squid, 2 drowned, 1 guardian.
+
+### QA fixes (water mobs)
+- **Fish think stagger.** When a goal starts, its first think is staggered by entity id (`AdapterMath.firstDecisionTick`), and so is the first tier refresh. Before, every fish of a freshly loaded chunk thought on the same tick from then on. Self-test: consecutive ids cover every tick of one interval.
+- **Dolphin budget back-off.** A refused path budget now retries on the dolphin's next own stagger slot (`PathBudget.nextSlot`, 1–4 ticks ahead). Before, it retried every tick, and each retry reran the goal scan, the guardian search and the pod measurement.
+- **Squid hit check every tick.** The "hit by a mob within 100 ticks" check (`WaterLogic.squidYieldsToFlee`) now runs every tick before the drift writes its vector. Before, it ran only at think time, so the drift could overwrite vanilla's flee vector for up to 10–20 ticks after a hit.
+- **Drowned stay in the water by day.**
+  - A noise now only counts as "in water" when its block or the block above it holds water. Before, a block that only touched water at its side counted.
+  - By day, every hearing approach point, search point and path end must be under water as well (`WaterLogic.drownedWaypoint`, the new `MonsterGoal.waypointAllowed` hook). Refused points show as `dryWaypoints` in inspect.
+  - Not covered: a path whose middle crosses a dry block (only its end is checked).
+- **Unbiased neighbour scan.** The fish neighbour query no longer stops after the first 24 candidates. Entity storage visits sections lowest x first, so in a dense school that cap saw only the western part and pulled the school west.
+  - The query predicate now keeps the 6 nearest itself (`SchoolLogic.offerNearest`, sorted insertion into two fixed arrays) and always returns false, so nothing is collected or sorted.
+  - Everything within the social radius is always considered. Past 64 candidates in the previous scan, farther ones are sampled at 64/N by a hash of candidate id and tick (`SchoolLogic.scanTakes`), not by visiting order, so the work stays bounded and the thinning is even in every direction.
+  - `school` prints `neighbourBias` (mean x/z offset of the chosen neighbours, near 0 when balanced); inspect shows `scanned`.
+  - Self-test: brute-force comparison on random sets, and a 20×15 grid visited in x order gives a mean offset under 0.5 (the old first-24 cap: about −9.6 in x).
+- **Fish rest in tanks and small pools.** At each tier refresh the goal measures the free water through the fish's block along x and z (up to 4 blocks each side, 16 block lookups at most). Confined water yields to vanilla idling with reason `confined water (vanilla idle)` (`SchoolLogic.confined`):
+  - Enter: one side at most 2 wide, or both at most 4.
+  - Leave: only once the narrow side is at least 4 and the long side at least 6 (hysteresis).
+  - So 2×2, 3×3 and 4×4 tanks and 2-wide canals are vanilla; a 3-wide river and anything 5×5 or larger still school.
+  - Before, the steering never went below 0.55× cruise, and in a 2×2×2 tank every probe hit glass, so fish never rested.
+  - Inspect has a `water:` line (extent, confined, `avgSpeed`, `avgTurn`: running averages of the real speed and yaw change, whoever moves the fish). `school` prints `confined`, `avgSpeed` and `avgTurn` per species.
+- **Fish drift with water currents.** Vanilla adds the current push (normalized flow × 0.014) before the goals run, and the steering used to overwrite the whole velocity, so steered fish swam unmoved through flowing water.
+  - At think time the goal now reads the flow at the fish (flowing water only; a source block has none) with `SchoolLogic.currentPush`.
+  - Each steering step advances a drift exactly like the push accumulates on a free fish (`SchoolLogic.carry`: ×0.9 drag plus push, terminal 0.14 b/t), and writes command + drift. The resync check compares against the same sum.
+  - The heading still follows the fish's own command, so a fish faces where it swims while the water carries it.
+  - Inspect's `water:` line shows `current` and `drift`.
+- **Headless evidence (QA fixes).** Flat world at noon, water mob tier forced ACTIVE, no player:
+  - **Dense school:** 48 cod placed as an 8×6 grid in a 24×24×10 tank. `school` gave `neighbourBias=0.14 -0.13` at 8 s, `0.30 -0.01` at 25 s and `0.09 0.03` at 45 s. The centroid moved 10.7 → 16.1 → 12.8 in x, so there is no steady drift west.
+  - **Tanks (confined):**
+    - 2×2×2 tank, 2 tropical fish: `confined=2`, `reason=confined water (vanilla idle)`, `extent=2x2`. `avgSpeed` 0.003–0.004 b/t, `avgTurn` 0.0–0.1 deg/t at 25 and 45 s.
+    - 3×3×3 tank, 3 salmon: `confined=3`, `extent=3x3`, `avgSpeed` 0.011–0.018, `avgTurn` 0.8–1.5.
+    - All fish were still inside their tanks at 45 s (`Test passed, count: 2` and `3`).
+    - Vanilla baseline: the same tanks 30 s after `fishtier far` showed `avgSpeed` 0.010 (tropical) and 0.046 (salmon). So in tanks the fish now behave like vanilla, and vanilla salmon also keep moving in a 3×3×3 tank.
+  - **Current:** cod placed in a 7-wide flowing channel stayed in mode SCHOOL with `current=0.014 0.000 0.000` and `drift` 0.119 → 0.137. They were carried from x 201.5 to 203.7 (1 s) and 207.4 (2 s) into the deep basin downstream, and kept schooling there (all 4 cod in the channel/basin at 45 s).
+  - **Squid:** while drifting from a NoAI drowned (`drifting=true`), `damage … by` the drowned gave `drifting=false reason=hurt: vanilla flee` one second later.
+  - **Drowned by day:**
+    - Setup: a noise in 1-deep water one block from a dry stone shore, repeated every 4–6 s.
+    - The drowned went INVESTIGATE → SEARCH. `dryWaypoints` went 0 → 1 → 2 as search points on the shore were refused, and it stayed in the pool at x ≤ 315.9 (`Test passed, count: 1` at 12, 18 and 24 s).
+  - **Not shown:**
+    - a real player in the world (the tier was forced);
+    - a natural river or ocean current (built channel only);
+    - a drowned path whose middle crosses land;
+    - a pre-fix control run for the tanks and the dense school (the old behaviour follows from the code: speed ≥ 0.55× cruise, first-24 cap).
+  - **Seen, not investigated:** a drowned summoned 2 blocks from a fresh noise did not take it up, and its goal thought only once in 16 s; from 5 blocks away it worked.

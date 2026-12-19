@@ -51,7 +51,10 @@ public final class SchoolLogic {
         public boolean solitary() { return solitary; }
     }
 
-    /** Neighbours used per fish (the nearest ones); the candidate scan itself is capped at {@link #MAX_CANDIDATES}. */
+    /**
+     * Neighbours used per fish: the nearest ones, chosen while scanning (see {@link #offerNearest}).
+     * {@link #MAX_CANDIDATES} is now only the predator-list capacity of the adapter.
+     */
     public static final int MAX_NEIGHBOURS = 6;
     public static final int MAX_CANDIDATES = 24;
     /** Weight of the avoidance vector against the social terms: blocked water always wins. */
@@ -471,6 +474,58 @@ public final class SchoolLogic {
         return written;
     }
 
+    /**
+     * Streaming k-nearest: offers one candidate ({@code item} at squared distance {@code d2}) to the sorted best list
+     * ({@code best}/{@code payload}, nearest first, {@code count} filled). Returns the new count. Used while the world
+     * iterates the query box, so the result does not depend on the iteration order (entity storage visits the
+     * lowest x first, which made a "first 24" cap see only the western half of a dense school). No allocation.
+     */
+    public static int offerNearest(double[] best, Object[] payload, int count, int k, double d2, Object item) {
+        int want = Math.max(0, Math.min(k, Math.min(best.length, payload.length)));
+        int n = Math.max(0, Math.min(count, want));
+        if (!(d2 >= 0) || want == 0) return n;
+        int j;
+        if (n < want) {
+            j = n++;
+        } else if (d2 < best[want - 1]) {
+            j = want - 1;
+        } else {
+            return n;
+        }
+        while (j > 0 && best[j - 1] > d2) {
+            best[j] = best[j - 1];
+            payload[j] = payload[j - 1];
+            j--;
+        }
+        best[j] = d2;
+        payload[j] = item;
+        return n;
+    }
+
+    /** Wider-search candidates considered per scan on average; past this the scan samples (see {@link #scanTakes}). */
+    public static final int SCAN_FULL = 64;
+
+    /** Sampling rate for this scan from the number of candidates the previous scan of the same fish met. */
+    public static double scanRate(int lastScanned) {
+        return lastScanned <= SCAN_FULL ? 1.0 : (double) SCAN_FULL / lastScanned;
+    }
+
+    /**
+     * Whether a candidate of a neighbour scan is considered. Everything within the social radius always is (close
+     * neighbours and separation must never be dropped). Farther candidates are sampled at {@code rate} by a hash of
+     * the candidate and the tick, which does not depend on the order the world visits entities in, so a crowded box
+     * is thinned evenly in every direction (a "first N" cap only saw the western, lowest-x part).
+     */
+    public static boolean scanTakes(double d2, double alwaysD2, long candidateId, long tick, double rate) {
+        if (!(d2 >= 0)) return false;
+        if (d2 <= alwaysD2 || rate >= 1.0) return true;
+        long h = candidateId * 0x9E3779B97F4A7C15L + tick * 0xC2B2AE3D27D4EB4FL;
+        h ^= h >>> 31;
+        h *= 0xBF58476D1CE4E5B9L;
+        h ^= h >>> 29;
+        return (h >>> 11) * 0x1.0p-53 < rate;
+    }
+
     /** Mean distance of the points to their centroid (school spread); 0 for fewer than two points. */
     public static double spread(double[] xs, double[] ys, double[] zs, int count) {
         int n = Math.max(0, Math.min(count, Math.min(xs.length, Math.min(ys.length, zs.length))));
@@ -505,6 +560,57 @@ public final class SchoolLogic {
     public static double searchRadius(Species s, boolean regrouping) {
         if (s.solitary) return s.radius;
         return s.radius * (regrouping ? REGROUP_SEARCH_FACTOR : 2.0);
+    }
+
+    /** Vanilla's per-tick water current push on a non-player entity (normalized flow times 0.014). */
+    public static final double CURRENT_PUSH = 0.014;
+    /** Share of its velocity a fish keeps per tick in water (vanilla fish travel). */
+    public static final double WATER_DRAG = 0.9;
+
+    /**
+     * The current push for a raw fluid flow vector, as vanilla applies it to mobs: normalized, times
+     * {@link #CURRENT_PUSH}; zero for still water (or a non-finite flow). Written into {@code out} as x, y, z.
+     */
+    public static void currentPush(double fx, double fy, double fz, double[] out) {
+        double len = Math.sqrt(fx * fx + fy * fy + fz * fz);
+        if (!(len > 1.0e-6) || !Double.isFinite(len)) {
+            out[0] = out[1] = out[2] = 0;
+            return;
+        }
+        out[0] = fx / len * CURRENT_PUSH;
+        out[1] = fy / len * CURRENT_PUSH;
+        out[2] = fz / len * CURRENT_PUSH;
+    }
+
+    /**
+     * Advances the drift the water gives a steered fish by {@code ticks}: each tick it loses the water drag and gains
+     * the push, exactly as the push accumulates on a free vanilla fish (terminal speed push / 0.1, about 0.14 b/t).
+     * The steering adds its own command on top of this drift instead of overwriting the fluid push.
+     */
+    public static void carry(double[] drift, double[] push, int ticks) {
+        for (int t = 0; t < Math.max(1, Math.min(ticks, 40)); t++) {
+            for (int i = 0; i < 3; i++) {
+                double d = drift[i] * WATER_DRAG + push[i];
+                drift[i] = Double.isFinite(d) ? d : 0.0;
+            }
+        }
+    }
+
+    /** Blocks probed from the fish's block in each of the four horizontal directions to measure its free water. */
+    public static final int CONFINE_PROBE = 4;
+
+    /**
+     * Whether the water around a fish is too small to school in (tank, aquarium, garden pool), from the free water
+     * extent along x and along z through the fish's block (1 plus the water blocks found on both sides, each side
+     * at most {@link #CONFINE_PROBE}). Schooling there means every probe hits glass and the fish never rests, so the
+     * goal yields to vanilla idling. Enter when one side is at most 2 wide or both at most 4; leave only once the
+     * water is clearly open (narrow side at least 4 and long side at least 6), so a fish at the edge of a pool does
+     * not flip between the two every refresh.
+     */
+    public static boolean confined(int extentX, int extentZ, boolean wasConfined) {
+        int narrow = Math.min(extentX, extentZ), wide = Math.max(extentX, extentZ);
+        if (wasConfined) return !(narrow >= 4 && wide >= 6);
+        return narrow <= 2 || wide <= 4;
     }
 
     /** Ticks between thinks (neighbour query, probes, threat check) per tier; 0 = this tier is left to vanilla. */

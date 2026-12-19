@@ -37,6 +37,11 @@ public final class PathBudget {
     }
 
     /** Whether a caller refused this many times in a row should give up and idle. */
+    /** The next tick after {@code now} that is this entity's stagger slot (where a non-urgent request may ask). */
+    public static long nextSlot(long now, int entityId) {
+        return now + (STAGGER - Math.floorMod(now + entityId, (long) STAGGER));
+    }
+
     public static boolean starved(int consecutiveRefusals) {
         return consecutiveRefusals >= MAX_STARVED_TRIES;
     }

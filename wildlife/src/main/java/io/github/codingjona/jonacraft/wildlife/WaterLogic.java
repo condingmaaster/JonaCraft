@@ -33,6 +33,11 @@ public final class WaterLogic {
     /** Recently hurt: vanilla's flee goal handles it, the drift stays out. */
     public static final int SQUID_HURT_YIELD_TICKS = 100;
 
+    /** Whether the drift stays out because the squid was hit by a mob recently (vanilla's flee goal owns it then). */
+    public static boolean squidYieldsToFlee(boolean hasAttacker, int ticksSinceHurt) {
+        return hasAttacker && ticksSinceHurt >= 0 && ticksSinceHurt < SQUID_HURT_YIELD_TICKS;
+    }
+
     private WaterLogic() {}
 
     /** Outcome of one pod check. */
@@ -121,6 +126,14 @@ public final class WaterLogic {
      */
     public static boolean drownedHears(boolean day, boolean inWater, boolean noiseInWater) {
         return !day || (inWater && noiseInWater);
+    }
+
+    /**
+     * Whether a hearing approach or search point (or the end of its path) may be walked to: at night any, by day only
+     * one that is under water, so a drowned following a noise by day never steps onto a sunny shore.
+     */
+    public static boolean drownedWaypoint(boolean day, boolean pointInWater) {
+        return !day || pointInWater;
     }
 
     /**
