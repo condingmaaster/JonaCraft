@@ -1,5 +1,7 @@
 package io.github.codingjona.jonacraft.industry.client;
 
+import io.github.codingjona.jonacraft.industry.IndustryConfig;
+
 import io.github.codingjona.jonacraft.industry.HandMillBlock;
 import io.github.codingjona.jonacraft.industry.ProcessingBlockEntity;
 import io.github.codingjona.jonacraft.industry.JonaCraftIndustry;
@@ -72,9 +74,10 @@ public final class JonaCraftIndustryClient implements ClientModInitializer {
                 for (RotatingPartRenderer<ShaftBlockEntity> axle : axles) axle.render(box, partialTick, poseStack, buffers, light, overlay);
             };
         });
-        // The wheel is three blocks across; it stays visible from further away than small parts.
+        // The wheel is three blocks across; it stays visible from further away than small parts (128 on balanced).
         BlockEntityRenderers.register(JonaCraftIndustry.WATER_WHEEL_ENTITY, context ->
-                new RotatingPartRenderer<>(rotorModel(IndustryIds.WATER_WHEEL), JonaCraftIndustryClient::aimWheel, 128));
+                new RotatingPartRenderer<>(rotorModel(IndustryIds.WATER_WHEEL), JonaCraftIndustryClient::aimWheel,
+                        IndustryConfig.clientDetail().wheelDistance()));
     }
 
     /** Runner stone and crank: clockwise seen from above, around the vertical axis through the block centre. */

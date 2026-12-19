@@ -615,10 +615,19 @@ public final class SchoolLogic {
 
     /** Ticks between thinks (neighbour query, probes, threat check) per tier; 0 = this tier is left to vanilla. */
     public static int thinkInterval(Locomotion.Tier tier) {
+        return thinkInterval(tier, DEFAULT_THINK_TICKS);
+    }
+
+    /** Default ACTIVE think interval (balanced profile); see {@link PerformanceTuning}. */
+    public static final int DEFAULT_THINK_TICKS = 5;
+
+    /** As {@link #thinkInterval(Locomotion.Tier)} with the ACTIVE interval given; NEAR thinks half as often. */
+    public static int thinkInterval(Locomotion.Tier tier, int activeTicks) {
         if (tier == null) return 0;
+        int active = Math.max(1, activeTicks);
         return switch (tier) {
-            case ACTIVE -> 5;
-            case NEAR -> 10;
+            case ACTIVE -> active;
+            case NEAR -> active * 2;
             case FAR -> 0;
         };
     }

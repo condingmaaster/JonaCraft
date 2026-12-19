@@ -181,7 +181,8 @@ final class FishSchoolGoal extends Goal {
         long now = fish.level().getGameTime();
         // Staggered by entity id: all fish of a freshly loaded chunk start on the same tick, but must not all think
         // on the same tick from then on.
-        nextThink = AdapterMath.firstDecisionTick(now, fish.getId(), Math.max(1, SchoolLogic.thinkInterval(tier)));
+        nextThink = AdapterMath.firstDecisionTick(now, fish.getId(),
+                Math.max(1, SchoolLogic.thinkInterval(tier, WildlifeRuntime.fishThinkTicks())));
         mode = Mode.SCHOOL;
     }
 
@@ -195,7 +196,7 @@ final class FishSchoolGoal extends Goal {
     @Override
     public void tick() {
         long now = fish.level().getGameTime();
-        int interval = SchoolLogic.thinkInterval(tier);
+        int interval = SchoolLogic.thinkInterval(tier, WildlifeRuntime.fishThinkTicks());
         if (interval <= 0) return;
         if (AdapterMath.decisionDue(now, nextThink, interval)) {
             think(now);
@@ -416,7 +417,7 @@ final class FishSchoolGoal extends Goal {
         Player player = level.getNearestPlayer(px, py, pz, SchoolLogic.PLAYER_WATCH, EntitySelector.NO_SPECTATORS);
         if (player != null) {
             double d = Math.sqrt(player.distanceToSqr(px, py, pz));
-            int elapsed = Math.max(1, SchoolLogic.thinkInterval(tier));
+            int elapsed = Math.max(1, SchoolLogic.thinkInterval(tier, WildlifeRuntime.fishThinkTicks()));
             approach = player.getId() == watchedId && Double.isFinite(watchedDistance)
                     ? (watchedDistance - d) / elapsed : 0.0;
             watchedId = player.getId();

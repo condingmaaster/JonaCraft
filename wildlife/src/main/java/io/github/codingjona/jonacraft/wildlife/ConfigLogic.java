@@ -123,6 +123,10 @@ public final class ConfigLogic {
                 + "# Dolphins that strayed from the other dolphins around them swim back (breathing, treasure, swimming\n"
                 + "# with players, jumps, item play stay vanilla). Squid and glow squid drift away from a close player or\n"
                 + "# predator (ink and fleeing after a hit stay vanilla).\n"
-                + WATER_DOLPHIN + "=true\n" + WATER_SQUID + "=true\n" + WATER_GLOW_SQUID + "=true\n";
+                + WATER_DOLPHIN + "=true\n" + WATER_SQUID + "=true\n" + WATER_GLOW_SQUID + "=true\n"
+                + "# Performance: unset values follow the profile in config/jonacraft/core.properties (performance 10,\n"
+                + "# balanced 5, ultra 4; balanced without Core). Remove the # to fix a value; it then wins over the\n"
+                + "# profile. Ticks between school thinks of fish near a player (fish further away think half as often).\n"
+                + "#" + PerformanceTuning.FISH_THINK_TICKS + "=5\n";
     }
 }

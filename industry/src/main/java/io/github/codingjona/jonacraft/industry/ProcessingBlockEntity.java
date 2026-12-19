@@ -229,6 +229,9 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
     public static void clientTick(Level level, BlockPos pos, BlockState blockState, ProcessingBlockEntity machine) {
         if (!machine.working) return;
         RandomSource random = level.random;
+        // Performance profile: thin the particles out (render.particle_every; 1 = every roll as before).
+        int every = IndustryConfig.clientDetail().particleEvery();
+        if (every > 1 && random.nextInt(every) != 0) return;
         if (machine.machine == JonaCraftIndustry.SCREW_PRESS_MACHINE) {
             // A drop of oil now and then from the spout at the front of the basin.
             if (random.nextInt(6) != 0 || !blockState.hasProperty(ProcessingBlock.FACING)) return;

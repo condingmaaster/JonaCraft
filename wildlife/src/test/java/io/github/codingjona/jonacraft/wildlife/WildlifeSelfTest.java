@@ -44,6 +44,7 @@ public final class WildlifeSelfTest {
         waterQaFixes();
         goalTies();
         calfSidestep();
+        performanceTuning();
         System.out.println("WildlifeSelfTest passed: " + checks + " checks (pure logic, not Minecraft entities)");
     }
 
@@ -2971,6 +2972,62 @@ public final class WildlifeSelfTest {
         // Degenerate (calf on top of her): a finite sideways step.
         double[] zero = DeerLogic.sidestep(0, 0, -1);
         check(zero[0] == -DeerLogic.SIDESTEP_WIDTH && zero[1] == 0.0);
+    }
+
+    private static void performanceTuning() {
+        // Profile from the object-share string: lenient, unknown or missing values give balanced.
+        check(PerformanceTuning.profile("performance") == PerformanceTuning.Profile.PERFORMANCE);
+        check(PerformanceTuning.profile(" ULTRA ") == PerformanceTuning.Profile.ULTRA);
+        check(PerformanceTuning.profile("balanced") == PerformanceTuning.Profile.BALANCED);
+        check(PerformanceTuning.profile(null) == PerformanceTuning.Profile.BALANCED);
+        check(PerformanceTuning.profile("bogus") == PerformanceTuning.Profile.BALANCED);
+        check(PerformanceTuning.profile(Integer.valueOf(3)) == PerformanceTuning.Profile.BALANCED);
+        check(PerformanceTuning.SHARE_KEY.equals("jonacraft_core:performance_profile"));
+        // Mapping table (docs/design/PERFORMANCE.md).
+        check(PerformanceTuning.defaults(PerformanceTuning.Profile.PERFORMANCE).fishThinkTicks() == 10);
+        check(PerformanceTuning.defaults(PerformanceTuning.Profile.BALANCED).fishThinkTicks() == 5);
+        check(PerformanceTuning.defaults(PerformanceTuning.Profile.ULTRA).fishThinkTicks() == 4);
+        check(PerformanceTuning.defaults(null).fishThinkTicks() == SchoolLogic.DEFAULT_THINK_TICKS);
+        // Balanced keeps exactly the behaviour from before the profile existed.
+        for (Locomotion.Tier tier : Locomotion.Tier.values()) {
+            check(SchoolLogic.thinkInterval(tier) == SchoolLogic.thinkInterval(tier,
+                    PerformanceTuning.defaults(PerformanceTuning.Profile.BALANCED).fishThinkTicks()));
+        }
+        check(SchoolLogic.thinkInterval(Locomotion.Tier.ACTIVE) == 5 && SchoolLogic.thinkInterval(Locomotion.Tier.NEAR) == 10);
+        check(SchoolLogic.thinkInterval(Locomotion.Tier.FAR, 10) == 0 && SchoolLogic.thinkInterval(null, 10) == 0);
+        check(SchoolLogic.thinkInterval(Locomotion.Tier.NEAR, 10) == 20 && SchoolLogic.thinkInterval(Locomotion.Tier.ACTIVE, 0) == 1);
+        // An explicit value always wins over every profile; unset, blank, "auto" or garbage follow the profile.
+        java.util.Properties p = new java.util.Properties();
+        for (PerformanceTuning.Profile profile : PerformanceTuning.Profile.values()) {
+            check(PerformanceTuning.resolve(p, profile).equals(PerformanceTuning.defaults(profile)));
+            check(PerformanceTuning.resolve(null, profile).equals(PerformanceTuning.defaults(profile)));
+        }
+        check(!PerformanceTuning.isExplicit(p, PerformanceTuning.FISH_THINK_TICKS));
+        p.setProperty(PerformanceTuning.FISH_THINK_TICKS, " 7 ");
+        check(PerformanceTuning.isExplicit(p, PerformanceTuning.FISH_THINK_TICKS));
+        for (PerformanceTuning.Profile profile : PerformanceTuning.Profile.values()) {
+            check(PerformanceTuning.resolve(p, profile).fishThinkTicks() == 7);
+        }
+        p.setProperty(PerformanceTuning.FISH_THINK_TICKS, "5");
+        check(PerformanceTuning.resolve(p, PerformanceTuning.Profile.PERFORMANCE).fishThinkTicks() == 5);
+        for (String loose : new String[]{"", "auto", "profile", "fast"}) {
+            p.setProperty(PerformanceTuning.FISH_THINK_TICKS, loose);
+            check(!PerformanceTuning.isExplicit(p, PerformanceTuning.FISH_THINK_TICKS));
+            check(PerformanceTuning.resolve(p, PerformanceTuning.Profile.ULTRA).fishThinkTicks() == 4);
+        }
+        p.setProperty(PerformanceTuning.FISH_THINK_TICKS, "1000");
+        check(PerformanceTuning.resolve(p, PerformanceTuning.Profile.BALANCED).fishThinkTicks() == PerformanceTuning.MAX_FISH_THINK);
+        p.setProperty(PerformanceTuning.FISH_THINK_TICKS, "-3");
+        check(PerformanceTuning.resolve(p, PerformanceTuning.Profile.BALANCED).fishThinkTicks() == PerformanceTuning.MIN_FISH_THINK);
+        // The written default file leaves the knob commented out, so it follows the profile.
+        java.util.Properties written = new java.util.Properties();
+        try {
+            written.load(new java.io.StringReader(ConfigLogic.defaults()));
+        } catch (java.io.IOException e) {
+            throw new AssertionError(e);
+        }
+        check(!PerformanceTuning.isExplicit(written, PerformanceTuning.FISH_THINK_TICKS));
+        check(ConfigLogic.defaults().contains("#" + PerformanceTuning.FISH_THINK_TICKS + "="));
     }
 
     private static void check(boolean value) {

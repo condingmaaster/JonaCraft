@@ -2,6 +2,8 @@ package io.github.codingjona.jonacraft.industry;
 
 import io.github.codingjona.jonacraft.industry.logic.BeltShape;
 import io.github.codingjona.jonacraft.industry.logic.BeltTrack;
+import io.github.codingjona.jonacraft.industry.logic.ClientDetail;
+import io.github.codingjona.jonacraft.core.PerformanceProfile;
 import io.github.codingjona.jonacraft.industry.logic.DebrisRule;
 import io.github.codingjona.jonacraft.industry.logic.FeatureSwitches;
 import io.github.codingjona.jonacraft.industry.logic.IndustryIds;
@@ -113,6 +115,7 @@ public final class IndustrySelfTest {
         transportFiles();
         beltSlopes();
         beltShaping();
+        clientDetail();
         System.out.println("IndustrySelfTest passed: " + checks + " checks");
     }
 
@@ -4305,6 +4308,31 @@ public final class IndustrySelfTest {
     }
 
     // -------------------------------------------------------------- helpers
+
+    /** Client draw caps: profile mapping (docs/design/PERFORMANCE.md) and "an explicit value always wins". */
+    private static void clientDetail() {
+        check(ClientDetail.defaults(PerformanceProfile.BALANCED).equals(new ClientDetail(64, 64, 1)));
+        check(ClientDetail.defaults(PerformanceProfile.BALANCED).wheelDistance() == 128);
+        check(ClientDetail.defaults(PerformanceProfile.PERFORMANCE).equals(new ClientDetail(24, 32, 2)));
+        check(ClientDetail.defaults(PerformanceProfile.ULTRA).equals(new ClientDetail(64, 96, 1)));
+        check(ClientDetail.defaults(null).equals(ClientDetail.defaults(PerformanceProfile.BALANCED)));
+        for (PerformanceProfile p : PerformanceProfile.values()) {
+            check(ClientDetail.resolve(Map.of(), p).equals(ClientDetail.defaults(p)));
+            check(ClientDetail.resolve(null, p).equals(ClientDetail.defaults(p)));
+            ClientDetail fixed = ClientDetail.resolve(Map.of(ClientDetail.ITEM_DISTANCE, " 40 ",
+                    ClientDetail.PART_DISTANCE, "48", ClientDetail.PARTICLE_EVERY, "3"), p);
+            check(fixed.equals(new ClientDetail(40, 48, 3)));
+            // Only the set key is fixed; the others still follow the profile.
+            ClientDetail one = ClientDetail.resolve(Map.of(ClientDetail.ITEM_DISTANCE, "16"), p);
+            check(one.itemDistance() == 16 && one.partDistance() == ClientDetail.defaults(p).partDistance()
+                    && one.particleEvery() == ClientDetail.defaults(p).particleEvery());
+            check(ClientDetail.resolve(Map.of(ClientDetail.ITEM_DISTANCE, "far"), p).equals(ClientDetail.defaults(p)));
+        }
+        ClientDetail wild = ClientDetail.resolve(Map.of(ClientDetail.ITEM_DISTANCE, "-5",
+                ClientDetail.PART_DISTANCE, "100000", ClientDetail.PARTICLE_EVERY, "0"), PerformanceProfile.BALANCED);
+        check(wild.itemDistance() == ClientDetail.MIN_DISTANCE && wild.partDistance() == ClientDetail.MAX_DISTANCE
+                && wild.particleEvery() == 1);
+    }
 
     private static void check(boolean condition) {
         checks++;
