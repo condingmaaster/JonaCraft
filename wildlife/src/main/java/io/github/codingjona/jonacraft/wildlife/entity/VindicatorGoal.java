@@ -134,7 +134,9 @@ final class VindicatorGoal extends MonsterGoal {
             end(now, "no ground");
             return;
         }
-        if (walkTo(goal, 1.0, false, now)) nextPath = now + REPATH_TICKS;
+        Walk walk = walk(goal, 1.0, false, now);
+        if (walk == Walk.STARTED) nextPath = now + REPATH_TICKS;
+        else if (walk == Walk.NO_PATH) end(now, "no path"); // a granted attempt failed: no retry storm on the budget
     }
 
     /** A standing spot at (x, z) within one block of the reference height, or null. */

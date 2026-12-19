@@ -38,6 +38,7 @@ abstract class MonsterGoal extends Goal {
     private long thoughts;
     private long pathsAsked;
     private long pathsStarved;
+    private long pathsFailed;
 
     private static final int SEARCH_PAUSE_TICKS = 25;
     private static final int RETRY_TICKS = 10;
@@ -143,10 +144,30 @@ abstract class MonsterGoal extends Goal {
      * row {@link #starved()} turns true and the subclass must let go.
      */
     protected boolean walkTo(Vec3 point, double speed, boolean urgent, long now) {
+        return walk(point, speed, urgent, now) == Walk.STARTED;
+    }
+
+    /** Outcome of a budgeted walk request. */
+    protected enum Walk {
+        /** A path was found and the walk started. */
+        STARTED,
+        /** No budget slot this tick (or the target is not loaded): nothing was computed, asking again later is cheap. */
+        REFUSED,
+        /** The budget granted a slot and pathfinding found no path: asking again soon only burns budget. */
+        NO_PATH
+    }
+
+    /**
+     * Like {@link #walkTo} but tells a refused budget apart from a failed pathfind, so callers can give up (or wait)
+     * after a granted attempt instead of re-pathfinding every few ticks.
+     */
+    protected Walk walk(Vec3 point, double speed, boolean urgent, long now) {
         pathsAsked++;
-        if (!mob.level().isLoaded(net.minecraft.core.BlockPos.containing(point))) return false;
-        if (!acquire(now, urgent)) return false;
-        return mob.getNavigation().moveTo(point.x, point.y, point.z, speed);
+        if (!mob.level().isLoaded(net.minecraft.core.BlockPos.containing(point))) return Walk.REFUSED;
+        if (!acquire(now, urgent)) return Walk.REFUSED;
+        if (mob.getNavigation().moveTo(point.x, point.y, point.z, speed)) return Walk.STARTED;
+        pathsFailed++;
+        return Walk.NO_PATH;
     }
 
     private boolean acquire(long now, boolean urgent) {
@@ -346,9 +367,9 @@ abstract class MonsterGoal extends Goal {
                         mob.getTarget() == null ? "-" : mob.getTarget().getType().toShortString(), detail(now)),
                 describeHearing(now),
                 control == null ? "movement: vanilla control (not replaced)" : control.describe(),
-                String.format(java.util.Locale.ROOT, "goal: attachedGoals=%d thoughts=%d pathRequests=%d starved=%d"
-                                + " budget(granted=%d refused=%d perTick=%d)", attached(mob), thoughts, pathsAsked,
-                        pathsStarved, WildlifeRuntime.budget().granted(), WildlifeRuntime.budget().refused(),
+                String.format(java.util.Locale.ROOT, "goal: attachedGoals=%d thoughts=%d pathRequests=%d noPath=%d"
+                                + " starved=%d budget(granted=%d refused=%d perTick=%d)", attached(mob), thoughts, pathsAsked,
+                        pathsFailed, pathsStarved, WildlifeRuntime.budget().granted(), WildlifeRuntime.budget().refused(),
                         WildlifeRuntime.budget().perTick())
         };
     }
