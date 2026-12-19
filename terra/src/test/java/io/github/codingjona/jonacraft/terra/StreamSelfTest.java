@@ -300,8 +300,13 @@ public final class StreamSelfTest {
         }
         Cells cells = new Cells(water, banks, cold, terrain);
         int steps = 0, capped = 0, raised = 0, filled = 0, interruptions = 0, frozen = 0, deep = 0, natural = 0, ledges = 0;
-        for (boolean freeze : new boolean[] {false, true}) {
+        // Modes: as written; every cold surface source frozen; every cell that is not stream water taken by tree
+        // leaves (solid for fluids), which is what trees may do around the stream once they cannot replace its
+        // water (TreeFeatureMixin).
+        for (int mode = 0; mode < 3; mode++) {
+            boolean freeze = mode == 1;
             cells.freeze = freeze;
+            cells.leafy = mode == 2;
             for (java.util.Map.Entry<Long, StreamColumns.Water> entry : water.entrySet()) {
                 int x = StreamPlanner.keyX(entry.getKey()), z = StreamPlanner.keyZ(entry.getKey());
                 if (Math.abs(x) >= edge || Math.abs(z) >= edge) continue;
@@ -309,12 +314,12 @@ public final class StreamSelfTest {
                 for (int[] side : SIDES) {
                     long next = StreamPlanner.key(x + side[0], z + side[1]);
                     check(water.containsKey(next) || banks.containsKey(next), "every neighbour is water or banked");
-                    if (!freeze && !water.containsKey(next) && planned.containsKey(next)) interruptions++;
+                    if (mode == 0 && !water.containsKey(next) && planned.containsKey(next)) interruptions++;
                     if (water.containsKey(next)) continue;
                     // Existing sea-level water beside the stream (a river at the mouth) must not spread into it.
                     for (int y = own.level(); y <= own.top(); y++) {
                         if (cells.at(x + side[0], y, z + side[1]) != Kind.SOURCE) continue;
-                        if (!freeze) natural++;
+                        if (mode == 0) natural++;
                         check(!spreads(cells, x + side[0], y, z + side[1], Kind.SOURCE),
                                 "sea-level water beside the stream stays: " + name + " " + (x + side[0]) + " " + y + " " + (z + side[1]));
                     }
@@ -325,12 +330,12 @@ public final class StreamSelfTest {
                         if (freeze && y == own.source() && kind == Kind.SOLID && !own.capped()) frozen++;
                         continue;
                     }
-                    String where = name + " " + x + " " + y + " " + z + (freeze ? " frozen" : "");
+                    String where = name + " " + x + " " + y + " " + z + (freeze ? " frozen" : mode == 2 ? " leafy" : "");
                     if (!stable(cells, x, y, z, kind)) dump(cells, planned, floors, x, y, z);
                     check(stable(cells, x, y, z, kind), "fluid tick keeps the cell: " + where + " " + kind);
                     check(!spreads(cells, x, y, z, kind), "water does not spread: " + where + " " + kind);
                 }
-                if (!freeze) {
+                if (mode == 0) {
                     if (own.capped()) capped++;
                     if (own.capped() && !own.ice()) ledges++;
                     else if (own.top() > own.source()) steps++;
@@ -396,6 +401,8 @@ public final class StreamSelfTest {
         final StreamColumns.Cold cold;
         final StreamPlanner.Terrain terrain;
         boolean freeze;
+        /** Every cell that would be air is a leaf block instead (solid for fluids). */
+        boolean leafy;
 
         Cells(java.util.Map<Long, StreamColumns.Water> water, java.util.Map<Long, java.util.SortedSet<Integer>> banks,
                 StreamColumns.Cold cold, StreamPlanner.Terrain terrain) {
@@ -406,6 +413,11 @@ public final class StreamSelfTest {
         }
 
         Kind at(int x, int y, int z) {
+            Kind kind = written(x, y, z);
+            return leafy && kind == Kind.AIR ? Kind.SOLID : kind;
+        }
+
+        private Kind written(int x, int y, int z) {
             long key = StreamPlanner.key(x, z);
             StreamColumns.Water w = water.get(key);
             if (w != null) {

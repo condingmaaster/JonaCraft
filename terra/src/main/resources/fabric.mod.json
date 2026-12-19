@@ -11,6 +11,7 @@
     "main": ["io.github.codingjona.jonacraft.terra.fabric.JonaCraftTerra"],
     "client": ["io.github.codingjona.jonacraft.terra.fabric.client.JonaCraftTerraClient"]
   },
+  "mixins": ["jonacraft_terra.mixins.json"],
   "depends": {
     "fabricloader": ">=0.16.14",
     "minecraft": "1.21.1",

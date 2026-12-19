@@ -7,7 +7,13 @@ import java.util.Optional;
 import io.github.codingjona.jonacraft.terra.GenerationCache;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicLong;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.LevelSimulatedReader;
+import net.minecraft.world.level.WorldGenLevel;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.DensityFunction;
 import net.minecraft.world.level.levelgen.Heightmap;
@@ -29,6 +35,7 @@ public final class StreamCache {
      */
     private static final int HEIGHT_GENERATION = 65_536;
     private static final int STREAM_GENERATION = 2_048;
+    private static final int CHUNK_GENERATION = 1_024;
     /** Fixed scan start of {@link #densityHeight}: above most Highlands ground, below the highest peaks. */
     private static final int START_Y = 256;
     private static volatile StreamCache current;
@@ -39,6 +46,8 @@ public final class StreamCache {
     private final StreamPlanner.Params params;
     private final GenerationCache<Long, Integer> heights = new GenerationCache<>(HEIGHT_GENERATION);
     private final GenerationCache<Long, Optional<StreamPlanner.Stream>> streams = new GenerationCache<>(STREAM_GENERATION);
+    /** Planned stream columns of a chunk (keys of {@link StreamPlanner#key}), for {@link #guardsWater}. */
+    private final GenerationCache<Long, LongSet> chunkColumns = new GenerationCache<>(CHUNK_GENERATION);
     private final StreamPlanner.Terrain terrain = this::sampleHeight;
     /** Memoised density copies, one lent to each thread that is scanning a column (see {@link StreamDensity}). */
     private final ConcurrentLinkedQueue<StreamDensity> densities = new ConcurrentLinkedQueue<>();
@@ -247,6 +256,41 @@ public final class StreamCache {
         }
         streams.put(key, planned);
         return planned;
+    }
+
+    /**
+     * True where a tree must not replace the block: a water block in a column of a planned stream of the world
+     * whose streams this cache plans. The planned columns are a pure function of the seed (blocked columns near
+     * structures included, which only spares a few leaves there), so the answer for a stream cell does not depend
+     * on which chunk generates first: a tree that decorates after the stream finds the water and leaves it alone;
+     * a tree that comes first finds no water there yet, and the stream overwrites its own cells when its chunk
+     * runs the feature. Reads nothing but the block itself.
+     */
+    public static boolean guardsWater(LevelSimulatedReader reader, BlockPos pos) {
+        StreamCache cache = current;
+        if (cache == null || !(reader instanceof WorldGenLevel level) || level.getLevel() != cache.level) return false;
+        if (!reader.isStateAtPosition(pos, state -> state.is(Blocks.WATER))) return false;
+        return cache.plannedColumn(pos.getX(), pos.getZ());
+    }
+
+    /** Whether any planned stream has a water column at x/z (cached per chunk). */
+    public boolean plannedColumn(int x, int z) {
+        int chunkX = x >> 4, chunkZ = z >> 4;
+        long chunk = StreamPlanner.key(chunkX, chunkZ);
+        LongSet columns = chunkColumns.get(chunk);
+        if (columns == null) {
+            int x0 = chunkX << 4, z0 = chunkZ << 4;
+            columns = new LongOpenHashSet();
+            for (StreamPlanner.Stream stream : streamsIn(x0, z0, x0 + 15, z0 + 15)) {
+                for (StreamPlanner.Column column : stream.columns()) {
+                    if (column.x() >> 4 == chunkX && column.z() >> 4 == chunkZ) {
+                        columns.add(StreamPlanner.key(column.x(), column.z()));
+                    }
+                }
+            }
+            chunkColumns.put(chunk, columns);
+        }
+        return columns.contains(StreamPlanner.key(x, z));
     }
 
     /** Every stream with a column in the block rectangle (inclusive), in a fixed cell order. */
