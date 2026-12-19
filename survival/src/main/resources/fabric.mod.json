@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "id": "jonacraft_survival",
+  "version": "${version}",
+  "name": "JonaCraft Survival",
+  "description": "First survival package for JonaCraft. Development prototype: thirst (streams, bottles, boiling on a campfire), body temperature (biome, height, night, weather, shelter, fire, leather), food variety and rest. Every mechanic can be switched off; damage only down to the vanilla starvation floors.",
+  "authors": [
+    "JonaCraft contributors"
+  ],
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "io.github.codingjona.jonacraft.survival.JonaCraftSurvival"
+    ],
+    "client": [
+      "io.github.codingjona.jonacraft.survival.client.JonaCraftSurvivalClient"
+    ]
+  },
+  "mixins": [
+    "jonacraft_survival.mixins.json",
+    {
+      "config": "jonacraft_survival.client.mixins.json",
+      "environment": "client"
+    }
+  ],
+  "depends": {
+    "fabricloader": ">=0.16.14",
+    "minecraft": "1.21.1",
+    "java": ">=21",
+    "fabric-api": "*"
+  },
+  "suggests": {
+    "jonacraft_core": "*",
+    "jonacraft_combat": "*",
+    "jonacraft_furniture": "*"
+  }
+}
