@@ -3,421 +3,103 @@
   "textures": {
     "particle": "jonacraft_industry:block/belt_frame",
     "frame": "jonacraft_industry:block/belt_frame",
-    "belt": "jonacraft_industry:block/belt_surface",
-    "metal": "jonacraft_industry:block/hand_mill_metal"
+    "belt": "jonacraft_industry:block/belt_surface"
   },
   "elements": [
     {
       "name": "rail_west",
-      "from": [
-        0,
-        0,
-        0
-      ],
-      "to": [
-        2,
-        6,
-        16
-      ],
+      "from": [0, 0, 0],
+      "to": [2, 7, 16],
       "faces": {
-        "down": {
-          "uv": [
-            0,
-            0,
-            2,
-            16
-          ],
-          "texture": "#frame"
-        },
-        "up": {
-          "uv": [
-            0,
-            0,
-            2,
-            16
-          ],
-          "texture": "#frame"
-        },
         "north": {
-          "uv": [
-            14,
-            10,
-            16,
-            16
-          ],
+          "uv": [0, 9, 2, 16],
+          "texture": "#frame",
+          "cullface": "north"
+        },
+        "east": {
+          "uv": [0, 9, 16, 16],
           "texture": "#frame"
         },
         "south": {
-          "uv": [
-            0,
-            10,
-            2,
-            16
-          ],
-          "texture": "#frame"
+          "uv": [14, 9, 16, 16],
+          "texture": "#frame",
+          "cullface": "south"
         },
         "west": {
-          "uv": [
-            0,
-            10,
-            16,
-            16
-          ],
+          "uv": [0, 9, 16, 16],
           "texture": "#frame"
         },
-        "east": {
-          "uv": [
-            0,
-            10,
-            16,
-            16
-          ],
-          "texture": "#frame"
+        "up": {
+          "uv": [0, 0, 16, 2],
+          "texture": "#frame",
+          "rotation": 90
+        },
+        "down": {
+          "uv": [0, 14, 16, 16],
+          "texture": "#frame",
+          "rotation": 90,
+          "cullface": "down"
         }
       }
     },
     {
       "name": "rail_east",
-      "from": [
-        14,
-        0,
-        0
-      ],
-      "to": [
-        16,
-        6,
-        16
-      ],
+      "from": [14, 0, 0],
+      "to": [16, 7, 16],
       "faces": {
-        "down": {
-          "uv": [
-            14,
-            0,
-            16,
-            16
-          ],
-          "texture": "#frame"
-        },
-        "up": {
-          "uv": [
-            14,
-            0,
-            16,
-            16
-          ],
-          "texture": "#frame"
-        },
         "north": {
-          "uv": [
-            0,
-            10,
-            2,
-            16
-          ],
+          "uv": [0, 9, 2, 16],
+          "texture": "#frame",
+          "cullface": "north"
+        },
+        "east": {
+          "uv": [0, 9, 16, 16],
           "texture": "#frame"
         },
         "south": {
-          "uv": [
-            14,
-            10,
-            16,
-            16
-          ],
-          "texture": "#frame"
+          "uv": [14, 9, 16, 16],
+          "texture": "#frame",
+          "cullface": "south"
         },
         "west": {
-          "uv": [
-            0,
-            10,
-            16,
-            16
-          ],
+          "uv": [0, 9, 16, 16],
           "texture": "#frame"
         },
-        "east": {
-          "uv": [
-            0,
-            10,
-            16,
-            16
-          ],
-          "texture": "#frame"
+        "up": {
+          "uv": [0, 0, 16, 2],
+          "texture": "#frame",
+          "rotation": 90
+        },
+        "down": {
+          "uv": [0, 14, 16, 16],
+          "texture": "#frame",
+          "rotation": 90,
+          "cullface": "down"
         }
       }
     },
     {
-      "name": "roller_north",
-      "from": [
-        2,
-        1,
-        0
-      ],
-      "to": [
-        14,
-        5,
-        2
-      ],
+      "name": "band",
+      "from": [2, 1, 0],
+      "to": [14, 6, 16],
       "faces": {
-        "down": {
-          "uv": [
-            2,
-            0,
-            14,
-            2
-          ],
-          "texture": "#metal"
-        },
-        "up": {
-          "uv": [
-            2,
-            0,
-            14,
-            2
-          ],
-          "texture": "#metal"
-        },
         "north": {
-          "uv": [
-            2,
-            11,
-            14,
-            15
-          ],
-          "texture": "#metal"
+          "uv": [2, 0, 14, 5],
+          "texture": "#belt",
+          "cullface": "north"
         },
         "south": {
-          "uv": [
-            2,
-            11,
-            14,
-            15
-          ],
-          "texture": "#metal"
-        },
-        "west": {
-          "uv": [
-            0,
-            11,
-            2,
-            15
-          ],
-          "texture": "#metal"
-        },
-        "east": {
-          "uv": [
-            14,
-            11,
-            16,
-            15
-          ],
-          "texture": "#metal"
-        }
-      }
-    },
-    {
-      "name": "roller_south",
-      "from": [
-        2,
-        1,
-        14
-      ],
-      "to": [
-        14,
-        5,
-        16
-      ],
-      "faces": {
-        "down": {
-          "uv": [
-            2,
-            14,
-            14,
-            16
-          ],
-          "texture": "#metal"
+          "uv": [2, 0, 14, 5],
+          "texture": "#belt",
+          "cullface": "south"
         },
         "up": {
-          "uv": [
-            2,
-            14,
-            14,
-            16
-          ],
-          "texture": "#metal"
+          "uv": [2, 0, 14, 16],
+          "texture": "#belt"
         },
-        "north": {
-          "uv": [
-            2,
-            11,
-            14,
-            15
-          ],
-          "texture": "#metal"
-        },
-        "south": {
-          "uv": [
-            2,
-            11,
-            14,
-            15
-          ],
-          "texture": "#metal"
-        },
-        "west": {
-          "uv": [
-            14,
-            11,
-            16,
-            15
-          ],
-          "texture": "#metal"
-        },
-        "east": {
-          "uv": [
-            0,
-            11,
-            2,
-            15
-          ],
-          "texture": "#metal"
-        }
-      }
-    },
-    {
-      "name": "strap",
-      "from": [
-        2,
-        4,
-        0
-      ],
-      "to": [
-        14,
-        5,
-        16
-      ],
-      "faces": {
         "down": {
-          "uv": [
-            2,
-            0,
-            14,
-            16
-          ],
+          "uv": [2, 0, 14, 16],
           "texture": "#belt"
-        },
-        "up": {
-          "uv": [
-            2,
-            0,
-            14,
-            16
-          ],
-          "texture": "#belt"
-        },
-        "north": {
-          "uv": [
-            2,
-            11,
-            14,
-            12
-          ],
-          "texture": "#belt"
-        },
-        "south": {
-          "uv": [
-            2,
-            11,
-            14,
-            12
-          ],
-          "texture": "#belt"
-        },
-        "west": {
-          "uv": [
-            0,
-            11,
-            16,
-            12
-          ],
-          "texture": "#belt"
-        },
-        "east": {
-          "uv": [
-            0,
-            11,
-            16,
-            12
-          ],
-          "texture": "#belt"
-        }
-      }
-    },
-    {
-      "name": "bed",
-      "from": [
-        2,
-        0,
-        2
-      ],
-      "to": [
-        14,
-        1,
-        14
-      ],
-      "faces": {
-        "down": {
-          "uv": [
-            2,
-            2,
-            14,
-            14
-          ],
-          "texture": "#frame"
-        },
-        "up": {
-          "uv": [
-            2,
-            2,
-            14,
-            14
-          ],
-          "texture": "#frame"
-        },
-        "north": {
-          "uv": [
-            2,
-            15,
-            14,
-            16
-          ],
-          "texture": "#frame"
-        },
-        "south": {
-          "uv": [
-            2,
-            15,
-            14,
-            16
-          ],
-          "texture": "#frame"
-        },
-        "west": {
-          "uv": [
-            2,
-            15,
-            14,
-            16
-          ],
-          "texture": "#frame"
-        },
-        "east": {
-          "uv": [
-            2,
-            15,
-            14,
-            16
-          ],
-          "texture": "#frame"
         }
       }
     }
