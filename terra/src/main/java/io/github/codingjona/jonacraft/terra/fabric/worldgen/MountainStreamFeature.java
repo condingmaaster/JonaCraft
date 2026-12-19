@@ -6,15 +6,15 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 import io.github.codingjona.jonacraft.terra.StreamColumns;
 import io.github.codingjona.jonacraft.terra.StreamPlanner;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import net.minecraft.core.BlockPos;
-import net.minecraft.server.level.WorldGenRegion;
-import net.minecraft.world.level.StructureManager;
+import it.unimi.dsi.fastutil.longs.LongSet;
+import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
+import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.StructurePiece;
 import net.minecraft.world.level.levelgen.structure.StructureStart;
@@ -34,8 +34,8 @@ import net.minecraft.world.level.material.Fluids;
  * placement modifiers and writes only blocks of its own chunk, so it never touches a neighbour and the result
  * does not depend on generation order. Every stream is planned from noise heights by every chunk it crosses.
  *
- * <p>Per water column: a source block one below the planned surface on a gravel/clay/stone bed, the ground
- * above it opened, and at every step down a short falling/flowing water column like the one vanilla water
+ * <p>Per water column: a source block one below the planned surface on a gravel/clay/stone bed (in a tarn or at
+ * a river mouth, sources from the ground up to the planned level), the ground above it opened, and at every step down a short falling/flowing water column like the one vanilla water
  * forms itself. Neighbouring dry columns get a bank at the water level wherever the ground is lower. The
  * placed water is already in its stable state, so no fluid ticks are scheduled.
  */
@@ -81,6 +81,8 @@ public final class MountainStreamFeature extends Feature<MountainStreamFeature.C
      * referenced by its 3x3 chunks.
      */
     static final int STRUCTURE_MARGIN = 12;
+    /** Chunks between a column and the start chunk of a structure that keeps the stream away. */
+    static final int START_REACH = 7;
 
     public MountainStreamFeature() {
         super(Config.CODEC);
@@ -88,20 +90,32 @@ public final class MountainStreamFeature extends Feature<MountainStreamFeature.C
 
     @Override public boolean place(FeaturePlaceContext<Config> context) {
         if (!HighlandsOnly.applies(context.chunkGenerator())) return false;
+        StreamCache cache = StreamCache.of(context.level().getLevel(), context.chunkGenerator(),
+                context.config().params(context.chunkGenerator().getSeaLevel()));
+        long start = System.nanoTime();
+        try {
+            return placeIn(context, cache);
+        } finally {
+            cache.chunkNanos.addAndGet(System.nanoTime() - start);
+            cache.chunks.incrementAndGet();
+        }
+    }
+
+    private boolean placeIn(FeaturePlaceContext<Config> context, StreamCache cache) {
         WorldGenLevel level = context.level();
         ChunkPos chunk = new ChunkPos(context.origin());
-        StreamCache cache = StreamCache.of(level.getLevel(), context.chunkGenerator(),
-                context.config().params(context.chunkGenerator().getSeaLevel()));
         int x0 = chunk.getMinBlockX(), z0 = chunk.getMinBlockZ(), x1 = chunk.getMaxBlockX(), z1 = chunk.getMaxBlockZ();
 
         // Planned water columns of this chunk plus a margin (banks, steps and source raises reach into the chunk).
         int m = StreamColumns.MARGIN;
         Map<Long, Integer> planned = new HashMap<>();
+        Map<Long, Integer> floors = new HashMap<>();
         boolean own = false;
         for (StreamPlanner.Stream stream : cache.streamsIn(x0 - m, z0 - m, x1 + m, z1 + m)) {
             for (StreamPlanner.Column column : stream.columns()) {
                 if (column.x() >= x0 - m && column.x() <= x1 + m && column.z() >= z0 - m && column.z() <= z1 + m) {
                     planned.merge(StreamPlanner.key(column.x(), column.z()), column.water(), Math::min);
+                    floors.merge(StreamPlanner.key(column.x(), column.z()), column.floor(), Math::min);
                     if (column.x() >= x0 - 1 && column.x() <= x1 + 1 && column.z() >= z0 - 1 && column.z() <= z1 + 1) {
                         own = true;
                     }
@@ -116,7 +130,7 @@ public final class MountainStreamFeature extends Feature<MountainStreamFeature.C
             BlockPos at = new BlockPos(x, y, z);
             return level.getBiome(at).value().coldEnoughToSnow(at);
         };
-        StreamColumns.Plan plan = StreamColumns.plan(planned, blocked(level, chunk), cold, x0, z0, x1, z1);
+        StreamColumns.Plan plan = StreamColumns.plan(planned, floors, blocked(level, chunk), cold, x0, z0, x1, z1);
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         plan.water().forEach((key, water) ->
                 channel(level, pos, StreamPlanner.keyX(key), StreamPlanner.keyZ(key), water));
@@ -132,33 +146,51 @@ public final class MountainStreamFeature extends Feature<MountainStreamFeature.C
      * structures (the noise heights of the plan do not know that), and banks of an interrupted stream stay
      * outside every piece. Structure starts and their pieces are fixed by the seed before any feature runs, so
      * this is a pure function of position; pieces within the margin of a column of this chunk or its one-block
-     * border all reference one of the 3x3 chunks around it, which every chunk on that border also reads (the
-     * generation region does not offer structure references further out). StreamColumns asks only about
-     * these columns.
+     * border all reference one of the 3x3 chunks around it, which every chunk on that border also reads.
+     * <p>
+     * A structure only counts for a column when its start chunk lies within {@link #START_REACH} chunks of the
+     * column's chunk. The feature step can only read structure starts within eight chunks of the chunk it
+     * generates, and a reference held by a neighbouring chunk may point nine chunks away; the rule depends on
+     * the column alone, so every chunk that asks about a column gets the same answer and never reads outside
+     * its region. Structures whose start is further away than that (rare: only the largest jigsaw structures
+     * reach that far) do not keep streams away.
      */
     static StreamColumns.Blocked blocked(WorldGenLevel level, ChunkPos chunk) {
-        StructureManager structures = level instanceof WorldGenRegion region
-                ? level.getLevel().structureManager().forWorldGenRegion(region)
-                : level.getLevel().structureManager();
-        Set<StructureStart> starts = Collections.newSetFromMap(new IdentityHashMap<>());
+        Map<StructureStart, Long> starts = new IdentityHashMap<>();
         for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
-                starts.addAll(structures.startsForStructure(new ChunkPos(chunk.x + dx, chunk.z + dz), s -> true));
+                ChunkAccess holder = level.getChunk(chunk.x + dx, chunk.z + dz, ChunkStatus.STRUCTURE_REFERENCES);
+                for (Map.Entry<Structure, LongSet> entry : holder.getAllReferences().entrySet()) {
+                    for (long ref : entry.getValue()) {
+                        int sx = ChunkPos.getX(ref);
+                        int sz = ChunkPos.getZ(ref);
+                        if (Math.max(Math.abs(sx - chunk.x), Math.abs(sz - chunk.z)) > START_REACH + 1) continue;
+                        StructureStart start = level.getChunk(sx, sz, ChunkStatus.STRUCTURE_STARTS)
+                                .getStartForStructure(entry.getKey());
+                        if (start != null && start.isValid()) starts.put(start, ref);
+                    }
+                }
             }
         }
         List<BoundingBox> boxes = new ArrayList<>();
-        for (StructureStart start : starts) {
-            if (!start.isValid()) continue;
-            for (StructurePiece piece : start.getPieces()) {
+        List<Long> origins = new ArrayList<>();
+        for (Map.Entry<StructureStart, Long> entry : starts.entrySet()) {
+            for (StructurePiece piece : entry.getKey().getPieces()) {
                 boxes.add(piece.getBoundingBox().inflatedBy(STRUCTURE_MARGIN));
+                origins.add(entry.getValue());
             }
         }
         if (boxes.isEmpty()) return (x, z, water) -> false;
         return (x, z, water) -> {
-            for (BoundingBox box : boxes) {
+            for (int i = 0; i < boxes.size(); i++) {
+                BoundingBox box = boxes.get(i);
                 if (x >= box.minX() && x <= box.maxX() && z >= box.minZ() && z <= box.maxZ()
                         && water - 1 <= box.maxY() && water + CLEARANCE >= box.minY()) {
-                    return true;
+                    long origin = origins.get(i);
+                    if (Math.max(Math.abs(ChunkPos.getX(origin) - (x >> 4)),
+                            Math.abs(ChunkPos.getZ(origin) - (z >> 4))) <= START_REACH) {
+                        return true;
+                    }
                 }
             }
             return false;
@@ -216,9 +248,11 @@ public final class MountainStreamFeature extends Feature<MountainStreamFeature.C
         int top = water.top();
         if (water.capped()) {
             // A higher neighbour's surface may freeze: a packed ice ledge holds its water instead of a step
-            // that would lose its source (packed ice does not melt).
+            // that would lose its source (packed ice does not melt). Elsewhere a mossy stone ledge stands where
+            // a chain of source raises across level water was cut off.
+            BlockState ledge = water.ice() ? Blocks.PACKED_ICE.defaultBlockState() : Blocks.MOSSY_COBBLESTONE.defaultBlockState();
             for (int cap = surface + 1; cap <= top; cap++) {
-                level.setBlock(pos.set(x, cap, z), Blocks.PACKED_ICE.defaultBlockState(), 2);
+                level.setBlock(pos.set(x, cap, z), ledge, 2);
             }
             return;
         }

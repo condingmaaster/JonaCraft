@@ -40,6 +40,12 @@ public final class StreamCache {
     /** Noise column evaluations and the nanoseconds they took (debug statistics). */
     final AtomicLong samples = new AtomicLong();
     final AtomicLong sampleNanos = new AtomicLong();
+    /** Spring cells planned (cache misses) and the nanoseconds planning took, noise samples included. */
+    final AtomicLong plans = new AtomicLong();
+    final AtomicLong planNanos = new AtomicLong();
+    /** Feature calls (one per generated Highlands chunk) and their total nanoseconds, planning included. */
+    final AtomicLong chunks = new AtomicLong();
+    final AtomicLong chunkNanos = new AtomicLong();
 
     private StreamCache(ServerLevel level, ChunkGenerator generator, StreamPlanner.Params params) {
         this.level = level;
@@ -182,8 +188,11 @@ public final class StreamCache {
         long key = StreamPlanner.key(cellX, cellZ);
         Optional<StreamPlanner.Stream> known = streams.get(key);
         if (known != null) return known;
+        long start = System.nanoTime();
         Optional<StreamPlanner.Stream> planned = Optional.ofNullable(
                 StreamPlanner.plan(level.getSeed(), cellX, cellZ, params, terrain));
+        planNanos.addAndGet(System.nanoTime() - start);
+        plans.incrementAndGet();
         streams.put(key, planned);
         return planned;
     }

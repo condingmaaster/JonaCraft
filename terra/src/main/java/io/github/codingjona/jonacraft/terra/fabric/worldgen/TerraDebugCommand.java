@@ -130,7 +130,7 @@ public final class TerraDebugCommand {
                 }
                 columns++;
                 for (int[] offset : new int[][] {{0, 0}, {1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
-                    for (int y = column.water() - 1; y <= column.water() + 6; y++) {
+                    for (int y = column.floor() - 1; y <= column.water() + 6; y++) {
                         BlockPos pos = new BlockPos(column.x() + offset[0], y, column.z() + offset[1]);
                         cells.putIfAbsent(pos, level.getBlockState(pos));
                     }
@@ -176,7 +176,7 @@ public final class TerraDebugCommand {
 
     private static int streamCheckResult(CommandContext<CommandSourceStack> context) {
         ServerLevel level = context.getSource().getLevel();
-        int changed = 0, water = 0;
+        int changed = 0, water = 0, leafy = 0;
         Map<String, Integer> kinds = new TreeMap<>();
         String first = null;
         for (Map.Entry<BlockPos, BlockState> cell : snapshot.entrySet()) {
@@ -184,6 +184,7 @@ public final class TerraDebugCommand {
             BlockState now = level.getBlockState(cell.getKey());
             if (now == cell.getValue()) continue;
             changed++;
+            if (nearLeaves(level, cell.getKey())) leafy++;
             kinds.merge(cell.getValue() + " -> " + now, 1, Integer::sum);
             if (first == null) first = cell.getKey().toShortString();
             if (changed <= 24) {
@@ -195,12 +196,51 @@ public final class TerraDebugCommand {
                 }
                 say(context, String.format("  changed %s: %s -> %s; planned here/E/W/S/N:%s", pos.toShortString(),
                         cell.getValue(), now, near));
+                if (changed <= 8) {
+                    StringBuilder stacks = new StringBuilder("    recorded y" + (pos.getY() - 3) + ".." + (pos.getY() + 3) + " here/E/W/S/N:");
+                    for (int[] side : new int[][] {{0, 0}, {1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                        stacks.append(' ');
+                        for (int y = pos.getY() - 3; y <= pos.getY() + 3; y++) {
+                            BlockPos p = new BlockPos(pos.getX() + side[0], y, pos.getZ() + side[1]);
+                            BlockState then = snapshot.get(p);
+                            stacks.append(code(then == null ? level.getBlockState(p) : then)).append(then == null ? "*" : "");
+                            if (y < pos.getY() + 3) stacks.append(',');
+                        }
+                    }
+                    say(context, stacks.toString());
+                }
             }
         }
-        say(context, String.format("streamcheck result: %d of %d recorded cells changed (%d were water)%s%s",
-                changed, snapshot.size(), water, first == null ? "" : ", first at " + first,
+        say(context, String.format("streamcheck result: %d of %d recorded cells changed (%d were water; %d of the"
+                        + " changed cells have tree leaves within one block)%s%s",
+                changed, snapshot.size(), water, leafy, first == null ? "" : ", first at " + first,
                 kinds.isEmpty() ? "" : ": " + kinds));
         return changed;
+    }
+
+    /**
+     * Leaves in the 3x3x3 cube around a cell. Trees decorate after the streams (and neighbouring chunks decorate
+     * later still), and their leaves replace flowing water or turn a source into waterlogged leaves, which
+     * vanilla fluids then react to; the result line counts such cells separately.
+     */
+    private static boolean nearLeaves(ServerLevel level, BlockPos pos) {
+        for (BlockPos p : BlockPos.betweenClosed(pos.offset(-1, -1, -1), pos.offset(1, 1, 1))) {
+            if (level.getBlockState(p).is(net.minecraft.tags.BlockTags.LEAVES)) return true;
+        }
+        return false;
+    }
+
+    /** Short block code for {@code streamcheck result}: S source, F1..F7 flowing, D falling, a air, else the id. */
+    private static String code(BlockState state) {
+        var fluid = state.getFluidState();
+        if (state.isAir()) return "a";
+        if (!fluid.isEmpty() && state.getBlock() instanceof net.minecraft.world.level.block.LiquidBlock) {
+            if (fluid.isSource()) return "S";
+            int value = state.getValue(net.minecraft.world.level.block.LiquidBlock.LEVEL);
+            return value >= 8 ? "D" : "F" + value;
+        }
+        String id = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
+        return fluid.isEmpty() ? id : id + "~";
     }
 
     private static int streams(CommandContext<CommandSourceStack> context, int radius) {
@@ -229,6 +269,23 @@ public final class TerraDebugCommand {
         say(context, String.format("streams: %d springs within %d of %d %d; noise samples %d, %.3f ms each",
                 streams.size(), radius, at.getX(), at.getZ(), samples,
                 samples == 0 ? 0.0 : cache.sampleNanos.get() / 1e6 / samples));
+        Map<String, Integer> ends = new TreeMap<>();
+        int tarns = 0, notches = 0;
+        StreamPlanner.Stream longest = null, deepest = null;
+        for (StreamPlanner.Stream stream : streams) {
+            ends.merge(stream.end().name(), 1, Integer::sum);
+            tarns += stream.tarns();
+            notches += stream.notches();
+            if (longest == null || stream.centre() > longest.centre()) longest = stream;
+            if (deepest == null || drop(stream) > drop(deepest)) deepest = stream;
+        }
+        say(context, String.format("streams summary: ends %s; %d tarns, %d notches/flats crossed; longest %s;"
+                + " largest drop %s", ends, tarns, notches, describe(longest), describe(deepest)));
+        long plans = cache.plans.get(), chunks = cache.chunks.get();
+        say(context, String.format("streams cost: %d spring cells planned, %.3f ms each; %d chunks written,"
+                        + " %.3f ms per chunk (planning included)", plans,
+                plans == 0 ? 0.0 : cache.planNanos.get() / 1e6 / plans, chunks,
+                chunks == 0 ? 0.0 : cache.chunkNanos.get() / 1e6 / chunks));
         int result = 0;
         for (StreamPlanner.Stream stream : streams) {
             StreamPlanner.Column mouth = stream.mouth();
@@ -261,13 +318,24 @@ public final class TerraDebugCommand {
             }
             if (loaded > 0 && wet * 10 >= loaded * 8) result++;
             say(context, String.format("spring %d %d %d -> mouth %d %d %d (%s): %d columns on the centre line,"
-                            + " %d in all, drop %d; loaded %d, water %d; levels%s",
+                            + " %d in all, drop %d, %d tarns, %d notches; loaded %d, water %d; levels%s",
                     stream.springX(), stream.springY(), stream.springZ(), mouth.x(), mouth.water(), mouth.z(),
                     stream.end(), stream.centre(), stream.columns().size(), stream.springY() - mouth.water(),
+                    stream.tarns(), stream.notches(),
                     loaded, wet, profile));
             if (!dry.isEmpty()) say(context, "  dry columns (block at the water level, top block above it): " + dry);
         }
         return result;
+    }
+
+    private static int drop(StreamPlanner.Stream stream) {
+        return stream.springY() - stream.mouth().water();
+    }
+
+    private static String describe(StreamPlanner.Stream stream) {
+        if (stream == null) return "-";
+        return String.format("%d centre columns, drop %d (%s, spring %d %d %d)", stream.centre(), drop(stream),
+                stream.end(), stream.springX(), stream.springY(), stream.springZ());
     }
 
     private static int crystals(CommandContext<CommandSourceStack> context, Collection<Block> crystals, int chunks) {
