@@ -462,4 +462,39 @@ Pure rules in `DeerLogic` (checked in `WildlifeSelfTest.deerFamily`); adapter in
 - `inspect` (adult) counts `alarms=`.
 
 ### Diagnostics
-- `inspect` shows a `family:` line, for a calf `family: calf age=.. growth=.. mother=<uuid8> motherLoaded=.. motherDist=.. mode=.. calls=.. adoptions=..`, for an adult `family: adult age=.. inLove=.. calves=.. nearestCalf=.. calfLag=.. fleeStep=.. waits=.. slowed=.. returns=.. answers=..`.
+- `inspect` shows a `family:` line, for a calf `family: calf age=.. growth=.. mother=<uuid8> motherLoaded=.. motherDist=.. mode=.. calls=.. adoptions=..`, for an adult `family: adult age=.. inLove=.. calves=.. nearestCalf=.. calfLag=.. fleeStep=.. waits=.. slowed=.. returns=.. answers=.. alarms=..`.
+
+### Evidence (headless server in the worktree, flat world, forceloaded, no player; all deer in tier FAR)
+- `./gradlew --no-daemon check build` green; WildlifeSelfTest 369131 checks (including `deerFamily`).
+- **Follow, call and answer.** The calf was summoned 12 blocks from its mother:
+  - `family: calf age=-23981 growth=0.00 mother=00000011 motherLoaded=true motherDist=12.0 mode=FOLLOW calls=1`. The mother at the same time shows `answers=1`.
+  - 3 s later: `motherDist=7.1 mode=FOLLOW`.
+  - 15 s later: `motherDist=2.5 mode=LIE_BY`, with `posture=LIE`.
+  - `data get ... Mother` gives `[I; 17, 0, 0, 1]`.
+- **Breeding.** Both adults had `data merge ... {InLove:600}`. Afterwards there was a new deer with `Age -23759` and `Mother [I; 17, 0, 0, 1]`, and the parents had `Age 5758` (vanilla breeding cooldown).
+- **Herd waits for a calf.** A NoAI wolf stood 6 blocks from a doe, and her calf was frozen with NoAI 9 blocks behind her on the wolf's side.
+  - The doe: `action=FLEE ... posture=ALERT` and `family: adult ... calves=1 nearestCalf=9.0 calfLag=9.0 fleeStep=WAIT waits=1 ... alarms=1`. A nearby antlered adult with no calf in range fled at `fleeStep=RUN` with `alarms=1`.
+  - After the calf was released: calf `mode=RUN_TO_MOTHER motherDist=9.0`, then the doe `calfLag=4.6 fleeStep=SLOW slowed=1`, then `calfLag=1.3 fleeStep=RUN`. The calf reached `motherDist=1.5`.
+- **Second-hand alarm gives no snort.** A calf startled with `scare` ran to its mother (`mode=RUN_TO_MOTHER motherDist=1.0`). She fled from the herd alarm with `alarms=0`.
+- **Orphan.** After `kill` of the mother, the calf showed 10 s later `mother=00000023 ... adoptions=1 calls=3`, and `data get ... Mother` gave `[I; 35, 0, 0, 1]`.
+- **Growing up.** After `data merge ... {Age:-60}`: `family: calf age=-60 growth=1.00`. 6 s later: `Age 0`, `Found no elements matching Mother`, `family: adult ... calves=0`.
+- In one run, a doe with only a weak wolf threat (9.5 blocks) did not flee when her calf fled first-hand. She went to `posture=ALERT` and stayed IDLE. This comes from the existing herd-alarm and mind thresholds, which were not changed here.
+
+### Not verified
+- **Everything visual.** The fawn model, texture and proportions in the game, the scaling with growth, the poses and the shadow were only checked in an offline preview renderer that mirrors the model code. Whether the model switch at age 0 looks clean is also unverified.
+- **Every sound.** The files were checked only by measurement and spectrograms; nobody has listened to them. Whether they read as "deer", how loud they are next to vanilla animals in the game, and whether the subtitles show up are all unverified. That the alarm, call and answer sounds are actually emitted is shown only through the counters, not on a client.
+- **Spawn egg on an adult or a calf.** This needs a player. Only the vanilla code path was read with javap.
+- **Natural calves in herds.** The flat world has none of the deer biomes, so no natural or chunk-generation herd was observed. Only the pure rule was tested.
+- **Feeding.** A player feeding apples or berries, tempting, and feeding a calf to speed its growth all need a player and were not tested. Breeding was started with the `InLove` tag instead.
+- **The mother walking back to a far calf in an idle slot.** The `returns=` counter was never seen above 0: in the run the calf always came to her first.
+- **Calves with mothers in unloaded chunks.** These adopt after 5 s, which is by design but was not observed across a chunk border.
+- **Real-player behaviour.** All deer ran in tier FAR, and nothing was tested with a real player nearby (tier NEAR, smoothness to the eye).
+
+### Client checklist for the owner
+1. Spawn egg on a deer: a spotted fawn appears and keeps close to that deer, and lies down beside her when she rests.
+2. Feed two deer apples or sweet berries: hearts, then a fawn. Holding the fruit makes deer follow you instead of fleeing.
+3. Walk away with the mother on a lead (or push the calf away): the fawn bleats ("Kitz fiept") and the doe grunts back and comes.
+4. Sprint at a herd with a fawn behind: the first deer snorts, the adults run, and the doe holds back or trots until the fawn catches up.
+5. Listen: are the ambient grunt, snort and bark, hurt, death, fawn bleat and steps believable, not too loud and not too quiet next to cows and goats? Are the steps audible but soft?
+6. Look: is the fawn readable as a young deer (head, ears, legs, spots)? Does it grow smoothly, and does the switch to the adult look acceptable?
+
