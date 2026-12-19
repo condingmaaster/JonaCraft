@@ -23,6 +23,8 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.level.block.state.properties.IntegerProperty;
 import net.minecraft.world.level.gameevent.GameEvent;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
+import net.minecraft.world.ticks.LevelTicks;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.material.Fluids;
 
@@ -102,12 +104,18 @@ final class OilLamps {
         return ItemInteractionResult.SUCCESS;
     }
 
-    /** Empty main hand: puts a lit lamp out; on an unlit lamp it only says how to light it. */
+    /**
+     * Empty main hand: puts a lit lamp out. On an unlit lamp it passes, so the off hand can still fill or light it (as
+     * with vanilla candles); only with both hands empty it says how to light the lamp.
+     */
     static InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player) {
         if (!player.getMainHandItem().isEmpty()) {
             return InteractionResult.PASS;
         }
         if (!state.getValue(LIT)) {
+            if (!player.getOffhandItem().isEmpty()) {
+                return InteractionResult.PASS;
+            }
             if (!level.isClientSide) {
                 player.displayClientMessage(Component.translatable("message.jonacraft_furniture.oil_lamp.how_to_light"),
                         true);
@@ -144,7 +152,23 @@ final class OilLamps {
             }
         }
         if (lit) {
-            level.scheduleTick(pos, state.getBlock(), 1);
+            checkNextTick(level, pos, state.getBlock());
+        }
+    }
+
+    /**
+     * Brings the check forward to the next tick. A check still pending from an earlier burn (up to one interval away)
+     * would make the game drop the new one, since it keeps only one scheduled tick per position and block; a relit or
+     * refilled lamp with little oil would then burn on past its fuel until that old check. So the old one is removed
+     * first. This runs only on lighting and on a data command, never per check.
+     */
+    static void checkNextTick(Level level, BlockPos pos, Block block) {
+        if (level instanceof ServerLevel server) {
+            LevelTicks<Block> ticks = server.getBlockTicks();
+            if (ticks.hasScheduledTick(pos, block)) {
+                ticks.clearArea(new BoundingBox(pos));
+            }
+            server.scheduleTick(pos, block, 1);
         }
     }
 

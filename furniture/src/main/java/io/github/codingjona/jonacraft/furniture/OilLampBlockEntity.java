@@ -71,7 +71,7 @@ public class OilLampBlockEntity extends BlockEntity {
         // A live change (the data command) rather than a chunk load: bring the block state's level and flame up to
         // date at the next tick. Chunk loads have no level yet and need nothing, the state was saved with the data.
         if (level != null && !level.isClientSide) {
-            level.scheduleTick(worldPosition, getBlockState().getBlock(), 1);
+            OilLamps.checkNextTick(level, worldPosition, getBlockState().getBlock());
         }
     }
 
