@@ -42,6 +42,7 @@ public final class WildlifeSelfTest {
         dolphinsAndSquid();
         drownedAndGuardian();
         waterQaFixes();
+        goalTies();
         System.out.println("WildlifeSelfTest passed: " + checks + " checks (pure logic, not Minecraft entities)");
     }
 
@@ -2913,6 +2914,31 @@ public final class WildlifeSelfTest {
         for (int id = 0; id < 10000; id++) if (SchoolLogic.scanTakes(100, 16, id, 77, 0.25)) hits++;
         check(hits > 2200 && hits < 2800);
         check(taken < visited);
+    }
+
+    // A goal at the priority of the vanilla random stroll: only that stroll yields to it at a tie.
+    private static void goalTies() {
+        // Same priority (7), shares MOVE: the idle stroll yields, any other tied goal still blocks (vanilla rule).
+        check(!AdapterMath.goalBlocks(7, 7, true, true));
+        check(AdapterMath.goalBlocks(7, 7, true, false));
+        // Better priorities always block (go to beach 5, swim up 6, attack 2), stroll or not.
+        check(AdapterMath.goalBlocks(7, 6, true, false) && AdapterMath.goalBlocks(7, 2, true, false));
+        check(AdapterMath.goalBlocks(7, 5, true, true));
+        // Worse priorities never block (look around 8), and nothing blocks without a shared flag.
+        check(!AdapterMath.goalBlocks(7, 8, true, false) && !AdapterMath.goalBlocks(7, 8, true, true));
+        check(!AdapterMath.goalBlocks(7, 2, false, false) && !AdapterMath.goalBlocks(7, 7, false, false));
+        // The skeleton (3) keeps the vanilla tie with flee-sun and avoid-wolf (3): those still block it.
+        check(AdapterMath.goalBlocks(3, 3, true, false));
+        // Exhaustive: the rule equals vanilla's "better or equal blocks" except for the tied idle stroll.
+        for (int own = 0; own < 10; own++) {
+            for (int other = 0; other < 10; other++) {
+                for (int bits = 0; bits < 4; bits++) {
+                    boolean shares = (bits & 1) != 0, stroll = (bits & 2) != 0;
+                    boolean vanilla = shares && other <= own;
+                    check(AdapterMath.goalBlocks(own, other, shares, stroll) == (vanilla && !(stroll && other == own)));
+                }
+            }
+        }
     }
 
     private static void check(boolean value) {
