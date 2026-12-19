@@ -78,6 +78,12 @@ public final class TerraDebugCommand {
                         .then(Commands.argument("chunks", IntegerArgumentType.integer(0, MAX_CHUNKS))
                                 .executes(context -> crystals(context, crystals,
                                         IntegerArgumentType.getInteger(context, "chunks")))))
+                .then(Commands.literal("climate")
+                        .then(Commands.argument("radius", IntegerArgumentType.integer(64, CLIMATE_MAX_RADIUS))
+                                .then(Commands.argument("step", IntegerArgumentType.integer(4, 256))
+                                        .executes(context -> climate(context,
+                                                IntegerArgumentType.getInteger(context, "radius"),
+                                                IntegerArgumentType.getInteger(context, "step"))))))
                 .then(Commands.literal("valley")
                         .executes(context -> valley(context, 8))
                         .then(Commands.argument("chunks", IntegerArgumentType.integer(0, MAX_CHUNKS))
@@ -513,10 +519,118 @@ public final class TerraDebugCommand {
         return total;
     }
 
+    /** {@code climate} caps: grid radius and step, at most this many points, and a 20 s budget. */
+    static final int CLIMATE_MAX_RADIUS = 2048;
+    static final int CLIMATE_MAX_POINTS = 70_000;
+
+    /**
+     * Climate survey without loading a chunk: on a grid of {@code step} blocks within {@code radius} of the caller,
+     * the terrain height of the stream sampler (the router's own height, see {@link StreamCache}), the six climate
+     * values at that height and the biome the biome source picks there go to the server log, one line per point
+     * ({@code climate x z height t h c e d w biome}, climate values x 10000). Then every planned stream whose
+     * spring lies in the area: where it ends and whether floodplain lies within 24 blocks of its mouth (4-block
+     * grid, surface biome at the sampled height), as a log line per stream and as a summary.
+     */
+    private static int climate(CommandContext<CommandSourceStack> context, int radius, int step) {
+        StreamCache cache = cache(context);
+        if (cache == null) return 0;
+        int side = 2 * (radius / step) + 1;
+        if ((long) side * side > CLIMATE_MAX_POINTS) {
+            context.getSource().sendFailure(Component.literal("climate: more than " + CLIMATE_MAX_POINTS
+                    + " points; use a larger step"));
+            return 0;
+        }
+        ServerLevel level = context.getSource().getLevel();
+        var source = level.getChunkSource().getGenerator().getBiomeSource();
+        var sampler = level.getChunkSource().randomState().sampler();
+        BlockPos at = BlockPos.containing(context.getSource().getPosition());
+        long deadline = System.nanoTime() + TUNE_BUDGET_NANOS;
+        String flood = io.github.codingjona.jonacraft.terra.TerraIds.id(io.github.codingjona.jonacraft.terra.TerraIds.FLOODPLAIN);
+        int points = 0, floods = 0;
+        boolean complete = true;
+        for (int i = -(radius / step); i <= radius / step && complete; i++) {
+            for (int j = -(radius / step); j <= radius / step; j++) {
+                if (System.nanoTime() > deadline) {
+                    complete = false;
+                    break;
+                }
+                int x = at.getX() + i * step, z = at.getZ() + j * step;
+                int height = cache.terrainHeight(x, z);
+                var point = sampler.sample(x >> 2, height >> 2, z >> 2);
+                String biome = source.getNoiseBiome(x >> 2, height >> 2, z >> 2, sampler).unwrapKey()
+                        .map(key -> key.location().toString()).orElse("?");
+                if (biome.equals(flood)) floods++;
+                points++;
+                io.github.codingjona.jonacraft.terra.fabric.JonaCraftTerra.LOGGER.info(
+                        "climate {} {} {} {} {} {} {} {} {} {}", x, z, height, point.temperature(), point.humidity(),
+                        point.continentalness(), point.erosion(), point.depth(), point.weirdness(), biome);
+            }
+        }
+        say(context, String.format("climate: %d grid points (step %d, radius %d) logged, %d floodplain (%.1f %%)%s",
+                points, step, radius, floods, points == 0 ? 0.0 : 100.0 * floods / points,
+                complete ? "" : "; time budget used up, grid incomplete"));
+        if (!complete) return points;
+        StreamCache.Found found = cache.streamsIn(at.getX() - radius, at.getZ() - radius, at.getX() + radius,
+                at.getZ() + radius, deadline);
+        Map<String, int[]> ends = new TreeMap<>();
+        boolean checked = true;
+        for (StreamPlanner.Stream stream : found.streams()) {
+            if (System.nanoTime() > deadline) {
+                checked = false;
+                break;
+            }
+            if (Math.abs(stream.springX() - at.getX()) > radius || Math.abs(stream.springZ() - at.getZ()) > radius) continue;
+            StreamPlanner.Column mouth = stream.mouth();
+            int nearest = -1;
+            for (int dx = -24; dx <= 24; dx += 4) {
+                for (int dz = -24; dz <= 24; dz += 4) {
+                    int d = Math.max(Math.abs(dx), Math.abs(dz));
+                    if (nearest >= 0 && d >= nearest) continue;
+                    int x = mouth.x() + dx, z = mouth.z() + dz;
+                    int height = cache.terrainHeight(x, z);
+                    boolean isFlood = source.getNoiseBiome(x >> 2, height >> 2, z >> 2, sampler).unwrapKey()
+                            .map(key -> key.location().toString().equals(flood)).orElse(false);
+                    if (isFlood) nearest = d;
+                }
+            }
+            // The course: every 8th centre column, floodplain at the column or 8 blocks to a side.
+            boolean crosses = false;
+            List<StreamPlanner.Column> columns = stream.columns().subList(0, stream.centre());
+            for (int c = columns.size() - 1; c >= 0 && !crosses; c -= 8) {
+                StreamPlanner.Column column = columns.get(c);
+                for (int[] offset : new int[][] {{0, 0}, {8, 0}, {-8, 0}, {0, 8}, {0, -8}}) {
+                    int x = column.x() + offset[0], z = column.z() + offset[1];
+                    int height = cache.terrainHeight(x, z);
+                    if (source.getNoiseBiome(x >> 2, height >> 2, z >> 2, sampler).unwrapKey()
+                            .map(key -> key.location().toString().equals(flood)).orElse(false)) {
+                        crosses = true;
+                        break;
+                    }
+                }
+            }
+            int[] counts = ends.computeIfAbsent(stream.end().name(), key -> new int[3]);
+            counts[0]++;
+            if (nearest >= 0) counts[1]++;
+            if (crosses) counts[2]++;
+            io.github.codingjona.jonacraft.terra.fabric.JonaCraftTerra.LOGGER.info("climate mouth {} {} {} {} {} {}",
+                    mouth.x(), mouth.z(), mouth.water(), stream.end(), nearest, crosses);
+        }
+        StringBuilder line = new StringBuilder();
+        int[] all = new int[3];
+        ends.forEach((end, counts) -> {
+            line.append(String.format(" %s %d/%d of %d;", end, counts[1], counts[2], counts[0]));
+            for (int i = 0; i < 3; i++) all[i] += counts[i];
+        });
+        say(context, String.format("climate streams: mouth with floodplain within 24 blocks / course through or within"
+                + " 8 blocks of floodplain:%s all %d/%d of %d%s", line, all[1], all[2], all[0],
+                found.complete() && checked ? "" : " (time budget used up, incomplete)"));
+        return points;
+    }
+
     /**
      * Floodplain and stream bank survey in the loaded chunks within {@code chunks} chunks of the caller (nothing
      * is loaded; the survey stops after the 5 s budget and says so): surface biome per 4x4 column (the biome stored in the chunk at the surface height), alder trees
-     * (upright alder logs on soil) inside and outside the floodplain, the valley plants, river pebbles and moss
+     * (connected groups of alder logs; a tree cut by an unloaded chunk border counts in part) inside and outside the floodplain, the valley plants, river pebbles and moss
      * carpets, and the bank decoration counters of the stream feature since the server started.
      */
     private static int valley(CommandContext<CommandSourceStack> context, int chunks) {
@@ -535,7 +649,7 @@ public final class TerraDebugCommand {
         Map<String, Integer> inFlood = new java.util.LinkedHashMap<>();
         int loaded = 0, columns = 0, floodColumns = 0, trees = 0, floodTrees = 0;
         int minX = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
-        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        Map<Long, Boolean> logs = new java.util.HashMap<>();
         long deadline = System.nanoTime() + BUDGET_NANOS;
         boolean complete = true;
         for (int x = cx - chunks; x <= cx + chunks && complete; x++) {
@@ -582,17 +696,33 @@ public final class TerraDebugCommand {
                         } else if (state.is(alderLog)) {
                             blocks.merge("alder_log", 1, Integer::sum);
                             if (inside) inFlood.merge("alder_log", 1, Integer::sum);
-                            if (state.getValue(
-                                net.minecraft.world.level.block.RotatedPillarBlock.AXIS) == net.minecraft.core.Direction.Axis.Y
-                                && chunk.getBlockState(pos.set(x * 16 + lx, baseY + ly - 1, z * 16 + lz))
-                                        .is(net.minecraft.tags.BlockTags.DIRT)) {
-                                trees++;
-                                if (inside) floodTrees++;
-                            }
+                            logs.put(BlockPos.asLong(x * 16 + lx, baseY + ly, z * 16 + lz), inside);
                         }
                     }
                 }
             }
+        }
+        // Trees: groups of alder logs touching in any of the 26 directions (stems, branches and clump stems of one
+        // tree touch; two trees touching count once). In the floodplain when the lowest log of the group is.
+        java.util.Set<Long> seen = new java.util.HashSet<>();
+        for (long start : logs.keySet()) {
+            if (!seen.add(start)) continue;
+            trees++;
+            long lowest = start;
+            java.util.ArrayDeque<Long> queue = new java.util.ArrayDeque<>(List.of(start));
+            while (!queue.isEmpty()) {
+                long log = queue.poll();
+                if (BlockPos.getY(log) < BlockPos.getY(lowest)) lowest = log;
+                for (int dx = -1; dx <= 1; dx++) {
+                    for (int dy = -1; dy <= 1; dy++) {
+                        for (int dz = -1; dz <= 1; dz++) {
+                            long next = BlockPos.offset(log, dx, dy, dz);
+                            if (logs.containsKey(next) && seen.add(next)) queue.add(next);
+                        }
+                    }
+                }
+            }
+            if (logs.get(lowest)) floodTrees++;
         }
         if (!complete) say(context, "valley: time budget used up, only part of the area surveyed");
         String box = floodColumns == 0 ? "none" : String.format("x %d..%d, z %d..%d", minX, maxX, minZ, maxZ);
@@ -603,7 +733,7 @@ public final class TerraDebugCommand {
         biomes.entrySet().stream().sorted((a, b) -> b.getValue() - a.getValue()).limit(8)
                 .forEach(entry -> top.put(entry.getKey(), entry.getValue()));
         say(context, "valley biomes (most columns): " + top);
-        say(context, String.format("valley plants: %d alder trees (%d in the floodplain); blocks %s; of those in the"
+        say(context, String.format("valley plants: %d alder trees (connected log groups; %d in the floodplain); blocks %s; of those in the"
                 + " floodplain %s", trees, floodTrees, blocks, inFlood));
         StreamCache cache = StreamCache.current(level);
         if (cache != null) {

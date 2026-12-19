@@ -486,7 +486,8 @@ public final class VisualsSelfTest {
         }
         Set<String> terra = new java.util.HashSet<>();
         for (String plant : List.of("alpine_grass", "tall_alpine_grass", "gentian", "edelweiss", "alpine_aster", "mountain_heather",
-                "glowcap_mushroom", "tall_glowcap", "fallen_maple_leaves", "maple_sapling", "larch_sapling", "redwood_sapling")) {
+                "glowcap_mushroom", "tall_glowcap", "fallen_maple_leaves", "maple_sapling", "larch_sapling", "redwood_sapling",
+                "sedge")) {
             terra.add("jonacraft_terra:" + plant);
         }
         equal(terra, optional);

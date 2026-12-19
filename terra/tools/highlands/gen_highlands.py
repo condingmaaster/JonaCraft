@@ -38,11 +38,23 @@ REPLACE = {
     'minecraft:meadow': NS + ':alpine_meadow',
 }
 
-# Floodplain ("Bergtal-Aue"): the valley floor beside the river band. Surface points (depth 0 and 1) in the
-# weirdness band RIVER_HALF <= |w| <= FLOOD_HALF (peaks-and-valleys still near the valley bottom), inland but not far
-# inland, flat (erosion from FLOOD_EROSION up to the swamp boundary), cold or temperate, and only where vanilla puts
-# one of the lowland biomes in FLOOD_FROM. Boxes are split along the bounds first, which is exact for nearest-match.
+# Floodplain ("Bergtal-Aue"), surface points (depth 0 and 1) only, two parts:
+# 1. Mountain valley floors: the valley slice |w| < RIVER_HALF (peaks-and-valleys at its lowest, flattened by
+#    VALLEY_FLAT) at the low, mountainous erosion VALLEY_EROSION, inland (VALLEY_CONT), not frozen and not hot
+#    (VALLEY_TEMP). Vanilla has no river there but middle biomes; every one of them except VALLEY_KEEP becomes
+#    floodplain. Measured on seed 12345: these points lie at y 60-100 with 40-180 blocks of relief within 160 blocks.
+# 2. River banks in hilly lowlands: the band RIVER_HALF <= |w| <= FLOOD_HALF beside the river band, inland but not far
+#    inland, flat (erosion from FLOOD_EROSION up to the swamp boundary), cold or temperate, where vanilla puts one of
+#    the lowland biomes in FLOOD_FROM.
+# Boxes are split along the bounds first, which is exact for nearest-match.
 FLOODPLAIN = NS + ':valley_floodplain'
+VALLEY_EROSION = (-7800, -3750)    # vanilla erosion index 1 (index 0 below -0.78 is the peaks' erosion)
+VALLEY_CONT = (-1100, 10000)       # near, mid and far inland
+VALLEY_TEMP = (-4500, 5500)        # temperature index 1 to 3: no snowy and no hot biomes
+VALLEY_KEEP = {NS + ':old_growth_redwood', NS + ':maple_wood', NS + ':alpine_meadow', 'minecraft:river',
+               'minecraft:frozen_river', 'minecraft:swamp', 'minecraft:mangrove_swamp', 'minecraft:stony_shore',
+               'minecraft:beach', 'minecraft:mushroom_fields', 'minecraft:desert', 'minecraft:badlands',
+               'minecraft:eroded_badlands', 'minecraft:wooded_badlands'}
 FLOOD_HALF = 1500
 FLOOD_CONT = (-1100, 3000)        # near and mid inland
 FLOOD_EROSION = (-2225, 5500)     # flatter half of the erosion range, swamp (erosion >= 0.55) excluded
@@ -189,18 +201,25 @@ def split(points, axis, cut):
 
 def floodplain(points):
     """Re-labels the floodplain boxes. Returns (points, number of re-labelled boxes)."""
-    for axis, cuts in ((5, (-FLOOD_HALF, -RIVER_HALF, RIVER_HALF, FLOOD_HALF)), (2, FLOOD_CONT), (3, FLOOD_EROSION),
-                       (0, FLOOD_TEMP)):
+    for axis, cuts in ((5, (-FLOOD_HALF, -RIVER_HALF, RIVER_HALF, FLOOD_HALF)), (2, FLOOD_CONT + VALLEY_CONT),
+                       (3, FLOOD_EROSION + VALLEY_EROSION), (0, FLOOD_TEMP + VALLEY_TEMP)):
         for cut in cuts:
             points = split(points, axis, cut)
     out, count = [], 0
     for biome, ranges, offset in points:
         t, c, e, d, w = ranges[0], ranges[2], ranges[3], ranges[4], ranges[5]
-        inside = (biome in FLOOD_FROM and d[0] == d[1] and d[0] in (0, 10000)
-                  and (RIVER_HALF <= w[0] and w[1] <= FLOOD_HALF or -FLOOD_HALF <= w[0] and w[1] <= -RIVER_HALF)
-                  and FLOOD_CONT[0] <= c[0] and c[1] <= FLOOD_CONT[1]
-                  and FLOOD_EROSION[0] <= e[0] and e[1] <= FLOOD_EROSION[1]
-                  and FLOOD_TEMP[0] <= t[0] and t[1] <= FLOOD_TEMP[1])
+        surface = d[0] == d[1] and d[0] in (0, 10000)
+        banks = (biome in FLOOD_FROM and surface
+                 and (RIVER_HALF <= w[0] and w[1] <= FLOOD_HALF or -FLOOD_HALF <= w[0] and w[1] <= -RIVER_HALF)
+                 and FLOOD_CONT[0] <= c[0] and c[1] <= FLOOD_CONT[1]
+                 and FLOOD_EROSION[0] <= e[0] and e[1] <= FLOOD_EROSION[1]
+                 and FLOOD_TEMP[0] <= t[0] and t[1] <= FLOOD_TEMP[1])
+        valley = (biome not in VALLEY_KEEP and biome != FLOODPLAIN and surface
+                  and -RIVER_HALF <= w[0] and w[1] <= RIVER_HALF
+                  and VALLEY_CONT[0] <= c[0] and c[1] <= VALLEY_CONT[1]
+                  and VALLEY_EROSION[0] <= e[0] and e[1] <= VALLEY_EROSION[1]
+                  and VALLEY_TEMP[0] <= t[0] and t[1] <= VALLEY_TEMP[1])
+        inside = banks or valley
         if inside:
             count += 1
         out.append((FLOODPLAIN if inside else biome, ranges, offset))

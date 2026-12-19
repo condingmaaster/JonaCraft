@@ -386,9 +386,10 @@ Limits: clusters only grow on base stone (stone, deepslate, granite, diorite, an
   - The block is set only where the ground is sturdy and dry at the bank level or one above it, with air above.
   - Sedge that cannot stay there becomes a pebble.
   - Writes stay inside the chunk. Planning is unchanged: only the plan and the position decide, and no block is read for the decision.
+  - Which decoration a bank column gets is pure. Whether it is placed depends on what already stands in that column when the chunk decorates (for example plants a neighbour chunk's features put there first). So single pebbles, sedge or moss can differ between two runs of one seed; the stream water itself does not.
 
 **Selection (Highlands only).** `gen_highlands.py` cuts the vanilla multi-noise boxes at the rule's bounds before merging. It relabels the surface boxes (depth 0 or 1) of plains, sunflower plains, forest, flower forest and taiga where all of these hold:
-- weirdness |w| is in 0.08-0.15 (the band beside the river band, which is |w| < 0.05),
+- weirdness |w| is in 0.08-0.15 (the band beside the Highlands river band, which is |w| < 0.08; vanilla's is 0.05),
 - continentalness is in -0.11..0.30,
 - erosion is in -0.2225..0.55 (swamps and windswept erosion keep their biomes),
 - temperature is in -0.45..0.20.
@@ -431,9 +432,83 @@ Result: 134 of 15 753 split boxes, merged into 14 floodplain entries of `world_p
 - Textures:
   - Drawn new (checked as enlarged previews only): log, log top, stripped log and top, planks, leaves, sapling, sedge, marsh marigold, meadowsweet, pebble block and item.
   - **Placeholders by palette remap of the larch art** (same layout as larch, alder colours): door top and bottom, trapdoor, door, sign and hanging sign items, sign entity textures, hanging sign GUI.
-  - The sapling and the sedge are simple and should be redrawn.
+  - The sapling and the sedge were redrawn in round 2 (see below).
 - Gameplay that was not tried: pebble stacking by hand, sapling growth of both forms, shears drop of sedge, the cobblestone recipe, frog spawns, composting.
 - Not checked against structures: decoration next to village terrain (bank columns are not gated by the structure margin; the banks themselves never were).
-- The tree counter of `/jonacraft_terra valley` misses some trees (upright log on soil only). Logs and leaves are counted exactly.
+- The tree counter of `/jonacraft_terra valley` missed some trees in this round (upright log on soil only); round 2 replaces it with connected log groups. Logs and leaves are counted exactly.
 - One seed, three regions.
 - Debug: `/jonacraft_terra valley [chunks]` (operator level 2, chunks at most 16, 5 s budget, loaded chunks only) prints surface biome columns, alder trees, logs, leaves, valley plants, pebbles and moss in and outside the floodplain, plus the bank decoration counters.
+
+### Round 2: floodplain on mountain valley floors
+
+The round-1 rule hit only lowland strips beside rivers. Real valley floors between Highlands mountains look different in the noise. A survey of seed 12345 classified grid points by terrain: lowest within 48 blocks (+4), slope at most 3 per 8 blocks, and at least 40 blocks of relief within 160. These floors have:
+- erosion -0.78..-0.375,
+- |w| mostly below 0.05 (the valley slice),
+- continentalness mid to far inland,
+- mostly temperate to warm temperature,
+- height y 80-95,
+- vanilla biomes plains, sparse jungle, forest and jungle.
+
+The old rule (|w| 0.08-0.15, t at most 0.2, erosion at least -0.2225) missed all of them.
+
+**Rule now (union, surface depth 0 or 1 only).**
+- River banks: unchanged from round 1.
+- Mountain valley floor:
+  - |w| ≤ 0.08 (the Highlands river band itself; river biomes keep their boxes),
+  - erosion -0.78..-0.375,
+  - continentalness ≥ -0.11,
+  - temperature -0.45..0.55,
+  - any biome except a kept list.
+- The kept list: old growth redwood, maple wood, alpine meadow, rivers, swamps, shores, beach, mushroom fields, desert and the badlands.
+
+Result: 22 floodplain entries in `highlands.json` (8 of them valley floor). Vanilla presets are untouched. The self-test checks:
+- every floodplain box is exactly one of the two parts;
+- 72 of 72 dry mountain-valley climates and 96 of 96 lowland bank climates resolve to the floodplain;
+- the floodplain holds at most 10 % of the surface grid (330 of 8640).
+
+**Measured** (headless, seed 12345, fresh world, 0 ERROR or Exception lines). Grids come from the new `climate` command, which samples the noise without loading chunks, every 8 or 16 blocks. Before/after on the same grid uses a nearest match against both preset files; the after-preset agrees with the game at 99.95 %.
+
+| Measured | before | after |
+|---|---|---|
+| Floodplain share, 66 049 points within 2048 of A | 0.29 % | 3.31 % (1719 points near mountains, 464 away) |
+| Floodplain share, within 512 of A | 0 % | 10.9 % |
+| Stream mouths within 512 of A with floodplain within 24 blocks / course within 8 blocks of it | 0 of 46 | 23 / 20 of 46 |
+| Same, within 2048 of A | 10 of 425 | 94 / 74 of 425 (WATER ends 73 / 59 of 307) |
+| Same, within 512 of F (344, -1264) | 10 of 25 | 12 / 7 of 25 |
+| `valley 16` at A (-1000, -80) | 0 of 6400 | 0 of 6400 |
+| `valley 16` 500 blocks west of A at (-1500, 140), the valley the A streams drain into | not measured | 2958 of 6400 columns (46 %), beside jungle 1453 and plains 1398; 291 alder trees inside, 4 outside |
+| `valley 16` in F | 556 of 6400 | 556 of 6400 (bank part unchanged) |
+| A streams 256 / `streamcheck` / cost | 20 springs, ends 15/4/1 | identical; 0 of 11 315 cells changed; 3.32 ms per chunk |
+| F `streamcheck` | 0 of 2616 | 0 of 2616 |
+
+**Why A itself has none.** Within ±256 blocks of A, none of the 4225 grid points (8-block step) is a valley floor by the terrain test above: 3666 are slope, 440 are below sea level (river, lakes), 119 other. Heights there run from y 40 to 280, spread evenly, so it is the flank of a range. Of the area, 32 points become floodplain, all at the south-west corner (x ≈ -1250, z ≈ 130), where the floor of the valley west of A begins.
+
+**Replaced biomes** (share of each that goes to the floodplain, 66 049-point grid, overall / near mountains / away from them; near means at least 40 blocks of relief within 160):
+
+| biome | overall | near mountains | away |
+|---|---|---|---|
+| sparse jungle | 19.1 % | 23.4 % | 10.7 % |
+| bamboo jungle | 13.7 % | 11.7 % | 16.7 % |
+| dark forest | 11.9 % | 9.2 % | 18.9 % |
+| plains | 6.8 % | 10.7 % | 0.6 % |
+| sunflower plains | 4.6 % | 6.2 % | 0 % |
+| forest | 3.2 % | 4.5 % | 1.0 % |
+
+No old floodplain point is lost. Floodplain heights: 1625 points at y 80-99 and 471 at y 60-79. Slope per 16 blocks: 840 at 0-3, 694 at 4-7, 280 at 8-11, then a tail; 69 points (3 %) have 32 or more.
+
+**Other round-2 changes.**
+- The `valley` tree counter now counts connected groups of alder logs (26-neighbourhood). A tree counts as in the floodplain when its lowest log is. Limits: trees cut by an unloaded chunk border count only their loaded part (and may be classed by a higher log), and trees whose logs touch count as one.
+- New debug command `/jonacraft_terra climate <radius 64-2048> <step 4-256>` (operator level 2, at most 70 000 points, 20 s budget). It logs one line per point (height and the six noise values with the biome), and for each stream whose spring is inside, the mouth and course checks above.
+- The sapling was redrawn as a thin grey-brown whip with alternate twigs, blunt notched leaves and a catkin. The sedge was redrawn as an arching keeled tuft with two seed spikes. Both were checked as enlarged previews only.
+- Sedge is in the visuals pass-through plant tag, so attacks go through it like alpine grass.
+
+**Choices the owner may reverse.**
+- Warm valleys are included: jungle, bamboo jungle and dark forest valley floors become floodplain, which is a large share of them.
+- The kept list keeps redwood, maple, alpine meadow, swamps, shores and dry biomes.
+- Lake shores above sea level are not a separate part. Lakes are rare and mostly sit in the valley floors anyway.
+
+**Not shown (round 2).**
+- Nothing was seen in a client: whether the valley floodplain reads as a valley, and how it looks against jungle edges.
+- About 3 % of floodplain points sit on slopes of 32 blocks per 16, and a few sit below sea level (noise heights, before carvers).
+- "Away from mountains" losses are measured only on this seed's 4096×4096 area.
+- Sedge is rare in the valley floodplain (25 blocks in the west region), because it grows only next to water.

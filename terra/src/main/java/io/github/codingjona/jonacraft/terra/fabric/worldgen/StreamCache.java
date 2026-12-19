@@ -125,6 +125,11 @@ public final class StreamCache {
         return level;
     }
 
+    /** The terrain height of the stream sampler at any column (cached; debug surveys). */
+    int terrainHeight(int x, int z) {
+        return sampleHeight(x, z);
+    }
+
     private int sampleHeight(int x, int z) {
         long key = StreamPlanner.key(x, z);
         Integer known = heights.get(key);
