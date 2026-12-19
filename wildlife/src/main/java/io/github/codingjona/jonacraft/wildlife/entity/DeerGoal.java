@@ -4,7 +4,9 @@ import io.github.codingjona.jonacraft.wildlife.AdapterMath;
 import io.github.codingjona.jonacraft.wildlife.AnimalMind;
 import io.github.codingjona.jonacraft.wildlife.DeerLogic;
 import io.github.codingjona.jonacraft.wildlife.DeerLogic.CalfMode;
+import io.github.codingjona.jonacraft.wildlife.DeerLogic.Flee;
 import io.github.codingjona.jonacraft.wildlife.DeerLogic.FleeStep;
+import io.github.codingjona.jonacraft.wildlife.DeerLogic.HoldReason;
 import io.github.codingjona.jonacraft.wildlife.HerdLogic;
 import io.github.codingjona.jonacraft.wildlife.Locomotion;
 import io.github.codingjona.jonacraft.wildlife.Locomotion.IdleAct;
@@ -26,6 +28,7 @@ import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.util.DefaultRandomPos;
 import net.minecraft.world.entity.animal.Wolf;
@@ -73,6 +76,8 @@ final class DeerGoal extends Goal {
     private long phaseUntil;
     private int refusals;
     private Vec3 threatPos;
+    // The threat as an entity when it is one (player, wolf): its position is re-read every tick of a flight.
+    private Entity threatEntity;
     private long threatSeen = Long.MIN_VALUE;
     private long directThreatSeen = Long.MIN_VALUE;
     private float threat;
@@ -85,6 +90,7 @@ final class DeerGoal extends Goal {
     private double herdDistance;
     private final double[] herdX = new double[HerdLogic.MAX_NEIGHBOURS];
     private final double[] herdZ = new double[HerdLogic.MAX_NEIGHBOURS];
+    private final DeerEntity[] neighbours = new DeerEntity[HerdLogic.MAX_NEIGHBOURS];
     private DeerEntity fleeLeader;
     // Family state. Calf side: mode towards the mother. Adult side: own calves and the calf furthest behind.
     private CalfMode calfMode = CalfMode.NO_MOTHER;
@@ -101,6 +107,19 @@ final class DeerGoal extends Goal {
     private DeerEntity laggingCalf;
     private double calfLag;
     private FleeStep fleeStep = FleeStep.RUN;
+    // Holding back for a calf (adult side): whose calf, since when, how long waited, cooldown, progress check.
+    private boolean laggingOwn;
+    private boolean herdHurt;
+    private long holdSince = Long.MIN_VALUE;
+    private long waitTicks;
+    private long holdCooldownUntil = -1_000_000L;
+    private double threatAtHoldStart = Double.NaN;
+    private double progressRef;
+    private long progressAt;
+    private boolean calfProgressing = true;
+    private HoldReason holdReason = HoldReason.NO_CALF;
+    private HoldReason holdEnd;
+    private int cooldowns;
     private int calls, answers, adoptions, returns, waits, slowed;
 
     DeerGoal(DeerEntity deer) {
@@ -174,6 +193,8 @@ final class DeerGoal extends Goal {
             idleSlot = Long.MIN_VALUE;
             refusals = 0;
             fleeStep = FleeStep.RUN;
+            holdSince = Long.MIN_VALUE;
+            if (action != WildlifeAction.FLEE) herdHurt = false;
         }
     }
 
@@ -181,6 +202,7 @@ final class DeerGoal extends Goal {
         Level level = deer.level();
         threat = 0f;
         Vec3 seen = null;
+        Entity seenEntity = null;
         Player player = level.getNearestPlayer(deer, PLAYER_RANGE);
         // A player holding deer food is no threat: the vanilla tempt goal lets the deer follow them instead.
         if (player != null && !player.isSpectator() && player.isAlive()
@@ -189,6 +211,7 @@ final class DeerGoal extends Goal {
             if (t > threat) {
                 threat = t;
                 seen = player.position();
+                seenEntity = player;
             }
         }
         for (Wolf wolf : level.getEntitiesOfClass(Wolf.class, deer.getBoundingBox().inflate(WOLF_RANGE, 4.0, WOLF_RANGE),
@@ -197,12 +220,14 @@ final class DeerGoal extends Goal {
             if (t > threat) {
                 threat = t;
                 seen = wolf.position();
+                seenEntity = wolf;
             }
         }
         Vec3 startle = deer.startlePos(now);
         if (startle != null) {
             threat = 1f;
             seen = startle;
+            seenEntity = null;
         }
         if (threat > 0f) directThreatSeen = now;
         // Herd: a fixed small box, at most MAX_NEIGHBOURS members used. A fleeing neighbour alarms this deer.
@@ -214,6 +239,7 @@ final class DeerGoal extends Goal {
             DeerEntity other = herd.get(i);
             herdX[i] = other.getX();
             herdZ[i] = other.getZ();
+            neighbours[i] = other;
             DeerGoal theirs = other.goal();
             if (theirs != null && theirs.action == WildlifeAction.FLEE && theirs.threatPos != null) {
                 // Only a deer that perceived the threat itself during this flight spreads alarm; second-hand
@@ -222,6 +248,7 @@ final class DeerGoal extends Goal {
                 if (firstHand && threat < HERD_ALARM && seen == null) {
                     threat = Math.max(threat, HERD_ALARM);
                     seen = theirs.threatPos;
+                    seenEntity = theirs.threatEntity;
                 }
                 // Calves run to their mothers and never lead the herd's flight.
                 if (!other.isBaby() && (fleeLeader == null || other.getUUID().compareTo(fleeLeader.getUUID()) < 0)) {
@@ -233,8 +260,10 @@ final class DeerGoal extends Goal {
         double[] centre = HerdLogic.centroid(herdX, herdZ, herdSize);
         herdDistance = centre == null ? 0.0 : Math.hypot(centre[0] - deer.getX(), centre[1] - deer.getZ());
         leader = fleeLeader == null || deer.getUUID().compareTo(fleeLeader.getUUID()) < 0;
+        for (int i = herdSize; i < neighbours.length; i++) neighbours[i] = null;
         if (seen != null) {
             threatPos = seen;
+            threatEntity = seenEntity;
             threatSeen = now;
         }
         Needs needs = deer.mind().needs();
@@ -359,15 +388,7 @@ final class DeerGoal extends Goal {
     }
 
     private void flee(long now) {
-        // Holding back for a calf: slow to a trot, or stop and look back while the threat is not too close.
-        double threatDistance = threatPos == null ? Double.NaN
-                : Math.hypot(threatPos.x - deer.getX(), threatPos.z - deer.getZ());
-        FleeStep step = DeerLogic.fleeStep(calfLag, threatDistance);
-        if (step != fleeStep) {
-            if (step == FleeStep.WAIT) waits++;
-            else if (step == FleeStep.SLOW) slowed++;
-            fleeStep = step;
-        }
+        FleeStep step = holdForCalf(now);
         if (step == FleeStep.WAIT && laggingCalf != null) {
             deer.getNavigation().stop();
             deer.getLookControl().setLookAt(laggingCalf, 30f, 30f);
@@ -451,6 +472,69 @@ final class DeerGoal extends Goal {
         }
     }
 
+    /**
+     * Holding back for a calf, re-evaluated every tick of a flight (the rules are {@link DeerLogic#fleeStep}): the
+     * threat's and the calf's positions are re-read, a calf that is leashed, riding or not getting nearer holds
+     * nobody, and damage to this deer, the calf or a herd neighbour ends every hold for the rest of the flight.
+     */
+    private FleeStep holdForCalf(long now) {
+        if (threatEntity != null) {
+            if (threatEntity.isAlive() && !threatEntity.isRemoved() && threatEntity.level() == deer.level()) {
+                threatPos = threatEntity.position();
+            } else {
+                threatEntity = null;
+            }
+        }
+        if (laggingCalf != null && (!laggingCalf.isAlive() || laggingCalf.isRemoved())) laggingCalf = null;
+        double tx = threatPos == null ? Double.NaN : threatPos.x, tz = threatPos == null ? Double.NaN : threatPos.z;
+        calfLag = laggingCalf == null ? 0.0
+                : DeerLogic.lagBehind(deer.getX(), deer.getZ(), laggingCalf.getX(), laggingCalf.getZ(), tx, tz);
+        if (deer.hurtTime > 0 || (laggingCalf != null && laggingCalf.hurtTime > 0)) herdHurt = true;
+        for (int i = 0; i < herdSize && !herdHurt; i++) {
+            DeerEntity other = neighbours[i];
+            if (other != null && other.hurtTime > 0 && deer.distanceToSqr(other) <= GUARD_RANGE * GUARD_RANGE) {
+                herdHurt = true;
+            }
+        }
+        double threatDistance = threatPos == null ? Double.NaN : Math.hypot(tx - deer.getX(), tz - deer.getZ());
+        boolean holding = fleeStep != FleeStep.RUN && holdSince != Long.MIN_VALUE;
+        if (holding && AdapterMath.elapsedTicks(now, progressAt) >= DeerLogic.PROGRESS_WINDOW_TICKS) {
+            calfProgressing = DeerLogic.progressing(progressRef, calfLag);
+            progressRef = calfLag;
+            progressAt = now;
+        }
+        boolean calfFree = laggingCalf != null && !laggingCalf.isLeashed() && !laggingCalf.isPassenger()
+                && (!holding || calfProgressing);
+        Flee flee = DeerLogic.fleeStep(calfLag, threatDistance, laggingOwn, calfFree, herdHurt, now < holdCooldownUntil,
+                holding ? threatAtHoldStart : Double.NaN, holding ? AdapterMath.elapsedTicks(now, holdSince) : 0L,
+                holding ? waitTicks : 0L);
+        FleeStep step = flee.step();
+        if (DeerLogic.startsCooldown(fleeStep, flee)) {
+            holdCooldownUntil = now + DeerLogic.HOLD_COOLDOWN_TICKS;
+            cooldowns++;
+        }
+        if (fleeStep != FleeStep.RUN && step == FleeStep.RUN) {
+            holdEnd = flee.reason();
+            holdSince = Long.MIN_VALUE;
+            needsPath = true;
+        } else if (step != FleeStep.RUN && !holding) {
+            holdSince = now;
+            waitTicks = 0;
+            threatAtHoldStart = threatDistance;
+            progressRef = calfLag;
+            progressAt = now;
+            calfProgressing = true;
+        }
+        if (step != fleeStep) {
+            if (step == FleeStep.WAIT) waits++;
+            else if (step == FleeStep.SLOW) slowed++;
+        }
+        if (step == FleeStep.WAIT) waitTicks++;
+        fleeStep = step;
+        holdReason = flee.reason();
+        return step;
+    }
+
     private double fleeSpeed() {
         return DeerLogic.fleeSpeed(fleeStep == FleeStep.WAIT ? FleeStep.SLOW : fleeStep, gaitSpeed());
     }
@@ -465,6 +549,9 @@ final class DeerGoal extends Goal {
         calves = 0;
         laggingCalf = null;
         calfLag = 0.0;
+        laggingOwn = false;
+        DeerEntity otherCalf = null;
+        double otherLag = 0.0;
         UUID me = deer.getUUID();
         double tx = threatAt == null ? Double.NaN : threatAt.x, tz = threatAt == null ? Double.NaN : threatAt.z;
         for (DeerEntity other : herd) {
@@ -472,18 +559,28 @@ final class DeerGoal extends Goal {
             boolean mine = me.equals(other.motherId());
             double d = deer.distanceTo(other);
             if (!mine && d > GUARD_RANGE) continue;
+            double lag = DeerLogic.lagBehind(deer.getX(), deer.getZ(), other.getX(), other.getZ(), tx, tz);
             if (mine) {
                 calves++;
                 if (ownCalf == null || d < ownCalfDistance) {
                     ownCalf = other;
                     ownCalfDistance = d;
                 }
+                if (lag > calfLag) {
+                    calfLag = lag;
+                    laggingCalf = other;
+                    laggingOwn = true;
+                }
+            } else if (lag > otherLag) {
+                otherLag = lag;
+                otherCalf = other;
             }
-            double lag = DeerLogic.lagBehind(deer.getX(), deer.getZ(), other.getX(), other.getZ(), tx, tz);
-            if (lag > calfLag) {
-                calfLag = lag;
-                laggingCalf = other;
-            }
+        }
+        // Her own calf first; somebody else's calf only when none of her own is behind.
+        if (!(calfLag > DeerLogic.KEEP_LAG) && otherLag > calfLag) {
+            calfLag = otherLag;
+            laggingCalf = otherCalf;
+            laggingOwn = false;
         }
     }
 
@@ -643,8 +740,10 @@ final class DeerGoal extends Goal {
                     deer.mother() != null, motherDistance, calfMode, calls, adoptions);
         }
         return String.format(Locale.ROOT,
-                "family: adult age=%d inLove=%s calves=%d nearestCalf=%s calfLag=%.1f fleeStep=%s waits=%d slowed=%d returns=%d answers=%d alarms=%d",
+                "family: adult age=%d inLove=%s calves=%d nearestCalf=%s calfLag=%.1f lagCalf=%s fleeStep=%s hold=%s"
+                        + " holdEnd=%s waited=%dt cooldowns=%d waits=%d slowed=%d returns=%d answers=%d alarms=%d",
                 deer.getAge(), deer.isInLove(), calves, ownCalf == null ? "-" : String.format(Locale.ROOT, "%.1f", ownCalfDistance),
-                calfLag, fleeStep, waits, slowed, returns, answers, alarms);
+                calfLag, laggingCalf == null ? "-" : laggingOwn ? "own" : "herd", fleeStep, holdReason,
+                holdEnd == null ? "-" : holdEnd, waitTicks, cooldowns, waits, slowed, returns, answers, alarms);
     }
 }

@@ -1867,6 +1867,71 @@ public final class WildlifeSelfTest {
         check(!ConfigLogic.monster(props, ConfigLogic.ENDERMAN) && ConfigLogic.monster(props, ConfigLogic.ZOMBIE));
     }
 
+    // Holding back for a calf in a flight: who waits, for how long, and everything that ends a hold.
+    private static DeerLogic.FleeStep hold(double lag, double threat, boolean own, boolean free, boolean hurt,
+                                           boolean cooldown, double atStart, long held, long waited) {
+        return DeerLogic.fleeStep(lag, threat, own, free, hurt, cooldown, atStart, held, waited).step();
+    }
+
+    private static void deerHold() {
+        DeerLogic.FleeStep run = DeerLogic.FleeStep.RUN, slow = DeerLogic.FleeStep.SLOW, wait = DeerLogic.FleeStep.WAIT;
+        double nan = Double.NaN;
+        // No calf behind: run.
+        check(hold(0, 10, true, true, false, false, nan, 0, 0) == run);
+        check(hold(nan, 10, true, true, false, false, nan, 0, 0) == run);
+        // The own mother trots for a calf 3..7 behind and waits beyond 7, also without a known threat position.
+        check(hold(5, 10, true, true, false, false, nan, 0, 0) == slow);
+        check(hold(9, 10, true, true, false, false, nan, 0, 0) == wait);
+        check(hold(9, nan, true, true, false, false, nan, 0, 0) == wait);
+        // The wait is hard-capped; past the cap she runs.
+        check(hold(9, 10, true, true, false, false, 10, 30, DeerLogic.WAIT_CAP_TICKS - 1) == wait);
+        check(hold(9, 10, true, true, false, false, 10, 30, DeerLogic.WAIT_CAP_TICKS) == run);
+        check(DeerLogic.fleeStep(9, 10, true, true, false, false, 10, 30, DeerLogic.WAIT_CAP_TICKS).reason()
+                == DeerLogic.HoldReason.WAIT_CAP);
+        // Another adult never waits for somebody else's calf and slows only briefly.
+        check(hold(9, 10, false, true, false, false, nan, 0, 0) == slow);
+        check(hold(9, 10, false, true, false, false, 10, DeerLogic.OTHER_SLOW_TICKS - 1, 0) == slow);
+        check(hold(9, 10, false, true, false, false, 10, DeerLogic.OTHER_SLOW_TICKS, 0) == run);
+        // A calf that cannot come (leashed, riding, stuck), damage in the herd, or the cooldown: full run.
+        check(hold(9, 10, true, false, false, false, nan, 0, 0) == run);
+        check(hold(9, 10, true, true, true, false, nan, 0, 0) == run);
+        check(hold(9, 10, true, true, false, true, nan, 0, 0) == run);
+        check(DeerLogic.fleeStep(9, 10, true, false, false, false, nan, 0, 0).reason() == DeerLogic.HoldReason.CALF_HELD);
+        // Threat within THREAT_CLOSE, or closing in since the hold began: full run.
+        check(hold(9, 3, true, true, false, false, nan, 0, 0) == run);
+        check(hold(9, 4, true, true, false, false, nan, 0, 0) == run);
+        check(hold(9, 8.4, true, true, false, false, 10, 10, 10) == run);
+        check(hold(9, 8.6, true, true, false, false, 10, 10, 10) == wait);
+        check(hold(9, 12, true, true, false, false, 10, 10, 10) == wait);
+        // Cooldown starts only when a hold ends with the calf still behind, never when it caught up.
+        DeerLogic.Flee capped = DeerLogic.fleeStep(9, 10, true, true, false, false, 10, 30, DeerLogic.WAIT_CAP_TICKS);
+        check(DeerLogic.startsCooldown(wait, capped) && DeerLogic.startsCooldown(slow, capped));
+        check(!DeerLogic.startsCooldown(run, capped));
+        check(!DeerLogic.startsCooldown(wait, DeerLogic.fleeStep(1, 10, true, true, false, false, 10, 30, 30)));
+        check(!DeerLogic.startsCooldown(wait, DeerLogic.fleeStep(9, 10, true, true, false, false, 10, 30, 3)));
+        // Progress: a calf must get PROGRESS_MIN nearer per window.
+        check(DeerLogic.progressing(9, 8.4) && !DeerLogic.progressing(9, 8.7) && !DeerLogic.progressing(9, 9.5));
+        check(!DeerLogic.progressing(nan, 5) && !DeerLogic.progressing(9, nan));
+        // A stuck calf as a sequence: hold, then it is not progressing, then everybody runs, and the cooldown holds.
+        double lag = 9;
+        long t = 0;
+        DeerLogic.FleeStep step = run;
+        boolean free = true, cooldown = false;
+        double ref = lag;
+        int heldTicks = 0;
+        for (; t < 400; t++) {
+            if (step != run && t % DeerLogic.PROGRESS_WINDOW_TICKS == 0 && t > 0) {
+                free = DeerLogic.progressing(ref, lag);
+                ref = lag;
+            }
+            DeerLogic.Flee f = DeerLogic.fleeStep(lag, 10, true, free, false, cooldown, 10, heldTicks, heldTicks);
+            if (DeerLogic.startsCooldown(step, f)) cooldown = true;
+            step = f.step();
+            if (step != run) heldTicks++;
+        }
+        check(step == run && cooldown && heldTicks <= DeerLogic.PROGRESS_WINDOW_TICKS);
+    }
+
     private static void deerFamily() {
         // Growth: newborn 0, half-way 0.5, adult 1, clamped below the vanilla start age.
         check(DeerLogic.growth(-24000) == 0f && DeerLogic.growth(0) == 1f && DeerLogic.growth(500) == 1f);
@@ -1913,12 +1978,7 @@ public final class WildlifeSelfTest {
         check(DeerLogic.lagBehind(0, 0, 0, 6, 0, 20) == 6.0);
         check(DeerLogic.lagBehind(0, 0, 0, -6, 0, 20) == 0.0);
         check(DeerLogic.lagBehind(0, 0, 3, 4, Double.NaN, Double.NaN) == 5.0);
-        check(DeerLogic.fleeStep(0, 10) == DeerLogic.FleeStep.RUN);
-        check(DeerLogic.fleeStep(Double.NaN, 10) == DeerLogic.FleeStep.RUN);
-        check(DeerLogic.fleeStep(5, 10) == DeerLogic.FleeStep.SLOW);
-        check(DeerLogic.fleeStep(9, 10) == DeerLogic.FleeStep.WAIT);
-        check(DeerLogic.fleeStep(9, 3) == DeerLogic.FleeStep.SLOW);
-        check(DeerLogic.fleeStep(9, Double.NaN) == DeerLogic.FleeStep.WAIT);
+        deerHold();
         check(DeerLogic.fleeSpeed(DeerLogic.FleeStep.RUN, 1.6) == 1.6);
         check(DeerLogic.fleeSpeed(DeerLogic.FleeStep.SLOW, 1.6) == Locomotion.Gait.TROT.speed());
         check(DeerLogic.fleeSpeed(DeerLogic.FleeStep.SLOW, 0.9) == 0.9);
