@@ -6,15 +6,15 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 import io.github.codingjona.jonacraft.terra.StreamColumns;
 import io.github.codingjona.jonacraft.terra.StreamPlanner;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import net.minecraft.core.BlockPos;
-import net.minecraft.server.level.WorldGenRegion;
-import net.minecraft.world.level.StructureManager;
+import it.unimi.dsi.fastutil.longs.LongSet;
+import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
+import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.StructurePiece;
 import net.minecraft.world.level.levelgen.structure.StructureStart;
@@ -81,6 +81,8 @@ public final class MountainStreamFeature extends Feature<MountainStreamFeature.C
      * referenced by its 3x3 chunks.
      */
     static final int STRUCTURE_MARGIN = 12;
+    /** Chunks between a column and the start chunk of a structure that keeps the stream away. */
+    static final int START_REACH = 7;
 
     public MountainStreamFeature() {
         super(Config.CODEC);
@@ -144,33 +146,51 @@ public final class MountainStreamFeature extends Feature<MountainStreamFeature.C
      * structures (the noise heights of the plan do not know that), and banks of an interrupted stream stay
      * outside every piece. Structure starts and their pieces are fixed by the seed before any feature runs, so
      * this is a pure function of position; pieces within the margin of a column of this chunk or its one-block
-     * border all reference one of the 3x3 chunks around it, which every chunk on that border also reads (the
-     * generation region does not offer structure references further out). StreamColumns asks only about
-     * these columns.
+     * border all reference one of the 3x3 chunks around it, which every chunk on that border also reads.
+     * <p>
+     * A structure only counts for a column when its start chunk lies within {@link #START_REACH} chunks of the
+     * column's chunk. The feature step can only read structure starts within eight chunks of the chunk it
+     * generates, and a reference held by a neighbouring chunk may point nine chunks away; the rule depends on
+     * the column alone, so every chunk that asks about a column gets the same answer and never reads outside
+     * its region. Structures whose start is further away than that (rare: only the largest jigsaw structures
+     * reach that far) do not keep streams away.
      */
     static StreamColumns.Blocked blocked(WorldGenLevel level, ChunkPos chunk) {
-        StructureManager structures = level instanceof WorldGenRegion region
-                ? level.getLevel().structureManager().forWorldGenRegion(region)
-                : level.getLevel().structureManager();
-        Set<StructureStart> starts = Collections.newSetFromMap(new IdentityHashMap<>());
+        Map<StructureStart, Long> starts = new IdentityHashMap<>();
         for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
-                starts.addAll(structures.startsForStructure(new ChunkPos(chunk.x + dx, chunk.z + dz), s -> true));
+                ChunkAccess holder = level.getChunk(chunk.x + dx, chunk.z + dz, ChunkStatus.STRUCTURE_REFERENCES);
+                for (Map.Entry<Structure, LongSet> entry : holder.getAllReferences().entrySet()) {
+                    for (long ref : entry.getValue()) {
+                        int sx = ChunkPos.getX(ref);
+                        int sz = ChunkPos.getZ(ref);
+                        if (Math.max(Math.abs(sx - chunk.x), Math.abs(sz - chunk.z)) > START_REACH + 1) continue;
+                        StructureStart start = level.getChunk(sx, sz, ChunkStatus.STRUCTURE_STARTS)
+                                .getStartForStructure(entry.getKey());
+                        if (start != null && start.isValid()) starts.put(start, ref);
+                    }
+                }
             }
         }
         List<BoundingBox> boxes = new ArrayList<>();
-        for (StructureStart start : starts) {
-            if (!start.isValid()) continue;
-            for (StructurePiece piece : start.getPieces()) {
+        List<Long> origins = new ArrayList<>();
+        for (Map.Entry<StructureStart, Long> entry : starts.entrySet()) {
+            for (StructurePiece piece : entry.getKey().getPieces()) {
                 boxes.add(piece.getBoundingBox().inflatedBy(STRUCTURE_MARGIN));
+                origins.add(entry.getValue());
             }
         }
         if (boxes.isEmpty()) return (x, z, water) -> false;
         return (x, z, water) -> {
-            for (BoundingBox box : boxes) {
+            for (int i = 0; i < boxes.size(); i++) {
+                BoundingBox box = boxes.get(i);
                 if (x >= box.minX() && x <= box.maxX() && z >= box.minZ() && z <= box.maxZ()
                         && water - 1 <= box.maxY() && water + CLEARANCE >= box.minY()) {
-                    return true;
+                    long origin = origins.get(i);
+                    if (Math.max(Math.abs(ChunkPos.getX(origin) - (x >> 4)),
+                            Math.abs(ChunkPos.getZ(origin) - (z >> 4))) <= START_REACH) {
+                        return true;
+                    }
                 }
             }
             return false;
