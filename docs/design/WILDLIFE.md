@@ -505,3 +505,53 @@ Pure rules in `DeerLogic` (checked in `WildlifeSelfTest.deerFamily`); adapter in
 5. Listen: are the ambient grunt, snort and bark, hurt, death, fawn bleat and steps believable, not too loud and not too quiet next to cows and goats? Are the steps audible but soft?
 6. Look: is the fawn readable as a young deer (head, ears, legs, spots)? Does it grow smoothly, and does the switch to the adult look acceptable?
 
+### Review fixes (these replace the "Herd protects calves" and "Orphans" bullets above)
+- **Holding back for a calf** (`DeerLogic.fleeStep`, re-evaluated every tick of a flight):
+  - Only the calf's own mother stops and waits, and only for at most 60 ticks in total (`WAIT_CAP_TICKS`). After any hold that ends while the calf is still behind, a 200-tick cooldown follows (`HOLD_COOLDOWN_TICKS`), during which she does not hold again.
+  - Other adults never stop for someone else's calf. They only trot, for at most 40 ticks.
+  - A calf that is leashed, riding, or not getting at least 0.5 blocks nearer per 20 ticks holds nobody (`CALF_HELD`).
+  - Every tick, the threat entity's position and the calf's lag are read again. The hold ends in a full run in any of these cases:
+    - the threat is within 4 blocks (`THREAT_CLOSE`)
+    - the threat has come 1.5 blocks closer since the hold began (`CLOSING`)
+    - the adult, the calf, or a herd member within guard range took damage during this flight (`HURT`)
+- **Orphan calls**: a calf without a mother calls only 3 times (`ORPHAN_CALLS`), with gaps of 80, 160 and 320 ticks. After that it makes only its normal ambient sound. The count resets when it has a mother again.
+- **When a calf adopts** (`DeerLogic.shouldAdopt`):
+  - After 100 ticks, if its mother is known dead or it never had one. "Known dead" means the calf saw her dying, or saw her removed as KILLED. This is saved as `MotherDead`.
+  - After 6000 ticks (5 minutes), if she is only out of reach (unloaded, or in another dimension).
+  - After such a late adoption, the real mother is remembered as `BirthMother`. As soon as she is loaded and alive again, the calf goes back to her.
+  - A failed search for a foster mother is retried every 100 ticks.
+- **Which foster mother** (`DeerLogic.pickFoster`): all adults within 24 blocks are considered, in any order. The calf prefers, in this order:
+  1. the nearest doe without a calf of her own
+  2. the nearest doe
+  3. the nearest adult without a calf
+  4. the nearest adult
+  
+  Whether a doe has a calf is worked out from the `Mother` tags of the calves in the same (slightly wider) entity query.
+- **Fawn shadow**: `MobRenderer.getShadowRadius` already multiplies by `getAgeScale()` (checked with javap). `DeerRenderer` now overrides `getShadowRadius` and returns the drawn size, so the shadow is no longer scaled twice.
+- **inspect** has new fields:
+  - adult: `lagCalf=own|other|- hold=<reason> holdEnd=<reason> waited=..t cooldowns=..`
+  - calf: `motherDead= motherLost=..t birthMother= orphanCalls= reunions=`
+
+#### Evidence (headless server in the worktree, flat world, forceloaded, no player)
+- WildlifeSelfTest covers:
+  - the hold rules: the cap, the limit for others' calves, held calf, hurt, cooldown, close and closing threat, and a stuck-calf sequence
+  - orphan call decay
+  - adoption timing
+  - foster choice, including 20 unsorted candidates
+- **NoAI calf** 9 blocks behind its mother, on the side of a NoAI wolf that stood 6 blocks from her:
+  - The mother first showed `fleeStep=WAIT hold=WAITING waited=15t`.
+  - About 0.5 s later: `fleeStep=RUN hold=COOLDOWN holdEnd=CALF_HELD waited=20t cooldowns=1`.
+  - She then kept running: `calfLag` rose from 9.2 to 19.9 over 4 s.
+- **Leashed calf** (with AI, tied to a fence) behind a wolf: its mother showed `fleeStep=RUN hold=CALF_HELD waits=0` from the first inspect on, and `calfLag` rose from 7.6 to 21.9. The calf showed `mode=RUN_TO_MOTHER motherDist=19.1`.
+- **Mother killed**:
+  - The calf showed `motherDead=true` 7 ticks after `kill`.
+  - It adopted after more than 107 ticks: `mother=00000078 adoptions=1`. That is the free doe 12 blocks away. It did not pick the stag 2 blocks away, or the doe 4 blocks away that has her own calf.
+- **Mother out of reach** (her UUID was not loaded anywhere; a doe stood 3 blocks away): at `motherLost=830t` the calf still had `adoptions=0` and `orphanCalls=3`, and it made no further call between `motherLost=630t` (third call already made) and `830t`.
+- **Returning birth mother**: a calf with `Mother`=00000092 and `BirthMother`=00000091 was observed. 3 s after 00000091 was summoned it showed `mother=00000091 reunions=1`, then `motherDist=1.9 mode=LIE_BY`.
+
+#### Not shown on the server
+- **Herd members slowing for another adult's calf.** The only other adult in the NoAI scene stood just over 10 blocks from that calf and showed `hold=NO_CALF`. The 40-tick limit is covered only by the self-test.
+- **The `HURT` and `CLOSING` exits**: covered by the self-test only.
+- **A real 6000-tick absence ending in adoption, and a mother that is unloaded across a chunk border** (not a missing UUID). Neither was observed.
+- **The fostered calf in the "mother killed" scene stayed FOLLOW at about 10.6 blocks for 30 s** and did not reach its foster doe. Several NoAI deer stood in a line between the two. The cause was not investigated: it may be those blocking entities, or a follow-path problem. In the reunion scene the calf did walk to its mother.
+
