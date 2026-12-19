@@ -49,14 +49,14 @@ public final class StreamPlanner {
     /** Lattice steps after which the stream widens from two to three columns. */
     public static final int WIDE_NODES = 32;
     /** Highest rim above a pit (blocks) that a stream can still leave the basin over. */
-    public static final int MAX_RISE = 8;
+    public static final int MAX_RISE = 20;
     /** Rim heights up to this many blocks above the water are cut through instead of filled. */
     public static final int NOTCH = 2;
     /** Lattice points a basin flood may visit, and the farthest it may go from its pit (lattice steps). */
-    public static final int MAX_FLOOD = 256;
-    public static final int FLOOD_RADIUS = 16;
+    public static final int MAX_FLOOD = 1024;
+    public static final int FLOOD_RADIUS = 32;
     /** Basin escapes (notches, tarns, flats) per stream. */
-    public static final int MAX_ESCAPES = 8;
+    public static final int MAX_ESCAPES = 16;
 
     /**
      * Basin bounds of a plan. {@link #BOUNDS} holds the values above, which the game uses; other values are for
