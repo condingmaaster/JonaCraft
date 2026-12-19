@@ -43,6 +43,7 @@ public final class WildlifeSelfTest {
         drownedAndGuardian();
         waterQaFixes();
         goalTies();
+        calfSidestep();
         System.out.println("WildlifeSelfTest passed: " + checks + " checks (pure logic, not Minecraft entities)");
     }
 
@@ -2939,6 +2940,37 @@ public final class WildlifeSelfTest {
                 }
             }
         }
+    }
+
+    // A calf pressing against a mob that does not give way notices it and steps around.
+    private static void calfSidestep() {
+        int t = DeerLogic.CALF_STUCK_TICKS;
+        // Pinned: no progress, no movement, long enough.
+        check(DeerLogic.calfStuck(8.6, 8.6, 0.0, t));
+        check(!DeerLogic.calfStuck(8.6, 8.6, 0.0, t - 1));
+        // Shoving a standing deer along: a little progress and a little movement is still stuck.
+        check(DeerLogic.calfStuck(8.6, 8.3, 0.4, t));
+        // Real progress, or trailing a mother that walks away (moving but not closing), is not stuck.
+        check(!DeerLogic.calfStuck(8.6, 8.0, 0.6, t) && !DeerLogic.calfStuck(8.6, 8.6, 3.0, t));
+        check(!DeerLogic.calfStuck(Double.NaN, 1, 0, t) && !DeerLogic.calfStuck(-1, 1, 0, t)
+                && !DeerLogic.calfStuck(5, Double.NaN, 0, t));
+        // Sidestep: perpendicular SIDESTEP_WIDTH, forward SIDESTEP_AHEAD, sides opposite, any heading.
+        java.util.Random random = new java.util.Random(23);
+        for (int i = 0; i < 500; i++) {
+            double dx = random.nextGaussian() * 10, dz = random.nextGaussian() * 10;
+            double len = Math.hypot(dx, dz), fx = dx / len, fz = dz / len;
+            double[] left = DeerLogic.sidestep(dx, dz, 1), right = DeerLogic.sidestep(dx, dz, -1);
+            check(Math.abs(left[0] * fx + left[1] * fz - DeerLogic.SIDESTEP_AHEAD) < 1e-9);
+            check(Math.abs(right[0] * fx + right[1] * fz - DeerLogic.SIDESTEP_AHEAD) < 1e-9);
+            double sideL = -left[0] * fz + left[1] * fx, sideR = -right[0] * fz + right[1] * fx;
+            check(Math.abs(sideL - DeerLogic.SIDESTEP_WIDTH) < 1e-9 && Math.abs(sideR + DeerLogic.SIDESTEP_WIDTH) < 1e-9);
+        }
+        // Mother in +x: side +1 steps to +z, one block ahead.
+        double[] east = DeerLogic.sidestep(10, 0, 1);
+        check(Math.abs(east[0] - DeerLogic.SIDESTEP_AHEAD) < 1e-9 && Math.abs(east[1] - DeerLogic.SIDESTEP_WIDTH) < 1e-9);
+        // Degenerate (calf on top of her): a finite sideways step.
+        double[] zero = DeerLogic.sidestep(0, 0, -1);
+        check(zero[0] == -DeerLogic.SIDESTEP_WIDTH && zero[1] == 0.0);
     }
 
     private static void check(boolean value) {
