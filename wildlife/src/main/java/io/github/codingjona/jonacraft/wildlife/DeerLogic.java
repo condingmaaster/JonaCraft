@@ -49,6 +49,16 @@ public final class DeerLogic {
     /** Shortest gap between two calls of the same deer (calf bleat, mother's answer, alarm snort). */
     public static final int CALL_COOLDOWN_TICKS = 80;
     public static final int ALARM_COOLDOWN_TICKS = 200;
+    /**
+     * A fleeing deer spreads alarm only this long after it last perceived the threat itself. Without the limit a
+     * herd whose members were all startled at once (a loud noise woke them) alarmed each other for ever.
+     */
+    public static final long FIRST_HAND_TICKS = 100;
+
+    /** Whether a fleeing herd member that last perceived the threat itself at {@code seen} still spreads alarm. */
+    public static boolean firstHandAlarm(long seen, long now) {
+        return seen != Long.MIN_VALUE && seen <= now && now - seen <= FIRST_HAND_TICKS;
+    }
 
     /** What a calf does with respect to its mother. */
     public enum CalfMode { NO_MOTHER, STAY, FOLLOW, RUN_TO_MOTHER, LIE_BY }

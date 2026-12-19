@@ -51,6 +51,14 @@ public final class WildlifeRuntime {
     private static boolean pigs = true;
     private static boolean chickens = true;
     private static boolean wariness = true;
+    private static boolean animalWater = true;
+    private static boolean animalSleep = true;
+    private static boolean deerWater = true;
+    private static boolean deerSleep = true;
+    private static boolean deerHome = true;
+    private static boolean wolfWater = true;
+    private static boolean wolfSleep = true;
+    private static boolean wolfHome = true;
     private static boolean cod = true;
     private static boolean salmon = true;
     private static boolean tropicalFish = true;
@@ -130,6 +138,15 @@ public final class WildlifeRuntime {
             case PUFFER -> pufferfish;
         };
     }
+
+    public static boolean animalWater() { return animalWater; }
+    public static boolean animalSleep() { return animalSleep; }
+    public static boolean deerWater() { return deerWater; }
+    public static boolean deerSleep() { return deerSleep; }
+    public static boolean deerHome() { return deerHome; }
+    public static boolean wolfWater() { return wolfWater; }
+    public static boolean wolfSleep() { return wolfSleep; }
+    public static boolean wolfHome() { return wolfHome; }
 
     public static boolean dolphinsEnabled() { return dolphins; }
     public static boolean squidEnabled() { return squid; }
@@ -237,6 +254,17 @@ public final class WildlifeRuntime {
         pigs = ConfigLogic.animal(properties, ConfigLogic.ANIMAL_PIG);
         chickens = ConfigLogic.animal(properties, ConfigLogic.ANIMAL_CHICKEN);
         wariness = ConfigLogic.animal(properties, ConfigLogic.ANIMAL_WARINESS);
+        animalWater = ConfigLogic.animal(properties, ConfigLogic.ANIMAL_DRINK);
+        animalSleep = ConfigLogic.animal(properties, ConfigLogic.ANIMAL_SLEEP);
+        deerWater = ConfigLogic.flag(properties.getProperty(ConfigLogic.DEER_WATER), true);
+        deerSleep = ConfigLogic.flag(properties.getProperty(ConfigLogic.DEER_SLEEP), true);
+        deerHome = ConfigLogic.flag(properties.getProperty(ConfigLogic.DEER_HOME), true);
+        wolfWater = ConfigLogic.flag(properties.getProperty(ConfigLogic.WOLF_WATER), true);
+        wolfSleep = ConfigLogic.flag(properties.getProperty(ConfigLogic.WOLF_SLEEP), true);
+        wolfHome = ConfigLogic.flag(properties.getProperty(ConfigLogic.WOLF_HOME), true);
+        LOGGER.info("Wildlife config: needs(animals.water={} animals.sleep={} deer.water={} deer.sleep={} deer.home={}"
+                + " wolves.water={} wolves.sleep={} wolves.home={})", animalWater, animalSleep, deerWater, deerSleep,
+                deerHome, wolfWater, wolfSleep, wolfHome);
         cod = ConfigLogic.water(properties, ConfigLogic.WATER_COD);
         salmon = ConfigLogic.water(properties, ConfigLogic.WATER_SALMON);
         tropicalFish = ConfigLogic.water(properties, ConfigLogic.WATER_TROPICAL);

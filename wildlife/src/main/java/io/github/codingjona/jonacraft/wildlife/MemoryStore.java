@@ -50,6 +50,13 @@ public final class MemoryStore {
         durable.removeIf(e -> e.confidenceAt(now) < FORGET_THRESHOLD);
     }
 
+    /** Drops every record of this type at these coordinates (a source that turned out dry or unreachable). */
+    public boolean forget(Type type, int x, int y, int z) {
+        boolean a = recent.removeIf(e -> e.type() == type && e.at(x, y, z));
+        boolean b = durable.removeIf(e -> e.type() == type && e.at(x, y, z));
+        return a || b;
+    }
+
     public List<Entry> recall(Type type, long now) {
         List<Entry> out = new ArrayList<>();
         for (Entry e : entries()) {

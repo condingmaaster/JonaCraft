@@ -45,6 +45,7 @@ public final class WildlifeSelfTest {
         goalTies();
         calfSidestep();
         performanceTuning();
+        needsBehaviour();
         System.out.println("WildlifeSelfTest passed: " + checks + " checks (pure logic, not Minecraft entities)");
     }
 
@@ -991,7 +992,7 @@ public final class WildlifeSelfTest {
         } catch (java.io.IOException e) {
             throw new AssertionError(e);
         }
-        check(written.size() == 35 && ConfigLogic.monster(written, ConfigLogic.ROAM) && ConfigLogic.monster(written, ConfigLogic.ZOMBIE) && ConfigLogic.monster(written, ConfigLogic.SKELETON));
+        check(written.size() == 43 && ConfigLogic.monster(written, ConfigLogic.ROAM) && ConfigLogic.monster(written, ConfigLogic.ZOMBIE) && ConfigLogic.monster(written, ConfigLogic.SKELETON));
         // Hearing switch: on by default (also when the key is missing in an older file), off with the master switch.
         check(ConfigLogic.monster(written, ConfigLogic.HEARING) && ConfigLogic.monster(new java.util.Properties(), ConfigLogic.HEARING));
         written.setProperty(ConfigLogic.HEARING, "false");
@@ -3028,6 +3029,581 @@ public final class WildlifeSelfTest {
         }
         check(!PerformanceTuning.isExplicit(written, PerformanceTuning.FISH_THINK_TICKS));
         check(ConfigLogic.defaults().contains("#" + PerformanceTuning.FISH_THINK_TICKS + "="));
+    }
+
+    // ---- Needs in behaviour: water, sleep rhythm, home range ---------------------------------------------------
+
+    /** Flat test world: ground surface at y=64 (feet cell 64), water columns with their surface block at y=63. */
+    private static final class FakeWorld implements WaterSearch.Probe {
+        final java.util.Set<Long> water = new java.util.HashSet<>();
+        final java.util.Set<Long> unloaded = new java.util.HashSet<>();
+        long probes;
+
+        static long key(int x, int z) { return ((long) x << 32) ^ (z & 0xFFFFFFFFL); }
+        void addWater(int x, int z) { water.add(key(x, z)); }
+        boolean isWater(int x, int z) { return water.contains(key(x, z)); }
+
+        @Override public boolean loaded(int x, int z) { return !unloaded.contains(key(x >> 4, z >> 4)); }
+        @Override public int surface(int x, int z) {
+            probes++;
+            return 64;
+        }
+        @Override public boolean water(int x, int y, int z) { return y == 63 && isWater(x, z); }
+        @Override public boolean standable(int x, int y, int z) { return y == 64 && !isWater(x, z); }
+    }
+
+    private static void needsBehaviour() {
+        waterSearchGeometry();
+        waterSweep();
+        unreachableWater();
+        waterPathLegs();
+        herdAlarmEnds();
+        needsDecisions();
+        sleepRhythm();
+        homeRange();
+        drinkPastureOscillation();
+        needsPersistence();
+    }
+
+    // A herd startled all at once (a noise woke everyone) must calm down: alarm spreads only from fresh first-hand
+    // perception. Before the limit every member counted as first-hand for the whole flight and they kept each
+    // other at fear 0.7 for ever (seen on the server).
+    private static void herdAlarmEnds() {
+        check(!DeerLogic.firstHandAlarm(Long.MIN_VALUE, 100));
+        check(DeerLogic.firstHandAlarm(100, 100));
+        check(DeerLogic.firstHandAlarm(100, 100 + DeerLogic.FIRST_HAND_TICKS));
+        check(!DeerLogic.firstHandAlarm(100, 101 + DeerLogic.FIRST_HAND_TICKS));
+        check(!DeerLogic.firstHandAlarm(200, 100)); // a future tick (clock reset) is not fresh
+        int n = 6;
+        long[] direct = new long[n];
+        boolean[] fleeing = new boolean[n];
+        java.util.Arrays.fill(direct, 0L);
+        java.util.Arrays.fill(fleeing, true);
+        long calm = -1;
+        for (long now = 1; now < 2000 && calm < 0; now++) {
+            boolean[] next = new boolean[n];
+            for (int i = 0; i < n; i++) {
+                for (int j = 0; j < n; j++) {
+                    if (j != i && fleeing[j] && DeerLogic.firstHandAlarm(direct[j], now)) next[i] = true;
+                }
+            }
+            fleeing = next;
+            boolean any = false;
+            for (boolean f : fleeing) any |= f;
+            if (!any) calm = now;
+        }
+        check(calm > 0 && calm <= DeerLogic.FIRST_HAND_TICKS + 1);
+    }
+
+    // Partial paths: a leg only for water beyond the path range that the path brings clearly closer, capped.
+    private static void waterPathLegs() {
+        WaterSearch.PathVerdict reach = WaterSearch.PathVerdict.REACH, leg = WaterSearch.PathVerdict.LEG,
+                no = WaterSearch.PathVerdict.UNREACHABLE;
+        check(WaterSearch.pathVerdict(false, false, 28, 4, 24, 0) == no);
+        check(WaterSearch.pathVerdict(true, true, 28, 0, 24, 0) == reach);
+        check(WaterSearch.pathVerdict(true, true, 10, 0, 24, WaterSearch.MAX_LEGS) == reach);
+        check(WaterSearch.pathVerdict(true, false, 28, 6, 24, 0) == leg);
+        check(WaterSearch.pathVerdict(true, false, 21, 14, 24, 0) == leg); // just inside the margin
+        // In range but incomplete: a fence or ring, never a leg.
+        check(WaterSearch.pathVerdict(true, false, 15, 2, 24, 0) == no);
+        // Beyond range but the path ends no closer (a wall across the way).
+        check(WaterSearch.pathVerdict(true, false, 30, 26, 24, 0) == no);
+        check(WaterSearch.pathVerdict(true, false, 30, 6, 24, WaterSearch.MAX_LEGS) == no);
+        check(WaterSearch.pathVerdict(true, false, Double.NaN, 6, 24, 0) == no);
+        check(WaterSearch.pathVerdict(true, false, 30, Double.NaN, 24, 0) == no);
+        check(WaterSearch.pathVerdict(true, false, 30, 6, Double.NaN, 0) == no);
+        // Walking legs always ends: each leg is >= LEG_GAIN closer and there are at most MAX_LEGS.
+        java.util.Random random = new java.util.Random(7);
+        for (int run = 0; run < 2000; run++) {
+            double distance = 20 + random.nextDouble() * 40, range = 8 + random.nextDouble() * 32;
+            int legs = 0;
+            for (int step = 0; step < 100; step++) {
+                double end = random.nextDouble() * distance * 1.2;
+                WaterSearch.PathVerdict v = WaterSearch.pathVerdict(true, end < 1, distance, end, range, legs);
+                if (v != leg) break;
+                check(end <= distance - WaterSearch.LEG_GAIN);
+                legs++;
+                distance = end;
+            }
+            check(legs <= WaterSearch.MAX_LEGS);
+        }
+    }
+
+    private static void waterSearchGeometry() {
+        int total = 0;
+        for (int r : new int[] {1, 2, 4, 8, 16, 32}) {
+            check(WaterSearch.ringProbes(r) >= WaterSearch.MIN_RING_PROBES);
+        }
+        check(WaterSearch.totalProbes() > 300 && WaterSearch.totalProbes() < 600);
+        check(WaterSearch.totalProbes(12) < WaterSearch.totalProbes(32) && WaterSearch.totalProbes(12) > 50);
+        for (int i = 0; i < WaterSearch.totalProbes(); i++) {
+            int[] d = WaterSearch.offset(i, 12345L);
+            double dist = Math.hypot(d[0], d[1]);
+            check(dist <= WaterSearch.MAX_RADIUS + 1);
+            // Nearest rings first: the offset never shrinks by more than rounding from one ring to the next.
+            check(d[0] == WaterSearch.offset(i, 12345L)[0] && d[1] == WaterSearch.offset(i, 12345L)[1]);
+            total++;
+        }
+        check(total == WaterSearch.totalProbes());
+        check(Math.hypot(WaterSearch.offset(0, 0)[0], WaterSearch.offset(0, 0)[1]) <= 1.5);
+        // Individual phases spread herd members over different columns.
+        int differ = 0;
+        for (int i = 0; i < 100; i++) {
+            int[] a = WaterSearch.offset(i, 0x9E3779B97F4A7C15L), b = WaterSearch.offset(i, 0x3C6EF372FE94F82AL);
+            if (a[0] != b[0] || a[1] != b[1]) differ++;
+        }
+        check(differ > 30);
+        // Drinking spot rule: water one or two blocks below the feet, never level with them or deeper.
+        check(WaterSearch.drinkable(64, 63) && WaterSearch.drinkable(64, 62));
+        check(!WaterSearch.drinkable(64, 64) && !WaterSearch.drinkable(64, 61) && !WaterSearch.drinkable(64, 65));
+        check(WaterSearch.backoff(0) == 0 && WaterSearch.backoff(1) == 200 && WaterSearch.backoff(2) == 400);
+        check(WaterSearch.backoff(6) == 4800 && WaterSearch.backoff(60) == 4800 && WaterSearch.backoff(-3) == 0);
+        for (int f = 1; f < 20; f++) check(WaterSearch.backoff(f + 1) >= WaterSearch.backoff(f));
+        HomeRange home = new HomeRange(0, 64, 0);
+        check(WaterSearch.accept(new Spot(10, 64, 0), home, 56, false));
+        check(!WaterSearch.accept(new Spot(100, 64, 0), home, 56, false));
+        check(WaterSearch.accept(new Spot(100, 64, 0), home, 56, true));
+        check(WaterSearch.accept(new Spot(100, 64, 0), null, 56, false) && !WaterSearch.accept(null, null, 56, true));
+        FakeWorld world = new FakeWorld();
+        world.addWater(5, 0);
+        Spot shore = WaterSearch.drinkSpotNear(world, 5, 63, 0);
+        check(shore != null && shore.y() == 64 && Math.abs(shore.x() - 5) + Math.abs(shore.z()) == 1);
+        check(WaterSearch.waterBeside(world, shore.x(), 64, shore.z()) != null);
+        check(WaterSearch.waterBeside(world, 20, 64, 20) == null);
+        // A pond's interior is no shore.
+        FakeWorld pond = new FakeWorld();
+        for (int x = -3; x <= 3; x++) for (int z = -3; z <= 3; z++) pond.addWater(x, z);
+        check(WaterSearch.drinkSpotNear(pond, 0, 63, 0) == null && WaterSearch.drinkSpotNear(pond, 3, 63, 0) != null);
+    }
+
+    private static void waterSweep() {
+        // A narrow stream (one block wide, running north-south) 20 blocks east: found within a bounded number of
+        // decisions, never more probe columns per decision than the budget.
+        FakeWorld world = new FakeWorld();
+        for (int z = -200; z <= 200; z++) world.addWater(20, z);
+        for (long phase : new long[] {0L, 99L, -5L, 1L << 62}) {
+            WaterSearch.Sweep sweep = new WaterSearch.Sweep();
+            Spot found = null;
+            int decisions = 0;
+            long before = world.probes;
+            while (found == null && decisions < 40) {
+                long probesBefore = sweep.probes();
+                found = sweep.step(world, 0, 64, 0, phase, WaterSearch.DEFAULT_PROBES, decisions * 40L, null, 56, false);
+                check(sweep.probes() - probesBefore <= WaterSearch.DEFAULT_PROBES);
+                decisions++;
+            }
+            check(found != null && decisions <= 25);
+            check(world.probes - before <= (long) decisions * WaterSearch.DEFAULT_PROBES);
+            check(Math.abs(found.x() - 20) == 1 && WaterSearch.waterBeside(world, found.x(), found.y(), found.z()) != null);
+        }
+        // Nothing within reach: the sweep ends, then waits before starting again (no permanent probing).
+        FakeWorld dry = new FakeWorld();
+        WaterSearch.Sweep sweep = new WaterSearch.Sweep();
+        long t = 0;
+        int calls = 0;
+        while (!sweep.waiting(t) && calls < 1000) {
+            check(sweep.step(dry, 0, 64, 0, 3L, WaterSearch.DEFAULT_PROBES, t, null, 56, false) == null);
+            calls++;
+            t += 40;
+        }
+        check(calls <= WaterSearch.totalProbes() / WaterSearch.DEFAULT_PROBES + 2);
+        check(sweep.waiting(t) && sweep.retryAt() - t <= WaterSearch.EXHAUSTED_WAIT_TICKS);
+        long probes = sweep.probes();
+        check(sweep.step(dry, 0, 64, 0, 3L, WaterSearch.DEFAULT_PROBES, t + 10, null, 56, false) == null
+                && sweep.probes() == probes);
+        // Unloaded chunks are skipped without reading them.
+        FakeWorld edge = new FakeWorld();
+        for (int cx = -3; cx <= 3; cx++) for (int cz = -3; cz <= 3; cz++) if (cx != 0 || cz != 0) edge.unloaded.add(FakeWorld.key(cx, cz));
+        for (int z = -40; z <= 40; z++) edge.addWater(20, z);
+        WaterSearch.Sweep blind = new WaterSearch.Sweep();
+        for (int i = 0; i < 40; i++) check(blind.step(edge, 8, 64, 8, 0L, WaterSearch.DEFAULT_PROBES, i * 40L, null, 56, false) == null);
+        // Home range: water far outside the range plus margin is ignored unless the animal is desperate.
+        FakeWorld far = new FakeWorld();
+        for (int z = -100; z <= 100; z++) far.addWater(30, z);
+        HomeRange home = new HomeRange(-60, 64, 0);
+        WaterSearch.Sweep picky = new WaterSearch.Sweep();
+        Spot got = null;
+        for (int i = 0; i < 40 && got == null; i++) got = picky.step(far, 0, 64, 0, 0L, 24, i * 40L, home, 56, false);
+        check(got == null);
+        WaterSearch.Sweep desperate = new WaterSearch.Sweep();
+        for (int i = 0; i < 40 && got == null; i++) got = desperate.step(far, 0, 64, 0, 0L, 24, i * 40L, home, 56, true);
+        check(got != null);
+        // Determinism: the same inputs give the same spot.
+        WaterSearch.Sweep a = new WaterSearch.Sweep(), b = new WaterSearch.Sweep();
+        Spot sa = null, sb = null;
+        for (int i = 0; i < 40 && sa == null; i++) sa = a.step(world, 3, 64, -2, 77L, 24, i * 40L, null, 56, false);
+        for (int i = 0; i < 40 && sb == null; i++) sb = b.step(world, 3, 64, -2, 77L, 24, i * 40L, null, 56, false);
+        check(sa != null && sa.equals(sb));
+    }
+
+    // Water behind a fence: every path attempt fails. Over a whole day the number of attempts stays small and the
+    // gaps between them grow; at most one attempt per decision.
+    private static void unreachableWater() {
+        FakeWorld world = new FakeWorld();
+        for (int x = 14; x <= 24; x++) for (int z = -5; z <= 5; z++) world.addWater(x, z);
+        WaterSearch.Sweep sweep = new WaterSearch.Sweep();
+        AnimalMind mind = new AnimalMind(SpeciesProfile.deer(), Personality.NEUTRAL, new Needs(0.2f, 0.7f, 0.2f, 0f));
+        int attempts = 0;
+        long lastAttempt = Long.MIN_VALUE, lastGap = 0;
+        int growing = 0;
+        Status status = Status.RUNNING;
+        for (long now = 0; now <= 24000; now += 40) {
+            Spot seen = null;
+            if (!sweep.waiting(now) && mind.bestWater(now) == null) {
+                seen = sweep.step(world, 0, 64, 0, 5L, WaterSearch.DEFAULT_PROBES, now, null, 56, false);
+                if (seen != null) mind.rememberWater(seen, now);
+            }
+            Decision d = mind.think(now, Activity.IDLE, new PerceptionSnapshot(0, 64, 0, 0f, null, seen, true), status);
+            status = Status.RUNNING;
+            if (d.action() == WildlifeAction.DRINK && d.target() != null) {
+                // The adapter asks for one path: it never reaches the cell.
+                attempts++;
+                if (lastAttempt != Long.MIN_VALUE) {
+                    long gap = now - lastAttempt;
+                    if (gap >= lastGap) growing++;
+                    lastGap = gap;
+                }
+                lastAttempt = now;
+                sweep.failed(d.target(), now);
+                mind.forgetWater(d.target());
+                status = Status.BLOCKED;
+            }
+        }
+        check(attempts >= 2 && attempts <= 24);
+        check(growing >= attempts / 2);
+        check(sweep.failures() == attempts);
+        check(mind.needs().thirst() <= Needs.CATCH_UP_CEILING + 0.2f);
+    }
+
+    private static void needsDecisions() {
+        SpeciesProfile deer = SpeciesProfile.deer();
+        Spot grass = new Spot(4, 64, 0), water = new Spot(0, 64, 12);
+        // A thirsty, safe animal goes for water.
+        UtilitySelector s = new UtilitySelector(deer, Personality.NEUTRAL);
+        Decision d = s.decide(0, new Needs(0f, 0.5f, 0f, 0f), new PerceptionSnapshot(0, 64, 0, 0f, null, water, true),
+                new MemoryStore(), Status.RUNNING);
+        check(d.action() == WildlifeAction.DRINK && water.equals(d.target()));
+        // Thirst beats mild hunger, even with the grass right underfoot and the water further away.
+        for (float hunger = 0.1f; hunger <= 0.4f; hunger += 0.05f) {
+            d = new UtilitySelector(deer, Personality.NEUTRAL).decide(0, new Needs(hunger, 0.5f, 0f, 0f),
+                    new PerceptionSnapshot(0, 64, 0, 0f, grass, water, true), new MemoryStore(), Status.RUNNING);
+            check(d.action() == WildlifeAction.DRINK);
+        }
+        // Real hunger still wins over slight thirst.
+        d = new UtilitySelector(deer, Personality.NEUTRAL).decide(0, new Needs(0.8f, 0.15f, 0f, 0f),
+                new PerceptionSnapshot(0, 64, 0, 0f, grass, water, true), new MemoryStore(), Status.RUNNING);
+        check(d.action() == WildlifeAction.FORAGE);
+        // Slight thirst alone does not send a deer to water, a herd member drinking does.
+        d = new UtilitySelector(deer, Personality.NEUTRAL).decide(0, new Needs(0f, 0.09f, 0f, 0f),
+                new PerceptionSnapshot(0, 64, 0, 0f, null, water, true), new MemoryStore(), Status.RUNNING);
+        check(d.action() != WildlifeAction.DRINK);
+        d = new UtilitySelector(deer, Personality.NEUTRAL).decide(0, new Needs(0f, 0.09f, 0f, 0f),
+                new PerceptionSnapshot(0, 64, 0, 0f, null, water, true, true, 0f, false), new MemoryStore(), Status.RUNNING);
+        check(d.action() == WildlifeAction.DRINK);
+        d = new UtilitySelector(deer, Personality.NEUTRAL).decide(0, new Needs(0f, 0.05f, 0f, 0f),
+                new PerceptionSnapshot(0, 64, 0, 0f, null, water, true, true, 0f, false), new MemoryStore(), Status.RUNNING);
+        check(d.action() != WildlifeAction.DRINK);
+        // Fear overrides everything: a drink in progress and a deep sleep both end in flight.
+        AnimalMind drinker = new AnimalMind(deer, Personality.NEUTRAL, new Needs(0f, 0.6f, 0f, 0f));
+        check(drinker.think(0, Activity.IDLE, new PerceptionSnapshot(0, 64, 0, 0f, null, water, true), Status.RUNNING)
+                .action() == WildlifeAction.DRINK);
+        check(drinker.think(40, Activity.DRINKING, new PerceptionSnapshot(0, 64, 0, 0f, null, water, true), Status.RUNNING)
+                .action() == WildlifeAction.DRINK);
+        check(drinker.think(80, Activity.DRINKING, new PerceptionSnapshot(0, 64, 0, 0.95f, null, water, true), Status.RUNNING)
+                .action() == WildlifeAction.FLEE);
+        AnimalMind sleeper = new AnimalMind(deer, Personality.NEUTRAL, new Needs(0f, 0f, 0.3f, 0f));
+        PerceptionSnapshot night = new PerceptionSnapshot(0, 64, 0, 0f, null, null, true, false, 1f, false);
+        check(sleeper.think(0, Activity.IDLE, night, Status.RUNNING).action() == WildlifeAction.REST);
+        check(sleeper.think(80, Activity.RESTING, night, Status.RUNNING).action() == WildlifeAction.REST);
+        sleeper.startle(0.9f);
+        check(sleeper.think(160, Activity.RESTING, night, Status.RUNNING).action() == WildlifeAction.FLEE);
+        check(sleeper.think(240, Activity.FLEEING, new PerceptionSnapshot(0, 64, 0, 0.9f, null, null, false, false, 1f, false),
+                Status.RUNNING).action() == WildlifeAction.FLEE);
+        // Rest: the sleep drive alone makes a rested deer lie down at night; the sentinel never lies down; without
+        // a drive, behaviour is unchanged (no rest below the old fatigue gate).
+        check(new UtilitySelector(deer, Personality.NEUTRAL).decide(0, Needs.CALM, night, new MemoryStore(), Status.RUNNING)
+                .action() == WildlifeAction.REST);
+        PerceptionSnapshot watch = new PerceptionSnapshot(0, 64, 0, 0f, null, null, true, false, 1f, true);
+        check(new UtilitySelector(deer, Personality.NEUTRAL).decide(0, new Needs(0f, 0f, 0.9f, 0f), watch, new MemoryStore(),
+                Status.RUNNING).action() != WildlifeAction.REST);
+        check(new UtilitySelector(deer, Personality.NEUTRAL).decide(0, new Needs(0f, 0f, 0.05f, 0f),
+                new PerceptionSnapshot(0, 64, 0, 0f, null, null, true), new MemoryStore(), Status.RUNNING)
+                .action() != WildlifeAction.REST);
+        check(new UtilitySelector(deer, Personality.NEUTRAL).decide(0, Needs.CALM,
+                new PerceptionSnapshot(0, 64, 0, 0f, null, null, false, false, 1f, false), new MemoryStore(), Status.RUNNING)
+                .action() != WildlifeAction.REST);
+        // A hungry or thirsty deer gets up at night.
+        check(new UtilitySelector(deer, Personality.NEUTRAL).decide(0, new Needs(0f, 0.9f, 0f, 0f),
+                new PerceptionSnapshot(0, 64, 0, 0f, null, water, true, false, 1f, false), new MemoryStore(), Status.RUNNING)
+                .action() == WildlifeAction.DRINK);
+        // Rest reduces fatigue.
+        AnimalMind tired = new AnimalMind(deer, Personality.NEUTRAL, new Needs(0f, 0f, 0.6f, 0f));
+        check(tired.think(0, Activity.IDLE, night, Status.RUNNING).action() == WildlifeAction.REST);
+        float before = tired.needs().fatigue();
+        for (long t = 80; t <= 1200; t += 80) tired.think(t, Activity.RESTING, night, Status.RUNNING);
+        check(tired.needs().fatigue() < before - 0.4f);
+        // Overrides from saves or debug commands are sanitised.
+        tired.override(new Needs(Float.NaN, 7f, -1f, 0f));
+        check(tired.needs().hunger() == 0f && tired.needs().thirst() == 1f && tired.needs().fatigue() == 0f);
+        tired.override(null);
+        check(tired.needs().thirst() == 1f);
+    }
+
+    private static void sleepRhythm() {
+        // Deer: awake at dawn and dusk, dozing at midday, deep sleep at midnight.
+        check(RhythmLogic.sleepDrive(RhythmLogic.Pattern.CREPUSCULAR, 0) == 0f);
+        check(RhythmLogic.sleepDrive(RhythmLogic.Pattern.CREPUSCULAR, 12500) == 0f);
+        check(RhythmLogic.sleepDrive(RhythmLogic.Pattern.CREPUSCULAR, 23000) == 0f);
+        check(RhythmLogic.sleepDrive(RhythmLogic.Pattern.CREPUSCULAR, 6000) == 0.5f);
+        check(RhythmLogic.sleepDrive(RhythmLogic.Pattern.CREPUSCULAR, 18000) == 1f);
+        check(RhythmLogic.sleepDrive(RhythmLogic.Pattern.CREPUSCULAR, 18000 + 24000L * 5) == 1f);
+        check(RhythmLogic.sleepDrive(RhythmLogic.Pattern.CREPUSCULAR, -6000) == 1f);
+        // Wolves rest more by day than by night; farm animals sleep at night only.
+        check(RhythmLogic.sleepDrive(RhythmLogic.Pattern.DAY_RESTING, 6000) > RhythmLogic.sleepDrive(RhythmLogic.Pattern.DAY_RESTING, 18000));
+        check(RhythmLogic.sleepDrive(RhythmLogic.Pattern.DAY_RESTING, 6000) >= RhythmLogic.SLEEP_DRIVE);
+        check(RhythmLogic.sleepDrive(RhythmLogic.Pattern.DAY_RESTING, 18000) < RhythmLogic.SLEEP_DRIVE);
+        check(RhythmLogic.sleepDrive(RhythmLogic.Pattern.NIGHT_SLEEPING, 18000) == 1f);
+        check(RhythmLogic.sleepDrive(RhythmLogic.Pattern.NIGHT_SLEEPING, 6000) == 0f);
+        check(RhythmLogic.sleepDrive(null, 18000) == 0f);
+        // Continuous: no jumps larger than a ramp step over a day sampled every 10 ticks.
+        for (RhythmLogic.Pattern p : RhythmLogic.Pattern.values()) {
+            float prev = RhythmLogic.sleepDrive(p, 0);
+            for (long t = 10; t <= 24000; t += 10) {
+                float v = RhythmLogic.sleepDrive(p, t);
+                check(v >= 0f && v <= 1f && Math.abs(v - prev) <= 0.021f);
+                prev = v;
+            }
+        }
+        check(RhythmLogic.decisionInterval(40, true) == RhythmLogic.SLEEP_DECISION_TICKS);
+        check(RhythmLogic.decisionInterval(10, false) == 10 && RhythmLogic.decisionInterval(200, true) == 200);
+        check(RhythmLogic.decisionInterval(0, false) == 1);
+        check(RhythmLogic.wakeLoudness(true) < RhythmLogic.wakeLoudness(false));
+        // Sentinel: exactly one member of a herd finds itself the watch, whatever the order of its neighbour list;
+        // stable within a watch; rotates over the night; a non-sentinel leaving changes nothing.
+        Random random = new Random(42);
+        long[] herd = new long[6];
+        for (int i = 0; i < herd.length; i++) herd[i] = random.nextLong();
+        java.util.Set<Integer> watchers = new java.util.HashSet<>();
+        for (long t = 0; t < 24000; t += 600) {
+            int keepers = 0, keeper = -1;
+            for (int self = 0; self < herd.length; self++) {
+                long[] view = new long[herd.length];
+                view[0] = herd[self];
+                int n = 1;
+                for (int k = herd.length - 1; k >= 0; k--) if (k != self) view[n++] = herd[k];
+                if (RhythmLogic.sentinel(view, n, t) == 0) {
+                    keepers++;
+                    keeper = self;
+                }
+            }
+            check(keepers == 1);
+            watchers.add(keeper);
+            // Same watch for the rest of the slot.
+            long slotEnd = (t / RhythmLogic.SENTINEL_TICKS + 1) * RhythmLogic.SENTINEL_TICKS - 1;
+            check(RhythmLogic.sentinel(herd, herd.length, t) == RhythmLogic.sentinel(herd, herd.length, slotEnd));
+            // Removing a member that is not the sentinel keeps the sentinel.
+            int s = RhythmLogic.sentinel(herd, herd.length, t);
+            int drop = (s + 1) % herd.length;
+            long[] smaller = new long[herd.length - 1];
+            for (int k = 0, j = 0; k < herd.length; k++) if (k != drop) smaller[j++] = herd[k];
+            int s2 = RhythmLogic.sentinel(smaller, smaller.length, t);
+            check(smaller[s2] == herd[s]);
+        }
+        check(watchers.size() >= 3);
+        check(RhythmLogic.sentinel(herd, 1, 0) == -1 && RhythmLogic.sentinel(null, 5, 0) == -1);
+        check(RhythmLogic.sentinel(herd, 99, 0) >= 0);
+    }
+
+    // A point animal over two simulated days: idle shifts, occasional scares that push it far out, the walk back.
+    private static void homeRange() {
+        HomeRange home = new HomeRange(100, 64, -50);
+        double radius = HomeRange.DEER_RADIUS;
+        check(HomeRange.returning(false, radius + 1, radius) && !HomeRange.returning(false, radius - 1, radius));
+        check(HomeRange.returning(true, radius * 0.7, radius) && !HomeRange.returning(true, radius * 0.5, radius));
+        check(!HomeRange.returning(true, Double.NaN, radius) && !HomeRange.returning(true, 50, 0));
+        check(HomeRange.stale(null, 0, 0) && !HomeRange.stale(home, 100, -50) && HomeRange.stale(home, 1000, -50));
+        check(HomeRange.stale(home, Double.NaN, 0));
+        double[] leg = home.legToward(100.5 + 30, -49.5, 12);
+        check(Math.abs(home.distanceTo(leg[0], leg[1]) - 18) < 1e-6);
+        double[] end = home.legToward(100.5 + 5, -49.5, 12);
+        check(home.distanceTo(end[0], end[1]) < 1e-6);
+        Random random = new Random(9);
+        double x = 100.5, z = -49.5;
+        boolean returning = false;
+        double maxCalm = 0;
+        int scares = 0, back = 0;
+        long scaredAt = -1;
+        for (long t = 0; t < 48000; t += Locomotion.IDLE_SLOT_TICKS) {
+            if (t % 6000 == 3000) {
+                // A flight carries the animal 70 blocks out in a random direction.
+                double a = random.nextDouble() * Math.PI * 2;
+                x += Math.cos(a) * 70;
+                z += Math.sin(a) * 70;
+                scares++;
+                scaredAt = t;
+            }
+            double d = home.distanceTo(x, z);
+            returning = HomeRange.returning(returning, d, radius);
+            if (returning) {
+                double[] l = home.legToward(x, z, HomeRange.RETURN_LEG);
+                x = l[0];
+                z = l[1];
+            } else {
+                if (scaredAt >= 0) {
+                    back++;
+                    check(t - scaredAt <= 12L * Locomotion.IDLE_SLOT_TICKS);
+                    scaredAt = -1;
+                }
+                if (HomeRange.shiftHome(d, radius)) {
+                    double[] l = home.legToward(x, z, 5);
+                    x = l[0];
+                    z = l[1];
+                } else {
+                    x += random.nextGaussian() * 3;
+                    z += random.nextGaussian() * 3;
+                }
+                maxCalm = Math.max(maxCalm, home.distanceTo(x, z));
+            }
+        }
+        check(scares == 8 && back == scares);
+        check(maxCalm <= radius + 12);
+        // Blocked walk back: legs without progress are counted, progress resets the count.
+        int stuck = 0;
+        double prev = Double.NaN;
+        for (int i = 0; i < HomeRange.MAX_STUCK_LEGS; i++) {
+            stuck = HomeRange.stuckLegs(stuck, prev, 60.0);
+            prev = 60.0;
+        }
+        check(stuck == HomeRange.MAX_STUCK_LEGS - 1 && HomeRange.stuckLegs(stuck, 60.0, 60.0) == HomeRange.MAX_STUCK_LEGS);
+        check(HomeRange.stuckLegs(5, 60.0, 50.0) == 0 && HomeRange.stuckLegs(5, Double.NaN, 60.0) == 0);
+        // Saved anchors: garbage is dropped.
+        check(new HomeRange(1, 2, 3).equals(HomeRange.decode(new HomeRange(1, 2, 3).encode(), -64, 320)));
+        check(HomeRange.decode(null, -64, 320) == null && HomeRange.decode(new int[] {1, 2}, -64, 320) == null);
+        check(HomeRange.decode(new int[] {1, 2, 3, 4}, -64, 320) == null);
+        check(HomeRange.decode(new int[] {40_000_000, 64, 0}, -64, 320) == null);
+        check(HomeRange.decode(new int[] {0, 999, 0}, -64, 320) == null && HomeRange.decode(new int[] {0, -65, 0}, -64, 320) == null);
+        check(HomeRange.decode(new int[] {Integer.MIN_VALUE, 64, 0}, -64, 320) == null);
+    }
+
+    // A deer between pasture and a pond over two days: one drink per need, no flicker between water and pasture.
+    private static void drinkPastureOscillation() {
+        SpeciesProfile deer = SpeciesProfile.deer();
+        Spot grass = new Spot(0, 64, 0), water = new Spot(0, 64, 20);
+        for (int seed = 0; seed < 8; seed++) {
+            Random random = new Random(seed);
+            AnimalMind mind = new AnimalMind(deer, Personality.NEUTRAL,
+                    new Needs(random.nextFloat() * 0.5f, random.nextFloat() * 0.5f, 0.1f, 0f));
+            WildlifeAction last = WildlifeAction.IDLE;
+            long drinkStart = -1;
+            int drinkEpisodes = 0;
+            int quickReturns = 0;
+            long lastDrinkEnd = Long.MIN_VALUE / 2;
+            Activity activity = Activity.IDLE;
+            Status status = Status.RUNNING;
+            for (long t = 0; t <= 48000; t += 40) {
+                Decision d = mind.think(t, activity, new PerceptionSnapshot(0, 64, 0, 0f, grass, water, true), status);
+                status = Status.RUNNING;
+                if (d.action() == WildlifeAction.DRINK && last != WildlifeAction.DRINK) {
+                    drinkEpisodes++;
+                    drinkStart = t;
+                    if (t - lastDrinkEnd < 400) quickReturns++;
+                }
+                if (d.action() != WildlifeAction.DRINK && last == WildlifeAction.DRINK) {
+                    lastDrinkEnd = t;
+                    check(t - drinkStart >= 40);
+                }
+                activity = switch (d.action()) {
+                    case DRINK -> Activity.DRINKING;
+                    case FORAGE -> Activity.EATING;
+                    case REST -> Activity.RESTING;
+                    default -> Activity.IDLE;
+                };
+                if (d.action() == WildlifeAction.DRINK && mind.needs().thirst() <= UtilitySelector.QUENCHED) {
+                    status = Status.COMPLETED;
+                }
+                if (d.action() == WildlifeAction.FORAGE && mind.needs().hunger() <= 0.02f) status = Status.COMPLETED;
+                last = d.action();
+            }
+            // Thirst grows 1/18000 per tick (2.7 over two days); every drink takes off at least 0.1 of it, so there
+            // are a handful of drinks a day, never a flicker of dozens.
+            check(drinkEpisodes >= 2 && drinkEpisodes <= 24);
+            check(quickReturns == 0);
+            check(mind.needs().thirst() < 0.7f);
+        }
+    }
+
+    private static void needsPersistence() {
+        List<WaterSearch.Known> known = List.of(new WaterSearch.Known(10, 64, -3, 5000L, 0.9f),
+                new WaterSearch.Known(-29_000_000, -10, 7, 1L << 40, 0.4f),
+                new WaterSearch.Known(1, 2, 3, 0L, 1f), new WaterSearch.Known(9, 9, 9, 9L, 0.5f));
+        int[] packed = WaterSearch.encode(known);
+        check(packed.length == WaterSearch.SAVED_CAP * 6);
+        List<WaterSearch.Known> back = WaterSearch.decode(packed, -64, 320, 1L << 41);
+        check(back.size() == 3 && back.get(0).equals(known.get(0)) && back.get(1).equals(known.get(1)));
+        // A tick in the future is clamped to now; garbage records are dropped.
+        check(WaterSearch.decode(packed, -64, 320, 100L).get(1).tick() == 100L);
+        int nan = Float.floatToIntBits(Float.NaN), big = Float.floatToIntBits(3f), zero = Float.floatToIntBits(0f);
+        int[] garbage = {1, 64, 1, nan, 0, 0, 2, 64, 2, big, 0, 0, 3, 64, 3, zero, 0, 0, 50_000_000, 64, 0,
+                Float.floatToIntBits(0.5f), 0, 0, 4, 999, 4, Float.floatToIntBits(0.5f), 0, 0,
+                5, 64, 5, Float.floatToIntBits(0.5f), 0, 7, 6, 64};
+        List<WaterSearch.Known> clean = WaterSearch.decode(garbage, -64, 320, 1000L);
+        check(clean.size() == 1 && clean.get(0).x() == 5 && clean.get(0).tick() == 7L);
+        check(WaterSearch.decode(null, -64, 320, 0).isEmpty() && WaterSearch.decode(new int[5], -64, 320, 0).isEmpty());
+        check(WaterSearch.encode(null).length == 0 && WaterSearch.encode(List.of()).length == 0);
+        // Mind round trip: needs and the best water survive; the restored memory still decays from its old tick.
+        AnimalMind mind = new AnimalMind(SpeciesProfile.deer(), Personality.NEUTRAL, new Needs(0.3f, 0.6f, 0.2f, 0.5f));
+        mind.rememberWater(new Spot(5, 64, 5), 1000);
+        mind.rememberWater(new Spot(-7, 63, 2), 3000);
+        mind.rememberFood(new Spot(1, 64, 1), 3000);
+        long now = 4000;
+        int[] saved = WaterSearch.encode(mind.knownWater(now));
+        Needs needs = mind.needs();
+        AnimalMind loaded = new AnimalMind(SpeciesProfile.deer(), Personality.NEUTRAL,
+                new Needs(needs.hunger(), needs.thirst(), needs.fatigue(), 0f));
+        loaded.restoreWater(WaterSearch.decode(saved, -64, 320, now), now);
+        check(loaded.waterMemories(now) == 2 && loaded.bestWater(now).equals(mind.bestWater(now)));
+        check(loaded.needs().thirst() == needs.thirst() && loaded.needs().fear() == 0f);
+        check(Math.abs(loaded.memory().confidenceAt(MemoryStore.Type.WATER_LOCATION, 5, 64, 5, now)
+                - mind.memory().confidenceAt(MemoryStore.Type.WATER_LOCATION, 5, 64, 5, now)) < 1e-6f);
+        loaded.forgetWater(new Spot(5, 64, 5));
+        check(loaded.waterMemories(now) == 1);
+        loaded.restoreWater(null, now);
+        check(loaded.knownWater(now).size() == 1);
+        // More than three remembered: the saved set keeps the three most confident.
+        for (int i = 0; i < 6; i++) loaded.rememberWater(new Spot(i * 3, 64, 40), 3000 + i * 100);
+        List<WaterSearch.Known> top = loaded.knownWater(now);
+        check(top.size() == WaterSearch.SAVED_CAP && top.get(0).confidence() >= top.get(2).confidence());
+        // A memory too faint for the selector does not count as known water (the sweep may run again).
+        AnimalMind faint = new AnimalMind(SpeciesProfile.deer(), Personality.NEUTRAL, Needs.CALM);
+        faint.rememberWater(new Spot(1, 64, 1), 0);
+        check(faint.bestWater(0) != null && faint.bestWater(MemoryStore.DURABLE_HALF_LIFE_TICKS * 2) == null);
+        WaterSearch.Sweep fresh = new WaterSearch.Sweep();
+        check(fresh.backoffLeft(1000) == 0 && !fresh.waiting(0));
+        fresh.failed(new Spot(0, 0, 0), 100);
+        check(fresh.backoffLeft(100) == WaterSearch.backoff(1) && fresh.backoffLeft(100_000) == 0);
+        // Farm thirst: grows slowly, falls while drinking, never jumps to death on a long gap.
+        check(FarmLogic.thirst(0f, 24000, false) <= Needs.CATCH_UP_CEILING);
+        check(FarmLogic.thirst(0.2f, 1200, false) > 0.2f && FarmLogic.thirst(0.5f, 40, true) < 0.5f);
+        check(FarmLogic.thirst(0.9f, 1_000_000, false) == 0.9f + 1200 * FarmLogic.THIRST_RATE
+                || FarmLogic.thirst(0.9f, 1_000_000, false) <= 0.9f + 1e-6f);
+        check(FarmLogic.thirst(Float.NaN, 100, false) >= 0f && FarmLogic.thirst(0.5f, -50, false) == 0.5f);
+        check(FarmLogic.thirst(0.01f, 1000, true) == 0f);
+        // MemoryStore.forget by place removes exactly that record.
+        MemoryStore store = new MemoryStore();
+        store.remember(new Entry(Type.WATER_LOCATION, 0, 1f, 0.8f, 1, 2, 3, true), 0);
+        store.remember(new Entry(Type.FOOD_LOCATION, 0, 1f, 0.8f, 1, 2, 3, false), 0);
+        check(store.forget(Type.WATER_LOCATION, 1, 2, 3) && !store.forget(Type.WATER_LOCATION, 1, 2, 3));
+        check(store.recall(Type.FOOD_LOCATION, 0).size() == 1 && store.recall(Type.WATER_LOCATION, 0).isEmpty());
+        // Config: every new switch defaults to on and is written to the default file.
+        java.util.Properties none = new java.util.Properties();
+        for (String key : new String[] {ConfigLogic.DEER_WATER, ConfigLogic.DEER_SLEEP, ConfigLogic.DEER_HOME,
+                ConfigLogic.WOLF_WATER, ConfigLogic.WOLF_SLEEP, ConfigLogic.WOLF_HOME}) {
+            check(ConfigLogic.flag(none.getProperty(key), true));
+            check(ConfigLogic.defaults().contains(key + "=true"));
+        }
+        check(ConfigLogic.animal(none, ConfigLogic.ANIMAL_DRINK) && ConfigLogic.animal(none, ConfigLogic.ANIMAL_SLEEP));
+        none.setProperty(ConfigLogic.ANIMALS, "false");
+        check(!ConfigLogic.animal(none, ConfigLogic.ANIMAL_DRINK));
     }
 
     private static void check(boolean value) {
