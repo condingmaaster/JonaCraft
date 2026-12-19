@@ -31,26 +31,35 @@ import net.minecraft.world.level.material.Fluids;
 public final class TerraDebugCommand {
     private TerraDebugCommand() {}
 
+    /**
+     * Argument caps: everything runs on the server thread. 256 vanilla height columns take about 1.2 s; a
+     * 256-block stream radius plans at most 17 x 17 spring cells, and planning stops at {@link #BUDGET_NANOS}.
+     */
+    static final int MAX_RADIUS = 256;
+    static final int MAX_POINTS = 256;
+    static final int MAX_CHUNKS = 16;
+    private static final long BUDGET_NANOS = 5_000_000_000L;
+
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher, Collection<Block> crystals) {
         dispatcher.register(Commands.literal("jonacraft_terra").requires(source -> source.hasPermission(2))
                 .then(Commands.literal("streams")
                         .executes(context -> streams(context, 256))
-                        .then(Commands.argument("radius", IntegerArgumentType.integer(16, 2048))
+                        .then(Commands.argument("radius", IntegerArgumentType.integer(16, MAX_RADIUS))
                                 .executes(context -> streams(context, IntegerArgumentType.getInteger(context, "radius")))))
                 .then(Commands.literal("heights")
                         .executes(context -> heights(context, 256))
-                        .then(Commands.argument("points", IntegerArgumentType.integer(1, 4096))
+                        .then(Commands.argument("points", IntegerArgumentType.integer(1, MAX_POINTS))
                                 .executes(context -> heights(context, IntegerArgumentType.getInteger(context, "points")))))
                 .then(Commands.literal("streamcheck")
                         .then(Commands.literal("start")
                                 .executes(context -> streamCheckStart(context, 200))
-                                .then(Commands.argument("radius", IntegerArgumentType.integer(16, 2048))
+                                .then(Commands.argument("radius", IntegerArgumentType.integer(16, MAX_RADIUS))
                                         .executes(context -> streamCheckStart(context,
                                                 IntegerArgumentType.getInteger(context, "radius")))))
                         .then(Commands.literal("result").executes(TerraDebugCommand::streamCheckResult)))
                 .then(Commands.literal("crystals")
                         .executes(context -> crystals(context, crystals, 8))
-                        .then(Commands.argument("chunks", IntegerArgumentType.integer(0, 32))
+                        .then(Commands.argument("chunks", IntegerArgumentType.integer(0, MAX_CHUNKS))
                                 .executes(context -> crystals(context, crystals,
                                         IntegerArgumentType.getInteger(context, "chunks"))))));
     }
@@ -100,8 +109,10 @@ public final class TerraDebugCommand {
         BlockPos at = BlockPos.containing(context.getSource().getPosition());
         Map<BlockPos, BlockState> cells = new java.util.HashMap<>();
         int columns = 0, skipped = 0;
-        for (StreamPlanner.Stream stream : cache.streamsIn(at.getX() - radius, at.getZ() - radius,
-                at.getX() + radius, at.getZ() + radius)) {
+        StreamCache.Found found = cache.streamsIn(at.getX() - radius, at.getZ() - radius,
+                at.getX() + radius, at.getZ() + radius, System.nanoTime() + BUDGET_NANOS);
+        if (!found.complete()) say(context, "streamcheck: planning budget used up, only part of the area checked");
+        for (StreamPlanner.Stream stream : found.streams()) {
             for (StreamPlanner.Column column : stream.columns()) {
                 if (Math.abs(column.x() - at.getX()) > radius || Math.abs(column.z() - at.getZ()) > radius) continue;
                 if (!complete(level, column.x(), column.z())) {
@@ -189,8 +200,10 @@ public final class TerraDebugCommand {
         ServerLevel level = context.getSource().getLevel();
         if (cache == null) return 0;
         BlockPos at = BlockPos.containing(context.getSource().getPosition());
-        List<StreamPlanner.Stream> streams = cache.streamsIn(at.getX() - radius, at.getZ() - radius,
-                at.getX() + radius, at.getZ() + radius).stream()
+        StreamCache.Found found = cache.streamsIn(at.getX() - radius, at.getZ() - radius,
+                at.getX() + radius, at.getZ() + radius, System.nanoTime() + BUDGET_NANOS);
+        if (!found.complete()) say(context, "streams: planning budget used up, the list is incomplete");
+        List<StreamPlanner.Stream> streams = found.streams().stream()
                 .filter(s -> Math.abs(s.springX() - at.getX()) <= radius && Math.abs(s.springZ() - at.getZ()) <= radius)
                 .toList();
         long samples = cache.samples.get();

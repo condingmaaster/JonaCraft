@@ -187,13 +187,22 @@ public final class StreamCache {
 
     /** Every stream with a column in the block rectangle (inclusive), in a fixed cell order. */
     public List<StreamPlanner.Stream> streamsIn(int x0, int z0, int x1, int z1) {
+        return streamsIn(x0, z0, x1, z1, Long.MAX_VALUE).streams();
+    }
+
+    /** Streams found before a deadline ({@link System#nanoTime}); {@code complete} is false if it ran out. */
+    public record Found(List<StreamPlanner.Stream> streams, boolean complete) {}
+
+    /** Like {@link #streamsIn(int, int, int, int)}, but stops planning new cells at the deadline (debug commands). */
+    public Found streamsIn(int x0, int z0, int x1, int z1, long deadline) {
         int reach = params.reach();
         List<StreamPlanner.Stream> found = new ArrayList<>();
         for (int cx = StreamPlanner.cell(x0 - reach, params); cx <= StreamPlanner.cell(x1 + reach, params); cx++) {
             for (int cz = StreamPlanner.cell(z0 - reach, params); cz <= StreamPlanner.cell(z1 + reach, params); cz++) {
+                if (deadline != Long.MAX_VALUE && System.nanoTime() - deadline > 0) return new Found(found, false);
                 stream(cx, cz).filter(s -> s.overlaps(x0, z0, x1, z1)).ifPresent(found::add);
             }
         }
-        return found;
+        return new Found(found, true);
     }
 }
