@@ -185,8 +185,8 @@ abstract class MonsterGoal extends Goal {
     protected MonsterLogic.Hearing.Phase listen(long now) {
         if (WildlifeRuntime.hearingEnabled() && mob.level() instanceof ServerLevel level) {
             NoiseBuffer.Noise noise = WildlifeRuntime.noise(level).loudestAt(mob.getX(), mob.getEyeY(), mob.getZ(),
-                    now, hearing.lastNoiseTime());
-            if (noise != null && MonsterLogic.audible(loudness(noise))
+                    now, hearing.lastNoiseTime(), NoiseBuffer.MONSTER_MASK);
+            if (noise != null && takesUp(loudness(noise))
                     && hearing.hear(noise.x(), noise.y(), noise.z(), noise.time(), now)) {
                 following = noise;
                 noisesHeard++;
@@ -197,6 +197,9 @@ abstract class MonsterGoal extends Goal {
         if (phase == MonsterLogic.Hearing.Phase.IDLE) following = null;
         return phase;
     }
+
+    /** Whether a noise this loud (walls counted) is taken up; endermen are more aloof than zombies. */
+    protected boolean takesUp(float loudness) { return MonsterLogic.audible(loudness); }
 
     /** Act step of hearing: turn, walk to the current approach point, or look around and check search points. */
     protected void actHearing(long now, double speed) {
@@ -308,7 +311,8 @@ abstract class MonsterGoal extends Goal {
     private String describeHearing(long now) {
         StringBuilder line = new StringBuilder("hearing: enabled=").append(WildlifeRuntime.hearingEnabled());
         NoiseBuffer.Noise loudest = mob.level() instanceof ServerLevel level
-                ? WildlifeRuntime.noise(level).loudestAt(mob.getX(), mob.getEyeY(), mob.getZ(), now) : null;
+                ? WildlifeRuntime.noise(level).loudestAt(mob.getX(), mob.getEyeY(), mob.getZ(), now,
+                Long.MIN_VALUE, NoiseBuffer.MONSTER_MASK) : null;
         if (loudest == null) {
             line.append(" hears=nothing");
         } else {

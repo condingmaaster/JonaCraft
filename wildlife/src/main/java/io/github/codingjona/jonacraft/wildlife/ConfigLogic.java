@@ -14,6 +14,14 @@ public final class ConfigLogic {
     public static final String TACTICS_SKELETON = "monsters.tactics.skeleton";
     public static final String TACTICS_SPIDER = "monsters.tactics.spider";
     public static final String TACTICS_CREEPER = "monsters.tactics.creeper";
+    public static final String TACTICS_PILLAGER = "monsters.tactics.pillager";
+    public static final String TACTICS_VINDICATOR = "monsters.tactics.vindicator";
+    public static final String TACTICS_WITCH = "monsters.tactics.witch";
+    public static final String ENDERMAN = "monsters.enderman";
+    public static final String VILLAGERS = "villagers.enabled";
+    public static final String VILLAGER_HEARING = "villagers.hearing";
+    public static final String VILLAGER_HIDE = "villagers.hide";
+    public static final String VILLAGER_GAIT = "villagers.gait";
     public static final String ANIMALS = "animals.enabled";
     public static final String ANIMAL_COW = "animals.cow";
     public static final String ANIMAL_SHEEP = "animals.sheep";
@@ -50,6 +58,12 @@ public final class ConfigLogic {
         return flag(p.getProperty(ANIMALS), true) && flag(p.getProperty(key), true);
     }
 
+    /** A villager switch is on only when the villager master switch and its own switch are on (default: on). */
+    public static boolean villager(Properties properties, String key) {
+        Properties p = properties == null ? new Properties() : properties;
+        return flag(p.getProperty(VILLAGERS), true) && flag(p.getProperty(key), true);
+    }
+
     public static String defaults() {
         return "# JonaCraft Wildlife (development prototype)\n"
                 + "# Movement/positioning behaviour added to vanilla monsters. Damage, health and drops stay vanilla.\n"
@@ -62,6 +76,15 @@ public final class ConfigLogic {
                 + "# Combat tactics (positioning and timing only; false: the mob fights exactly as before).\n"
                 + TACTICS + "=true\n" + TACTICS_ZOMBIE + "=true\n" + TACTICS_SKELETON + "=true\n"
                 + TACTICS_SPIDER + "=true\n" + TACTICS_CREEPER + "=true\n"
+                + "# Pillagers keep crossbow range and spread out, vindicators flank, witches keep distance and back off\n"
+                + "# to recover. Raids, patrols, targeting, attacks and potions stay vanilla.\n"
+                + TACTICS_PILLAGER + "=true\n" + TACTICS_VINDICATOR + "=true\n" + TACTICS_WITCH + "=true\n"
+                + "# Endermen without a target turn towards noises and drift a few blocks closer; stare, teleport,\n"
+                + "# block carrying and water behaviour stay vanilla.\n"
+                + ENDERMAN + "=true\n"
+                + "# Villagers (the vanilla brain is never replaced): look towards noises, hide indoors from nearby fights\n"
+                + "# through the vanilla bell reaction, smoother walking while calm.\n"
+                + VILLAGERS + "=true\n" + VILLAGER_HEARING + "=true\n" + VILLAGER_HIDE + "=true\n" + VILLAGER_GAIT + "=true\n"
                 + "# Farm animals: herd cohesion, idle life and smooth walking instead of the aimless vanilla stroll.\n"
                 + "# Breeding, tempting, following a parent, panic, leads, riding, eating grass, shearing, milking\n"
                 + "# and eggs stay vanilla. false: the animal is completely vanilla (animals.cow covers mooshrooms).\n"
