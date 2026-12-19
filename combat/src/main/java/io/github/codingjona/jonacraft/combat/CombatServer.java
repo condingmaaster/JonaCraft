@@ -7,6 +7,8 @@ import io.github.codingjona.jonacraft.combat.logic.DamageRules;
 import io.github.codingjona.jonacraft.combat.logic.Move;
 import io.github.codingjona.jonacraft.combat.logic.MoveCatalog;
 import io.github.codingjona.jonacraft.combat.logic.MoveSpec;
+import io.github.codingjona.jonacraft.combat.logic.Reaction;
+import io.github.codingjona.jonacraft.combat.logic.ThrowArc;
 import io.github.codingjona.jonacraft.combat.logic.Reject;
 import io.github.codingjona.jonacraft.combat.net.CombatPayloads;
 import java.util.ArrayList;
@@ -21,6 +23,7 @@ import java.util.UUID;
 import net.fabricmc.fabric.api.entity.FakePlayer;
 import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.resources.ResourceLocation;
@@ -33,6 +36,7 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.tags.TagKey;
+import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.damagesource.DamageSource;
@@ -40,6 +44,7 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
@@ -57,6 +62,7 @@ public final class CombatServer {
     public static final TagKey<EntityType<?>> GRAB_IMMUNE = TagKey.create(Registries.ENTITY_TYPE,
             ResourceLocation.fromNamespaceAndPath(JonaCraftCombat.MOD_ID, "grab_immune"));
     static final ResourceLocation COMBO_MODIFIER = ResourceLocation.fromNamespaceAndPath(JonaCraftCombat.MOD_ID, "combo");
+    static final ResourceLocation TACKLE_SLOW = ResourceLocation.fromNamespaceAndPath(JonaCraftCombat.MOD_ID, "tackle_slow");
     static final ResourceLocation CHARGE_SLOW = ResourceLocation.fromNamespaceAndPath(JonaCraftCombat.MOD_ID, "charge_slow");
     static final double CONE_DEGREES = 60;
     static final int MAX_REQUESTS_PER_TICK = 4;
@@ -74,6 +80,9 @@ public final class CombatServer {
         float lastSentStamina = -1;
         byte lastReject;
         boolean comboModifier;
+        /** Consecutive ticks the player has been sprinting (the tackle needs a run-up). */
+        int sprintTicks;
+        boolean tackleSlow;
 
         Actor(ServerPlayer player, CombatState state) {
             this.player = player;
@@ -82,6 +91,12 @@ public final class CombatServer {
     }
 
     record Thrown(LivingEntity target, ServerPlayer thrower, long start, float damage, int stagger) {}
+
+    /** Debug evidence of the last hip throw: how it went ("ARC ..." or "SLAM ...") and where it landed. */
+    static String lastThrow = "";
+    static Vec3 lastLanding;
+    static int arcThrows;
+    static int slams;
 
     record Finisher(LivingEntity target, ServerPlayer attacker, float knockback, int stagger) {}
 
@@ -178,6 +193,9 @@ public final class CombatServer {
             case CombatPayloads.MoveRequest.KICK -> {
                 if (s.move() == Move.GRAB && s.phase(now) == CombatState.Phase.ACTIVE) {
                     r = s.request(Move.TAKEDOWN, now, creative, true);
+                } else if (p.isSprinting() && !p.isPassenger() && !p.isInWater()
+                        && a.sprintTicks >= catalog.get(Move.TACKLE).x("runup", 10) && config.moveEnabled(Move.TACKLE)) {
+                    r = s.request(Move.TACKLE, now, creative, true); // kick key while running = tackle
                 } else {
                     r = s.request(unarmed ? Move.ROUNDHOUSE : Move.KICK, now, creative, true);
                 }
@@ -254,6 +272,11 @@ public final class CombatServer {
             }
             removeComboModifier(a); // fallback; normally removed right after the attack (afterAttack)
             long now = now(p);
+            a.sprintTicks = p.isSprinting() ? (p.onGround() ? a.sprintTicks + 1 : a.sprintTicks) : 0;
+            if (a.tackleSlow && a.state.move() != Move.TACKLE) {
+                removeTackleSlow(p);
+                a.tackleSlow = false;
+            }
             pollShield(a, now);
             float regen = 1f;
             if (p.isSprinting()) {
@@ -320,23 +343,38 @@ public final class CombatServer {
         a.shieldWas = shield;
     }
 
+    /**
+     * Keeps the grabbed mob in the player's hands: in front during the grab, hoisted up beside the shoulder during
+     * the wind-up of the throw. Only velocity is used (no teleport, no passenger): the mob is pulled towards the
+     * hold point and the reaction layer keeps it from walking, looking or attacking.
+     */
     private static void holdGrabbed(Actor a, long now) {
         LivingEntity t = a.held;
-        if (t == null || a.state.move() != Move.GRAB) {
+        Move m = a.state.move();
+        if (t == null || (m != Move.GRAB && m != Move.THROW && m != Move.TAKEDOWN)) {
             return;
         }
         if (!t.isAlive() || t.level() != a.player.level() || t.distanceTo(a.player) > 4) {
+            Reactions.unhold(t);
             a.held = null;
             return;
         }
-        if (a.state.phase(now) == CombatState.Phase.ACTIVE) {
-            Vec3 look = a.player.getLookAngle();
-            Vec3 hold = a.player.position().add(look.x * 1.2, 0.1, look.z * 1.2);
-            Vec3 pull = hold.subtract(t.position()).scale(0.5);
-            t.setDeltaMovement(pull.x, Math.min(0.2, pull.y), pull.z);
-            t.hurtMarked = true;
-            stagger(t, 4, now);
+        CombatState.Phase ph = a.state.phase(now);
+        boolean pin = (m == Move.GRAB && ph == CombatState.Phase.ACTIVE)
+                || (m != Move.GRAB && ph == CombatState.Phase.WINDUP);
+        if (!pin) {
+            return;
         }
+        Vec3 look = a.player.getLookAngle();
+        Vec3 flat = new Vec3(look.x, 0, look.z);
+        flat = flat.lengthSqr() < 1e-6 ? new Vec3(0, 0, 1) : flat.normalize();
+        boolean hoist = m == Move.THROW;
+        double ahead = hoist ? 0.5 : 1.2;
+        Vec3 hold = a.player.position().add(flat.x * ahead, hoist ? 1.0 : 0.1, flat.z * ahead);
+        Vec3 pull = hold.subtract(t.position()).scale(0.5);
+        t.setDeltaMovement(pull.x, Math.max(-0.3, Math.min(0.35, pull.y)), pull.z);
+        t.hurtMarked = true;
+        Reactions.hold(t, now);
     }
 
     private static void tickThrown(MinecraftServer server) {
@@ -350,14 +388,15 @@ public final class CombatServer {
                 it.remove();
                 continue;
             }
-            if (age >= 3 && t.onGround()) {
+            if (age >= 4 && t.onGround()) {
                 DamageSource src = t.damageSources().playerAttack(th.thrower);
-                t.hurt(src, th.damage);
-                stagger(t, th.stagger, now);
-                if (t.level() instanceof ServerLevel sl) {
-                    sl.sendParticles(ParticleTypes.POOF, t.getX(), t.getY() + 0.1, t.getZ(), 8, 0.3, 0.05, 0.3, 0.02);
-                    sl.playSound(null, t.getX(), t.getY(), t.getZ(), SoundEvents.PLAYER_SMALL_FALL, SoundSource.PLAYERS, 1f, 0.8f);
+                hurtQuiet(t, src, th.damage);
+                if (t.isAlive()) {
+                    t.setDeltaMovement(Vec3.ZERO); // the impact is the end of the throw, hurt() must not move it again
+                    t.hurtMarked = true;
+                    Reactions.apply(t, Reaction.KNOCKDOWN, th.stagger, now);
                 }
+                lastLanding = t.position();
                 JonaCraftCombat.LOG.debug("[jonacraft_combat] throw landed: {} at {} age {}", t.getType(), t.position(), age);
                 it.remove();
             }
@@ -384,15 +423,17 @@ public final class CombatServer {
                 LivingEntity t = findTarget(p, spec.reach(), a.targetHint, false);
                 if (t != null) {
                     float dmg = spec.damage() * a.state.consumeCounter(now);
-                    t.hurt(p.damageSources().playerAttack(p), dmg);
+                    hurtQuiet(t, p.damageSources().playerAttack(p), dmg);
                     push(p, t, spec.knockback());
-                    stagger(t, spec.stagger(), now);
-                    sound(p, SoundEvents.PLAYER_ATTACK_KNOCKBACK, 1f, m == Move.KICK ? 1.0f : 0.85f);
-                } else {
-                    sound(p, SoundEvents.PLAYER_ATTACK_NODAMAGE, 0.8f, 1.0f);
+                    turnAway(p, t, spec.turn());
+                    react(t, spec, now);
+                    CombatFx.sound(t, CombatSounds.KICK_HIT, 1f, m == Move.KICK ? 1.0f : 0.85f);
                 }
+                CombatFx.sound(p, CombatSounds.KICK_SWING, 0.8f, m == Move.KICK ? 1.1f : 0.9f);
+                CombatFx.kickArc(p);
             }
             case HEAVY -> heavy(a, spec, now);
+            case TACKLE -> tackle(a, spec, now);
             case GRAB -> {
                 LivingEntity t = a.held;
                 if (t == null || !grabbable(p, t) || !t.isAlive()
@@ -400,7 +441,7 @@ public final class CombatServer {
                     a.held = null;
                     sound(p, SoundEvents.PLAYER_ATTACK_NODAMAGE, 0.6f, 1.2f);
                 } else {
-                    stagger(t, 6, now);
+                    Reactions.hold(t, now);
                     sound(p, SoundEvents.PLAYER_ATTACK_WEAK, 0.8f, 0.8f);
                 }
             }
@@ -408,29 +449,16 @@ public final class CombatServer {
                 LivingEntity t = a.held;
                 a.held = null;
                 if (t != null && t.isAlive()) {
-                    Vec3 look = p.getLookAngle();
-                    Vec3 flat = new Vec3(look.x, 0, look.z);
-                    flat = flat.lengthSqr() < 1e-6 ? new Vec3(0, 0, 1) : flat.normalize();
-                    double v = spec.knockback();
-                    t.setDeltaMovement(flat.x * v, 0.45, flat.z * v);
-                    t.hurtMarked = true;
-                    float dmg = spec.damage() * a.state.consumeCounter(now);
-                    THROWN.add(new Thrown(t, p, now, dmg, spec.stagger()));
-                    sound(p, SoundEvents.PLAYER_ATTACK_STRONG, 0.8f, 0.9f);
+                    Reactions.unhold(t);
+                    hipThrow(p, t, spec, spec.damage() * a.state.consumeCounter(now), now);
                 }
             }
             case TAKEDOWN -> {
                 LivingEntity t = a.held;
                 a.held = null;
                 if (t != null && t.isAlive()) {
-                    t.setDeltaMovement(0, -0.6, 0);
-                    t.hurtMarked = true;
-                    t.hurt(p.damageSources().playerAttack(p), spec.damage() * a.state.consumeCounter(now));
-                    stagger(t, spec.stagger(), now);
-                    if (p.level() instanceof ServerLevel sl) {
-                        sl.sendParticles(ParticleTypes.POOF, t.getX(), t.getY() + 0.1, t.getZ(), 8, 0.3, 0.05, 0.3, 0.02);
-                    }
-                    sound(p, SoundEvents.PLAYER_ATTACK_STRONG, 1f, 0.7f);
+                    Reactions.unhold(t);
+                    slam(p, t, spec, spec.damage() * a.state.consumeCounter(now), now);
                 }
             }
             default -> {
@@ -450,20 +478,23 @@ public final class CombatServer {
         if (t != null) {
             DamageSource src = p.damageSources().playerAttack(p);
             float base = attackDamage(p, t, src);
-            t.hurt(src, base * mult);
-            push(p, t, spec.knockback()); // on top of the 0.4 vanilla knockback from hurt()
+            hurtQuiet(t, src, base * mult);
+            push(p, t, spec.knockback()); // the total moderate knockback: hurt()'s own 0.4 is cancelled
             if (full || unarmed) {
-                stagger(t, unarmed ? 30 : spec.stagger(), now);
+                int ticks = unarmed ? Math.round(spec.x("unarmed_stun", spec.stagger())) : spec.stagger();
+                Reactions.apply(t, spec.reaction(), ticks, now);
             }
-            if (axe && t instanceof Player victim && config.pvp() && victim.isBlocking()) {
-                victim.disableShield();
+            if (!t.getType().is(GRAB_IMMUNE) && !(t instanceof Player && !config.pvp())) {
+                Reactions.breakArmor(t, spec.x("armor_cut", 0.5f), Math.round(spec.x("armor_ticks", 100)), now);
+                wearArmor(t, Math.round(spec.x("armor_wear", 6) * (0.4f + 0.6f * a.state.chargeFraction())));
             }
-            if (p.level() instanceof ServerLevel sl) {
-                sl.sendParticles(ParticleTypes.CRIT, t.getX(), t.getY(0.6), t.getZ(), 10, 0.3, 0.3, 0.3, 0.1);
+            if (t instanceof Player victim && config.pvp() && victim.isBlocking()) {
+                victim.disableShield(); // any weapon (or fist) knocks a raised shield down in PvP
             }
-            sound(p, SoundEvents.PLAYER_ATTACK_STRONG, 1f, 0.9f);
+            CombatFx.sparks(t, a.state.chargeFraction());
+            CombatFx.sound(t, CombatSounds.HEAVY_HIT, 1f, 0.95f + 0.1f * a.state.chargeFraction());
         } else {
-            sound(p, SoundEvents.PLAYER_ATTACK_NODAMAGE, 1f, 0.8f);
+            CombatFx.sound(p, CombatSounds.KICK_SWING, 1f, 0.6f);
         }
         if (sword) {
             float sweep = config.sweepFraction();
@@ -484,6 +515,162 @@ public final class CombatServer {
             sound(p, SoundEvents.PLAYER_ATTACK_SWEEP, 1f, 1f);
         }
         p.resetAttackStrengthTicker();
+    }
+
+    /**
+     * The hip throw: the opponent flies in an arc over the hip and lands behind the player (see {@link ThrowArc}).
+     * Before launching the arc is sampled for collisions and the landing chunk checked; if anything blocks it
+     * (a low ceiling, a wall, an unloaded chunk, the world border) the opponent is slammed down in place instead.
+     */
+    private static void hipThrow(ServerPlayer p, LivingEntity t, MoveSpec spec, float damage, long now) {
+        double drop = Math.max(0, Math.min(1.5, t.getY() - p.getY()));
+        ThrowArc.Plan plan = ThrowArc.plan(t.getX(), t.getZ(), p.getX(), p.getZ(), p.getYRot(),
+                spec.x("behind", 2f), spec.lift(), spec.knockback(), drop);
+        String blocked = arcBlocked(p.level(), t, plan, Math.round(spec.x("samples", 6)));
+        if (blocked != null) {
+            slams++;
+            lastThrow = "SLAM (" + blocked + ")";
+            slam(p, t, catalog.get(Move.TAKEDOWN), damage, now);
+            return;
+        }
+        arcThrows++;
+        lastThrow = String.format(java.util.Locale.ROOT, "ARC v=(%.3f, %.3f, %.3f) air=%d ticks apex=%.2f predicted landing=(%.2f, %.2f)",
+                plan.vx(), plan.vy(), plan.vz(), plan.airTicks(), plan.apex(), plan.landX(), plan.landZ());
+        t.setDeltaMovement(plan.vx(), plan.vy(), plan.vz());
+        t.setOnGround(false);
+        t.hurtMarked = true;
+        Reactions.apply(t, Reaction.STUN, plan.airTicks() + 6, now); // no steering in the air
+        THROWN.add(new Thrown(t, p, now, damage, spec.stagger()));
+        CombatFx.sound(p, CombatSounds.THROW_WHOOSH, 0.9f, 1f);
+    }
+
+    /** Null if the planned arc is free, otherwise why it is not. Samples {@code samples} points with noCollision. */
+    private static String arcBlocked(Level level, LivingEntity t, ThrowArc.Plan plan, int samples) {
+        BlockPos land = BlockPos.containing(plan.landX(), t.getY(), plan.landZ());
+        if (!level.hasChunkAt(land)) {
+            return "landing chunk not loaded";
+        }
+        if (!level.getWorldBorder().isWithinBounds(land)) {
+            return "landing outside the world border";
+        }
+        AABB box = t.getBoundingBox();
+        int n = Math.max(2, plan.airTicks());
+        for (int i = 1; i <= Math.max(1, samples); i++) {
+            int tick = Math.max(1, Math.round(i * (n - 1) / (float) Math.max(1, samples)));
+            double[] o = ThrowArc.offset(plan, tick);
+            if (!level.noCollision(t, box.move(o[0], o[1], o[2]))) {
+                return "blocked at flight tick " + tick + " of " + n;
+            }
+        }
+        return null;
+    }
+
+    /** The takedown (also the fallback of a blocked hip throw): the opponent is driven to the ground in place. */
+    private static void slam(ServerPlayer p, LivingEntity t, MoveSpec spec, float damage, long now) {
+        hurtQuiet(t, p.damageSources().playerAttack(p), damage);
+        if (t.isAlive()) {
+            t.setDeltaMovement(0, -0.6, 0);
+            t.hurtMarked = true;
+            react(t, spec, now);
+        }
+        CombatFx.puff(t, 8);
+        sound(p, SoundEvents.PLAYER_ATTACK_STRONG, 1f, 0.7f); // the landing thud and dust follow from the knockdown
+    }
+
+    /** Tackle: the target is thrown a short way and knocked down, the player loses sprint and recovers slowly. */
+    private static void tackle(Actor a, MoveSpec spec, long now) {
+        ServerPlayer p = a.player;
+        p.setSprinting(false);
+        a.sprintTicks = 0;
+        AttributeInstance speed = p.getAttribute(Attributes.MOVEMENT_SPEED);
+        if (speed != null && !creative(p)) {
+            speed.removeModifier(TACKLE_SLOW);
+            speed.addTransientModifier(new AttributeModifier(TACKLE_SLOW, -spec.x("self_slow", 0.5f),
+                    AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
+            a.tackleSlow = true;
+        }
+        LivingEntity t = findTarget(p, spec.reach(), a.targetHint, false);
+        if (t == null) {
+            CombatFx.sound(p, CombatSounds.KICK_SWING, 0.9f, 0.6f);
+            return;
+        }
+        hurtQuiet(t, p.damageSources().playerAttack(p), spec.damage() * a.state.consumeCounter(now));
+        double dx = t.getX() - p.getX();
+        double dz = t.getZ() - p.getZ();
+        double len = Math.sqrt(dx * dx + dz * dz);
+        if (len < 1e-4) {
+            dx = -Math.sin(Math.toRadians(p.getYRot()));
+            dz = Math.cos(Math.toRadians(p.getYRot()));
+            len = 1;
+        }
+        double resist = Math.max(0, 1.0 - t.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE));
+        double v = spec.knockback() * resist;
+        t.setDeltaMovement(dx / len * v, spec.lift() * resist, dz / len * v);
+        t.setOnGround(false);
+        t.hurtMarked = true;
+        react(t, spec, now);
+        CombatFx.puff(t, 6);
+        CombatFx.sound(t, CombatSounds.TACKLE_HIT, 1f, 1f);
+    }
+
+    /** The reaction the move causes on its target; moves without a {@code react} keep the old stagger. */
+    static void react(LivingEntity t, MoveSpec spec, long now) {
+        Reaction kind = spec.reaction();
+        if (kind == Reaction.NONE) {
+            stagger(t, spec.stagger(), now);
+        } else {
+            int ticks = spec.stagger() > 0 ? spec.stagger() : catalog.reactionTicks(kind);
+            Reactions.apply(t, kind, ticks, now);
+        }
+    }
+
+    /**
+     * {@code hurt()} without the vanilla 0.4 knockback (and its small hop): the velocity before the call is put
+     * back afterwards and re-sent. The caller then adds exactly the knockback its move wants through {@link #push}.
+     */
+    static boolean hurtQuiet(LivingEntity t, DamageSource source, float amount) {
+        Vec3 before = t.getDeltaMovement();
+        boolean hit = t.hurt(source, amount);
+        if (hit && t.isAlive()) {
+            t.setDeltaMovement(before);
+            t.hurtMarked = true;
+        }
+        return hit;
+    }
+
+    /**
+     * Turns {@code t} so that it faces {@code degrees} away from the direction to the attacker: 180 = looking
+     * straight away, 140 = mostly away over one shoulder. The side alternates with the entity id. Body, head and
+     * previous-tick rotations are set together so the turn is not interpolated back; the server then broadcasts it.
+     */
+    static void turnAway(Entity from, LivingEntity t, float degrees) {
+        if (degrees <= 0 || t.getType().is(GRAB_IMMUNE) || t instanceof Player) {
+            return;
+        }
+        double dx = from.getX() - t.getX();
+        double dz = from.getZ() - t.getZ();
+        float toward = dx * dx + dz * dz < 1e-6 ? from.getYRot() + 180f
+                : (float) Math.toDegrees(Math.atan2(-dx, dz)); // yaw that looks at the attacker (0 = +Z)
+        float yaw = Mth.wrapDegrees(toward + ((t.getId() & 1) == 0 ? degrees : -degrees));
+        t.setYRot(yaw);
+        t.yRotO = yaw;
+        t.setYBodyRot(yaw);
+        t.yBodyRotO = yaw;
+        t.setYHeadRot(yaw);
+        t.yHeadRotO = yaw;
+    }
+
+    private static void wearArmor(LivingEntity t, int amount) {
+        if (amount <= 0) {
+            return;
+        }
+        for (EquipmentSlot slot : new EquipmentSlot[] {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS,
+                EquipmentSlot.FEET}) {
+            ItemStack stack = t.getItemBySlot(slot);
+            if (!stack.isEmpty() && stack.isDamageableItem()) {
+                stack.hurtAndBreak(amount, t, slot);
+            }
+        }
     }
 
     /** Attack damage attribute incl. weapon, then enchantment bonuses against this target. */
@@ -516,6 +703,11 @@ public final class CombatServer {
             return;
         }
         t.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, ticks, 3, false, false, true));
+        cancelAttacks(t, ticks, now);
+    }
+
+    /** The melee blows of {@code t} are cancelled for {@code ticks} (and the wildlife module pauses its tactics). */
+    static void cancelAttacks(LivingEntity t, int ticks, long now) {
         STAGGERED.merge(t.getUUID(), now + ticks, Math::max);
         if (!(t instanceof Player)) {
             wildlife.stagger(t, ticks);
@@ -743,16 +935,34 @@ public final class CombatServer {
         }
     }
 
+    private static void removeTackleSlow(ServerPlayer p) {
+        AttributeInstance speed = p.getAttribute(Attributes.MOVEMENT_SPEED);
+        if (speed != null && speed.hasModifier(TACKLE_SLOW)) {
+            speed.removeModifier(TACKLE_SLOW);
+        }
+    }
+
     private static void removeModifiers(Actor a) {
         a.comboModifier = true;
         removeComboModifier(a);
         removeChargeSlow(a.player);
+        removeTackleSlow(a.player);
+        a.tackleSlow = false;
     }
 
     /** Debug hook for the test command. */
     static void debugRegister(ServerPlayer fake) {
         DEBUG_ACTORS.add(fake.getUUID());
         ACTORS.put(fake.getUUID(), new Actor(fake, new CombatState(config, catalog)));
+    }
+
+    /** Debug hook: the fake actor has been sprinting for {@code ticks}. */
+    static void debugSprint(ServerPlayer fake, int ticks) {
+        Actor a = ACTORS.get(fake.getUUID());
+        if (a != null) {
+            a.sprintTicks = ticks;
+        }
+        fake.setSprinting(true);
     }
 
     static void debugRemove(ServerPlayer fake) {

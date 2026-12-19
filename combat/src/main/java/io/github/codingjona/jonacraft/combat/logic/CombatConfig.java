@@ -12,14 +12,24 @@ public record CombatConfig(boolean enabled, Set<Move> enabledMoves, float stamin
         int regenDelay, int comboWindow, int parryWindow, int parryLockout, int counterWindow, float counterBonus,
         int heavyMinCharge, int heavyMaxCharge, float heavyUnarmedMultMax, float sweepFraction,
         float minAttackStrength, boolean pvp, boolean grabPlayers, float grabMaxWidth, float grabMaxHeight,
-        boolean hud, boolean animThirdPerson, boolean animFirstPerson) {
+        boolean hud, boolean animThirdPerson, boolean animFirstPerson, Set<Reaction> enabledReactions,
+        boolean animReactions) {
+
+    /** Switchable reactions of hit mobs. */
+    public static final Set<Reaction> REACTIONS = EnumSet.of(Reaction.STUMBLE, Reaction.STUN, Reaction.KNOCKDOWN);
 
     /** Switchable moves (one {@code moves.<id>} key each). Combo steps share {@code moves.combo}. */
     public static final Set<Move> SWITCHABLE = EnumSet.of(Move.DODGE, Move.KICK, Move.ROUNDHOUSE, Move.HEAVY,
-            Move.GRAB, Move.THROW, Move.TAKEDOWN, Move.COMBO_1, Move.PARRY);
+            Move.GRAB, Move.THROW, Move.TAKEDOWN, Move.TACKLE, Move.COMBO_1, Move.PARRY);
 
     public static final CombatConfig DEFAULTS = new CombatConfig(true, EnumSet.copyOf(SWITCHABLE), 100f, 0.6f, 20,
-            25, 6, 10, 30, 0.5f, 10, 30, 2.0f, 0.5f, 0.9f, false, false, 1.0f, 2.0f, true, true, true);
+            25, 6, 10, 30, 0.5f, 10, 30, 2.0f, 0.5f, 0.9f, false, false, 1.0f, 2.0f, true, true, true,
+            EnumSet.copyOf(REACTIONS), true);
+
+    /** False if the master switch or the switch of this reaction is off (the move then uses the plain stagger). */
+    public boolean reactionEnabled(Reaction r) {
+        return enabled && enabledReactions.contains(r);
+    }
 
     public boolean moveEnabled(Move m) {
         if (!enabled) {
@@ -42,6 +52,12 @@ public record CombatConfig(boolean enabled, Set<Move> enabledMoves, float stamin
         for (Move m : SWITCHABLE) {
             if (bool(p, "moves." + switchKey(m), true)) {
                 moves.add(m);
+            }
+        }
+        Set<Reaction> reactions = EnumSet.noneOf(Reaction.class);
+        for (Reaction r : REACTIONS) {
+            if (bool(p, "reactions." + r.id(), true)) {
+                reactions.add(r);
             }
         }
         int minCharge = integer(p, "heavy.min_charge", d.heavyMinCharge, 1, 100);
@@ -67,7 +83,9 @@ public record CombatConfig(boolean enabled, Set<Move> enabledMoves, float stamin
                 real(p, "unarmed.grab_max_height", d.grabMaxHeight, 0.1f, 4),
                 bool(p, "hud.stamina_bar", d.hud),
                 bool(p, "animation.third_person", d.animThirdPerson),
-                bool(p, "animation.first_person", d.animFirstPerson));
+                bool(p, "animation.first_person", d.animFirstPerson),
+                reactions,
+                bool(p, "animation.reactions", d.animReactions));
     }
 
     public String toFileText() {
@@ -78,6 +96,10 @@ public record CombatConfig(boolean enabled, Set<Move> enabledMoves, float stamin
         b.append("# Per move (combo = light combo and unarmed jab/cross/hook).\n");
         for (Move m : SWITCHABLE) {
             b.append("moves.").append(switchKey(m)).append('=').append(enabledMoves.contains(m)).append('\n');
+        }
+        b.append("# Reactions of hit mobs (false = the move only staggers: slowness and cancelled attacks).\n");
+        for (Reaction r : REACTIONS) {
+            b.append("reactions.").append(r.id()).append('=').append(enabledReactions.contains(r)).append('\n');
         }
         b.append("stamina.max=").append(staminaMax).append('\n');
         b.append("stamina.regen_per_tick=").append(regenPerTick).append('\n');
@@ -105,6 +127,8 @@ public record CombatConfig(boolean enabled, Set<Move> enabledMoves, float stamin
         b.append("hud.stamina_bar=").append(hud).append('\n');
         b.append("animation.third_person=").append(animThirdPerson).append('\n');
         b.append("animation.first_person=").append(animFirstPerson).append('\n');
+        b.append("# Lay hit mobs down and sway them (client renderer).\n");
+        b.append("animation.reactions=").append(animReactions).append('\n');
         b.append("# Optional move data overrides: move.<id>.<field>=<value> (see jonacraft_combat/moves.properties).\n");
         return b.toString();
     }

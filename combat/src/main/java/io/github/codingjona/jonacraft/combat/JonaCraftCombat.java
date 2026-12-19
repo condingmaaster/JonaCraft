@@ -14,6 +14,7 @@ import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.entity.event.v1.ServerEntityWorldChangeEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
@@ -42,6 +43,7 @@ public final class JonaCraftCombat implements ModInitializer {
         MoveCatalog catalog = MoveCatalog.parse(MoveCatalog.bundledDefaults(), raw);
         CombatServer.configure(config, catalog);
         CombatPayloads.register();
+        CombatSounds.register();
         if (FabricLoader.getInstance().isModLoaded(WildlifeBridge.WILDLIFE_MOD_ID)) {
             CombatServer.wildlife = WildlifeBridge.resolve(JonaCraftCombat.class.getClassLoader(),
                     WildlifeBridge.RUNTIME_CLASS, msg -> LOG.warn("[jonacraft_combat] {}", msg));
@@ -60,8 +62,13 @@ public final class JonaCraftCombat implements ModInitializer {
                 (payload, context) -> CombatServer.handle(context.player(), payload));
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             CombatServer.tick(server);
+            Reactions.tick(server);
             CombatDebug.tick(server);
         });
+        ServerEntityEvents.ENTITY_LOAD.register((entity, world) -> Reactions.onLoad(entity));
+        ServerEntityEvents.ENTITY_UNLOAD.register((entity, world) -> Reactions.onUnload(entity));
+        ServerLifecycleEvents.SERVER_STOPPING.register(server -> Reactions.releaseAll());
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> Reactions.releaseAll());
         ServerLivingEntityEvents.ALLOW_DAMAGE.register(CombatServer::allowDamage);
         AttackEntityCallback.EVENT.register((player, level, hand, entity, hit) ->
                 CombatServer.onAttack(player, level, hand, entity));

@@ -3,6 +3,7 @@ package io.github.codingjona.jonacraft.combat;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
+import io.github.codingjona.jonacraft.combat.logic.Reaction;
 import io.github.codingjona.jonacraft.combat.logic.Reject;
 import io.github.codingjona.jonacraft.combat.net.CombatPayloads.MoveRequest;
 import java.util.ArrayList;
@@ -19,7 +20,9 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec3;
@@ -68,14 +71,31 @@ final class CombatDebug {
         src.sendSuccess(() -> Component.literal(msg), false);
     }
 
+    private static String armor(LivingEntity t) {
+        return String.format(Locale.ROOT, "%.1f", t.getAttributeValue(Attributes.ARMOR));
+    }
+
+    /** Turns the target to look at the fake actor (so a turn-away is measurable); returns its yaw before the move. */
+    private static float faceActor(LivingEntity target, FakePlayer fake) {
+        double dx = fake.getX() - target.getX();
+        double dz = fake.getZ() - target.getZ();
+        float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
+        target.setYRot(yaw);
+        target.yRotO = yaw;
+        target.setYBodyRot(yaw);
+        target.setYHeadRot(yaw);
+        return yaw;
+    }
+
     private static String fmt(Vec3 v) {
         return String.format(Locale.ROOT, "(%.2f, %.2f, %.2f)", v.x, v.y, v.z);
     }
 
     private static String probe(LivingEntity t) {
-        return String.format(Locale.ROOT, "pos=%s vel=%s health=%.1f slowness=%s staggered=%s onGround=%s",
+        return String.format(Locale.ROOT, "pos=%s vel=%s health=%.1f slowness=%s staggered=%s onGround=%s yaw=%.1f | %s",
                 fmt(t.position()), fmt(t.getDeltaMovement()), t.getHealth(), t.hasEffect(MobEffects.MOVEMENT_SLOWDOWN),
-                CombatServer.staggered(t, t.level().getGameTime()), t.onGround());
+                CombatServer.staggered(t, t.level().getGameTime()), t.onGround(), t.getYRot(),
+                Reactions.describe(t, t.level().getGameTime()));
     }
 
     private static int test(CommandContext<CommandSourceStack> ctx) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
@@ -102,28 +122,76 @@ final class CombatDebug {
         say(src, move + " BEFORE " + target.getType().getDescriptionId() + " " + probe(target));
         switch (move) {
             case "kick", "roundhouse" -> {
+                float yawBefore = faceActor(target, fake);
+                Vec3 posBefore = target.position();
                 Reject r = CombatServer.handle(fake, new MoveRequest(MoveRequest.KICK, (byte) 0, id));
                 say(src, move + " request -> " + r + " move=" + CombatServer.stateOf(fake).move()
                         + " stamina=" + CombatServer.stateOf(fake).stamina()
                         + " wildlife bridge calls=" + CombatServer.wildlife.calls());
-                later(now + 8, () -> say(src, move + " AFTER(+8) " + probe(target)));
-                later(now + 25, () -> {
-                    say(src, move + " AFTER(+25) " + probe(target));
+                double[] maxSpeed = {0};
+                for (int k = 1; k <= 14; k++) {
+                    final int kk = k;
+                    later(now + k, () -> {
+                        Vec3 v = target.getDeltaMovement();
+                        maxSpeed[0] = Math.max(maxSpeed[0], Math.hypot(v.x, v.z));
+                        if (kk == 3 || kk == 6) {
+                            say(src, move + " +" + kk + " " + probe(target));
+                        }
+                    });
+                }
+                later(now + 14, () -> say(src, move + " CHECK hspeed max over 14 ticks=" + String.format(Locale.ROOT, "%.3f", maxSpeed[0])
+                        + " blocks/tick, yaw change=" + String.format(Locale.ROOT, "%.1f",
+                        Math.abs(net.minecraft.util.Mth.wrapDegrees(target.getYRot() - yawBefore))) + " degrees, moved "
+                        + String.format(Locale.ROOT, "%.2f", target.position().subtract(posBefore).horizontalDistance()) + " blocks"));
+                later(now + 30, () -> {
+                    say(src, move + " AFTER(+30) " + probe(target));
                     CombatServer.debugRemove(fake);
                 });
             }
-            case "throw", "takedown" -> {
+            case "throw", "takedown", "throwceiling" -> {
+                List<Runnable> restore = new ArrayList<>();
+                if (move.equals("throwceiling")) {
+                    // a ceiling two blocks above the floor over the whole area: the arc cannot fly
+                    int y = target.blockPosition().getY() + 2;
+                    for (int x = target.blockPosition().getX() - 6; x <= target.blockPosition().getX() + 6; x++) {
+                        for (int z = target.blockPosition().getZ() - 4; z <= target.blockPosition().getZ() + 4; z++) {
+                            net.minecraft.core.BlockPos bp = new net.minecraft.core.BlockPos(x, y, z);
+                            var old = level.getBlockState(bp);
+                            level.setBlock(bp, net.minecraft.world.level.block.Blocks.BARRIER.defaultBlockState(), 3);
+                            restore.add(() -> level.setBlock(bp, old, 3));
+                        }
+                    }
+                    say(src, "ceiling of barriers placed at y=" + y);
+                }
+                Vec3 actorPos = fake.position();
+                Vec3 facing = fake.getLookAngle();
+                double fx = facing.x;
+                double fz = facing.z;
+                double flen = Math.hypot(fx, fz);
+                faceActor(target, fake);
                 Reject r = CombatServer.handle(fake, new MoveRequest(MoveRequest.GRAB, (byte) 0, id));
                 say(src, "grab request -> " + r);
+                for (int k : new int[] {3, 5}) {
+                    later(now + k, () -> say(src, move + " HELD(+" + k + ") " + probe(target)));
+                }
                 later(now + 6, () -> {
-                    say(src, move + " HELD(+6) " + probe(target));
                     Reject r2 = CombatServer.handle(fake, new MoveRequest(
-                            move.equals("throw") ? MoveRequest.GRAB : MoveRequest.KICK, (byte) 0, id));
+                            move.equals("takedown") ? MoveRequest.KICK : MoveRequest.GRAB, (byte) 0, id));
                     say(src, move + " request -> " + r2 + " move=" + CombatServer.stateOf(fake).move());
                 });
-                later(now + 12, () -> say(src, move + " AIRBORNE(+12) " + probe(target)));
-                later(now + 50, () -> {
-                    say(src, move + " AFTER(+50) " + probe(target));
+                later(now + 8, () -> say(src, move + " HOISTED(+8) " + probe(target)));
+                later(now + 12, () -> say(src, move + " AIRBORNE(+12) " + probe(target) + " | " + CombatServer.lastThrow));
+                later(now + 45, () -> {
+                    Vec3 rel = target.position().subtract(actorPos);
+                    double dot = (rel.x * fx + rel.z * fz) / flen;
+                    say(src, move + " AFTER(+45) " + probe(target));
+                    say(src, move + " CHECK " + CombatServer.lastThrow + " | landed at " + fmt(target.position())
+                            + " relative to the player " + fmt(rel) + " dot with facing=" + String.format(Locale.ROOT, "%.2f", dot)
+                            + " (negative = behind) arcs=" + CombatServer.arcThrows + " slams=" + CombatServer.slams);
+                });
+                later(now + 70, () -> {
+                    say(src, move + " AFTER(+70) " + probe(target));
+                    restore.forEach(Runnable::run);
                     CombatServer.debugRemove(fake);
                 });
             }
@@ -156,15 +224,57 @@ final class CombatDebug {
                 later(now + 7, () -> CombatServer.debugRemove(fake));
             }
             case "heavy" -> {
+                // the fake actor is never ticked by vanilla: give it a full attack strength so the release is accepted
+                fake.attackStrengthTicker = 1000;
+                faceActor(target, fake);
+                target.setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.IRON_CHESTPLATE));
                 Reject r = CombatServer.handle(fake, new MoveRequest(MoveRequest.HEAVY_START, (byte) 0, id));
-                say(src, "heavy charge -> " + r);
-                later(now + 20, () -> {
+                say(src, "heavy charge -> " + r + " target armour " + armor(target));
+                later(now + 30, () -> {
                     Reject r2 = CombatServer.handle(fake, new MoveRequest(MoveRequest.HEAVY_RELEASE, (byte) 0, id));
-                    say(src, "heavy release after 20 ticks -> " + r2 + " (fake actor is never ticked: attack strength "
-                            + fake.getAttackStrengthScale(0.5f) + ")");
-                    say(src, "heavy AFTER " + probe(target));
+                    say(src, "heavy release after 30 ticks (full charge) -> " + r2 + " attack strength "
+                            + fake.getAttackStrengthScale(0.5f) + " target armour right after " + armor(target)
+                            + " armourBroken=" + Reactions.armorBroken(target));
+                    say(src, "heavy +0 " + probe(target));
+                });
+                later(now + 60, () -> say(src, "heavy +30 after the hit: " + probe(target) + " armour " + armor(target)));
+                later(now + 128, () -> say(src, "heavy +98 after the hit (still reduced): armour " + armor(target)
+                        + " armourBroken=" + Reactions.armorBroken(target)));
+                later(now + 136, () -> {
+                    say(src, "heavy +106 after the hit (restored): armour " + armor(target) + " armourBroken="
+                            + Reactions.armorBroken(target));
                     CombatServer.debugRemove(fake);
                 });
+            }
+            case "tackle" -> {
+                faceActor(target, fake);
+                CombatServer.debugSprint(fake, 12);
+                Reject r = CombatServer.handle(fake, new MoveRequest(MoveRequest.KICK, (byte) 0, id));
+                say(src, "tackle request (kick key while sprinting) -> " + r + " move=" + CombatServer.stateOf(fake).move()
+                        + " stamina=" + CombatServer.stateOf(fake).stamina() + " sprinting after=" + fake.isSprinting());
+                for (int k : new int[] {1, 4, 10, 20}) {
+                    later(now + k, () -> say(src, "tackle +" + k + " " + probe(target)));
+                }
+                later(now + 50, () -> {
+                    say(src, "tackle AFTER(+50) " + probe(target));
+                    CombatServer.debugRemove(fake);
+                });
+            }
+            case "stumble", "stun", "knockdown" -> {
+                // no actor needed: applies the reaction directly and shows the flags, navigation and the restore
+                CombatServer.debugRemove(fake);
+                Reaction r = Reaction.byId(move);
+                int ticks = CombatServer.catalog.reactionTicks(r);
+                if (target instanceof net.minecraft.world.entity.Mob mob) {
+                    mob.setTarget(fake);
+                    fake.moveTo(target.getX() - 8, target.getY(), target.getZ(), -90f, 0f);
+                    say(src, move + " target set to the fake player 8 blocks away; goals: " + Reactions.describe(target, now));
+                }
+                var outcome = Reactions.apply(target, r, ticks, now);
+                say(src, move + " applied for " + ticks + " ticks -> " + outcome + " " + probe(target));
+                later(now + 2, () -> say(src, move + " +2 " + probe(target)));
+                later(now + ticks / 2, () -> say(src, move + " +" + ticks / 2 + " " + probe(target)));
+                later(now + ticks + 2, () -> say(src, move + " AFTER(+" + (ticks + 2) + ") " + probe(target)));
             }
             case "stagger" -> {
                 // no actor needed: applies a 60-tick stagger directly (explosion / wildlife bridge checks)
@@ -174,7 +284,7 @@ final class CombatDebug {
                         + " calls=" + CombatServer.wildlife.calls() + " " + probe(target));
             }
             default -> {
-                say(src, "unknown move '" + move + "' (kick, roundhouse, throw, takedown, reject, dodge, heavy, stagger)");
+                say(src, "unknown move '" + move + "' (kick, roundhouse, throw, throwceiling, takedown, tackle, reject, dodge, heavy, stagger, stumble, stun, knockdown)");
                 CombatServer.debugRemove(fake);
                 return 0;
             }

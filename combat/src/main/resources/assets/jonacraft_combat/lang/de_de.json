@@ -1,7 +1,13 @@
 {
   "key.categories.jonacraft_combat": "JonaCraft Kampf",
   "key.jonacraft_combat.dodge": "Ausweichen (mit Richtung)",
-  "key.jonacraft_combat.kick": "Treten / Stoßen",
+  "key.jonacraft_combat.kick2": "Treten / Tackle (beim Sprinten)",
   "key.jonacraft_combat.heavy": "Schwerer Angriff (halten)",
-  "key.jonacraft_combat.grab": "Packen / Werfen (ohne Waffe)"
+  "key.jonacraft_combat.grab2": "Packen / Hüftwurf (ohne Waffe)",
+  "subtitles.jonacraft_combat.move.kick_swing": "Tritt",
+  "subtitles.jonacraft_combat.move.kick_hit": "Tritt trifft",
+  "subtitles.jonacraft_combat.move.heavy_hit": "Schwerer Schlag",
+  "subtitles.jonacraft_combat.move.tackle_hit": "Tackle",
+  "subtitles.jonacraft_combat.move.throw_whoosh": "Gegner geworfen",
+  "subtitles.jonacraft_combat.move.land": "Aufprall"
 }

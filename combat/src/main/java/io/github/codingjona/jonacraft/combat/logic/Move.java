@@ -13,6 +13,7 @@ public enum Move {
     GRAB(true),
     THROW(true),
     TAKEDOWN(true),
+    TACKLE(true),
     COMBO_1(false),
     COMBO_2(false),
     COMBO_3(false),

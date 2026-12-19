@@ -6,10 +6,18 @@ import io.github.codingjona.jonacraft.combat.logic.CombatState;
 import io.github.codingjona.jonacraft.combat.logic.CombatState.Phase;
 import io.github.codingjona.jonacraft.combat.logic.DamageRules;
 import io.github.codingjona.jonacraft.combat.logic.DamageRules.Hit;
+import io.github.codingjona.jonacraft.combat.logic.KeyDefaults;
 import io.github.codingjona.jonacraft.combat.logic.Move;
 import io.github.codingjona.jonacraft.combat.logic.MoveCatalog;
 import io.github.codingjona.jonacraft.combat.logic.MoveSpec;
+import io.github.codingjona.jonacraft.combat.logic.Reaction;
+import io.github.codingjona.jonacraft.combat.logic.ReactionBook;
+import io.github.codingjona.jonacraft.combat.logic.ReactionPlayback;
+import io.github.codingjona.jonacraft.combat.logic.ReactionPose;
+import io.github.codingjona.jonacraft.combat.logic.ReactionBook.Outcome;
+import java.util.UUID;
 import io.github.codingjona.jonacraft.combat.logic.Reject;
+import io.github.codingjona.jonacraft.combat.logic.ThrowArc;
 import java.io.IOException;
 import java.io.Reader;
 import java.io.StringReader;
@@ -39,6 +47,10 @@ public final class CombatSelfTest {
         switches();
         geometry();
         damageRules();
+        keys();
+        reactions();
+        throwArc();
+        reactionPose();
         BridgeSelfTest.run();
         PoseSelfTest.run();
         resources();
@@ -63,7 +75,18 @@ public final class CombatSelfTest {
     private static void catalog() {
         MoveCatalog c = defaults();
         check(c.get(Move.DODGE).active() == 5, "dodge i-frames 5");
-        check(c.get(Move.KICK).windup() == 4 && c.get(Move.KICK).recovery() == 8, "kick timings");
+        check(c.get(Move.KICK).total() == 6, "kick is a fast 6 tick move");
+        check(c.get(Move.KICK).knockback() <= 0.15f && c.get(Move.ROUNDHOUSE).knockback() <= 0.15f, "kicks have hardly any knockback");
+        check(c.get(Move.KICK).turn() >= 120 && c.get(Move.KICK).turn() <= 160 && c.get(Move.ROUNDHOUSE).turn() >= 120
+                && c.get(Move.ROUNDHOUSE).turn() <= 160, "kicks turn the target 120-160 degrees away");
+        check(c.get(Move.KICK).reaction() == Reaction.STUMBLE && c.get(Move.KICK).stagger() == 12, "kick makes the target stumble 12 ticks");
+        check(!c.get(Move.KICK).group().equals(c.get(Move.ROUNDHOUSE).group()), "kick has its own cooldown group");
+        check(c.get(Move.HEAVY).reaction() == Reaction.STUN && c.get(Move.HEAVY).stagger() == 15, "heavy stuns 15 ticks");
+        check(c.get(Move.HEAVY).x("armor_cut", 0) == 0.5f && c.get(Move.HEAVY).x("armor_ticks", 0) == 100f, "heavy armour break numbers");
+        check(c.get(Move.HEAVY).knockback() <= 0.6f, "heavy knockback is moderate");
+        MoveSpec tk = c.get(Move.TACKLE);
+        check(tk.damage() == 1f && tk.knockback() == 0.5f && tk.lift() == 0.25f && tk.reaction() == Reaction.KNOCKDOWN
+                && tk.stagger() == 30 && tk.x("runup", 0) > 0, "tackle numbers");
         check(c.get(Move.ROUNDHOUSE).group().equals("kick"), "roundhouse shares kick cooldown");
         check(c.get(Move.THROW).group().equals("grapple"), "throw group");
         check(c.get(Move.HEAVY).multMax() == 1.75f, "heavy mult max");
@@ -83,7 +106,7 @@ public final class CombatSelfTest {
         o.setProperty("move.dodge.active", "9999");
         MoveCatalog t = MoveCatalog.parse(MoveCatalog.bundledDefaults(), o);
         check(t.get(Move.KICK).windup() == 7, "override applied");
-        check(t.get(Move.KICK).cost() == 20f, "broken override keeps data value");
+        check(t.get(Move.KICK).cost() == 15f, "broken override keeps data value");
         check(t.get(Move.DODGE).active() == 200, "override clamped");
     }
 
@@ -128,11 +151,12 @@ public final class CombatSelfTest {
         s.request(Move.DODGE, 50, false, true);
         check(s.pollActivation(50) == Move.DODGE, "dodge activates on request tick");
         check(s.pollActivation(50) == Move.NONE, "activation fires once");
-        // roundhouse and kick share a cooldown group
+        // kick has its own cooldown group, the roundhouse another
         s = fresh();
         s.request(Move.KICK, 0, false, true);
         MoveSpec k = defaults().get(Move.KICK);
-        check(s.request(Move.ROUNDHOUSE, k.total(), false, true) == Reject.COOLDOWN, "kick group cooldown");
+        check(s.request(Move.KICK, k.total(), false, true) == Reject.COOLDOWN, "kick cooldown after recovery");
+        check(s.request(Move.ROUNDHOUSE, k.total(), false, true) == Reject.OK, "roundhouse is not blocked by the kick cooldown");
     }
 
     private static void stamina() {
@@ -315,8 +339,7 @@ public final class CombatSelfTest {
         check(s.request(Move.THROW, 1, false, true) == Reject.BUSY, "throw not during grab wind-up");
         s.tick(0, 1, 1, false);
         s.tick(1, 1, 1, false);
-        s.tick(2, 1, 1, false);
-        check(s.tick(3, 1, 1, false) == Move.GRAB, "grab active after wind-up");
+        check(s.tick(2, 1, 1, false) == Move.GRAB, "grab active after wind-up");
         check(s.request(Move.THROW, 5, false, true) == Reject.OK, "throw chains from grab");
         check(s.move() == Move.THROW, "now throwing");
         // auto-throw at the end of the hold
@@ -436,6 +459,237 @@ public final class CombatSelfTest {
         check(!DamageRules.sweepHits(2.5, 3, 0, 0, 1, 2, -0.5, true), "no sweep behind");
     }
 
+    /** The hip throw arc: vanilla air rules, landing behind the player for every facing and opponent position. */
+    private static void throwArc() {
+        MoveSpec th = defaults().get(Move.THROW);
+        MoveSpec gr = defaults().get(Move.GRAB);
+        check(gr.active() == 6, "the grab pins for about 6 ticks");
+        check(th.lift() == 0.55f && th.x("behind", 0) == 2f && th.reaction() == Reaction.KNOCKDOWN && th.stagger() == 30,
+                "throw numbers from the data file");
+        int air = ThrowArc.airTicks(th.lift());
+        check(air >= 13 && air <= 16, "air time of vy 0.55 is about 14 ticks: " + air);
+        check(ThrowArc.apex(th.lift()) > 1.5 && ThrowArc.apex(th.lift()) < 2.5, "apex " + ThrowArc.apex(th.lift()));
+        check(Math.abs(ThrowArc.height(th.lift(), air + 1)) < 1.0, "flight ends near the launch height");
+        // hand-computed vanilla step: tick 1 moves by vy, then vy = (vy - 0.08) * 0.98
+        check(Math.abs(ThrowArc.height(0.55, 1) - 0.55) < 1e-9 && Math.abs(ThrowArc.height(0.55, 2) - (0.55 + 0.47 * 0.98)) < 1e-9,
+                "vertical motion follows (vy - 0.08) * 0.98");
+        check(Math.abs(ThrowArc.travelled(0.4, 2) - (0.4 + 0.4 * 0.91)) < 1e-9, "horizontal motion decays by 0.91 per tick");
+        for (int yaw = -180; yaw <= 180; yaw += 15) {
+            double[] fwd = {-Math.sin(Math.toRadians(yaw)), Math.cos(Math.toRadians(yaw))};
+            for (double ahead : new double[] {0.6, 1.2, 2.0}) {
+                for (double side : new double[] {-0.8, 0, 0.8}) {
+                    double px = 10;
+                    double pz = -4;
+                    double mx = px + fwd[0] * ahead + fwd[1] * side;
+                    double mz = pz + fwd[1] * ahead - fwd[0] * side;
+                    ThrowArc.Plan p = ThrowArc.plan(mx, mz, px, pz, yaw, 2.0, th.lift(), th.knockback(), 0);
+                    double dot = (p.landX() - px) * fwd[0] + (p.landZ() - pz) * fwd[1];
+                    check(dot < -0.5, "landing is behind the player (dot " + dot + ") yaw " + yaw + " ahead " + ahead + " side " + side);
+                    check(Math.hypot(p.vx(), p.vz()) <= th.knockback() + 1e-9, "horizontal speed is capped");
+                    check(Math.abs(p.vy() - th.lift()) < 1e-9 && p.airTicks() == air, "launch uses the data lift");
+                    double[] off = ThrowArc.offset(p, p.airTicks());
+                    check(Math.abs(mx + off[0] - p.landX()) < 1e-6 && Math.abs(mz + off[2] - p.landZ()) < 1e-6,
+                            "sampled arc ends at the predicted landing");
+                }
+            }
+        }
+        // the standard case (opponent 1.2 in front) lands very close to 2 blocks behind and needs about 0.4 per tick
+        ThrowArc.Plan std = ThrowArc.plan(0, 1.2, 0, 0, 0, 2.0, 0.55, 0.6, 0);
+        check(Math.abs(std.landZ() + 2.0) < 0.05 && Math.abs(Math.hypot(std.vx(), std.vz()) - 0.4) < 0.1,
+                "standard throw: lands " + std.landZ() + " horizontal " + Math.hypot(std.vx(), std.vz()));
+        // hoisted opponent: falls further, the plan still lands on the target
+        ThrowArc.Plan hoisted = ThrowArc.plan(0, 0.5, 0, 0, 0, 2.0, 0.55, 0.6, 1.0);
+        check(hoisted.airTicks() > ThrowArc.airTicks(0.55) && hoisted.landZ() < -1.5, "a hoisted opponent still lands behind");
+    }
+
+    /** The visible reaction: angle curves (bounds, continuity, ease in/out), client bookkeeping and the switches. */
+    private static void reactionPose() {
+        int total = defaults().reactionTicks(Reaction.KNOCKDOWN);
+        check(ReactionPose.knockdownAngle(0, total) == 0f && ReactionPose.knockdownAngle(total, total) == 0f,
+                "knockdown starts and ends upright");
+        check(ReactionPose.knockdownAngle(ReactionPose.EASE_IN, total) == ReactionPose.DOWN_DEGREES
+                && ReactionPose.knockdownAngle(total / 2f, total) == ReactionPose.DOWN_DEGREES, "knockdown holds lying down");
+        check(ReactionPose.knockdownAngle(total - ReactionPose.EASE_OUT, total) == ReactionPose.DOWN_DEGREES,
+                "knockdown gets up over the last " + ReactionPose.EASE_OUT + " ticks");
+        float prev = 0f;
+        float maxStep = 0f;
+        for (int i = 1; i <= total * 20; i++) {
+            float a = ReactionPose.knockdownAngle(i / 20f, total);
+            check(a >= 0f && a <= ReactionPose.DOWN_DEGREES, "knockdown angle in range");
+            maxStep = Math.max(maxStep, Math.abs(a - prev));
+            prev = a;
+        }
+        check(maxStep <= 6f, "knockdown angle is continuous (max step per 1/20 tick " + maxStep + " degrees)");
+        check(ReactionPose.knockdownAngle(1f, 3) > 0f && ReactionPose.knockdownAngle(1.5f, 3) <= ReactionPose.DOWN_DEGREES,
+                "very short knockdowns still ease");
+        check(ReactionPose.knockdownAngle(5, 0) == 0f && ReactionPose.knockdownAngle(-1, 30) == 0f, "no angle without a duration");
+        for (Reaction r : new Reaction[] {Reaction.STUMBLE, Reaction.STUN}) {
+            int t = defaults().reactionTicks(r);
+            float peak = 0f;
+            for (int i = 0; i <= t * 20; i++) {
+                float roll = ReactionPose.swayRoll(r, i / 20f, t);
+                check(Math.abs(roll) <= 7.001f, "sway is small: " + r);
+                peak = Math.max(peak, Math.abs(roll));
+            }
+            check(peak > 1.5f, "sway is visible: " + r + " " + peak);
+            check(Math.abs(ReactionPose.swayRoll(r, t - 0.01f, t)) < 0.3f, "sway ends calmly: " + r);
+        }
+        check(ReactionPose.swayRoll(Reaction.KNOCKDOWN, 5, 30) == 0f && ReactionPose.swayRoll(Reaction.NONE, 5, 30) == 0f,
+                "knockdown does not sway");
+
+        ReactionPlayback pb = new ReactionPlayback();
+        pb.start(5, Reaction.KNOCKDOWN, 30, 100f, 1);
+        check(pb.poseAt(5, 99f).downDegrees() == 0f, "age before the start: upright, entry kept");
+        check(pb.poseAt(5, 112f).downDegrees() == ReactionPose.DOWN_DEGREES && pb.has(5), "lying down mid-reaction");
+        check(pb.poseAt(5, 130f) == null && !pb.has(5), "entry ends with its duration");
+        pb.start(6, Reaction.STUN, 15, 0f, 1);
+        check(pb.poseAt(6, 3f).downDegrees() == 0f, "stun does not lie down");
+        pb.start(6, Reaction.NONE, 0, 4f, 2);
+        check(!pb.has(6), "NONE ends the reaction at once");
+        pb.start(7, Reaction.KNOCKDOWN, 30, 0f, 10);
+        pb.prune(10 + 30 + ReactionPlayback.GRACE);
+        check(pb.has(7), "prune keeps an entry inside its time");
+        pb.prune(11 + 30 + ReactionPlayback.GRACE);
+        check(!pb.has(7), "prune drops a reaction nobody rendered (lost end message, unloaded entity)");
+
+        Properties off = new Properties();
+        off.setProperty("reactions.knockdown", "false");
+        off.setProperty("animation.reactions", "false");
+        CombatConfig cfg = CombatConfig.parse(off);
+        check(!cfg.reactionEnabled(Reaction.KNOCKDOWN) && cfg.reactionEnabled(Reaction.STUN) && !cfg.animReactions(),
+                "reaction switches");
+        Properties master = new Properties();
+        master.setProperty("enabled", "false");
+        for (Reaction r : CombatConfig.REACTIONS) {
+            check(!CombatConfig.parse(master).reactionEnabled(r), "master switch disables the reaction " + r);
+            check(CombatConfig.DEFAULTS.reactionEnabled(r), "reactions are on by default " + r);
+        }
+        String client = null;
+        try {
+            client = Files.readString(Path.of("src/main/java/io/github/codingjona/jonacraft/combat/client/mixin/LivingEntityRendererMixin.java"));
+        } catch (IOException e) {
+            throw new AssertionError(e);
+        }
+        check(client.contains("require = 0") && client.contains("setupRotations(Lnet/minecraft/world/entity/LivingEntity;"),
+                "renderer mixin cannot stop the game and targets setupRotations");
+    }
+
+    /** Reaction kinds, durations from the data file, priority and the "never stays frozen" bookkeeping. */
+    private static void reactions() {
+        MoveCatalog c = defaults();
+        check(c.reactionTicks(Reaction.STUMBLE) == 12 && c.reactionTicks(Reaction.STUN) == 15
+                && c.reactionTicks(Reaction.KNOCKDOWN) == 30, "reaction durations come from the data file");
+        for (Reaction r : Reaction.values()) {
+            if (r != Reaction.NONE) {
+                check(c.reactionSlow(r) > 0 && c.reactionSlow(r) <= 1, "reaction slows the mob: " + r);
+                check(r.cancelsAttacks() && r.disablesMove() && r.disablesLook(), "every reaction stops moving and looking: " + r);
+            }
+        }
+        check(!Reaction.STUMBLE.disablesJump() && Reaction.STUN.disablesJump() && Reaction.KNOCKDOWN.disablesJump(),
+                "stumble may jump, stun and knockdown may not");
+        check(Reaction.KNOCKDOWN.renderDown() && !Reaction.STUN.renderDown() && !Reaction.STUMBLE.renderDown(),
+                "only knockdown lies down");
+        check(Reaction.KNOCKDOWN.priority() > Reaction.STUN.priority() && Reaction.STUN.priority() > Reaction.STUMBLE.priority()
+                && Reaction.STUMBLE.priority() > Reaction.NONE.priority(), "priority knockdown > stun > stumble");
+        Properties o = new Properties();
+        o.setProperty("move.reaction.stun.ticks", "20");
+        o.setProperty("move.reaction.stumble.slow", "nope");
+        MoveCatalog t = MoveCatalog.parse(MoveCatalog.bundledDefaults(), o);
+        check(t.reactionTicks(Reaction.STUN) == 20 && t.reactionSlow(Reaction.STUMBLE) == 0.6f, "reaction overrides, bad value keeps data");
+
+        ReactionBook book = new ReactionBook();
+        UUID id = UUID.randomUUID();
+        check(book.apply(id, Reaction.STUMBLE, 100, 12) == Outcome.STARTED && book.current(id, 111) == Reaction.STUMBLE,
+                "stumble starts");
+        check(book.current(id, 112) == Reaction.NONE, "stumble is over exactly after 12 ticks");
+        check(book.apply(id, Reaction.STUN, 105, 15) == Outcome.REPLACED && book.current(id, 106) == Reaction.STUN,
+                "stun replaces stumble");
+        check(book.entry(id).until() == 120, "replacing never shortens the end tick (stun 105+15)");
+        check(book.apply(id, Reaction.STUMBLE, 106, 12) == Outcome.IGNORED && book.current(id, 106) == Reaction.STUN,
+                "stumble cannot replace a running stun");
+        check(book.apply(id, Reaction.KNOCKDOWN, 107, 30) == Outcome.REPLACED && book.current(id, 108) == Reaction.KNOCKDOWN,
+                "knockdown replaces stun");
+        check(book.apply(id, Reaction.STUN, 108, 15) == Outcome.IGNORED, "stun cannot replace knockdown");
+        check(book.apply(id, Reaction.KNOCKDOWN, 120, 30) == Outcome.EXTENDED && book.entry(id).until() == 150,
+                "same kind extends to the later end");
+        check(book.apply(id, Reaction.NONE, 120, 30) == Outcome.IGNORED && book.apply(id, Reaction.STUN, 120, 0) == Outcome.IGNORED,
+                "empty requests change nothing");
+        // never frozen: every booked reaction is reported expired once its end tick has passed
+        check(book.expired(149).isEmpty() && book.expired(150).size() == 1, "expiry list reports the entry at its end tick");
+        book.remove(id);
+        check(book.size() == 0 && book.current(id, 0) == Reaction.NONE, "removed entry is gone");
+        UUID late = UUID.randomUUID();
+        book.apply(late, Reaction.STUN, 0, 10_000);
+        check(book.entry(late).until() == ReactionBook.MAX_TICKS, "durations are capped at " + ReactionBook.MAX_TICKS);
+        book.apply(late, Reaction.STUN, 300, 15); // the old one ran out unnoticed: a new one starts cleanly
+        check(book.entry(late).start() == 300 || book.entry(late).until() >= 315, "an overdue entry does not block a new one");
+        for (int i = 0; i < 1000; i++) {
+            UUID u = UUID.randomUUID();
+            book.apply(u, Reaction.byOrdinal(1 + i % 3), i, 1 + i % 40);
+        }
+        int left = book.size();
+        for (UUID u : book.expired(5000)) {
+            book.remove(u);
+        }
+        check(book.size() == 0 && left > 900, "after the end tick nothing stays booked");
+    }
+
+    /** Default keys: no collision with vanilla or Simple Voice Chat, no two combat bindings on one key, ids renamed. */
+    private static void keys() throws IOException {
+        int[] defaults = {KeyDefaults.DODGE, KeyDefaults.KICK, KeyDefaults.HEAVY, KeyDefaults.GRAB};
+        String[] names = {"dodge", "kick", "heavy", "grab"};
+        var blocked = KeyDefaults.blocked();
+        check(blocked.containsKey((int) 'G') && blocked.containsKey((int) 'M') && blocked.containsKey((int) 'N')
+                && blocked.containsKey((int) 'H') && blocked.containsKey((int) 'V') && blocked.containsKey((int) 'B')
+                && blocked.containsKey(KeyDefaults.KEY_CAPS_LOCK), "blocked list holds the voice chat keys");
+        check(blocked.containsKey((int) 'X') && blocked.containsKey((int) 'C'), "blocked list holds the vanilla hotbar keys");
+        for (int i = 0; i < defaults.length; i++) {
+            check(!blocked.containsKey(defaults[i]), names[i] + " default " + defaults[i] + " collides with "
+                    + blocked.get(defaults[i]));
+            for (int j = i + 1; j < defaults.length; j++) {
+                check(defaults[i] != defaults[j], names[i] + " and " + names[j] + " share a default key");
+            }
+        }
+        check(KeyDefaults.KICK == 'Z' && KeyDefaults.GRAB == 'Y' && KeyDefaults.HEAVY == 'R'
+                && KeyDefaults.DODGE == KeyDefaults.KEY_LEFT_ALT, "documented defaults");
+        check(!KeyDefaults.KICK_ID.equals("key.jonacraft_combat.kick") && !KeyDefaults.GRAB_ID.equals("key.jonacraft_combat.grab"),
+                "kick and grab ids are renamed so options.txt cannot keep the old keys");
+        Path lang = RES.resolve("assets/jonacraft_combat/lang");
+        for (String f : new String[] {"en_us.json", "de_de.json"}) {
+            Set<String> k = langKeys(lang.resolve(f));
+            for (String id : new String[] {KeyDefaults.DODGE_ID, KeyDefaults.KICK_ID, KeyDefaults.HEAVY_ID, KeyDefaults.GRAB_ID}) {
+                check(k.contains(id), f + " has a text for " + id);
+            }
+        }
+    }
+
+    /** Sound events: every event has a subtitle, every file exists and is documented, loudness data is listed. */
+    private static void sounds() throws IOException {
+        String json = Files.readString(RES.resolve("assets/jonacraft_combat/sounds.json"), StandardCharsets.UTF_8);
+        String doc = Files.readString(Path.of("SOUND_SOURCES.md"), StandardCharsets.UTF_8);
+        String java = Files.readString(Path.of("src/main/java/io/github/codingjona/jonacraft/combat/CombatSounds.java"),
+                StandardCharsets.UTF_8);
+        Matcher ev = Pattern.compile("\"(move\\.[a-z_]+)\"\\s*:\\s*\\{").matcher(json);
+        int events = 0;
+        while (ev.find()) {
+            events++;
+            check(java.contains("event(\"" + ev.group(1) + "\")"), "sound event is registered in CombatSounds: " + ev.group(1));
+            check(json.contains("subtitles.jonacraft_combat." + ev.group(1)), "subtitle key for " + ev.group(1));
+            check(Files.readString(RES.resolve("assets/jonacraft_combat/lang/en_us.json"), StandardCharsets.UTF_8)
+                    .contains("subtitles.jonacraft_combat." + ev.group(1)), "subtitle text for " + ev.group(1));
+        }
+        check(events == 6, "six sound events: " + events);
+        Matcher f = Pattern.compile("jonacraft_combat:move/([a-z0-9_]+)").matcher(json);
+        int files = 0;
+        while (f.find()) {
+            files++;
+            Path ogg = RES.resolve("assets/jonacraft_combat/sounds/move/" + f.group(1) + ".ogg");
+            check(Files.exists(ogg) && Files.size(ogg) > 1000 && Files.size(ogg) < 100_000, "sound file exists and is small: " + ogg);
+            check(doc.contains(f.group(1) + ".ogg"), "sound file is documented in SOUND_SOURCES.md: " + f.group(1));
+        }
+        check(files == 9, "nine sound files: " + files);
+    }
+
     /** Keys of a flat lang JSON file (all keys are simple strings). */
     static Set<String> langKeys(Path file) throws IOException {
         String json = Files.readString(file, StandardCharsets.UTF_8);
@@ -452,8 +706,9 @@ public final class CombatSelfTest {
         Path lang = RES.resolve("assets/jonacraft_combat/lang");
         Set<String> en = langKeys(lang.resolve("en_us.json"));
         Set<String> de = langKeys(lang.resolve("de_de.json"));
-        check(en.size() == 5, "en_us has the five key texts: " + en);
+        check(en.size() == 5 + 6, "en_us has the five key texts and six subtitles: " + en);
         check(en.equals(de), "en_us and de_de have identical keys: " + en + " vs " + de);
+        sounds();
         String common = Files.readString(RES.resolve("jonacraft_combat.mixins.json"), StandardCharsets.UTF_8);
         check(common.contains("\"package\": \"io.github.codingjona.jonacraft.combat.mixin\"")
                 && common.contains("PlayerAttackMixin") && !common.contains("\"client\""), "common mixin config");
@@ -472,6 +727,11 @@ public final class CombatSelfTest {
         }
         for (String key : data.stringPropertyNames()) {
             String id = key.substring(0, key.indexOf('.'));
+            if (id.equals("reaction")) {
+                String r = key.substring("reaction.".length(), key.indexOf('.', "reaction.".length()));
+                check(Reaction.byId(r) != Reaction.NONE, "reaction key names a reaction: " + key);
+                continue;
+            }
             check(Move.byId(id) != null, "data key names a move: " + key);
         }
         // the common package must not reference client classes

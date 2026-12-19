@@ -6,6 +6,8 @@ version = "0.1.0-alpha.1"
 base.archivesName.set("jonacraft-combat")
 
 loom {
+    // Checked by Loom against the mapped game jar at build time; exposes Mob.goalSelector to the reaction code.
+    accessWidenerPath.set(file("src/main/resources/jonacraft_combat.accesswidener"))
     mixin {
         // The Mixin annotation processor validates every target against the mapped jar and writes this refmap.
         defaultRefmapName.set("jonacraft_combat.refmap.json")

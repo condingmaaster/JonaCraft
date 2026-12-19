@@ -1,5 +1,7 @@
 package io.github.codingjona.jonacraft.combat.logic;
 
+import java.util.Map;
+
 /**
  * Tunable numbers of one move. Ticks are game ticks.
  *
@@ -16,9 +18,25 @@ package io.github.codingjona.jonacraft.combat.logic;
  * @param reach      maximum eye-to-box distance in blocks
  * @param exhaustion food exhaustion added to the player
  * @param group      cooldown group (moves in one group share the cooldown)
+ * @param react      {@link Reaction} id the move causes on its target ("" = none); {@code stagger} is its duration
+ * @param turn       degrees the target is turned away from the attacker (kick, roundhouse)
+ * @param lift       upward speed: tackle launch, vertical launch speed of the hip throw
+ * @param extras     further numbers of this move, data keys {@code <id>.x_<name>}
  */
 public record MoveSpec(Move move, int windup, int active, int recovery, int cooldown, float cost, float damage,
-        float multMin, float multMax, float knockback, int stagger, float reach, float exhaustion, String group) {
+        float multMin, float multMax, float knockback, int stagger, float reach, float exhaustion, String group,
+        String react, float turn, float lift, Map<String, Float> extras) {
+
+    /** Extra number {@code x_<name>} of this move, or {@code fallback} if the data file has none. */
+    public float x(String name, float fallback) {
+        Float v = extras.get(name);
+        return v == null ? fallback : v;
+    }
+
+    /** The {@link Reaction} this move causes, {@link Reaction#NONE} if none. */
+    public Reaction reaction() {
+        return Reaction.byId(react);
+    }
 
     public int total() {
         return windup + active + recovery;

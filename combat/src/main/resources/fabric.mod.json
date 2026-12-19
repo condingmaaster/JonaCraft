@@ -9,6 +9,7 @@
   ],
   "license": "MIT",
   "environment": "*",
+  "accessWidener": "jonacraft_combat.accesswidener",
   "entrypoints": {
     "main": [
       "io.github.codingjona.jonacraft.combat.JonaCraftCombat"
