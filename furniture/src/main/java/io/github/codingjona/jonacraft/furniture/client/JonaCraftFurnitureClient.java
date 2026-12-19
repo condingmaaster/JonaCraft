@@ -10,14 +10,15 @@ import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.NoopRenderer;
 
 /**
- * Client entrypoint: an invisible renderer for the seat helper, the item display of shelf units and wall shelves, and
- * the translucent layer for the oil lamps' glass.
+ * Client entrypoint: an invisible renderer for the seat helper, the item display of shelf units and wall shelves, the
+ * full-bright flame of lit oil lamps, and the translucent layer for the oil lamps' glass.
  */
 public final class JonaCraftFurnitureClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         EntityRendererRegistry.register(JonaCraftFurniture.SEAT, NoopRenderer::new);
         BlockEntityRendererRegistry.register(JonaCraftFurniture.STORAGE, ShelfUnitRenderer::new);
+        BlockEntityRendererRegistry.register(JonaCraftFurniture.OIL_LAMP, OilLampFlameRenderer::new);
         for (String lamp : FurnitureIds.LAMPS) {
             BlockRenderLayerMap.INSTANCE.putBlock(JonaCraftFurniture.BLOCKS.get(lamp), RenderType.translucent());
         }

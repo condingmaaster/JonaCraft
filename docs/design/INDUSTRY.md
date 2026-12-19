@@ -243,7 +243,7 @@ Server evidence (flat world, saw bench at 5 -60 5 fed 64 oak logs by `data merge
 - **Screw press** (`jonacraft_industry:screw_press`, wood, axe, drops itself). It is driven by a shaft on its left or right side, like the saw bench. It cannot be cranked by hand: the crank button, tooltip and right-click crank are refused.
   - Seeds go in the input slot and glass bottles in a fourth slot, the vessel slot. One completed batch uses the recipe's seeds and **one bottle**. It gives one **seed oil** (a bottle item that returns its glass bottle when crafted, stacks to 16) plus **press cake**.
   - Hoppers: the top and sides insert seeds and bottles into the right slot. The bottom extracts oil and cake. Bottles are never extracted, because they are used up.
-  - Animated rotor: the screw, pressing plate, gear and nut turn about the vertical axis at half the shaft angle.
+  - Animated rotor: the screw, pressing plate and gear turn about the vertical axis at half the shaft angle.
   - While pressing, the client drips honey-coloured particles at the spout.
   - Sound `block.screw_press.press`: 3 synthesized creak variants (see `industry/SOUND_SOURCES.md` and the loudness table above). Volume 0.5, the same 30-tick rate limit as the other machines.
 - **Seed oil has two uses:**
@@ -319,6 +319,11 @@ Second run (QA fixes, port 25613):
   - the gauge has a brass-rimmed 1:1 dial plate
   - the items seed oil and press cake and the vessel-slot outline in the screen were redrawn
   - judged only on enlarged offline renders, not in a client
+- Third pass, press only (same scripts, ids, blockstates and Java unchanged):
+  - The screw is a 3 x 3 px iron spindle with a three-start thread: 30 bars of 3.5 px stand 0.6 px off its four faces, tilted 22.5° (the most a block model allows) and stepped 1.25 px per face, so each thread climbs once round per 5 px. The flat, darker spindle texture lets the bright bar crests carry the helix.
+  - The follower plate is an oak octagon with a riveted iron hoop and an iron socket (`screw_press_plate`). The gear at the top is an oak wheel with an iron collar and 8 cogs (`screw_press_gear`), sitting under the crossbeam where the side shafts' drive enters. The old rotating nut is gone.
+  - Limits: block-model elements cannot follow a true helix, so the thread is a stair of straight tilted bars; up close the steps show. No pinion is drawn meshing with the gear, because the rotor renderer turns one part about one axis only.
+  - Judged only on enlarged offline renders; whether the thread seems to travel when the rotor spins is not shown.
 
 ## Item transport: wooden chute and conveyor belt
 

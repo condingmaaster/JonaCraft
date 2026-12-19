@@ -338,15 +338,88 @@ def press_oil():
 
 
 def press_thread():
-    """The iron screw, made for 2-px faces: a flank every 3 px climbing one row across the face, the crest
-    lit, the root in shadow; the right texel of each pair is the shaded side."""
-    img = Img()
-    for y in range(16):
-        for x in range(16):
-            ph = (y + (x % 2)) % 3
-            c = [IRON[4], IRON[2], IRON[1]][ph] if x % 2 == 0 else [IRON[3], IRON[1], IRON[0]][ph]
-            img.set(x, y, c)
+    """The iron screw (see build_machine_models.press_screw). Columns 0-5: the 3-px spindle's faces, the thread
+    root between the bars, dark, its far texel darker still so the square spindle reads round. Rows 0-5 of
+    columns 7-11: the thread bars (top, crest, end of the cut, underside), 12-15 x 12-15: the cap."""
+    img = Img(fill=IRON[1])
+    for v in range(16):
+        for col in range(6):
+            img.set(col, v, [IRON[1], IRON[1], hexc('383c44')][col % 3])
+    # thread bars: top (row 0), crest (row 2), end grain of the cut (col 11), underside (row 4)
+    for x in range(7, 11):
+        img.set(x, 0, IRON[4]); img.set(x, 1, IRON[3])
+        img.set(x, 2, IRON[3] if x % 3 else IRON[4]); img.set(x, 3, IRON[2])
+        img.set(x, 4, IRON[1]); img.set(x, 5, IRON[0])
+    img.set(11, 2, IRON[2]); img.set(11, 3, IRON[2])
+    # cap: a domed iron end, lit from the top left
+    img.rect(12, 12, 14, 14, IRON[2])
+    img.set(12, 12, IRON[4]); img.set(13, 12, IRON[3]); img.set(12, 13, IRON[3])
+    img.set(14, 14, IRON[0]); img.set(13, 14, IRON[1]); img.set(14, 13, IRON[1])
     img.save('block/screw_press_thread.png')
+
+
+def press_gear():
+    """The crown wheel seen from above (u = x, v = z, the press's own pixel grid, so the octagon and its
+    teeth sample exactly their region): an iron collar round the screw, oak felloes in four quarters with
+    dark joints and lighter oak cogs. Rows 14-15 are the side: oak cogs in columns 0-3, the wheel's iron
+    tyre with rivets from column 4."""
+    img = Img(fill=WOOD[2])
+    rng = random.Random(47)
+    for z in range(16):
+        for x in range(16):
+            cx, cz = x + 0.5 - 8, z + 0.5 - 8
+            r = max(abs(cx), abs(cz), (abs(cx) + abs(cz)) / 1.42)
+            if r < 2.1:                                   # collar
+                c = IRON[2]
+                if cx < 0 and cz < 0: c = IRON[3]
+                if cx > 0 and cz > 0: c = IRON[1]
+            elif r < 3.0:                                 # felloes: grain runs round the wheel
+                c = WOOD[2] if rng.random() < 0.65 else rng.choice([WOOD[1], WOOD[3]])
+                if abs(cx) < 0.6 or abs(cz) < 0.6:
+                    c = WOOD[0]                           # joints between the four quarters
+                elif cx < 0 and cz < 0 and rng.random() < 0.5:
+                    c = WOOD[3]
+            else:                                         # cogs
+                c = WOOD[4] if cx + cz < 0 else WOOD[3]
+            img.set(x, z, c)
+    for x in range(16):
+        img.set(x, 14, IRON[2] if x >= 4 else WOOD[3])
+        img.set(x, 15, IRON[1] if x >= 4 else WOOD[2])
+    for x in (5, 9):
+        img.set(x, 14, IRON[4])
+    img.save('block/screw_press_gear.png')
+
+
+def press_plate():
+    """The follower (pressing plate) seen from above, u = x and v = z: three oak boards across the press
+    with dark seams, an iron hoop round the edge and an iron socket (6..10) where the screw sits. Below
+    the top view: row 12 the socket's side, rows 13-14 the plate's side (iron hoop over oak)."""
+    img = Img(fill=WOOD[2])
+    rng = random.Random(59)
+    grain_rows(img, rng, 4, 11, 4, 11)
+    for x in range(4, 12):
+        img.set(x, 6, WOOD[0]); img.set(x, 9, WOOD[0])    # board seams
+        img.set(x, 7, WOOD[3] if img.get(x, 7) == WOOD[2] else img.get(x, 7))
+    # hoop: the outermost texel ring of the 8-px octagon
+    for z in range(4, 12):
+        for x in range(4, 12):
+            cx, cz = x + 0.5 - 8, z + 0.5 - 8
+            if abs(cx) > 3 or abs(cz) > 3 or abs(cx) + abs(cz) > 6:
+                img.set(x, z, IRON[2] if cx + cz < 0 else IRON[1])
+            if abs(cx) > 3 and abs(cz) > 2 or abs(cz) > 3 and abs(cx) > 2:
+                img.set(x, z, IRON[1])
+    img.set(4, 7, IRON[3]); img.set(7, 4, IRON[3]); img.set(5, 5, IRON[3])
+    # socket
+    img.rect(6, 6, 9, 9, IRON[2])
+    img.set(6, 6, IRON[4]); img.set(7, 6, IRON[3]); img.set(6, 7, IRON[3])
+    img.set(9, 9, IRON[0]); img.set(8, 9, IRON[1]); img.set(9, 8, IRON[1])
+    # sides
+    for x in range(16):
+        img.set(x, 12, IRON[2])
+        img.set(x, 13, IRON[3] if x % 4 else IRON[4])
+        img.set(x, 14, WOOD[2] if rng.random() < 0.7 else WOOD[1])
+        img.set(x, 15, WOOD[0])
+    img.save('block/screw_press_plate.png')
 
 
 # ---------------------------------------------------------------- items
@@ -462,7 +535,7 @@ if __name__ == '__main__':
     belt_surface(); belt_frame()
     chute_boards(); chute_inside()
     gauge_dial(); gauge_needle()
-    press_frame(); press_basin(); press_oil(); press_thread()
+    press_frame(); press_basin(); press_oil(); press_thread(); press_gear(); press_plate()
     item_seed_oil(); item_press_cake()
     press_screen_ghost()
     print('painted')

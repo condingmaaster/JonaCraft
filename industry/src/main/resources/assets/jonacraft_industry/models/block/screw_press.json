@@ -8,7 +8,9 @@
     "metal": "jonacraft_industry:block/hand_mill_metal",
     "collar": "jonacraft_industry:block/shaft_collar",
     "oil": "jonacraft_industry:block/screw_press_oil",
-    "thread": "jonacraft_industry:block/screw_press_thread"
+    "thread": "jonacraft_industry:block/screw_press_thread",
+    "gear": "jonacraft_industry:block/screw_press_gear",
+    "plate": "jonacraft_industry:block/screw_press_plate"
   },
   "elements": [
     {
