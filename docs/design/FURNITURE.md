@@ -128,9 +128,17 @@ Headless dedicated server (`:candidate:runServer`, flat world, forceloaded, no p
 
 Not shown by the server: the update tag going to a client (no client; the code sends only `Items`) and the shared screen, which needs a player to open a menu.
 
+### Wall shelf contents (branch `agent/furniture-wallshelf-heads`)
+
+`./gradlew --no-daemon check build`: build successful, `FurnitureSelfTest passed: 11814 checks` (new: the five wall slots stand on the board top, inside the board and clear of the wall for blocks and leaning flat items, left to right, neighbouring cubes in different depth rows, same-row cubes apart even at the largest turn; shared accessors; the wall shelf is registered as a storage block).
+
+Headless `:candidate:runServer` (flat world, forceloaded, no player), exact lines: wall shelves placed facing north, east, south and west (`execute if block ...[facing=...]`: 4 x `Test passed`); `item replace` into slots 0 and 4 → `0, -59, 4 has the following block data: [{count: 3, Slot: 0b, id: "minecraft:diamond"}, {count: 9, Slot: 4b, id: "minecraft:oak_planks"}]`; slot 5 → `The target does not have slot 5`; the east, south and west shelves read back `book` in slot 2, `apple` in slot 1 and (via `data merge`) `lantern` in slot 3; clearing slot 0 left `[{count: 9, Slot: 4b, id: "minecraft:oak_planks"}]`; `setblock ... air destroy` → `Test passed, count: 2` item entities, `{count: 9, id: "minecraft:oak_planks"}` and `{count: 1, id: "jonacraft_furniture:white_wall_shelf"}`. After a restart the three remaining shelves read back the same `Items`.
+
+Not shown by the server: the items drawn on the board (renderer), the update packet reaching a client, and the hopper screen (needs a player).
+
 ## To check in a client
 
-Shelf and table update: item positions and sizes in the compartments (blocks as small cubes, flat items upright, the lower row in a stacked shelf), that items appear and disappear right after adding or taking them, the connected look of side-by-side and stacked shelves (one divider, no doubled boards), the shared screen of 2 to 6 connected shelves and its row order (top row first, left to right), the screen closing when a member is broken, long and large tables (legs only at outer corners, rails without gaps), and the already placed shelves and tables in the existing world.
+Wall shelf: the five items on the board in all four facings (cubes alternating front/back, flat items leaning against the wall, nothing poking into the wall or off the front), items appearing and disappearing right after a change, the hopper screen and its title. Shelf and table update: item positions and sizes in the compartments (blocks as small cubes, flat items upright, the lower row in a stacked shelf), that items appear and disappear right after adding or taking them, the connected look of side-by-side and stacked shelves (one divider, no doubled boards), the shared screen of 2 to 6 connected shelves and its row order (top row first, left to right), the screen closing when a member is broken, long and large tables (legs only at outer corners, rails without gaps), and the already placed shelves and tables in the existing world.
 
 
 
