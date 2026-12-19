@@ -95,6 +95,8 @@ public final class TerraDebugCommand {
 
     /** Cells recorded by {@code streamcheck start}, compared by {@code streamcheck result}. */
     private static Map<BlockPos, BlockState> snapshot = Map.of();
+    /** Planned water level per column (lowest of overlapping streams) at {@code streamcheck start}. */
+    private static Map<Long, Integer> plannedSnapshot = Map.of();
 
     /**
      * Stability check: records every block from one below to six above the water level in every column of the
@@ -112,6 +114,13 @@ public final class TerraDebugCommand {
         StreamCache.Found found = cache.streamsIn(at.getX() - radius, at.getZ() - radius,
                 at.getX() + radius, at.getZ() + radius, System.nanoTime() + BUDGET_NANOS);
         if (!found.complete()) say(context, "streamcheck: planning budget used up, only part of the area checked");
+        Map<Long, Integer> planned = new java.util.HashMap<>();
+        for (StreamPlanner.Stream stream : found.streams()) {
+            for (StreamPlanner.Column column : stream.columns()) {
+                planned.merge(StreamPlanner.key(column.x(), column.z()), column.water(), Math::min);
+            }
+        }
+        plannedSnapshot = planned;
         for (StreamPlanner.Stream stream : found.streams()) {
             for (StreamPlanner.Column column : stream.columns()) {
                 if (Math.abs(column.x() - at.getX()) > radius || Math.abs(column.z() - at.getZ()) > radius) continue;
@@ -177,6 +186,16 @@ public final class TerraDebugCommand {
             changed++;
             kinds.merge(cell.getValue() + " -> " + now, 1, Integer::sum);
             if (first == null) first = cell.getKey().toShortString();
+            if (changed <= 24) {
+                BlockPos pos = cell.getKey();
+                StringBuilder near = new StringBuilder();
+                for (int[] side : new int[][] {{0, 0}, {1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                    Integer plannedLevel = plannedSnapshot.get(StreamPlanner.key(pos.getX() + side[0], pos.getZ() + side[1]));
+                    near.append(' ').append(plannedLevel == null ? "-" : plannedLevel.toString());
+                }
+                say(context, String.format("  changed %s: %s -> %s; planned here/E/W/S/N:%s", pos.toShortString(),
+                        cell.getValue(), now, near));
+            }
         }
         say(context, String.format("streamcheck result: %d of %d recorded cells changed (%d were water)%s%s",
                 changed, snapshot.size(), water, first == null ? "" : ", first at " + first,

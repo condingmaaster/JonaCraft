@@ -67,7 +67,24 @@ public final class StreamSelfTest {
         check(ramped != null && ramped.end() == StreamPlanner.End.LENGTH, "length limit");
         verify(ramped, shortPaths, ramp);
 
-        columns(params, cone);
+        List<StreamPlanner.Stream> coneStreams = new java.util.ArrayList<>();
+        for (int cx = -6; cx <= 6; cx++) {
+            for (int cz = -6; cz <= 6; cz++) {
+                StreamPlanner.Stream stream = StreamPlanner.plan(20261219L, cx, cz, params, cone);
+                if (stream != null) coneStreams.add(stream);
+            }
+        }
+        columns("cone", coneStreams, 30);
+        List<StreamPlanner.Stream> bowlStreams = new java.util.ArrayList<>();
+        for (long seed = 1; seed <= 12; seed++) {
+            for (int cx = -3; cx <= 2; cx++) {
+                for (int cz = -3; cz <= 2; cz++) {
+                    StreamPlanner.Stream stream = StreamPlanner.plan(seed, cx, cz, params, bowl);
+                    if (stream != null) bowlStreams.add(stream);
+                }
+            }
+        }
+        columns("bowl", bowlStreams, 16);
 
         // The rules the feature codec checks at load time (MountainStreamFeature.Config.validate).
         check(rejected(() -> new StreamPlanner.Params(64, 0.5, 200, 100, 64, 8, 12, SEA)), "spring band min > max");
@@ -81,32 +98,30 @@ public final class StreamSelfTest {
     }
 
     /**
-     * {@link StreamColumns}: chunk by chunk writes of all cone streams with a pure "structure" predicate that
-     * blocks scattered patches. Every chunk must decide each column the same way as a window shifted by half a
-     * chunk, and the result must hold water by itself: at its water level every active column is surrounded by
-     * water at least as high or by a bank, and a step always has an active source neighbour at its top.
+     * {@link StreamColumns}: chunk by chunk writes of all streams with a pure "structure" predicate that blocks
+     * scattered patches and a pure "cold" predicate. Every chunk must decide each column the same way as a
+     * window shifted by half a chunk, and the written cells must be stable under the vanilla fluid rules
+     * (simulated below), both with every cold surface source frozen to ice and with none frozen.
      */
-    private static void columns(StreamPlanner.Params params, StreamPlanner.Terrain terrain) {
+    private static void columns(String name, List<StreamPlanner.Stream> all, int chunks) {
         java.util.Map<Long, Integer> planned = new java.util.HashMap<>();
-        for (int cx = -6; cx <= 6; cx++) {
-            for (int cz = -6; cz <= 6; cz++) {
-                StreamPlanner.Stream stream = StreamPlanner.plan(20261219L, cx, cz, params, terrain);
-                if (stream == null) continue;
-                for (StreamPlanner.Column column : stream.columns()) {
-                    planned.merge(StreamPlanner.key(column.x(), column.z()), column.water(), Math::min);
-                }
+        for (StreamPlanner.Stream stream : all) {
+            for (StreamPlanner.Column column : stream.columns()) {
+                planned.merge(StreamPlanner.key(column.x(), column.z()), column.water(), Math::min);
             }
         }
         // Blocked: 24-block squares on a coarse grid, about one in five, like structures.
         StreamColumns.Blocked blocked = (x, z, water) -> Math.floorMod(Math.floorDiv(x, 24) * 7 + Math.floorDiv(z, 24) * 3, 5) == 0;
+        // Cold: 40-block squares, one in three, above y 100 (temperature falls with height).
+        StreamColumns.Cold cold = (x, y, z) -> y > 100 && Math.floorMod(Math.floorDiv(x, 40) + 2 * Math.floorDiv(z, 40), 3) == 0;
+        int m = StreamColumns.MARGIN;
         java.util.Map<Long, StreamColumns.Water> water = new java.util.HashMap<>();
         java.util.Map<Long, java.util.SortedSet<Integer>> banks = new java.util.HashMap<>();
-        int blockedColumns = 0;
-        for (int chunkX = -30; chunkX < 30; chunkX++) {
-            for (int chunkZ = -30; chunkZ < 30; chunkZ++) {
+        for (int chunkX = -chunks; chunkX < chunks; chunkX++) {
+            for (int chunkZ = -chunks; chunkZ < chunks; chunkZ++) {
                 int x0 = chunkX * 16, z0 = chunkZ * 16;
-                StreamColumns.Plan plan = StreamColumns.plan(window(planned, x0 - 1, z0 - 1, x0 + 16, z0 + 16),
-                        blocked, x0, z0, x0 + 15, z0 + 15);
+                StreamColumns.Plan plan = StreamColumns.plan(window(planned, x0 - m, z0 - m, x0 + 15 + m, z0 + 15 + m),
+                        blocked, cold, x0, z0, x0 + 15, z0 + 15);
                 water.putAll(plan.water());
                 banks.putAll(plan.banks());
                 for (long key : plan.water().keySet()) {
@@ -116,47 +131,151 @@ public final class StreamSelfTest {
             }
         }
         // A window shifted by half a chunk decides every column the same way (generation order is irrelevant).
-        for (int wx = -20; wx < 20; wx += 3) {
-            for (int wz = -20; wz < 20; wz += 3) {
+        int shifted = 0;
+        for (int wx = -chunks + 1; wx < chunks - 1; wx += 2) {
+            for (int wz = -chunks + 1; wz < chunks - 1; wz += 2) {
                 int x0 = wx * 16 + 8, z0 = wz * 16 + 8;
-                StreamColumns.Plan plan = StreamColumns.plan(window(planned, x0 - 1, z0 - 1, x0 + 16, z0 + 16),
-                        blocked, x0, z0, x0 + 15, z0 + 15);
-                plan.water().forEach((key, value) -> check(value.equals(water.get(key)), "same water in any window"));
-                plan.banks().forEach((key, value) -> check(value.equals(banks.get(key)), "same banks in any window"));
+                StreamColumns.Plan plan = StreamColumns.plan(window(planned, x0 - m, z0 - m, x0 + 15 + m, z0 + 15 + m),
+                        blocked, cold, x0, z0, x0 + 15, z0 + 15);
+                for (var entry : plan.water().entrySet()) {
+                    check(entry.getValue().equals(water.get(entry.getKey())), name + ": same water in any window");
+                    shifted++;
+                }
+                plan.banks().forEach((key, value) -> check(value.equals(banks.get(key)), name + ": same banks in any window"));
             }
         }
+        int edge = chunks * 16 - 1;
+        int blockedColumns = 0;
         for (java.util.Map.Entry<Long, Integer> entry : planned.entrySet()) {
             long key = entry.getKey();
             int x = StreamPlanner.keyX(key), z = StreamPlanner.keyZ(key);
-            if (Math.abs(x) >= 30 * 16 - 1 || Math.abs(z) >= 30 * 16 - 1) continue;
+            if (Math.abs(x) >= edge || Math.abs(z) >= edge) continue;
             boolean isBlocked = blocked.test(x, z, entry.getValue());
             if (isBlocked) blockedColumns++;
             check(water.containsKey(key) != isBlocked, "water exactly in planned, unblocked columns");
         }
-        int steps = 0, interruptions = 0;
-        int[][] sides = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-        for (java.util.Map.Entry<Long, StreamColumns.Water> entry : water.entrySet()) {
-            int x = StreamPlanner.keyX(entry.getKey()), z = StreamPlanner.keyZ(entry.getKey());
-            StreamColumns.Water own = entry.getValue();
-            boolean source = own.top() == own.level();
-            for (int[] side : sides) {
-                long next = StreamPlanner.key(x + side[0], z + side[1]);
-                StreamColumns.Water other = water.get(next);
-                if (other != null) {
-                    // Water beside the source at its level: a source, falling water or the flowing top cell.
-                    check(other.top() >= own.level(), "neighbour water reaches the level");
-                    if (other.level() == own.top()) source = true;
-                } else {
-                    java.util.SortedSet<Integer> bank = banks.get(next);
-                    check(bank != null && bank.contains(own.level()), "dry neighbour is banked at the water level");
-                    if (planned.containsKey(next)) interruptions++;
+        Cells cells = new Cells(water, banks, cold);
+        int steps = 0, capped = 0, raised = 0, filled = 0, interruptions = 0, frozen = 0;
+        for (boolean freeze : new boolean[] {false, true}) {
+            cells.freeze = freeze;
+            for (java.util.Map.Entry<Long, StreamColumns.Water> entry : water.entrySet()) {
+                int x = StreamPlanner.keyX(entry.getKey()), z = StreamPlanner.keyZ(entry.getKey());
+                if (Math.abs(x) >= edge || Math.abs(z) >= edge) continue;
+                StreamColumns.Water own = entry.getValue();
+                for (int[] side : SIDES) {
+                    long next = StreamPlanner.key(x + side[0], z + side[1]);
+                    check(water.containsKey(next) || banks.containsKey(next), "every neighbour is water or banked");
+                    if (!freeze && !water.containsKey(next) && planned.containsKey(next)) interruptions++;
+                }
+                for (int y = own.level(); y <= own.top(); y++) {
+                    Kind kind = cells.at(x, y, z);
+                    if (!kind.water()) {
+                        if (freeze && y == own.source() && kind == Kind.SOLID && !own.capped()) frozen++;
+                        continue;
+                    }
+                    String where = name + " " + x + " " + y + " " + z + (freeze ? " frozen" : "");
+                    check(stable(cells, x, y, z, kind), "fluid tick keeps the cell: " + where + " " + kind);
+                    check(!spreads(cells, x, y, z, kind), "water does not spread: " + where + " " + kind);
+                }
+                if (!freeze) {
+                    if (own.capped()) capped++;
+                    else if (own.top() > own.source()) steps++;
+                    if (own.source() > own.level()) raised++;
+                    if (own.bottom() < own.level() - 1) filled++;
                 }
             }
-            check(source, "step top has a source beside it");
-            if (own.top() > own.level()) steps++;
         }
-        check(steps > 20 && blockedColumns > 50 && interruptions > 5,
-                "test covers steps, blocked columns and interruptions: " + steps + " " + blockedColumns + " " + interruptions);
+        check(steps > 20 && capped > 5 && raised > 0 && filled > 3 && interruptions > 5 && frozen > 5
+                        && (blockedColumns > 50 || chunks < 10) && shifted > 100,
+                name + ": test covers steps, caps, raised sources, filled supports, interruptions, frozen sources"
+                        + " and blocked columns: " + steps + " " + capped + " " + raised + " " + filled + " "
+                        + interruptions + " " + frozen + " " + blockedColumns + " " + shifted);
+        System.out.println("  " + name + ": " + water.size() + " water columns, " + steps + " steps, " + capped
+                + " capped, " + raised + " raised sources, " + filled + " filled supports, " + interruptions
+                + " interruptions, " + frozen + " frozen surfaces");
+    }
+
+    private static final int[][] SIDES = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+
+    private enum Kind {
+        SOURCE(8), FALLING(8), FLOWING_7(7), SOLID(0), AIR(0);
+
+        final int amount;
+
+        Kind(int amount) {
+            this.amount = amount;
+        }
+
+        boolean water() {
+            return amount > 0;
+        }
+    }
+
+    /**
+     * The blocks the feature writes, with the worst case elsewhere: air above every written column and bank,
+     * solid ground below. With {@code freeze}, every surface source in a cold spot is ice.
+     */
+    private static final class Cells {
+        final java.util.Map<Long, StreamColumns.Water> water;
+        final java.util.Map<Long, java.util.SortedSet<Integer>> banks;
+        final StreamColumns.Cold cold;
+        boolean freeze;
+
+        Cells(java.util.Map<Long, StreamColumns.Water> water, java.util.Map<Long, java.util.SortedSet<Integer>> banks,
+                StreamColumns.Cold cold) {
+            this.water = water;
+            this.banks = banks;
+            this.cold = cold;
+        }
+
+        Kind at(int x, int y, int z) {
+            long key = StreamPlanner.key(x, z);
+            StreamColumns.Water w = water.get(key);
+            if (w != null) {
+                if (y < w.level()) return Kind.SOLID;
+                if (y <= w.source()) {
+                    boolean surface = y == w.source() && w.top() == w.source();
+                    return freeze && surface && cold.test(x, y, z) ? Kind.SOLID : Kind.SOURCE;
+                }
+                if (y <= w.top()) return w.capped() ? Kind.SOLID : y == w.top() ? Kind.FLOWING_7 : Kind.FALLING;
+                return Kind.AIR;
+            }
+            java.util.SortedSet<Integer> bank = banks.get(key);
+            if (bank != null) return y <= bank.last() ? Kind.SOLID : Kind.AIR;
+            return Kind.SOLID;
+        }
+    }
+
+    /** Vanilla FlowingFluid.getNewLiquid for a non-source cell gives the same state (sources never change). */
+    private static boolean stable(Cells cells, int x, int y, int z, Kind kind) {
+        if (kind == Kind.SOURCE) return true;
+        Kind expected;
+        if (cells.at(x, y + 1, z).water()) {
+            expected = Kind.FALLING;
+        } else {
+            int sources = 0, max = 0;
+            for (int[] side : SIDES) {
+                Kind next = cells.at(x + side[0], y, z + side[1]);
+                if (next == Kind.SOURCE) sources++;
+                max = Math.max(max, next.amount);
+            }
+            Kind below = cells.at(x, y - 1, z);
+            if (sources >= 2 && (below == Kind.SOLID || below == Kind.SOURCE)) expected = Kind.SOURCE;
+            else expected = max - 1 == 7 ? Kind.FLOWING_7 : Kind.AIR;
+        }
+        return expected == kind;
+    }
+
+    /** Vanilla FlowingFluid.spread: water moves into air below, or sideways when it cannot fall. */
+    private static boolean spreads(Cells cells, int x, int y, int z, Kind kind) {
+        Kind below = cells.at(x, y - 1, z);
+        if (below == Kind.AIR) return true;
+        boolean hole = below.water();
+        if (kind != Kind.SOURCE && hole) return false;
+        for (int[] side : SIDES) {
+            if (cells.at(x + side[0], y, z + side[1]) == Kind.AIR) return true;
+        }
+        return false;
     }
 
     /**

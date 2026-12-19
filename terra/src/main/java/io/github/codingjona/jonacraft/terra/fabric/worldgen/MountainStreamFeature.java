@@ -94,23 +94,32 @@ public final class MountainStreamFeature extends Feature<MountainStreamFeature.C
                 context.config().params(context.chunkGenerator().getSeaLevel()));
         int x0 = chunk.getMinBlockX(), z0 = chunk.getMinBlockZ(), x1 = chunk.getMaxBlockX(), z1 = chunk.getMaxBlockZ();
 
-        // Planned water columns of this chunk plus a one-block margin (their banks and steps reach into the chunk).
+        // Planned water columns of this chunk plus a margin (banks, steps and source raises reach into the chunk).
+        int m = StreamColumns.MARGIN;
         Map<Long, Integer> planned = new HashMap<>();
-        for (StreamPlanner.Stream stream : cache.streamsIn(x0 - 1, z0 - 1, x1 + 1, z1 + 1)) {
+        boolean own = false;
+        for (StreamPlanner.Stream stream : cache.streamsIn(x0 - m, z0 - m, x1 + m, z1 + m)) {
             for (StreamPlanner.Column column : stream.columns()) {
-                if (column.x() >= x0 - 1 && column.x() <= x1 + 1 && column.z() >= z0 - 1 && column.z() <= z1 + 1) {
+                if (column.x() >= x0 - m && column.x() <= x1 + m && column.z() >= z0 - m && column.z() <= z1 + m) {
                     planned.merge(StreamPlanner.key(column.x(), column.z()), column.water(), Math::min);
+                    if (column.x() >= x0 - 1 && column.x() <= x1 + 1 && column.z() >= z0 - 1 && column.z() <= z1 + 1) {
+                        own = true;
+                    }
                 }
             }
         }
-        if (planned.isEmpty()) return false;
+        if (!own) return false;
 
         // Which columns hold water and how high their steps reach is decided from the plan alone (see
         // StreamColumns), never from blocks found in the world, so chunks on both sides of a border agree.
-        StreamColumns.Plan plan = StreamColumns.plan(planned, blocked(level, chunk), x0, z0, x1, z1);
+        StreamColumns.Cold cold = (x, y, z) -> {
+            BlockPos at = new BlockPos(x, y, z);
+            return level.getBiome(at).value().coldEnoughToSnow(at);
+        };
+        StreamColumns.Plan plan = StreamColumns.plan(planned, blocked(level, chunk), cold, x0, z0, x1, z1);
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         plan.water().forEach((key, water) ->
-                channel(level, pos, StreamPlanner.keyX(key), StreamPlanner.keyZ(key), water.level(), water.top()));
+                channel(level, pos, StreamPlanner.keyX(key), StreamPlanner.keyZ(key), water));
         plan.banks().forEach((key, levels) -> {
             for (int y : levels) bank(level, pos, StreamPlanner.keyX(key), y, StreamPlanner.keyZ(key));
         });
@@ -123,7 +132,9 @@ public final class MountainStreamFeature extends Feature<MountainStreamFeature.C
      * structures (the noise heights of the plan do not know that), and banks of an interrupted stream stay
      * outside every piece. Structure starts and their pieces are fixed by the seed before any feature runs, so
      * this is a pure function of position; pieces within the margin of a column of this chunk or its one-block
-     * border all reference one of the 3x3 chunks around it, which every chunk on that border also reads.
+     * border all reference one of the 3x3 chunks around it, which every chunk on that border also reads (the
+     * generation region does not offer structure references further out). StreamColumns asks only about
+     * these columns.
      */
     static StreamColumns.Blocked blocked(WorldGenLevel level, ChunkPos chunk) {
         StructureManager structures = level instanceof WorldGenRegion region
@@ -155,13 +166,15 @@ public final class MountainStreamFeature extends Feature<MountainStreamFeature.C
     }
 
     /**
-     * One water column: water surface at {@code y}, the step water above it up to {@code top}. Always written,
-     * whatever is there: trunks, fluids or air above end the clearing but never cancel the water, because the
-     * neighbouring columns (possibly generated in another chunk, earlier or later) rely on it.
+     * One water column as {@link StreamColumns} decided it. Always written, whatever is there: trunks, fluids
+     * or air above end the clearing but never cancel the water, because the neighbouring columns (possibly
+     * generated in another chunk, earlier or later) rely on it.
      */
-    private static void channel(WorldGenLevel level, BlockPos.MutableBlockPos pos, int x, int z, int y, int top) {
-        int clearTo = y;
-        for (int above = y + 1; above <= y + CLEARANCE; above++) {
+    private static void channel(WorldGenLevel level, BlockPos.MutableBlockPos pos, int x, int z, StreamColumns.Water water) {
+        int y = water.level();
+        int surface = water.source();
+        int clearTo = surface;
+        for (int above = surface + 1; above <= surface + CLEARANCE; above++) {
             BlockState state = level.getBlockState(pos.set(x, above, z));
             if (state.isAir() || state.is(BlockTags.LEAVES) || state.is(BlockTags.LOGS)
                     || !state.getFluidState().isEmpty()) {
@@ -186,13 +199,32 @@ public final class MountainStreamFeature extends Feature<MountainStreamFeature.C
             }
             if (bed != null) level.setBlock(pos.set(x, y - 1, z), bed, 2);
         }
-        for (int above = y + 1; above <= clearTo; above++) {
+        // Below the bed: solid down to the lowest neighbour level, so a lower neighbour's source cannot run
+        // sideways into a cave or overhang under this column.
+        for (int below = water.bottom(); below <= y - 2; below++) {
+            BlockState state = level.getBlockState(pos.set(x, below, z));
+            if (state.isAir() || state.canBeReplaced() || !state.getFluidState().isEmpty()) {
+                level.setBlock(pos, Blocks.STONE.defaultBlockState(), 2);
+            }
+        }
+        for (int above = surface + 1; above <= clearTo; above++) {
             level.setBlock(pos.set(x, above, z), Blocks.AIR.defaultBlockState(), 2);
         }
-        level.setBlock(pos.set(x, y, z), Blocks.WATER.defaultBlockState(), 2);
+        for (int source = y; source <= surface; source++) {
+            level.setBlock(pos.set(x, source, z), Blocks.WATER.defaultBlockState(), 2);
+        }
+        int top = water.top();
+        if (water.capped()) {
+            // A higher neighbour's surface may freeze: a packed ice ledge holds its water instead of a step
+            // that would lose its source (packed ice does not melt).
+            for (int cap = surface + 1; cap <= top; cap++) {
+                level.setBlock(pos.set(x, cap, z), Blocks.PACKED_ICE.defaultBlockState(), 2);
+            }
+            return;
+        }
         // Step down from a higher neighbour: what vanilla water forms by itself there, a flowing cell at the
         // upper level and falling water below it; none of it spreads sideways, so it needs no banks.
-        for (int step = y + 1; step <= top; step++) {
+        for (int step = surface + 1; step <= top; step++) {
             BlockState state = step == top
                     ? Fluids.WATER.getFlowing(7, false).createLegacyBlock()
                     : Fluids.WATER.getFlowing(8, true).createLegacyBlock();
