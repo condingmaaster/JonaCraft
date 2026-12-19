@@ -11,8 +11,8 @@ import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.WorldGenRegion;
 import net.minecraft.world.level.LevelSimulatedReader;
-import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.DensityFunction;
@@ -38,7 +38,8 @@ public final class StreamCache {
     private static final int CHUNK_GENERATION = 1_024;
     /** Fixed scan start of {@link #densityHeight}: above most Highlands ground, below the highest peaks. */
     private static final int START_Y = 256;
-    private static volatile StreamCache current;
+    /** One cache per level (only levels whose generator plans streams get one); cleared at server stop. */
+    private static final java.util.Map<ServerLevel, StreamCache> CACHES = new java.util.concurrent.ConcurrentHashMap<>();
 
     private final ChunkGenerator generator;
     private final RandomState random;
@@ -81,28 +82,28 @@ public final class StreamCache {
         this.params = params;
     }
 
-    /** The cache for this world and parameters; replaces the previous one when either changed. */
+    /** The cache for this level and parameters; replaces that level's previous one when either changed. */
     public static StreamCache of(ServerLevel level, ChunkGenerator generator, StreamPlanner.Params params) {
-        StreamCache cache = current;
+        StreamCache cache = CACHES.get(level);
         if (cache != null && cache.matches(level, generator, params)) return cache;
         synchronized (StreamCache.class) {
-            cache = current;
+            cache = CACHES.get(level);
             if (cache == null || !cache.matches(level, generator, params)) {
                 cache = new StreamCache(level, generator, params);
-                current = cache;
+                CACHES.put(level, cache);
             }
             return cache;
         }
     }
 
-    /** The cache of the running world, if streams were planned since the server started. */
-    public static StreamCache current() {
-        return current;
+    /** The cache of this level, if streams were planned there since the server started. */
+    public static StreamCache current(ServerLevel level) {
+        return CACHES.get(level);
     }
 
     /** Drops every cached value (server stop). */
     public static void clear() {
-        current = null;
+        CACHES.clear();
     }
 
     private boolean matches(ServerLevel level, ChunkGenerator generator, StreamPlanner.Params params) {
@@ -295,8 +296,9 @@ public final class StreamCache {
     /**
      * Tuning experiment: plans the spring cells whose spring lies in the rectangle with other parameters and
      * bounds (heights and lake answers come from the shared caches; the streams are neither cached nor written).
+     * Stops planning new cells at the deadline ({@link System#nanoTime}) and says so.
      */
-    String tune(int x0, int z0, int x1, int z1, StreamPlanner.Params params, StreamPlanner.Bounds bounds) {
+    String tune(int x0, int z0, int x1, int z1, StreamPlanner.Params params, StreamPlanner.Bounds bounds, long deadline) {
         java.util.Map<String, Integer> ends = new java.util.TreeMap<>();
         int found = 0, tarns = 0, notches = 0;
         long nanos = 0, samplesBefore = samples.get();
@@ -311,8 +313,14 @@ public final class StreamCache {
             }
         };
         int cells = 0;
+        boolean complete = true;
+        tuning:
         for (int cx = StreamPlanner.cell(x0, params); cx <= StreamPlanner.cell(x1, params); cx++) {
             for (int cz = StreamPlanner.cell(z0, params); cz <= StreamPlanner.cell(z1, params); cz++) {
+                if (System.nanoTime() - deadline > 0) {
+                    complete = false;
+                    break tuning;
+                }
                 long start = System.nanoTime();
                 StreamPlanner.Stream stream = StreamPlanner.plan(level.getSeed(), cx, cz, params, terrain, bounds);
                 nanos += System.nanoTime() - start;
@@ -330,9 +338,9 @@ public final class StreamCache {
                 notches += stream.notches();
             }
         }
-        return String.format("%d springs, ends %s, %d tarns, %d notches; %d cells in %.1f ms (%d new noise samples);"
-                        + " lake mouths %s", found, ends, tarns, notches, cells, nanos / 1e6,
-                samples.get() - samplesBefore, lakeMouths);
+        return String.format("%s%d springs, ends %s, %d tarns, %d notches; %d cells in %.1f ms (%d new noise samples);"
+                        + " lake mouths %s", complete ? "" : "INCOMPLETE (time budget used up) ", found, ends, tarns,
+                notches, cells, nanos / 1e6, samples.get() - samplesBefore, lakeMouths);
     }
 
     /** The stream of one spring cell (planned on first use). */
@@ -372,11 +380,14 @@ public final class StreamCache {
      * structures included, which only spares a few leaves there), so the answer for a stream cell does not depend
      * on which chunk generates first: a tree that decorates after the stream finds the water and leaves it alone;
      * a tree that comes first finds no water there yet, and the stream overwrites its own cells when its chunk
-     * runs the feature. Reads nothing but the block itself.
+     * runs the feature. Reads nothing but the block itself. Only during world generation ({@link WorldGenRegion}).
      */
     public static boolean guardsWater(LevelSimulatedReader reader, BlockPos pos) {
-        StreamCache cache = current;
-        if (cache == null || !(reader instanceof WorldGenLevel level) || level.getLevel() != cache.level) return false;
+        // World generation only: a sapling or bone meal on the server thread (a ServerLevel) behaves as in vanilla
+        // and never plans streams there.
+        if (!(reader instanceof WorldGenRegion region)) return false;
+        StreamCache cache = CACHES.get(region.getLevel());
+        if (cache == null) return false;
         if (!reader.isStateAtPosition(pos, state -> state.is(Blocks.WATER))) return false;
         return cache.plannedColumn(pos.getX(), pos.getZ());
     }

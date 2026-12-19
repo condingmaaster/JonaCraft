@@ -110,7 +110,8 @@ final class LakeProbe extends NoiseChunk {
 
     /**
      * The y of the highest water block of the water body that starts at {@code surface} (the first non-solid
-     * block above the ground), or {@link StreamPlanner#NO_WATER} if that block is not water.
+     * block above the ground), or {@link StreamPlanner#NO_WATER} if that block is not water or the water is
+     * deeper than {@link #MAX_DEPTH} (top unknown).
      */
     int waterTop(int x, int z, int surface, Density density) {
         if (!enabled) return StreamPlanner.NO_WATER;
@@ -119,11 +120,13 @@ final class LakeProbe extends NoiseChunk {
         int top = StreamPlanner.NO_WATER;
         for (int y = surface; y <= surface + MAX_DEPTH; y++) {
             double d = density.at(x, y, z);
-            if (d > 0) break;
+            if (d > 0) return top;
             BlockState state = aquifer.computeSubstance(new DensityFunction.SinglePointContext(x, y, z), d);
-            if (state == null || !state.is(Blocks.WATER)) break;
+            if (state == null || !state.is(Blocks.WATER)) return top;
             top = y;
         }
-        return top;
+        // Still water MAX_DEPTH blocks up: the top is unknown, so report none rather than a false surface (the
+        // stream then floods the pit as dry ground, as before lakes were recognised).
+        return StreamPlanner.NO_WATER;
     }
 }

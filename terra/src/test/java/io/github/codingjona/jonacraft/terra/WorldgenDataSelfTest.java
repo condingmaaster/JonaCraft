@@ -1601,6 +1601,7 @@ public final class WorldgenDataSelfTest {
         check(low > 63 + 16 && low < high && high <= 383, "spring height band");
         double maxNodes = number(config, "max_nodes"), minNodes = number(config, "min_nodes");
         check(minNodes >= 2 && minNodes <= maxNodes && maxNodes <= 128, "path length limits");
+        check(maxNodes == StreamSelfTest.SHIPPED_MAX_NODES, "StreamSelfTest plans with the shipped max_nodes");
         check(number(config, "min_drop") >= 4, "streams must fall");
         for (String key : config.keySet()) {
             check(key.equals("spring_chance") || number(config, key) == Math.rint(number(config, key)),
