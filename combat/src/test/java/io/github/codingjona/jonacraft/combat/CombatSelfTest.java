@@ -663,6 +663,33 @@ public final class CombatSelfTest {
         }
     }
 
+    /** Sound events: every event has a subtitle, every file exists and is documented, loudness data is listed. */
+    private static void sounds() throws IOException {
+        String json = Files.readString(RES.resolve("assets/jonacraft_combat/sounds.json"), StandardCharsets.UTF_8);
+        String doc = Files.readString(Path.of("SOUND_SOURCES.md"), StandardCharsets.UTF_8);
+        String java = Files.readString(Path.of("src/main/java/io/github/codingjona/jonacraft/combat/CombatSounds.java"),
+                StandardCharsets.UTF_8);
+        Matcher ev = Pattern.compile("\"(move\\.[a-z_]+)\"\\s*:\\s*\\{").matcher(json);
+        int events = 0;
+        while (ev.find()) {
+            events++;
+            check(java.contains("event(\"" + ev.group(1) + "\")"), "sound event is registered in CombatSounds: " + ev.group(1));
+            check(json.contains("subtitles.jonacraft_combat." + ev.group(1)), "subtitle key for " + ev.group(1));
+            check(Files.readString(RES.resolve("assets/jonacraft_combat/lang/en_us.json"), StandardCharsets.UTF_8)
+                    .contains("subtitles.jonacraft_combat." + ev.group(1)), "subtitle text for " + ev.group(1));
+        }
+        check(events == 6, "six sound events: " + events);
+        Matcher f = Pattern.compile("jonacraft_combat:move/([a-z0-9_]+)").matcher(json);
+        int files = 0;
+        while (f.find()) {
+            files++;
+            Path ogg = RES.resolve("assets/jonacraft_combat/sounds/move/" + f.group(1) + ".ogg");
+            check(Files.exists(ogg) && Files.size(ogg) > 1000 && Files.size(ogg) < 100_000, "sound file exists and is small: " + ogg);
+            check(doc.contains(f.group(1) + ".ogg"), "sound file is documented in SOUND_SOURCES.md: " + f.group(1));
+        }
+        check(files == 9, "nine sound files: " + files);
+    }
+
     /** Keys of a flat lang JSON file (all keys are simple strings). */
     static Set<String> langKeys(Path file) throws IOException {
         String json = Files.readString(file, StandardCharsets.UTF_8);
@@ -679,8 +706,9 @@ public final class CombatSelfTest {
         Path lang = RES.resolve("assets/jonacraft_combat/lang");
         Set<String> en = langKeys(lang.resolve("en_us.json"));
         Set<String> de = langKeys(lang.resolve("de_de.json"));
-        check(en.size() == 5, "en_us has the five key texts: " + en);
+        check(en.size() == 5 + 6, "en_us has the five key texts and six subtitles: " + en);
         check(en.equals(de), "en_us and de_de have identical keys: " + en + " vs " + de);
+        sounds();
         String common = Files.readString(RES.resolve("jonacraft_combat.mixins.json"), StandardCharsets.UTF_8);
         check(common.contains("\"package\": \"io.github.codingjona.jonacraft.combat.mixin\"")
                 && common.contains("PlayerAttackMixin") && !common.contains("\"client\""), "common mixin config");

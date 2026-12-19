@@ -6,6 +6,9 @@ Java ≥ 21. No compile dependency on other JonaCraft modules (wildlife integrat
 
 Status: **prototype implemented** (0.1.0-alpha.1): server core, client input/HUD, first animations. Sections marked
 *(next step)* are designed only. See §13 for what was built, deviations and the owner test checklist.
+**Moves rework (branch `agent/combat-moves-rework`)**: kick, heavy, tackle and the hip throw now have distinct
+signatures with visible mob reactions, see §3a, §14 (move comparison table) and §15 (evidence). Where §3 and §5
+still show the old numbers, §14 and `moves.properties` are authoritative.
 
 ## 1. Goals and non-goals
 
@@ -81,9 +84,10 @@ phase `IDLE` (or, for combo steps and throw, in the move's chaining window). Coo
 | Move | Wind-up | Active | Recovery | Cooldown | Stamina | Damage | Knockback | Effect on mob |
 |---|---|---|---|---|---|---|---|---|
 | Dodge | 0 | 5 (i-frames) | 6 | 8 | 25 | – | – | – |
-| Kick (shove) | 4 | 3 | 8 | 16 | 20 | 2.0 flat | 0.8 (+0.4 vanilla) | stagger 20 |
-| Roundhouse (unarmed kick) | 6 | 3 | 10 | 20 | 30 | 3.0 flat | 1.0 (+0.4 vanilla) | stagger 30 |
-| Heavy (charge 10–30) | charge | 3 | 14 | 10 | 30 | AD × (1.0 … 1.75 by charge) | 0.6 (+0.4 vanilla) | stagger 20 at full charge |
+| Kick (snap kick) | 2 | 2 | 2 | 10 | 15 | 2.0 flat | 0.1 total | stumble 12, turned 140° away *(rework, §14)* |
+| Roundhouse (unarmed kick) | 4 | 2 | 6 | 20 | 30 | 3.0 flat | 0.15 total | stumble 15, turned 155° away *(rework)* |
+| Heavy (charge 10–30) | charge | 3 | 14 | 10 | 30 | AD × (1.0 … 1.75 by charge) | 0.5 total | stun 15 at full charge, armour −50 % for 100 ticks *(rework)* |
+| Tackle (kick key while sprinting) | 0 | 2 | 14 | 40 | 35 | 1.0 flat | 0.5 forward + 0.25 up | knockdown 30 *(rework)* |
 | Heavy – sword: sweep | charge | 3 | 14 | 10 | 35 | main ×1.0…1.75, others in 100° arc 50 % | +0.6 | – |
 | Heavy – axe: guard breaker | charge | 3 | 16 | 10 | 35 | ×1.0…1.6 | +0.8 | shield disabled 100 t (players, PvP only) / guard break (blocking mobs, later) |
 | Heavy – unarmed: hook | charge | 3 | 12 | 10 | 25 | AD × (1.0 … 2.0) | +1.2 | stagger 30 |
@@ -91,11 +95,11 @@ phase `IDLE` (or, for combo steps and throw, in the move's chaining window). Coo
 | Light finisher (step 3) | vanilla | – | – | – | 8 | vanilla × 1.25 | vanilla + 0.6 | stagger 10 |
 | Unarmed jab / cross / hook | vanilla | – | – | – | 0 / 4 / 8 | ×1.0 / 1.15 / 1.35 | hook +0.8 | hook: stagger 20 |
 | Parry | – | window 6 | – | lockout 10 | 0 (10 on whiff) | negates the hit | attacker 0.6 | attacker stagger 30, counter window 30 (+50 % on next hit) |
-| Grab | 3 | hold ≤ 30 | 6 | 30 | 15 | – | – | target pinned in front of the player, slowed |
-| Throw | 3 | 2 | 10 | 30 | 15 | 4.0 impact on landing | velocity 0.8 horizontal + 0.45 up | knockdown: stagger 40 |
-| Takedown (kick while holding) | 3 | 2 | 12 | 30 | 20 | 3.0 | – | knockdown: stagger 60 |
+| Grab | 2 | hold 6 | 4 | 30 | 15 | – | – | target pinned in front of the player (stun while held) |
+| Hip throw | 4 | 2 | 10 | 30 | 15 | 4.0 impact on landing | arc over the hip, lands 2 blocks behind | stun in the air, knockdown 30 on landing |
+| Takedown (kick while holding) | 3 | 2 | 12 | 30 | 20 | 3.0 | slam down in place | knockdown 30 |
 
-Reach (eye to target bounding box): kick 2.5, roundhouse 2.8, heavy 3.0 (vanilla reach), grab 2.0. Cone: target
+Reach (eye to target bounding box): kick 2.5, roundhouse 2.8, heavy 3.0 (vanilla reach), tackle 2.4, grab 2.0. Cone: target
 centre within 60° of the look vector, and `LivingEntity.hasLineOfSight(target)`.
 
 Hunger: each move calls `Player.causeFoodExhaustion` — dodge 0.3, kick 0.2, roundhouse 0.3, heavy 0.3, grab 0.1,
@@ -147,13 +151,46 @@ throw 0.3, takedown 0.3 (vanilla attack = 0.1, sprint jump = 0.2). Creative mode
 - Movement while charging: slowed (client shows the pose; server applies a transient −40 % `MOVEMENT_SPEED`
   modifier while charging).
 
-### Stagger
+### Stagger (older moves: parry, combo finisher, hook)
 Verified mechanism without a mob mixin: a staggered mob gets `MobEffects.MOVEMENT_SLOWDOWN` (amplifier 3, no
 particles) for the stagger duration, and the server keeps a "staggered until game time" map; in `ALLOW_DAMAGE`
 the staggered mob's own **direct melee** blow is cancelled (`getDirectEntity() == getEntity()`, not an explosion,
 not a projectile) — the swing happens but does nothing. An ignited creeper's explosion, arrows and other damage the
 mob merely caused still land (`DamageRules.cancelStaggeredHit`). Knockdown =
 long stagger plus (client, later) a tipped-over render pose.
+
+### 3a. Reactions: stumble, stun, knockdown (rework)
+
+`logic/Reaction` (pure) with priority knockdown > stun > stumble; durations from `moves.properties`
+(`reaction.<id>.ticks`: stumble 12, stun 15, knockdown 30; `reaction.<id>.slow`: speed removed). A move names its
+reaction with `<move>.react=` and its duration with `<move>.stagger`. All three: the mob cannot move or look,
+stumble may still jump; its own melee blows are cancelled (same map as the stagger) and the wildlife pause is posted
+through the bridge. Knockdown additionally lies the model down on the client.
+
+Server implementation (`Reactions`), **no `setNoAi`** (that is saved to the entity's NBT; a crash would leave the mob
+frozen for good):
+- `mob.goalSelector.disableControlFlag(MOVE / LOOK / JUMP)` as the kind requires, `getNavigation().stop()`, a
+  transient movement-speed modifier (never saved), and while the mob is grounded its horizontal velocity is zeroed
+  from 3 ticks after the hit (the hit's own motion plays out first; held and airborne mobs are exempt).
+- **Verified in the 1.21.1 bytecode: `Mob.tick` calls `updateControlFlags()` every 5th tick, after the goal
+  selector ran, which re-enables the flags.** They are therefore disabled again at the end of every server tick for as
+  long as the reaction runs.
+- Everything is undone when the reaction ends (checked every tick against its end tick), the mob dies or unloads
+  (`ServerEntityEvents.ENTITY_UNLOAD`), and on server stopping/stopped. A sweep on `ENTITY_LOAD` removes a leftover
+  speed or armour modifier that no running reaction owns. The longest reaction is capped at 200 ticks.
+- Players (PvP on) only get the plain stagger; bosses and `grab_immune` types ignore reactions (rule 6).
+- Config: `reactions.stumble|stun|knockdown=false` makes a move use the plain stagger instead; `animation.reactions`
+  (client) switches the lying-down render off.
+
+**What the wildlife goals declare (read-only look at `wildlife/`).** `MonsterGoal` (zombie, skeleton, … subclasses
+such as `ZombieGoal`) declares MOVE and LOOK but, by design, holds them only while it runs and is flagless while
+idle (see its `setFlags`/`canUse`). The goal selector's stop pass therefore does stop a running one when MOVE/LOOK
+are disabled, but a flagless idle goal is asked `canUse` again the next evaluation and can restart for a tick; the
+debug command shows it as "running" during a reaction. It does not matter in practice because the mob stays put
+anyway (navigation stopped every tick, speed modifier, velocity zeroed) and the wildlife module pauses its own
+tactics through `postStagger`, which the combat module posts for every reaction. `FarmAnimalGoal`, `DeerGoal` and
+`WildWolfGoal` declare MOVE|LOOK normally. `SquidDriftGoal`, `PillagerGoal`, `DrownedRangeGoal`, `VillagerGoal` declare
+no flags at all, so the flags do not stop them; they rely on the same navigation/velocity measures.
 
 ## 4. Stamina model
 
@@ -175,13 +212,20 @@ Karate-style (strikes) — empty main hand:
 Judo-style (grapples) — empty main hand, only on mobs with bounding box width ≤ 1.0 and height ≤ 2.0, not in
 tag `jonacraft_combat:grab_immune` (bosses, golems, ravager, warden, ghast, slimes > size 1, etc.), not riding,
 not a player unless `unarmed.grab_players=true` **and** `pvp.enabled=true`:
-- Grab (G): pins the target 1.2 blocks in front of the player at hand height ±0, the target is slowed and cannot
-  attack (stagger) while held; max 30 ticks, then auto-throw.
-- Throw (G again): launches in the look direction; on landing (first `onGround()` after ≥ 3 airborne ticks,
-  timeout 60 ticks) the target takes 4.0 impact damage (`playerAttack` source) and is knocked down (stagger 40).
-- Takedown (V while holding): brings the target to the ground in place: 3.0 damage, stagger 60.
-- *(later)*: hip throw over the shoulder (behind the player), arm lock (hold a humanoid in place), break-fall
-  (player takes less fall damage after being thrown/knocked back).
+- Grab (Y): pins the target 1.2 blocks in front of the player, stunned (no moving, looking or attacking) while held;
+  the hold lasts 6 ticks, then the throw happens by itself.
+- **Hip throw** (Y again, or the end of the hold): during the 4 wind-up ticks the target is hoisted up beside the
+  shoulder (velocity only: no teleport, no passenger), then launched in an arc over the hip. The pure `ThrowArc`
+  derives the launch from vanilla's air rules (per tick: move, then horizontal ×0.91, vertical `(v − 0.08) × 0.98`):
+  vertical speed 0.55 (apex about 2 blocks, 14–16 ticks in the air), horizontal speed from the air time so that the
+  target lands 2 blocks **behind** the player (about 0.3–0.4 per tick, capped at 0.6). Before launching, 6 points of
+  the arc are sampled with `level.noCollision(entity, box)`, the landing chunk is checked with `hasChunkAt` and the
+  world border; if anything blocks (a low ceiling, a wall, an unloaded chunk) the target is slammed down in place
+  instead (the takedown numbers). On landing (first `onGround()` after ≥ 4 ticks, timeout 60): impact damage 4.0, the
+  velocity is reset (`hurt()` would push it again), knockdown 30 ticks, dust and thud.
+- Takedown (kick key while holding): brings the target to the ground in place: 3.0 damage, knockdown 30.
+- *(later)*: arm lock (hold a humanoid in place), break-fall (less fall damage after being thrown), throwing players,
+  mobs throwing the player.
 
 ## 6. Fairness rules and config switches
 
@@ -189,7 +233,7 @@ not a player unless `unarmed.grab_players=true` **and** `pvp.enabled=true`:
 
 ```
 enabled=true                  # master switch
-moves.dodge=true              # per move: dodge, kick, roundhouse, heavy, combo, parry, grab, throw, takedown
+moves.dodge=true              # per move: dodge, kick, roundhouse, heavy, combo, parry, grab, throw, takedown, tackle
 moves.kick=true
 ...
 stamina.max=100
@@ -200,6 +244,8 @@ unarmed.grab_players=false    # needs pvp.enabled too
 hud.stamina_bar=true          # client
 animation.third_person=true   # client
 animation.first_person=true   # client
+reactions.stumble=true        # per reaction: stumble, stun, knockdown (false = plain stagger)
+animation.reactions=true      # client: lay knocked-down mobs down, sway stumble/stun
 move.<id>.<field>=<value>     # optional overrides of moves.properties (windup, active, recovery, cooldown, cost, ...)
 ```
 
@@ -247,13 +293,25 @@ Verified hooks (Mojang names, 1.21.1):
 - Poses are keyframes in a pure class (`logic/PoseLibrary`): each animation is a list of (time 0..1, pose) with
   smoothstep interpolation; every animation starts and ends at the neutral pose (all offsets 0) so blending back
   to vanilla is seamless. Progress = (client ticks since the `move_state` arrived + partial tick) / total ticks.
-- Not feasible without a library or new renderers in V1: real bone IK, body falling over (needs a renderer
-  rotation on `LivingEntityRenderer.setupRotations`) — the "knockdown" pose for thrown mobs is *(next step)*.
+- Rework: `LivingEntityRenderer.setupRotations(LivingEntity, PoseStack, float, float, float, float)` @ `TAIL`
+  (intermediary `class_922.method_4058`, verified with javap in the mapped jar, `require = 0`) does two things:
+  the **player's root channels** `ROOT_YAW` / `ROOT_PITCH` of the pose library turn and tilt the whole model around
+  the hips (the model parts alone cannot turn the legs, so these cannot live in the `HumanoidModel` mixin), and the
+  **mob reaction rotation** lays a knocked-down mob on its back around its feet (85°, ease in 4 ticks, hold, ease out
+  6 ticks; stumble and stun sway ±7° / ±4°). The hitbox does not change. In that frame the entity's front is -Z, a
+  positive rotation about X tips the head backwards, a forward lean is negative. The signs are derived, not seen.
+- First person: the existing mixin can only transform the main-hand arm (vanilla renders no bare arm for an empty
+  off-hand), so the grab and the throw are clear main-hand motions (reach, pull across and down), not both arms.
+- Not feasible without a library or new renderers in V1: real bone IK, ragdoll.
 
 ## 9. Sounds and effects
-Vanilla sound events only: `PLAYER_ATTACK_STRONG` (heavy), `PLAYER_ATTACK_KNOCKBACK` (kick), `PLAYER_ATTACK_SWEEP`
-(sword sweep), `SHIELD_BLOCK` + `ANVIL_LAND` at low volume and high pitch (parry), `PLAYER_ATTACK_NODAMAGE`
-(dodge whoosh). Particles: `CRIT` (parry/heavy), `SWEEP_ATTACK`, `POOF` (throw landing). No blood.
+Rework: own synthesized sounds for the new moves (`jonacraft_combat:move.*`, files and measurements in
+`combat/SOUND_SOURCES.md`, generator `combat/tools/synth_combat_sounds.py`): kick swing, kick hit, heavy hit,
+tackle hit, throw whoosh, landing thud. Vanilla sound events stay for the rest: `PLAYER_ATTACK_STRONG` (slam),
+`PLAYER_ATTACK_SWEEP` (sword sweep), `SHIELD_BLOCK` at high pitch (parry), `PLAYER_ATTACK_NODAMAGE` (dodge whoosh),
+`PLAYER_ATTACK_WEAK` (grab). Particles (vanilla types, at most 16 per burst): `SWEEP_ATTACK` arc in front of the
+kick, `CRIT` sparks at the heavy hit (8 + 8 × charge), `POOF` at tackle contact and slam, block dust of the ground
+under a knockdown landing. No blood. The sounds were never listened to (see SOUND_SOURCES.md).
 
 ## 10. Mob tactics *(next step, implemented in wildlife/)*
 
@@ -275,7 +333,7 @@ Shield blocking for mobs (guard break by axe heavy) is reserved for later humano
 V1 is single-player-first: all moves work in multiplayer (state is per player, synced to trackers) but
 `pvp.enabled=false` makes kick/heavy/grab ignore player targets, and stagger/dodge i-frames never affect another
 player's damage. With `pvp.enabled=true`, the moves hit players with the same numbers (not tuned for PvP), parry
-works against players, axe heavy disables shields (vanilla `Player.disableShield`). Server rules (gamerule pvp,
+works against players, **any** heavy hit disables a raised shield (`disableShield`; the rework dropped the axe-only rule). Server rules (gamerule pvp,
 `Player.canHarmPlayer`) always apply.
 
 ## 12. Risks and open questions
@@ -384,6 +442,7 @@ Evidence (`:candidate:runServer`, all modules, flat world, port 25590, FakePlaye
 - `./gradlew --no-daemon :combat:check :combat:build`: BUILD SUCCESSFUL, `CombatSelfTest passed: 138144 checks`.
 
 ### Owner test checklist (needs a real client, priority order)
+*(Written for the first prototype: the kick key is now Z and the grab key Y, see §2; the rework checklist is in §15.)*
 1. Keys appear under Controls → "JonaCraft Combat"; Left Alt is not grabbed by your desktop.
 2. Kick (V) a zombie with a sword in hand: knockback distance feels fair (~4 blocks), zombie cannot hit you for 1 s.
 3. Dodge (Left Alt + A/D/S): moves ~2–3 blocks, a zombie/skeleton hit during the dodge does nothing; 4 dodges from
@@ -398,3 +457,58 @@ Evidence (`:candidate:runServer`, all modules, flat world, port 25590, FakePlaye
    changes dimension while charging must not keep the charge pose.
 9. HUD: bar hidden when full, red flash on "no stamina".
 10. Config: set `moves.dodge=false` etc. and confirm the move is refused.
+
+## 14. Move comparison (rework)
+
+All numbers are in `jonacraft_combat/moves.properties`; every move has its `moves.<id>` switch. Ticks are
+wind-up / active / recovery (the active tick is when the hit lands).
+
+| Move | Input | Timing | Damage | Knockback | Reaction on the mob | What the mob visibly does | What the player visibly does | Sound |
+|---|---|---|---|---|---|---|---|---|
+| Kick (weapon in hand) | Z | 2 / 2 / 2, cooldown 10 (own group) | 2.0 | 0.1 (the 0.4 of `hurt()` is cancelled) | stumble 12 | is turned 140° away (body, head, yaw), sways, hardly moves (0.2 blocks) | snap kick: knee chamber, lean back at the hips, leg whips out and back; first person: short dip | swing + knock, sweep arc |
+| Roundhouse (empty hand) | Z | 4 / 2 / 6, cooldown 20 | 3.0 | 0.15 | stumble 15 | turned 155° away, sways | torso winds, leg swings out and around | same, lower pitch |
+| Heavy | R hold, release | charge 10-30, 0 / 3 / 14, cooldown 10 | AD × 1.0-1.75 (unarmed ×2.0) | 0.5 total | stun 15 at full charge (unarmed hook 20 always); armour -50 % for 100 ticks, armour pieces take 2.4-6 extra durability damage | stands dazed and sways; armour value halves for 5 s | body wound up while charging, unwinds through the hit (hips turn, lean in) | heavy hit (boom, crack, clank), crit sparks scaled with the charge |
+| Tackle | Z while sprinting for 10 ticks | 0 / 2 / 14, cooldown 40 | 1.0 | 0.5 forward + 0.25 up | knockdown 30 | is thrown about 3 blocks, lies on its back for 1.5 s, dust when it lands | leans in at the hips with both arms forward, loses sprint, 50 % slower for the 14 recovery ticks | tackle hit, landing thud |
+| Grab | Y (empty hand) | 2 / 6 / 4, cooldown 30 | - | pulls the mob in front | stun while held | pinned in front of the player | arms forward, torso leaning in | vanilla weak hit |
+| Hip throw | Y again or hold timeout | 4 / 2 / 10 | 4.0 on landing | arc: up 0.55, lands 2 blocks behind the player | stun in the air, knockdown 30 on landing | hoisted beside the shoulder, flies over the hip, lands behind and lies there; blocked arc: slammed down in place | hips pivot towards the opponent, deep bend at the launch tick, pulling arms; first person: pull across and down | throw whoosh, landing thud |
+| Takedown | Z while holding | 3 / 2 / 12 | 3.0 | slammed down in place | knockdown 30 | goes down where it stands | bends forward over the opponent | slam, landing thud |
+
+## 15. Evidence of the rework (headless, not a client)
+
+`./gradlew --no-daemon :combat:check`: self-tests include the key table against the blocked list, reaction priority
+and expiry bookkeeping, the throw arc for 25 facings × 9 opponent positions (landing always behind), the angle
+curves and playback expiry, config switches, sound files and subtitles, pose continuity of the new animations.
+
+Headless dedicated server (`:candidate:runServer`, flat world, forceloaded, zombie target, Fabric `FakePlayer` actor
+1.6 blocks west, debug command `/jonacraft_combat test <kick|roundhouse|heavy|tackle|throw|throwceiling|takedown|
+stumble|stun|knockdown> <target>`), zero `ERROR`/`Exception` lines:
+- kick: target speed max 0.100 blocks/tick over 14 ticks (limit 0.2), yaw change 140.0°, moved 0.20 blocks,
+  stumble with MOVE and LOOK disabled and back to normal 12 ticks later. Roundhouse: 0.150 blocks/tick, 155.0°.
+- heavy (full charge, iron chestplate): armour value 8.0 → 4.0 right after the hit, still 4.0 at +98 ticks, 8.0 at
+  +106; stun 15 with MOVE, LOOK, JUMP disabled; the unarmored vanilla hit pipeline is kept (the fake actor has no
+  weapon attribute because it is never ticked, so the damage number itself is not meaningful there).
+- tackle: request accepted (kick key while sprinting), target thrown 2.95 blocks (8.50 → 11.45) with 0.46 / 0.17
+  velocity after one tick, knockdown 30, sprint off after the move; the mob (pathing towards the actor before the hit)
+  stays put during the knockdown and walks again at +50.
+- hip throw: ARC with launch (-0.299, 0.550, 0.000), 16 air ticks, apex 2.03, predicted landing = actual landing
+  (2.00 blocks behind the player, dot product with the facing -2.00). Under a barrier ceiling two blocks above the
+  floor: `SLAM (blocked at flight tick 2 of 15)`, target stays in place, knockdown applied.
+- reactions: the debug output shows state, disabled flags, navigation, speed modifier and running goals during the
+  reaction and all restored after it; `data get entity ... NoAI` finds no NoAI tag; payload counters
+  (`composed` = messages built, `sent` = packets to tracking players, always 0 here because no client is connected).
+
+**Not verified (needs a real client, ears and eyes):** every animation (player and mob), the lying-down render and its
+direction, the mixin injection at runtime (compiled and mapped only), all sounds and particles, key defaults in the
+Controls screen, whether the zombie reads the turn-away as intended in real fights, first-person motions, balance.
+
+### Owner test checklist for the rework (priority order)
+1. Controls: kick Z, grab Y, heavy R, dodge Left Alt; no red conflicts; the old V/G entries are gone from the combat
+   category (they stay in `options.txt` unread).
+2. Kick a zombie with a stick: it spins away over its shoulder and stumbles, barely moves; you can follow up.
+3. Sprint at a zombie and press Z: tackle, the zombie flies a few blocks and lies on its back for 1.5 s, you slow down.
+4. Hold R for 1.5 s on an armoured zombie: it is dazed, the armour bar drops for 5 s, armour pieces lose durability.
+5. Empty hand, Y next to a pig/zombie, Y again: it is lifted, flies over your hip and lands behind you, lying down;
+   under a low ceiling it is slammed down in front of you instead.
+6. F5: look at the hip pivot and the tackle lean; check legs and arms do not snap; second player on LAN if possible.
+7. Sounds: kick, heavy, tackle and thud fit next to vanilla loudness (or say which to rework).
+

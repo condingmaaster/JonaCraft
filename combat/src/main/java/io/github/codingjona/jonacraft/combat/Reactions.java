@@ -50,6 +50,8 @@ final class Reactions {
     private static final class Live {
         final LivingEntity entity;
         EnumSet<Goal.Flag> flags = EnumSet.noneOf(Goal.Flag.class);
+        /** The knockdown has touched the ground (dust and thud played once). */
+        boolean landed;
 
         Live(LivingEntity entity) {
             this.entity = entity;
@@ -151,6 +153,7 @@ final class Reactions {
             mob.goalSelector.disableControlFlag(f);
         }
         live.flags = want;
+        live.landed = r != Reaction.KNOCKDOWN;
         mob.getNavigation().stop();
         AttributeInstance speed = mob.getAttribute(Attributes.MOVEMENT_SPEED);
         if (speed != null) {
@@ -203,6 +206,10 @@ final class Reactions {
                     mob.goalSelector.disableControlFlag(f);
                 }
                 mob.getNavigation().stop();
+                if (!live.landed && mob.onGround() && now - e.start() >= 2) {
+                    live.landed = true;
+                    CombatFx.landing(mob); // dust and thud once the knocked-down mob touches the ground
+                }
                 if (e.reaction().disablesMove() && mob.onGround() && now - e.start() >= SETTLE_TICKS
                         && !HELD.contains(id)) {
                     Vec3 v = mob.getDeltaMovement();

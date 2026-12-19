@@ -393,10 +393,6 @@ public final class CombatServer {
                     Reactions.apply(t, Reaction.KNOCKDOWN, th.stagger, now);
                 }
                 lastLanding = t.position();
-                if (t.level() instanceof ServerLevel sl) {
-                    sl.sendParticles(ParticleTypes.POOF, t.getX(), t.getY() + 0.1, t.getZ(), 8, 0.3, 0.05, 0.3, 0.02);
-                    sl.playSound(null, t.getX(), t.getY(), t.getZ(), SoundEvents.PLAYER_SMALL_FALL, SoundSource.PLAYERS, 1f, 0.8f);
-                }
                 JonaCraftCombat.LOG.debug("[jonacraft_combat] throw landed: {} at {} age {}", t.getType(), t.position(), age);
                 it.remove();
             }
@@ -427,10 +423,10 @@ public final class CombatServer {
                     push(p, t, spec.knockback());
                     turnAway(p, t, spec.turn());
                     react(t, spec, now);
-                    sound(p, SoundEvents.PLAYER_ATTACK_KNOCKBACK, 1f, m == Move.KICK ? 1.0f : 0.85f);
-                } else {
-                    sound(p, SoundEvents.PLAYER_ATTACK_NODAMAGE, 0.8f, 1.0f);
+                    CombatFx.sound(t, CombatSounds.KICK_HIT, 1f, m == Move.KICK ? 1.0f : 0.85f);
                 }
+                CombatFx.sound(p, CombatSounds.KICK_SWING, 0.8f, m == Move.KICK ? 1.1f : 0.9f);
+                CombatFx.kickArc(p);
             }
             case HEAVY -> heavy(a, spec, now);
             case TACKLE -> tackle(a, spec, now);
@@ -491,12 +487,10 @@ public final class CombatServer {
             if (t instanceof Player victim && config.pvp() && victim.isBlocking()) {
                 victim.disableShield(); // any weapon (or fist) knocks a raised shield down in PvP
             }
-            if (p.level() instanceof ServerLevel sl) {
-                sl.sendParticles(ParticleTypes.CRIT, t.getX(), t.getY(0.6), t.getZ(), 10, 0.3, 0.3, 0.3, 0.1);
-            }
-            sound(p, SoundEvents.PLAYER_ATTACK_STRONG, 1f, 0.9f);
+            CombatFx.sparks(t, a.state.chargeFraction());
+            CombatFx.sound(t, CombatSounds.HEAVY_HIT, 1f, 0.95f + 0.1f * a.state.chargeFraction());
         } else {
-            sound(p, SoundEvents.PLAYER_ATTACK_NODAMAGE, 1f, 0.8f);
+            CombatFx.sound(p, CombatSounds.KICK_SWING, 1f, 0.6f);
         }
         if (sword) {
             float sweep = config.sweepFraction();
@@ -543,7 +537,7 @@ public final class CombatServer {
         t.hurtMarked = true;
         Reactions.apply(t, Reaction.STUN, plan.airTicks() + 6, now); // no steering in the air
         THROWN.add(new Thrown(t, p, now, damage, spec.stagger()));
-        sound(p, SoundEvents.PLAYER_ATTACK_STRONG, 0.8f, 0.9f);
+        CombatFx.sound(p, CombatSounds.THROW_WHOOSH, 0.9f, 1f);
     }
 
     /** Null if the planned arc is free, otherwise why it is not. Samples {@code samples} points with noCollision. */
@@ -575,10 +569,8 @@ public final class CombatServer {
             t.hurtMarked = true;
             react(t, spec, now);
         }
-        if (p.level() instanceof ServerLevel sl) {
-            sl.sendParticles(ParticleTypes.POOF, t.getX(), t.getY() + 0.1, t.getZ(), 8, 0.3, 0.05, 0.3, 0.02);
-        }
-        sound(p, SoundEvents.PLAYER_ATTACK_STRONG, 1f, 0.7f);
+        CombatFx.puff(t, 8);
+        sound(p, SoundEvents.PLAYER_ATTACK_STRONG, 1f, 0.7f); // the landing thud and dust follow from the knockdown
     }
 
     /** Tackle: the target is thrown a short way and knocked down, the player loses sprint and recovers slowly. */
@@ -595,7 +587,7 @@ public final class CombatServer {
         }
         LivingEntity t = findTarget(p, spec.reach(), a.targetHint, false);
         if (t == null) {
-            sound(p, SoundEvents.PLAYER_ATTACK_NODAMAGE, 0.9f, 0.7f);
+            CombatFx.sound(p, CombatSounds.KICK_SWING, 0.9f, 0.6f);
             return;
         }
         hurtQuiet(t, p.damageSources().playerAttack(p), spec.damage() * a.state.consumeCounter(now));
@@ -613,10 +605,8 @@ public final class CombatServer {
         t.setOnGround(false);
         t.hurtMarked = true;
         react(t, spec, now);
-        if (p.level() instanceof ServerLevel sl) {
-            sl.sendParticles(ParticleTypes.POOF, t.getX(), t.getY() + 0.1, t.getZ(), 6, 0.3, 0.05, 0.3, 0.02);
-        }
-        sound(p, SoundEvents.PLAYER_ATTACK_STRONG, 1f, 0.75f);
+        CombatFx.puff(t, 6);
+        CombatFx.sound(t, CombatSounds.TACKLE_HIT, 1f, 1f);
     }
 
     /** The reaction the move causes on its target; moves without a {@code react} keep the old stagger. */

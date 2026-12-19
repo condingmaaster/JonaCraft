@@ -43,6 +43,7 @@ public final class JonaCraftCombat implements ModInitializer {
         MoveCatalog catalog = MoveCatalog.parse(MoveCatalog.bundledDefaults(), raw);
         CombatServer.configure(config, catalog);
         CombatPayloads.register();
+        CombatSounds.register();
         if (FabricLoader.getInstance().isModLoaded(WildlifeBridge.WILDLIFE_MOD_ID)) {
             CombatServer.wildlife = WildlifeBridge.resolve(JonaCraftCombat.class.getClassLoader(),
                     WildlifeBridge.RUNTIME_CLASS, msg -> LOG.warn("[jonacraft_combat] {}", msg));
