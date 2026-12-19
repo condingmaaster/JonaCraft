@@ -33,6 +33,10 @@ public final class MountainWind {
     public static final double THUNDER_FLOOR = 0.12;
     /** At least this many valid ring points are needed for a judgement; fewer (unloaded chunks) means silence. */
     public static final int MIN_VALID_POINTS = 8;
+    /** Smoothing of the played level: one-pole follow per tick; full level from silence in at least 80 ticks, silence in at least 60. */
+    public static final double FOLLOW = 0.03;
+    public static final double MAX_RISE = 1.0 / 80.0;
+    public static final double MAX_FALL = 1.0 / 60.0;
 
     private static final int[] DIRECTION_X = {1, 1, 0, -1, -1, -1, 0, 1};
     private static final int[] DIRECTION_Z = {0, 1, 1, 1, 0, -1, -1, -1};

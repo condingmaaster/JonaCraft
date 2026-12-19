@@ -1,6 +1,7 @@
 package io.github.codingjona.jonacraft.atmosphere.client;
 
 import io.github.codingjona.jonacraft.atmosphere.logic.EmitterConfig;
+import io.github.codingjona.jonacraft.atmosphere.logic.SliderLayout;
 import io.github.codingjona.jonacraft.atmosphere.logic.VolumeGroup;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractSliderButton;
@@ -16,8 +17,7 @@ import java.util.List;
 public final class AtmosphereSoundsScreen extends Screen {
     private static final int SLIDER_WIDTH = 150;
     private static final int WIDE_WIDTH = 310;
-    private static final int ROW_HEIGHT = 24;
-    private static final int WIDGET_HEIGHT = 20;
+    private static final int WIDGET_HEIGHT = SliderLayout.WIDGET_HEIGHT;
 
     private final Screen parent;
     private final List<VolumeSlider> sliders = new ArrayList<>();
@@ -32,17 +32,18 @@ public final class AtmosphereSoundsScreen extends Screen {
         sliders.clear();
         int left = this.width / 2 - WIDE_WIDTH / 2;
         int right = this.width / 2 + WIDE_WIDTH / 2 - SLIDER_WIDTH;
-        int top = Math.max(32, this.height / 6);
+        SliderLayout layout = SliderLayout.of(this.height, VolumeGroup.values().length);
+        int top = layout.top();
         addSlider(VolumeGroup.MASTER, left, top, WIDE_WIDTH);
         int index = 0;
         for (VolumeGroup group : VolumeGroup.values()) {
             if (group == VolumeGroup.MASTER) continue;
             int x = index % 2 == 0 ? left : right;
-            int y = top + ROW_HEIGHT * (1 + index / 2);
+            int y = layout.rowY(1 + index / 2);
             addSlider(group, x, y, SLIDER_WIDTH);
             index++;
         }
-        int bottom = top + ROW_HEIGHT * (2 + (index + 1) / 2) + 8;
+        int bottom = layout.bottom();
         addRenderableWidget(Button.builder(Component.translatable("jonacraft_atmosphere.options.reset"), button -> {
             JonaCraftAtmosphereClient.setConfig(JonaCraftAtmosphereClient.config().withDefaultVolumes());
             for (VolumeSlider slider : sliders) slider.refresh();

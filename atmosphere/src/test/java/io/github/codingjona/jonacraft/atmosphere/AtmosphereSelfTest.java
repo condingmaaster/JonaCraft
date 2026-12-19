@@ -11,6 +11,7 @@ import io.github.codingjona.jonacraft.atmosphere.logic.EmitterRules.Candidate;
 import io.github.codingjona.jonacraft.atmosphere.logic.EmitterRules.Conditions;
 import io.github.codingjona.jonacraft.atmosphere.logic.EmitterScheduler;
 import io.github.codingjona.jonacraft.atmosphere.logic.EmitterType;
+import io.github.codingjona.jonacraft.atmosphere.logic.MeadowLife;
 import io.github.codingjona.jonacraft.atmosphere.logic.StreamField;
 import io.github.codingjona.jonacraft.atmosphere.logic.VolumeGroup;
 
@@ -795,6 +796,12 @@ public final class AtmosphereSelfTest {
                 if (positionalLoop) {
                     int range = event.equals(AtmosphereIds.STREAM_RUSH) ? StreamField.RUSH_RANGE : StreamField.BABBLE_RANGE;
                     equal((double) range, variant.get("attenuation_distance"));
+                }
+                // Insects are only placed where their sound still reaches the listener.
+                for (MeadowLife.Insect insect : MeadowLife.Insect.values()) {
+                    if (!event.equals(insect.soundEvent())) continue;
+                    check(insect.maxDistance() <= MeadowLife.RADIUS);
+                    check(insect.maxDistance() < ((Number) variant.get("attenuation_distance")).doubleValue());
                 }
                 equal(loop ? 2 : 1, header[1]);        // positional sounds must be mono; only the beds are stereo
                 equal(44100, header[2]);

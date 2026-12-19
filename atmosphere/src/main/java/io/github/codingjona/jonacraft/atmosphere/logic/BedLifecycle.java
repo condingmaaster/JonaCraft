@@ -82,6 +82,11 @@ public final class BedLifecycle {
         return held[slot];
     }
 
+    /** True when a start for this free slot would be allowed now (nothing held, retry delay over). */
+    public boolean canStartAt(int slot, long now) {
+        return !held[slot] && now >= retryAt[slot];
+    }
+
     /** Level unloaded: the client has released every instance; forget everything including retry delays. */
     public void reset() {
         for (int i = 0; i < held.length; i++) {

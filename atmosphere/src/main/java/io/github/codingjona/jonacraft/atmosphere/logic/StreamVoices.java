@@ -46,6 +46,15 @@ public final class StreamVoices {
      * and for which the client holds no instance ({@code engineHeld[slot]} false).
      */
     public void select(StreamField field, double lx, double ly, double lz, boolean[] engineHeld) {
+        select(field, lx, ly, lz, engineHeld, null);
+    }
+
+    /**
+     * As above; {@code startable[slot]} (may be null: all true) tells which free slots could start an instance
+     * right now. New cells go to those first, so a new voice does not wait out a slot's retry delay while another
+     * slot is ready.
+     */
+    public void select(StreamField field, double lx, double ly, double lz, boolean[] engineHeld, boolean[] startable) {
         int count = 0;
         for (int i = 0; i < StreamField.MAX_CELLS; i++) {
             if (!field.used(i)) continue;
@@ -88,7 +97,7 @@ public final class StreamVoices {
         for (int p = 0; p < picked; p++) {
             int cell = chosen[p];
             if (slotOf(field.key(cell)) >= 0) continue;
-            int slot = freeSlot(engineHeld);
+            int slot = freeSlot(engineHeld, startable);
             if (slot < 0) break;
             assigned[slot] = true;
             key[slot] = field.key(cell);
@@ -103,9 +112,14 @@ public final class StreamVoices {
 
     /**
      * Advances fades and anchors by one tick. A slot whose cell vanished from the field fades out; a slot that has
-     * faded out completely is freed. Levels only rise while {@code engineHeld[slot]}.
+     * faded out completely is freed. Levels only rise while {@code engineHeld[slot]}. Pins the voiced cells in
+     * the field so a newcomer never evicts them.
      */
     public void tick(StreamField field, boolean[] engineHeld) {
+        field.clearPins();
+        for (int slot = 0; slot < MAX_VOICES; slot++) {
+            if (assigned[slot]) field.pin(key[slot]);
+        }
         for (int slot = 0; slot < MAX_VOICES; slot++) {
             if (!assigned[slot]) continue;
             int cell = field.find(key[slot]);
@@ -182,8 +196,13 @@ public final class StreamVoices {
         return -1;
     }
 
-    private int freeSlot(boolean[] engineHeld) {
-        for (int slot = 0; slot < MAX_VOICES; slot++) if (!assigned[slot] && !engineHeld[slot]) return slot;
-        return -1;
+    private int freeSlot(boolean[] engineHeld, boolean[] startable) {
+        int waiting = -1;
+        for (int slot = 0; slot < MAX_VOICES; slot++) {
+            if (assigned[slot] || engineHeld[slot]) continue;
+            if (startable == null || startable[slot]) return slot;
+            if (waiting < 0) waiting = slot;
+        }
+        return waiting;
     }
 }
