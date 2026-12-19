@@ -38,6 +38,18 @@ REPLACE = {
     'minecraft:meadow': NS + ':alpine_meadow',
 }
 
+# Floodplain ("Bergtal-Aue"): the valley floor beside the river band. Surface points (depth 0 and 1) in the
+# weirdness band RIVER_HALF <= |w| <= FLOOD_HALF (peaks-and-valleys still near the valley bottom), inland but not far
+# inland, flat (erosion from FLOOD_EROSION up to the swamp boundary), cold or temperate, and only where vanilla puts
+# one of the lowland biomes in FLOOD_FROM. Boxes are split along the bounds first, which is exact for nearest-match.
+FLOODPLAIN = NS + ':valley_floodplain'
+FLOOD_HALF = 1500
+FLOOD_CONT = (-1100, 3000)        # near and mid inland
+FLOOD_EROSION = (-2225, 5500)     # flatter half of the erosion range, swamp (erosion >= 0.55) excluded
+FLOOD_TEMP = (-4500, 2000)        # cold and temperate
+FLOOD_FROM = {'minecraft:plains', 'minecraft:sunflower_plains', 'minecraft:forest', 'minecraft:flower_forest',
+              'minecraft:taiga'}
+
 
 def load(path):
     with open(path, encoding='utf-8') as f:
@@ -161,6 +173,40 @@ def biome_points(dump):
     return points
 
 
+def split(points, axis, cut):
+    out = []
+    for biome, ranges, offset in points:
+        lo, hi = ranges[axis]
+        if lo < cut < hi:
+            for span in ([lo, cut], [cut, hi]):
+                parts = [list(r) for r in ranges]
+                parts[axis] = span
+                out.append((biome, parts, offset))
+        else:
+            out.append((biome, ranges, offset))
+    return out
+
+
+def floodplain(points):
+    """Re-labels the floodplain boxes. Returns (points, number of re-labelled boxes)."""
+    for axis, cuts in ((5, (-FLOOD_HALF, -RIVER_HALF, RIVER_HALF, FLOOD_HALF)), (2, FLOOD_CONT), (3, FLOOD_EROSION),
+                       (0, FLOOD_TEMP)):
+        for cut in cuts:
+            points = split(points, axis, cut)
+    out, count = [], 0
+    for biome, ranges, offset in points:
+        t, c, e, d, w = ranges[0], ranges[2], ranges[3], ranges[4], ranges[5]
+        inside = (biome in FLOOD_FROM and d[0] == d[1] and d[0] in (0, 10000)
+                  and (RIVER_HALF <= w[0] and w[1] <= FLOOD_HALF or -FLOOD_HALF <= w[0] and w[1] <= -RIVER_HALF)
+                  and FLOOD_CONT[0] <= c[0] and c[1] <= FLOOD_CONT[1]
+                  and FLOOD_EROSION[0] <= e[0] and e[1] <= FLOOD_EROSION[1]
+                  and FLOOD_TEMP[0] <= t[0] and t[1] <= FLOOD_TEMP[1])
+        if inside:
+            count += 1
+        out.append((FLOODPLAIN if inside else biome, ranges, offset))
+    return out, count
+
+
 def merge(points):
     """Merges points that differ in one axis with touching ranges. Exact: nearest-match distance to a union of
     touching intervals is the minimum of the distances, all other axes being equal."""
@@ -222,6 +268,8 @@ def main():
     noise_settings(vanilla, out, names)
     points = biome_points(dump)
     before = len(points)
+    points, flooded = floodplain(points)
+    print('floodplain boxes %d of %d after splitting' % (flooded, len(points)))
     points = merge(points)
     count = preset(points, out)
     shares = {}

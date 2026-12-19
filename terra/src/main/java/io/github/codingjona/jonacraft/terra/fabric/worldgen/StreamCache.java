@@ -74,6 +74,12 @@ public final class StreamCache {
     final AtomicLong streamPoints = new AtomicLong();
     final AtomicLong otherPoints = new AtomicLong();
     final AtomicLong chunkNanos = new AtomicLong();
+    /** Bank decorations (see {@code StreamBanks}): planned, placed per kind, and skipped by the world check. */
+    final AtomicLong bankPlanned = new AtomicLong();
+    final AtomicLong bankPebbles = new AtomicLong();
+    final AtomicLong bankSedge = new AtomicLong();
+    final AtomicLong bankMoss = new AtomicLong();
+    final AtomicLong bankSkipped = new AtomicLong();
 
     private StreamCache(ServerLevel level, ChunkGenerator generator, StreamPlanner.Params params) {
         this.level = level;

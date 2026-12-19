@@ -104,6 +104,22 @@ public final class StreamSelfTest {
 
         cache();
 
+        // Bank decoration: every share drawn, about as often as configured, over a large grid of positions.
+        int[] drawn = new int[StreamBanks.Kind.values().length + 1];
+        for (int x = -300; x < 300; x++) {
+            for (int z = -300; z < 300; z++) {
+                StreamBanks.Decoration decoration = StreamBanks.decide(x, z);
+                drawn[decoration == null ? drawn.length - 1 : decoration.kind().ordinal()]++;
+                check(decoration == null || decoration.count() >= 1 && decoration.count() <= 3, "pebble count 1 to 3");
+                check(java.util.Objects.equals(decoration, StreamBanks.decide(x, z)), "decision is pure");
+            }
+        }
+        int[] shares = {StreamBanks.PEBBLE_SHARE, StreamBanks.SEDGE_SHARE, StreamBanks.MOSS_SHARE};
+        for (int i = 0; i < shares.length; i++) {
+            check(Math.abs(drawn[i] / 3600.0 - shares[i]) < 1, "share of " + StreamBanks.Kind.values()[i]);
+        }
+        check(totalDecorations > 100, "scenarios cover bank decoration: " + totalDecorations);
+
         System.out.println("StreamSelfTest passed: " + checks + " checks, " + streams + " streams (synthetic terrain)");
     }
 
@@ -318,6 +334,7 @@ public final class StreamSelfTest {
         int m = StreamColumns.MARGIN;
         java.util.Map<Long, StreamColumns.Water> water = new java.util.HashMap<>();
         java.util.Map<Long, java.util.SortedSet<Integer>> banks = new java.util.HashMap<>();
+        java.util.Map<Long, StreamBanks.Decoration> decorations = new java.util.HashMap<>();
         for (int chunkX = -chunks; chunkX < chunks; chunkX++) {
             for (int chunkZ = -chunks; chunkZ < chunks; chunkZ++) {
                 int x0 = chunkX * 16, z0 = chunkZ * 16;
@@ -325,6 +342,15 @@ public final class StreamSelfTest {
                         window(floors, x0 - m, z0 - m, x0 + 15 + m, z0 + 15 + m), blocked, cold, x0, z0, x0 + 15, z0 + 15);
                 water.putAll(plan.water());
                 banks.putAll(plan.banks());
+                java.util.Map<Long, StreamBanks.Decoration> decorated = StreamBanks.decorate(plan, planned.keySet());
+                for (long key : decorated.keySet()) {
+                    int x = StreamPlanner.keyX(key), z = StreamPlanner.keyZ(key);
+                    check(x >= x0 && x <= x0 + 15 && z >= z0 && z <= z0 + 15, "bank decoration stays in the chunk");
+                    check(plan.banks().containsKey(key), "bank decoration only on bank columns");
+                    check(!planned.containsKey(key) && !plan.water().containsKey(key),
+                            "bank decoration never on a planned stream column");
+                }
+                decorations.putAll(decorated);
                 for (long key : plan.water().keySet()) {
                     int x = StreamPlanner.keyX(key), z = StreamPlanner.keyZ(key);
                     check(x >= x0 && x <= x0 + 15 && z >= z0 && z <= z0 + 15, "writes stay in the chunk");
@@ -343,6 +369,8 @@ public final class StreamSelfTest {
                     shifted++;
                 }
                 plan.banks().forEach((key, value) -> check(value.equals(banks.get(key)), name + ": same banks in any window"));
+                StreamBanks.decorate(plan, planned.keySet()).forEach((key, value) ->
+                        check(value.equals(decorations.get(key)), name + ": same bank decoration in any window"));
             }
         }
         int edge = chunks * 16 - 1;
@@ -357,6 +385,35 @@ public final class StreamSelfTest {
         }
         Cells cells = new Cells(water, banks, cold, terrain);
         cells.lakes = lakes;
+        // Bank decoration: never on a column any chunk writes water into, and its cell (one above the highest bank
+        // level, or one higher where the ground rises a block) is air no written water stands in or flows into.
+        int[] kinds = new int[StreamBanks.Kind.values().length];
+        int besideWater = 0;
+        for (java.util.Map.Entry<Long, StreamBanks.Decoration> entry : decorations.entrySet()) {
+            long key = entry.getKey();
+            int x = StreamPlanner.keyX(key), z = StreamPlanner.keyZ(key);
+            check(!water.containsKey(key) && !planned.containsKey(key), "bank decoration never on planned water");
+            kinds[entry.getValue().kind().ordinal()]++;
+            int last = banks.get(key).last();
+            check(cells.at(x, last + 1, z) == Kind.AIR, "bank decoration cell is air: " + name + " " + x + " " + z);
+            for (int y = last + 1; y <= last + 2; y++) {
+                check(!cells.at(x, y + 1, z).water(), "no water above a bank decoration");
+                for (int[] side : SIDES) {
+                    // Water beside it is fine when it cannot spread sideways: a falling or flowing cell over water.
+                    Kind next = cells.at(x + side[0], y, z + side[1]);
+                    if (!next.water()) continue;
+                    besideWater++;
+                    check(next != Kind.SOURCE && cells.at(x + side[0], y - 1, z + side[1]).water(),
+                            "no water flows into a bank decoration: " + name + " " + x + " " + y + " " + z);
+                }
+            }
+        }
+        check(decorations.isEmpty() || decorations.size() * 100 <= banks.size() * (StreamBanks.PEBBLE_SHARE
+                + StreamBanks.SEDGE_SHARE + StreamBanks.MOSS_SHARE + 10), "decoration share of the banks");
+        System.out.println("  " + name + ": " + decorations.size() + " of " + banks.size() + " bank columns decorated ("
+                + kinds[0] + " pebbles, " + kinds[1] + " sedge, " + kinds[2] + " moss; " + besideWater
+                + " faces beside falling water)");
+        totalDecorations += decorations.size();
         int steps = 0, capped = 0, raised = 0, filled = 0, interruptions = 0, frozen = 0, deep = 0, natural = 0, ledges = 0;
         // Modes: as written; every cold surface source frozen; every cell that is not stream water taken by tree
         // leaves (solid for fluids), which is what trees may do around the stream once they cannot replace its
@@ -417,6 +474,7 @@ public final class StreamSelfTest {
     }
 
     private static int lastDeep, lastNatural;
+    private static int totalDecorations;
 
     private static final int[][] SIDES = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
 
