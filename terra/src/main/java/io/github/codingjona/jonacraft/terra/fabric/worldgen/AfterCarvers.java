@@ -16,6 +16,7 @@ import net.minecraft.world.level.chunk.status.ChunkStep;
 import net.minecraft.world.level.levelgen.WorldgenRandom;
 import net.minecraft.world.level.levelgen.XoroshiroRandomSource;
 import net.minecraft.world.level.levelgen.placement.PlacedFeature;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Places the features of the placed-feature tag {@code jonacraft_terra:after_carvers} in a chunk right after its
@@ -33,6 +34,11 @@ import net.minecraft.world.level.levelgen.placement.PlacedFeature;
  * {@link #STEP}, which no vanilla step uses, so these features never share a seed with a decoration feature.
  * The clusters are in {@code #minecraft:features_cannot_replace}, so later lakes, geodes and dungeons, which may
  * run in either order, leave them alone.
+ *
+ * <p>Failures: a feature that throws is logged (once per server start) and skipped, and the chunk continues. These
+ * are cosmetic features (citrine), so unlike vanilla decoration, where an exception fails the chunk, they must
+ * never stop world generation; a skipped feature may have written part of its blocks. A missing or empty tag
+ * (broken data pack) is also logged once and means no features here.
  */
 public final class AfterCarvers {
     public static final TagKey<PlacedFeature> TAG = TagKey.create(Registries.PLACED_FEATURE,
@@ -40,13 +46,28 @@ public final class AfterCarvers {
     /** Generation step index used for the feature seeds (vanilla uses 0 to 10). */
     public static final int STEP = 100;
 
+    private static final AtomicBoolean WARNED_TAG = new AtomicBoolean();
+    private static final AtomicBoolean WARNED_FAILURE = new AtomicBoolean();
+
     private AfterCarvers() {}
+
+    /** Lets the next server start log its warnings again (called when a server stops). */
+    public static void resetWarnings() {
+        WARNED_TAG.set(false);
+        WARNED_FAILURE.set(false);
+    }
 
     public static void place(ServerLevel level, ChunkGenerator generator, StaticCache2D<GenerationChunkHolder> cache,
             ChunkStep step, ChunkAccess chunk) {
         if (!HighlandsOnly.applies(generator)) return;
         var features = level.registryAccess().registryOrThrow(Registries.PLACED_FEATURE).getTag(TAG);
-        if (features.isEmpty() || features.get().size() == 0) return;
+        if (features.isEmpty() || features.get().size() == 0) {
+            if (!WARNED_TAG.getAndSet(true)) {
+                JonaCraftTerra.LOGGER.warn("Placed-feature tag #{} is missing or empty: no citrine grottos are"
+                        + " generated (check the jonacraft_terra data and data packs)", TAG.location());
+            }
+            return;
+        }
         ChunkPos pos = chunk.getPos();
         ChunkLocalRegion region = new ChunkLocalRegion(level, cache, step, chunk);
         WorldgenRandom random = new WorldgenRandom(new XoroshiroRandomSource(0L));
@@ -56,10 +77,18 @@ public final class AfterCarvers {
         for (int index = 0; index < set.size(); index++) {
             Holder<PlacedFeature> feature = set.get(index);
             random.setFeatureSeed(seed, index, STEP);
-            region.setCurrentlyGenerating(() -> "after carvers: " + feature.unwrapKey()
-                    .map(key -> key.location().toString()).orElse("?"));
-            feature.value().place(region, generator, random, origin);
+            String name = feature.unwrapKey().map(key -> key.location().toString()).orElse("?");
+            region.setCurrentlyGenerating(() -> "after carvers: " + name);
+            try {
+                feature.value().place(region, generator, random, origin);
+            } catch (RuntimeException e) {
+                if (!WARNED_FAILURE.getAndSet(true)) {
+                    JonaCraftTerra.LOGGER.error("After-carvers feature {} failed in chunk {}; skipped there (logged"
+                            + " once per server start, later failures are skipped silently)", name, pos, e);
+                }
+            } finally {
+                region.setCurrentlyGenerating(null);
+            }
         }
-        region.setCurrentlyGenerating(null);
     }
 }

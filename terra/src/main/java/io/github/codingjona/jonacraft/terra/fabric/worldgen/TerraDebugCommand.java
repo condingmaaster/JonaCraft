@@ -101,12 +101,14 @@ public final class TerraDebugCommand {
     static final int DUMP_MAX_CHUNKS = 256;
 
     /**
-     * Two-world comparison aid: writes the block state id of every block of the already loaded chunks in a box
-     * (block coordinates, inclusive; nothing is loaded) to {@code world/jonacraft/blockdump.bin.gz}, and the name
-     * of every id that occurs to {@code blockdump-palette.txt}. Format, big-endian: magic {@code JCBD}, version 1,
-     * lowest section y, section count, chunk count; then per chunk its x, z and section count x 4096 ids in
-     * y, z, x order. {@code candidate/perf/blockdiff.py} compares two dumps position by position. Ids are only
-     * comparable between runs of the same build (same registries). Server thread, debug use only.
+     * Two-world comparison aid: writes the block state id of every block of every already loaded chunk that
+     * touches a box (block coordinates, inclusive; whole chunks, full height; nothing is loaded) to
+     * {@code world/jonacraft/blockdump.bin.gz}, and the name of every id that occurs to
+     * {@code blockdump-palette.txt}. Format, big-endian: magic {@code JCBD}, version 1, lowest section y, section
+     * count, chunk count; then per chunk its x, z and section count x 4096 ids in y, z, x order. Size: 4 bytes per
+     * block, about 100 MB uncompressed for 256 chunks (about 2 MB gzipped). It runs on the server thread and stalls
+     * it for several seconds; debug use only. {@code candidate/perf/blockdiff.py} compares two dumps position by
+     * position by state name, because the numeric ids may differ between two server starts.
      */
     private static int blockDump(CommandContext<CommandSourceStack> context) {
         ServerLevel level = context.getSource().getLevel();

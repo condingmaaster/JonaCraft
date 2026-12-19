@@ -27,6 +27,10 @@ import net.minecraft.world.level.material.Fluids;
  * outside it are dropped. Biomes come from the chunk itself or, outside it, from the biome source, never from a
  * neighbour chunk. So a feature placed through it depends only on the chunk's own terrain (see
  * {@link CrystalGrotto}); its neighbours may be at any earlier status or already decorated.
+ *
+ * <p>Limit for any future feature in the {@code after_carvers} tag: not overridden, so still reaching outside the
+ * chunk or the generation step, are {@code getChunk} (neighbour chunks), {@code scheduleTick} (block and fluid
+ * ticks), {@code addFreshEntity} (entities) and {@code getLightEngine}. Such a feature must not use them.
  */
 final class ChunkLocalRegion extends WorldGenRegion {
     /** What a read outside the chunk returns. */

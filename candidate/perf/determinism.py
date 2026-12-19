@@ -59,21 +59,35 @@ def main():
     run = worktree / "candidate" / "run"
     out.mkdir(parents=True, exist_ok=True)
     subprocess.run([sys.executable, str(HERE / "scenarios.py"), str(out)], check=True)
+    failed = []
     for n in (1, 2):
         target = out / f"run{n}"
         target.mkdir(exist_ok=True)
+        names = ("blockdump.bin.gz", "blockdump-palette.txt")
+        for name in names:
+            # Never compare a dump left over from an earlier call.
+            (target / name).unlink(missing_ok=True)
         prepare(run, port, seed, structures)
-        subprocess.run([sys.executable, str(HERE / "perf_driver.py"), str(worktree), str(out / "determinism.txt"),
-                        str(target / "result.txt")], check=False)
+        code = subprocess.run([sys.executable, str(HERE / "perf_driver.py"), str(worktree),
+                               str(out / "determinism.txt"), str(target / "result.txt")], check=False).returncode
         dump = run / "world" / "jonacraft"
-        for name in ("blockdump.bin.gz", "blockdump-palette.txt"):
+        for name in names:
             if (dump / name).is_file():
                 shutil.copy2(dump / name, target / name)
-        lines = summary(target / "result.log")
+        missing = [name for name in names if not (target / name).is_file()]
+        if code != 0 or missing:
+            failed.append(f"run {n}: driver exit code {code}, missing {', '.join(missing) or 'nothing'}")
+        log = target / "result.log"
+        lines = summary(log) if log.is_file() else ["(no server log)"]
         (target / "summary.txt").write_text("\n".join(lines) + "\n")
         print(f"--- run {n} (generate-structures={structures})")
         for line in lines:
             print("  " + line[-400:])
+    if failed:
+        print("--- comparison skipped, a run failed:")
+        for line in failed:
+            print("  " + line)
+        sys.exit(1)
     print("--- comparison")
     subprocess.run([sys.executable, str(HERE / "blockdiff.py"), str(out / "run1"), str(out / "run2"),
                     "--detail", str(out / "blockdiff-detail.txt")], check=False)

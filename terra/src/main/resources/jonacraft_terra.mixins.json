@@ -4,6 +4,7 @@
   "package": "io.github.codingjona.jonacraft.terra.fabric.mixin",
   "compatibilityLevel": "JAVA_21",
   "refmap": "jonacraft_terra.refmap.json",
+  "plugin": "io.github.codingjona.jonacraft.terra.fabric.TerraMixinPlugin",
   "mixins": [
     "ChunkStatusTasksMixin",
     "TreeFeatureMixin"

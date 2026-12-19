@@ -16,10 +16,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 /**
  * Runs {@link AfterCarvers} at the end of a chunk's carver step, on the same worker thread, before the chunk can be
  * decorated or written by a neighbour. Inert unless the world uses the Highlands noise settings.
+ *
+ * <p>Optional ({@code require = 0}): if another mod changes {@code generateCarvers} so this does not match, the
+ * game still starts, without citrine grottos; {@code TerraMixinPlugin} logs which case applies.
  */
 @Mixin(ChunkStatusTasks.class)
 abstract class ChunkStatusTasksMixin {
-    @Inject(method = "generateCarvers", at = @At("RETURN"))
+    @Inject(method = "generateCarvers", at = @At("RETURN"), require = 0)
     private static void jonacraftTerra$afterCarvers(WorldGenContext context, ChunkStep step,
             StaticCache2D<GenerationChunkHolder> cache, ChunkAccess chunk,
             CallbackInfoReturnable<CompletableFuture<ChunkAccess>> cir) {
