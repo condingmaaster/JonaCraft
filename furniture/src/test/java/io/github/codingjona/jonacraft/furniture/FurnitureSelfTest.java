@@ -271,6 +271,20 @@ public final class FurnitureSelfTest {
                 check(text.contains("\"" + key + "\""), lang + " has " + key);
             }
         }
+        // The carried light block: registered by id, not among the furniture blocks, no item, no loot table, not a
+        // recipe result; a blockstate with an empty model (it is never drawn) and names in both languages.
+        check(FurnitureIds.HELD_LIGHT.equals("held_lamp_light") && !FurnitureIds.allBlocks().contains(FurnitureIds.HELD_LIGHT)
+                && !FurnitureIds.allItems().contains(FurnitureIds.HELD_LIGHT), "light block id is separate");
+        check(!Files.exists(DATA.resolve("loot_table/blocks/held_lamp_light.json")), "the light block drops nothing");
+        check(!Files.exists(ASSETS.resolve("models/item/held_lamp_light.json")), "the light block has no item");
+        String lightState = Files.readString(ASSETS.resolve("blockstates/held_lamp_light.json"));
+        check(lightState.contains("jonacraft_furniture:block/held_lamp_light"), "light blockstate");
+        String lightModel = Files.readString(ASSETS.resolve("models/block/held_lamp_light.json"));
+        check(!lightModel.contains("\"elements\"") && lightModel.contains("particle"), "light model draws nothing");
+        for (String lang : List.of("en_us", "de_de")) {
+            check(Files.readString(ASSETS.resolve("lang/" + lang + ".json")).contains("\"block.jonacraft_furniture.held_lamp_light\""),
+                    lang + " names the light block");
+        }
         // Config: defaults, parsing, fallbacks, the auto switch and the profile interval.
         FurnitureConfig d = FurnitureConfig.DEFAULTS;
         check(d.handheld() && d.serverLight() == FurnitureConfig.ServerLight.AUTO && d.lightLevel() == 13, "handheld defaults");
@@ -821,7 +835,7 @@ public final class FurnitureSelfTest {
             }
         }
         try (Stream<Path> files = Files.list(ASSETS.resolve("blockstates"))) {
-            check(files.count() == FurnitureIds.allBlocks().size(), "stray blockstate file");
+            check(files.count() == FurnitureIds.allBlocks().size() + 1, "stray blockstate file (all blocks and the light block)");
         }
         try (Stream<Path> files = Files.list(DATA.resolve("loot_table/blocks"))) {
             check(files.count() == FurnitureIds.allBlocks().size(), "stray loot table");

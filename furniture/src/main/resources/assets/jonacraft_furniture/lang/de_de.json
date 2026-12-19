@@ -45,5 +45,6 @@
   "item.jonacraft_furniture.oil_lamp.no_oil": "Kein Öl",
   "item.jonacraft_furniture.oil_lamp.lit": "Brennt",
   "item.jonacraft_furniture.oil_lamp.hint": "Rechtsklick in die Luft: Öl in der anderen Hand füllt nach, Feuerzeug zündet an",
-  "message.jonacraft_furniture.oil_lamp.held_hint": "Öl in der anderen Hand füllt die Lampe, Feuerzeug zündet sie an"
+  "message.jonacraft_furniture.oil_lamp.held_hint": "Öl in der anderen Hand füllt die Lampe, Feuerzeug zündet sie an",
+  "block.jonacraft_furniture.held_lamp_light": "Lampenlicht"
 }

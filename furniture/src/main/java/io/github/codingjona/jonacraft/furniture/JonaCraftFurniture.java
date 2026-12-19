@@ -93,6 +93,10 @@ public final class JonaCraftFurniture implements ModInitializer {
         // registry maps both blocks to it, so pick block on a wall lamp gives the oil lamp).
         Registry.register(BuiltInRegistries.ITEM, id(FurnitureIds.OIL_LAMP),
                 new OilLampItem(lamp, wallLamp, new Item.Properties()));
+        // The invisible carried light: a block without item, not part of BLOCKS (no model, loot or recipe entries).
+        HeldLight.LIGHT = Registry.register(BuiltInRegistries.BLOCK, id(FurnitureIds.HELD_LIGHT),
+                new HeldLampLightBlock(HeldLampLightBlock.lightProperties(config.lightLevel())));
+        HeldLight.init();
         if (!new ArrayList<>(BLOCKS.keySet()).equals(FurnitureIds.allBlocks())) {
             throw new IllegalStateException("Registered blocks differ from FurnitureIds.allBlocks()");
         }

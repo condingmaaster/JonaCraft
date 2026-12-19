@@ -18,6 +18,8 @@ public final class FurnitureIds {
     public static final String OIL_LAMP = "oil_lamp";
     public static final String WALL_OIL_LAMP = "wall_oil_lamp";
     public static final List<String> LAMPS = List.of(OIL_LAMP, WALL_OIL_LAMP);
+    /** Invisible light block that follows a player carrying a lit lamp; no item. */
+    public static final String HELD_LIGHT = "held_lamp_light";
     /** Block entity type shared by both lamp blocks. */
     public static final String LAMP_BLOCK_ENTITY = "oil_lamp";
 

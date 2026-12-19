@@ -68,7 +68,8 @@ final class FurnitureDebug {
     static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(Commands.literal("jonacraft_furniture_debug").requires(s -> s.hasPermission(2))
                 .then(Commands.literal("heldlamp").executes(FurnitureDebug::heldLamp))
-                .then(Commands.literal("placebreak").executes(FurnitureDebug::placeBreak)));
+                .then(Commands.literal("placebreak").executes(FurnitureDebug::placeBreak))
+                .then(Commands.literal("carrylight").executes(FurnitureDebug::carryLight)));
     }
 
     static void report(CommandSourceStack src, String what, boolean ok, String detail) {
@@ -321,6 +322,155 @@ final class FurnitureDebug {
             fake.getInventory().clearContent();
             summary(src, "placebreak");
         });
+        return 1;
+    }
+
+    // ------------------------------------------------------------------ light that follows the carrier
+    private static int countLights(ServerLevel level, BlockPos center, int radius) {
+        int n = 0;
+        for (BlockPos p : BlockPos.betweenClosed(center.offset(-radius, -radius, -radius), center.offset(radius, radius, radius))) {
+            if (level.getBlockState(p).is(HeldLight.LIGHT)) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    private static BlockPos firstLight(ServerLevel level, BlockPos center, int radius) {
+        for (BlockPos p : BlockPos.betweenClosed(center.offset(-radius, -radius, -radius), center.offset(radius, radius, radius))) {
+            if (level.getBlockState(p).is(HeldLight.LIGHT)) {
+                return p.immutable();
+            }
+        }
+        return null;
+    }
+
+    private static final int LIGHT_TEST_TICKS = 125;
+
+    /**
+     * A FakePlayer carries a lit lamp; the real per-player update runs every tick (the fake is not in the player
+     * list, so this test calls {@link HeldLight#update} itself, exactly as the server tick does for real players).
+     */
+    private static int carryLight(CommandContext<CommandSourceStack> ctx) {
+        CommandSourceStack src = ctx.getSource();
+        ServerLevel level = src.getLevel();
+        HeldLight.refreshProfile();
+        say(src, "carried light: active=" + HeldLight.active + " interval=" + HeldLight.interval + " level="
+                + HeldLight.LIGHT.defaultBlockState().getLightEmission());
+        if (!HeldLight.active) {
+            report(src, "server light is active in this run", false, "switched off by config or lambdynlights");
+            return summary(src, "carrylight");
+        }
+        FakePlayer fake = fake(src);
+        BlockPos start = BlockPos.containing(src.getPosition()).offset(12, 0, 12);
+        for (BlockPos p : BlockPos.betweenClosed(start.offset(-24, 0, -3), start.offset(24, 6, 3))) {
+            level.setBlock(p, Blocks.AIR.defaultBlockState(), 2);
+        }
+        BlockPos orphan = start.offset(0, 4, 2);
+        ItemStack lamp = new ItemStack(lampItem());
+        int[] step = {0};
+        Vec3 home = Vec3.atBottomCenterOf(start);
+        boolean[] disconnected = {false};
+        Runnable loop = new Runnable() {
+            @Override
+            public void run() {
+                int n = step[0]++;
+                long now = level.getGameTime();
+                switch (n) {
+                    case 0 -> {
+                        fake.moveTo(home.x, home.y, home.z, 0f, 0f);
+                        LampComponents.set(lamp, new LampCharge(60000, true, now));
+                        fake.setItemInHand(InteractionHand.MAIN_HAND, lamp);
+                        level.setBlock(orphan, HeldLight.LIGHT.defaultBlockState(), 3);
+                    }
+                    case 3 -> {
+                        BlockPos only = firstLight(level, start, 16);
+                        BlockPos eye = BlockPos.containing(fake.getEyePosition());
+                        report(src, "lit lamp in the hand: a light at the eye, one for the player (plus the orphan placed by hand)",
+                                only != null && countLights(level, start, 16) == 2 && level.getBlockState(eye).is(HeldLight.LIGHT),
+                                "lights=" + countLights(level, start, 16) + " eye=" + eye.toShortString() + " tracked="
+                                        + HeldLight.tracked());
+                        report(src, "light block emits its level",
+                                level.getBrightness(net.minecraft.world.level.LightLayer.BLOCK, eye) == HeldLight.LIGHT.defaultBlockState().getLightEmission(),
+                                "blockLight=" + level.getBrightness(net.minecraft.world.level.LightLayer.BLOCK, eye));
+                    }
+                    case 4 -> fake.moveTo(home.x + 1.0, home.y, home.z, 0f, 0f);
+                    case 20 -> {
+                        BlockPos eyeOld = BlockPos.containing(home.x, home.y + fake.getEyeHeight(), home.z);
+                        report(src, "moved 1 block: the light stays where it is",
+                                level.getBlockState(eyeOld).is(HeldLight.LIGHT) && HeldLight.tracked().contains(eyeOld),
+                                "tracked=" + HeldLight.tracked() + " expected " + eyeOld.toShortString());
+                    }
+                    case 21 -> fake.moveTo(home.x + 7.0, home.y, home.z, 0f, 0f);
+                    case 40 -> {
+                        BlockPos eye = BlockPos.containing(fake.getEyePosition());
+                        report(src, "moved 7 blocks: exactly one carried light, now at the eye (and the old place is air)",
+                                level.getBlockState(eye).is(HeldLight.LIGHT) && HeldLight.tracked().equals(List.of(eye))
+                                        && countLights(level, start, 16) == 1
+                                        && level.getBlockState(BlockPos.containing(home.x, home.y + fake.getEyeHeight(), home.z)).isAir(),
+                                "lights=" + countLights(level, start, 16) + " tracked=" + HeldLight.tracked() + " eye=" + eye.toShortString());
+                    }
+                    case 25 -> {
+                        report(src, "light placed with no holder (by hand) is gone by itself (checked 25 ticks after placing)",
+                                !level.getBlockState(orphan).is(HeldLight.LIGHT) && countLights(level, start, 16) == 1,
+                                "orphanAir=" + level.getBlockState(orphan).isAir() + " lights=" + countLights(level, start, 16));
+                    }
+                    case 45 -> {
+                        // Solid stone at the eye and the feet: nothing is replaced, no light.
+                        BlockPos eye = BlockPos.containing(fake.getEyePosition());
+                        level.setBlock(eye, Blocks.STONE.defaultBlockState(), 2);
+                        level.setBlock(fake.blockPosition(), Blocks.STONE.defaultBlockState(), 2);
+                    }
+                    case 62 -> {
+                        BlockPos eye = BlockPos.containing(fake.getEyePosition());
+                        report(src, "eye and feet in stone: no light, the stone untouched",
+                                countLights(level, start, 16) == 0 && level.getBlockState(eye).is(Blocks.STONE)
+                                        && level.getBlockState(fake.blockPosition()).is(Blocks.STONE),
+                                "lights=" + countLights(level, start, 16));
+                        level.setBlock(eye, Blocks.WATER.defaultBlockState(), 2);
+                        level.setBlock(fake.blockPosition(), Blocks.WATER.defaultBlockState(), 2);
+                    }
+                    case 80 -> {
+                        report(src, "eye and feet in water: no light, the water untouched",
+                                countLights(level, start, 16) == 0 && level.getBlockState(fake.blockPosition()).is(Blocks.WATER),
+                                "lights=" + countLights(level, start, 16));
+                        level.setBlock(BlockPos.containing(fake.getEyePosition()), Blocks.AIR.defaultBlockState(), 2);
+                        level.setBlock(fake.blockPosition(), Blocks.AIR.defaultBlockState(), 2);
+                    }
+                    case 100 -> {
+                        report(src, "back in air: the light is back, exactly one",
+                                countLights(level, start, 16) == 1, "lights=" + countLights(level, start, 16));
+                        LampComponents.set(lamp, LampComponents.get(lamp).out());
+                    }
+                    case 102 -> {
+                        report(src, "lamp out: the light is gone", countLights(level, start, 16) == 0,
+                                "lights=" + countLights(level, start, 16));
+                        LampComponents.set(lamp, new LampCharge(60000, true, now));
+                    }
+                    case 106 -> {
+                        report(src, "lit again: one light", countLights(level, start, 16) == 1,
+                                "lights=" + countLights(level, start, 16));
+                        disconnected[0] = true;
+                        HeldLight.disconnect(fake.getUUID());
+                        report(src, "disconnect: the light is removed at once", countLights(level, start, 16) == 0,
+                                "lights=" + countLights(level, start, 16));
+                    }
+                    default -> {
+                    }
+                }
+                if (!disconnected[0]) {
+                    HeldLight.update(fake, level.getGameTime());
+                }
+                if (n < LIGHT_TEST_TICKS) {
+                    later(level, 1, this);
+                } else {
+                    // Leftover check: with nobody holding, any light would be removed within 20 ticks.
+                    fake.getInventory().clearContent();
+                    summary(src, "carrylight");
+                }
+            }
+        };
+        loop.run();
         return 1;
     }
 }
