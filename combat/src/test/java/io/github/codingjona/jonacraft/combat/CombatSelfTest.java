@@ -12,6 +12,8 @@ import io.github.codingjona.jonacraft.combat.logic.MoveCatalog;
 import io.github.codingjona.jonacraft.combat.logic.MoveSpec;
 import io.github.codingjona.jonacraft.combat.logic.Reaction;
 import io.github.codingjona.jonacraft.combat.logic.ReactionBook;
+import io.github.codingjona.jonacraft.combat.logic.ReactionPlayback;
+import io.github.codingjona.jonacraft.combat.logic.ReactionPose;
 import io.github.codingjona.jonacraft.combat.logic.ReactionBook.Outcome;
 import java.util.UUID;
 import io.github.codingjona.jonacraft.combat.logic.Reject;
@@ -48,6 +50,7 @@ public final class CombatSelfTest {
         keys();
         reactions();
         throwArc();
+        reactionPose();
         BridgeSelfTest.run();
         PoseSelfTest.run();
         resources();
@@ -497,6 +500,78 @@ public final class CombatSelfTest {
         // hoisted opponent: falls further, the plan still lands on the target
         ThrowArc.Plan hoisted = ThrowArc.plan(0, 0.5, 0, 0, 0, 2.0, 0.55, 0.6, 1.0);
         check(hoisted.airTicks() > ThrowArc.airTicks(0.55) && hoisted.landZ() < -1.5, "a hoisted opponent still lands behind");
+    }
+
+    /** The visible reaction: angle curves (bounds, continuity, ease in/out), client bookkeeping and the switches. */
+    private static void reactionPose() {
+        int total = defaults().reactionTicks(Reaction.KNOCKDOWN);
+        check(ReactionPose.knockdownAngle(0, total) == 0f && ReactionPose.knockdownAngle(total, total) == 0f,
+                "knockdown starts and ends upright");
+        check(ReactionPose.knockdownAngle(ReactionPose.EASE_IN, total) == ReactionPose.DOWN_DEGREES
+                && ReactionPose.knockdownAngle(total / 2f, total) == ReactionPose.DOWN_DEGREES, "knockdown holds lying down");
+        check(ReactionPose.knockdownAngle(total - ReactionPose.EASE_OUT, total) == ReactionPose.DOWN_DEGREES,
+                "knockdown gets up over the last " + ReactionPose.EASE_OUT + " ticks");
+        float prev = 0f;
+        float maxStep = 0f;
+        for (int i = 1; i <= total * 20; i++) {
+            float a = ReactionPose.knockdownAngle(i / 20f, total);
+            check(a >= 0f && a <= ReactionPose.DOWN_DEGREES, "knockdown angle in range");
+            maxStep = Math.max(maxStep, Math.abs(a - prev));
+            prev = a;
+        }
+        check(maxStep <= 6f, "knockdown angle is continuous (max step per 1/20 tick " + maxStep + " degrees)");
+        check(ReactionPose.knockdownAngle(1f, 3) > 0f && ReactionPose.knockdownAngle(1.5f, 3) <= ReactionPose.DOWN_DEGREES,
+                "very short knockdowns still ease");
+        check(ReactionPose.knockdownAngle(5, 0) == 0f && ReactionPose.knockdownAngle(-1, 30) == 0f, "no angle without a duration");
+        for (Reaction r : new Reaction[] {Reaction.STUMBLE, Reaction.STUN}) {
+            int t = defaults().reactionTicks(r);
+            float peak = 0f;
+            for (int i = 0; i <= t * 20; i++) {
+                float roll = ReactionPose.swayRoll(r, i / 20f, t);
+                check(Math.abs(roll) <= 7.001f, "sway is small: " + r);
+                peak = Math.max(peak, Math.abs(roll));
+            }
+            check(peak > 1.5f, "sway is visible: " + r + " " + peak);
+            check(Math.abs(ReactionPose.swayRoll(r, t - 0.01f, t)) < 0.3f, "sway ends calmly: " + r);
+        }
+        check(ReactionPose.swayRoll(Reaction.KNOCKDOWN, 5, 30) == 0f && ReactionPose.swayRoll(Reaction.NONE, 5, 30) == 0f,
+                "knockdown does not sway");
+
+        ReactionPlayback pb = new ReactionPlayback();
+        pb.start(5, Reaction.KNOCKDOWN, 30, 100f, 1);
+        check(pb.poseAt(5, 99f).downDegrees() == 0f, "age before the start: upright, entry kept");
+        check(pb.poseAt(5, 112f).downDegrees() == ReactionPose.DOWN_DEGREES && pb.has(5), "lying down mid-reaction");
+        check(pb.poseAt(5, 130f) == null && !pb.has(5), "entry ends with its duration");
+        pb.start(6, Reaction.STUN, 15, 0f, 1);
+        check(pb.poseAt(6, 3f).downDegrees() == 0f, "stun does not lie down");
+        pb.start(6, Reaction.NONE, 0, 4f, 2);
+        check(!pb.has(6), "NONE ends the reaction at once");
+        pb.start(7, Reaction.KNOCKDOWN, 30, 0f, 10);
+        pb.prune(10 + 30 + ReactionPlayback.GRACE);
+        check(pb.has(7), "prune keeps an entry inside its time");
+        pb.prune(11 + 30 + ReactionPlayback.GRACE);
+        check(!pb.has(7), "prune drops a reaction nobody rendered (lost end message, unloaded entity)");
+
+        Properties off = new Properties();
+        off.setProperty("reactions.knockdown", "false");
+        off.setProperty("animation.reactions", "false");
+        CombatConfig cfg = CombatConfig.parse(off);
+        check(!cfg.reactionEnabled(Reaction.KNOCKDOWN) && cfg.reactionEnabled(Reaction.STUN) && !cfg.animReactions(),
+                "reaction switches");
+        Properties master = new Properties();
+        master.setProperty("enabled", "false");
+        for (Reaction r : CombatConfig.REACTIONS) {
+            check(!CombatConfig.parse(master).reactionEnabled(r), "master switch disables the reaction " + r);
+            check(CombatConfig.DEFAULTS.reactionEnabled(r), "reactions are on by default " + r);
+        }
+        String client = null;
+        try {
+            client = Files.readString(Path.of("src/main/java/io/github/codingjona/jonacraft/combat/client/mixin/LivingEntityRendererMixin.java"));
+        } catch (IOException e) {
+            throw new AssertionError(e);
+        }
+        check(client.contains("require = 0") && client.contains("setupRotations(Lnet/minecraft/world/entity/LivingEntity;"),
+                "renderer mixin cannot stop the game and targets setupRotations");
     }
 
     /** Reaction kinds, durations from the data file, priority and the "never stays frozen" bookkeeping. */

@@ -9,7 +9,12 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import io.github.codingjona.jonacraft.combat.net.CombatPayloads;
+import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -69,6 +74,9 @@ final class Reactions {
     static int started;
     static int released;
     static int sweeps;
+    /** Reaction messages composed, and packets actually sent to tracking players (0 on a server without players). */
+    static int syncs;
+    static int payloadsSent;
 
     private Reactions() {}
 
@@ -90,6 +98,10 @@ final class Reactions {
     static ReactionBook.Outcome apply(LivingEntity t, Reaction r, int ticks, long now) {
         if (r == Reaction.NONE || ticks <= 0 || t.level().isClientSide() || t.getType().is(CombatServer.GRAB_IMMUNE)) {
             return ReactionBook.Outcome.IGNORED;
+        }
+        if (!CombatServer.config.reactionEnabled(r)) {
+            CombatServer.stagger(t, ticks, now); // switched off: the old plain stagger
+            return ReactionBook.Outcome.STARTED;
         }
         if (t instanceof Player) {
             if (!CombatServer.config.pvp()) {
@@ -279,7 +291,17 @@ final class Reactions {
 
     /** Tells the clients tracking {@code t} about its reaction (the visible part, see the client renderer mixin). */
     private static void sync(LivingEntity t, Reaction r, int ticks) {
-        // filled in with the S2C payload of the visible-reaction slice
+        if (!(t.level() instanceof ServerLevel)) {
+            return;
+        }
+        syncs++;
+        CombatPayloads.ReactionState msg = new CombatPayloads.ReactionState(t.getId(), (byte) r.ordinal(), ticks);
+        for (ServerPlayer sp : PlayerLookup.tracking(t)) {
+            if (sp.connection != null && ServerPlayNetworking.canSend(sp, CombatPayloads.ReactionState.TYPE)) {
+                ServerPlayNetworking.send(sp, msg);
+                payloadsSent++;
+            }
+        }
     }
 
     static Reaction current(LivingEntity t, long now) {
@@ -292,8 +314,9 @@ final class Reactions {
         Live live = LIVE.get(t.getUUID());
         ReactionBook.Entry e = BOOK.entry(t.getUUID());
         StringBuilder b = new StringBuilder();
-        b.append(String.format(Locale.ROOT, "reaction=%s left=%s disabled=%s", r,
-                e == null ? "-" : String.valueOf(Math.max(0, e.until() - now)), live == null ? "[]" : live.flags));
+        b.append(String.format(Locale.ROOT, "reaction=%s left=%s disabled=%s payloads(composed=%d sent=%d)", r,
+                e == null ? "-" : String.valueOf(Math.max(0, e.until() - now)), live == null ? "[]" : live.flags,
+                syncs, payloadsSent));
         if (t instanceof Mob m) {
             List<String> running = new ArrayList<>();
             for (WrappedGoal w : m.goalSelector.getAvailableGoals()) {

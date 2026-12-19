@@ -8,7 +8,7 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 
-/** The three play payloads of the combat module (Fabric 1.21.1 payload API). */
+/** The play payloads of the combat module (Fabric 1.21.1 payload API). */
 public final class CombatPayloads {
     private CombatPayloads() {}
 
@@ -70,6 +70,23 @@ public final class CombatPayloads {
         }
     }
 
+    /** Server tells the clients tracking a mob that it starts (or, with NONE, ends) a reaction of {@code ticks} ticks. */
+    public record ReactionState(int entityId, byte reaction, int ticks) implements CustomPacketPayload {
+        public static final Type<ReactionState> TYPE = new Type<>(id("reaction_state"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ReactionState> CODEC = StreamCodec.of(
+                (buf, p) -> {
+                    buf.writeVarInt(p.entityId);
+                    buf.writeByte(p.reaction);
+                    buf.writeVarInt(p.ticks);
+                },
+                buf -> new ReactionState(buf.readVarInt(), buf.readByte(), buf.readVarInt()));
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
     private static ResourceLocation id(String path) {
         return ResourceLocation.fromNamespaceAndPath(JonaCraftCombat.MOD_ID, path);
     }
@@ -79,5 +96,6 @@ public final class CombatPayloads {
         PayloadTypeRegistry.playC2S().register(MoveRequest.TYPE, MoveRequest.CODEC);
         PayloadTypeRegistry.playS2C().register(MoveState.TYPE, MoveState.CODEC);
         PayloadTypeRegistry.playS2C().register(Stamina.TYPE, Stamina.CODEC);
+        PayloadTypeRegistry.playS2C().register(ReactionState.TYPE, ReactionState.CODEC);
     }
 }

@@ -5,6 +5,7 @@ import io.github.codingjona.jonacraft.combat.JonaCraftCombat;
 import io.github.codingjona.jonacraft.combat.logic.CombatMath;
 import io.github.codingjona.jonacraft.combat.logic.KeyDefaults;
 import io.github.codingjona.jonacraft.combat.logic.Move;
+import io.github.codingjona.jonacraft.combat.logic.Reaction;
 import io.github.codingjona.jonacraft.combat.logic.Reject;
 import io.github.codingjona.jonacraft.combat.net.CombatPayloads;
 import io.github.codingjona.jonacraft.combat.net.CombatPayloads.MoveRequest;
@@ -62,7 +63,19 @@ public final class JonaCraftCombatClient implements ClientModInitializer {
                 rejectFlash = 12;
             }
         });
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> ClientAnim.clear());
+        ClientPlayNetworking.registerGlobalReceiver(CombatPayloads.ReactionState.TYPE, (payload, context) -> {
+            if (context.client().level == null) {
+                return;
+            }
+            Entity e = context.client().level.getEntity(payload.entityId());
+            if (e != null) {
+                ClientReactions.start(e, Reaction.byOrdinal(payload.reaction()), payload.ticks());
+            }
+        });
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+            ClientAnim.clear();
+            ClientReactions.clear();
+        });
         ClientTickEvents.END_CLIENT_TICK.register(JonaCraftCombatClient::tick);
         HudRenderCallback.EVENT.register((graphics, delta) -> renderHud(graphics));
     }
@@ -77,6 +90,7 @@ public final class JonaCraftCombatClient implements ClientModInitializer {
 
     private static void tick(Minecraft mc) {
         ClientAnim.tick();
+        ClientReactions.tick();
         if (rejectFlash > 0) {
             rejectFlash--;
         }
