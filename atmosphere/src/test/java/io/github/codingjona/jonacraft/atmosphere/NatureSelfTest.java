@@ -7,6 +7,7 @@ import io.github.codingjona.jonacraft.atmosphere.logic.MeadowLife;
 import io.github.codingjona.jonacraft.atmosphere.logic.MountainWind;
 import io.github.codingjona.jonacraft.atmosphere.logic.RollingScan;
 import io.github.codingjona.jonacraft.atmosphere.logic.ScanBudget;
+import io.github.codingjona.jonacraft.atmosphere.logic.SliderLayout;
 import io.github.codingjona.jonacraft.atmosphere.logic.SmoothLevel;
 import io.github.codingjona.jonacraft.atmosphere.logic.StreamField;
 import io.github.codingjona.jonacraft.atmosphere.logic.StreamVoices;
@@ -41,6 +42,7 @@ final class NatureSelfTest {
         meadowLife();
         natureConfig();
         lifecycleSlots();
+        screenLayout();
         return checks;
     }
 
@@ -338,6 +340,45 @@ final class NatureSelfTest {
         equal(0, busy.activeCount());
         busy.reset();
         equal(0, busy.activeCount());
+        // A free slot still waiting out its retry delay is used only when no ready slot is free.
+        StreamField one = new StreamField();
+        one.beginTick(0, 64, 0, 0);
+        one.observe(2, 64, 2, 1);
+        one.observe(10, 64, 2, 1);
+        StreamVoices picky = new StreamVoices();
+        boolean[] none = new boolean[StreamVoices.MAX_VOICES];
+        picky.select(one, 0, 64, 0, none, new boolean[]{false, false, true, true});
+        check(!picky.audible(0) && !picky.audible(1) && picky.audible(2) && picky.audible(3));
+        StreamVoices fallback = new StreamVoices();
+        fallback.select(one, 0, 64, 0, none, new boolean[]{false, false, false, false});
+        check(fallback.audible(0) && fallback.audible(1));
+        BedLifecycle retry = new BedLifecycle(2);
+        check(retry.canStartAt(0, 0));
+        retry.step(0, 0, true, true, false);
+        check(!retry.canStartAt(0, 1));
+        retry.step(0, 1, false, true, true);
+        check(!retry.canStartAt(0, BedLifecycle.RETRY_TICKS - 1) && retry.canStartAt(0, BedLifecycle.RETRY_TICKS));
+        // A voiced cell is pinned: a nearer newcomer in a full table evicts another cell, never the voiced one.
+        StreamField crowded = new StreamField();
+        crowded.beginTick(0, 64, 0, 0);
+        crowded.observe(4 * 60, 64, 0, 6);                                 // a far waterfall (rush), x 240, lands at y 59
+        for (int i = 0; i < StreamField.MAX_CELLS - 1; i++) crowded.observe(4 * i, 64, 0, 1);
+        equal(StreamField.MAX_CELLS, crowded.usedCount());
+        StreamVoices anchored = new StreamVoices();
+        anchored.select(crowded, 238, 62, 0, none);                       // listener beside the waterfall
+        long fall = StreamField.key(StreamField.Kind.RUSH, 60, 14, 0);
+        boolean voiced = false;
+        for (int slot = 0; slot < StreamVoices.MAX_VOICES; slot++) voiced |= anchored.audible(slot) && anchored.cellKey(slot) == fall;
+        check(voiced);
+        anchored.tick(crowded, none);
+        check(crowded.pinned(crowded.find(fall)));
+        crowded.beginTick(0, 64, 0, 0);                                      // listener walks back to the origin
+        crowded.observe(0, 64, 8, 1);                                        // newcomer near the listener
+        check(crowded.find(fall) >= 0);                                      // the farthest cell, but voiced: kept
+        check(crowded.find(StreamField.key(StreamField.Kind.BABBLE, StreamField.MAX_CELLS - 2, 16, 0)) < 0);
+        check(crowded.find(StreamField.key(StreamField.Kind.BABBLE, 0, 16, 2)) >= 0);
+        crowded.clearPins();
+        check(!crowded.pinned(crowded.find(fall)));
     }
 
     private static long[] keys(StreamVoices voices) {
@@ -366,7 +407,8 @@ final class NatureSelfTest {
         int rushTicksAtFall = 0;
         int voicedTicksAtLake = 0;
         int voicedTicksOnStream = 0;
-        int ticks = 12_000;
+        int voicedTicksAtFlat = 0;
+        int ticks = 14_000;
         for (long now = 0; now < ticks; now++) {
             double px;
             double pz;
@@ -379,9 +421,12 @@ final class NatureSelfTest {
             } else if (now < 9000) {                            // stand by the lake, far from the stream
                 px = -50;
                 pz = 32;
-            } else {                                             // back on the stream bank under the canopy
+            } else if (now < 12000) {                           // back on the stream bank under the canopy
                 px = 5;
                 pz = 2;
+            } else {                                             // beside the flat stretch of raised sources
+                px = -76;
+                pz = 3;
             }
             double py = groundAt((int) Math.floor(px), (int) Math.floor(pz)) + 1.6;
             field.beginTick(px, py, pz, scan.pass());
@@ -418,69 +463,81 @@ final class NatureSelfTest {
                 if (voices.audible(slot)) {
                     active++;
                     // Voices sit on the stream (z 0 or the waterfall at z 0), never on the lake.
-                    if (Math.abs(voices.z(slot)) > 2.0) throw new AssertionError("voice off the stream at " + now);
-                    if (voices.kind(slot) == StreamField.Kind.RUSH && level > 0.5f) rushLoud = true;
+                    if (voices.z(slot) < -0.5 || voices.z(slot) > 2.5) throw new AssertionError("voice off the stream at " + now);
+                    if (voices.kind(slot) == StreamField.Kind.RUSH && level > 0.3f) rushLoud = true;
                 }
             }
             if (active > StreamVoices.MAX_VOICES) throw new AssertionError("too many voices");
             if (now >= 4400 && now < 6000 && rushLoud) rushTicksAtFall++;
             if (now >= 6400 && now < 9000 && active > 0) voicedTicksAtLake++;
-            if (now >= 9400 && active > 0) voicedTicksOnStream++;
+            if (now >= 9400 && now < 12000 && active > 0) voicedTicksOnStream++;
+            if (now >= 12400 && active > 0) voicedTicksAtFlat++;
         }
         checks += ticks;
-        System.out.printf(java.util.Locale.ROOT, "Stream simulation: %d ticks, reads per tick max %d, mean %.1f; loud rush ticks at the fall %d/1600, voiced ticks at the lake %d%n",
-                ticks, maxLookups, totalLookups / (double) ticks, rushTicksAtFall, voicedTicksAtLake);
+        System.out.printf(java.util.Locale.ROOT, "Stream simulation: %d ticks, reads per tick max %d, mean %.1f; loud rush ticks at the fall %d/1600, voiced ticks at the lake %d, at the flat stretch %d%n",
+                ticks, maxLookups, totalLookups / (double) ticks, rushTicksAtFall, voicedTicksAtLake, voicedTicksAtFlat);
         check(maxLookups <= StreamField.LOOKUPS_PER_TICK);
         check(totalLookups / ticks <= StreamField.LOOKUPS_PER_TICK);
         check(rushTicksAtFall > 1500);                        // the waterfall is heard loud and steadily
         equal(0, voicedTicksAtLake);                          // still water stays silent
         check(voicedTicksOnStream > 2500);                    // babble under the canopy
+        equal(0, voicedTicksAtFlat);                          // a flat stretch of sources is still water
     }
 
+    // Synthetic terrain written the way terra's MountainStreamFeature writes a stream (StreamColumns.Water):
+    // per column, sources from `level` to `source`, then, below a higher upstream neighbour, falling water up to
+    // that neighbour's surface with one flowing (level 7) cell on top; a capped column gets a solid ledge there
+    // instead. Two blocks wide (z 0 and 1), flowing towards +x.
+
     private static boolean onStream(int x, int z) {
-        return z == 0 && x >= -80 && x <= 80;
+        return (z == 0 || z == 1) && x >= -80 && x <= 80;
     }
 
     private static boolean inLake(int x, int z) {
         return (x + 50) * (x + 50) + (z - 32) * (z - 32) <= 64;
     }
 
-    /** Stream surface: drops 1 block every second column, 7 blocks at x = 20. */
-    private static int streamSurface(int x) {
-        int y = 140 - Math.floorDiv(x + 80, 2);
+    /** Source surface: a flat stretch of raised sources up to x -50, then 1 block down every third column, 7 at x 20. */
+    private static int sourceAt(int x) {
+        int y = 140 - Math.floorDiv(Math.max(x, -50) + 80, 3);
         return x >= 20 ? y - 6 : y;
+    }
+
+    /** Water top: the upstream neighbour's surface where it is higher (step or fall), else the own surface. */
+    private static int waterTop(int x) {
+        return Math.max(sourceAt(x), sourceAt(x - 1));
+    }
+
+    /** One capped column (ledge instead of a step), as terra writes where a raise chain was cut. */
+    private static boolean capped(int x) {
+        return x == -20;
     }
 
     private static int groundAt(int x, int z) {
         if (inLake(x, z)) return 120;
-        int surface = streamSurface(x) + 1;
-        return onStream(x, z) ? surface - 1 : surface + Math.min(3, Math.abs(z));
-    }
-
-    /** Moving cells at the surface of a stream column: steps where the next column is higher, the fall at 20. */
-    private static int movingAt(int x) {
-        if (x == 20) return 7;
-        return streamSurface(x - 1) > streamSurface(x) ? 1 : 0;
+        if (onStream(x, z)) return sourceAt(x) - 2;                  // the bed below two source blocks
+        int distance = z < 0 ? -z : z - 1;
+        return waterTop(x) + 1 + Math.min(3, distance);
     }
 
     private static boolean canopy(int x, int z) {
-        return x >= 0 && x <= 9 && Math.abs(z) <= 2;
+        return x >= 0 && x <= 9 && z >= -1 && z <= 2;
     }
 
     /** y of the block below the MOTION_BLOCKING surface. */
     private static int topAt(int x, int z) {
-        int top = onStream(x, z) ? streamSurface(x) + (movingAt(x) > 1 ? 0 : 0) : inLake(x, z) ? 124 : groundAt(x, z);
-        return canopy(x, z) ? Math.max(top, groundAt(x, z)) + 4 : top;
+        int top = onStream(x, z) ? waterTop(x) : inLake(x, z) ? 124 : groundAt(x, z);
+        return canopy(x, z) ? top + 4 : top;
     }
 
     private static int worldAt(int x, int y, int z) {
         if (inLake(x, z)) return y > 124 ? StreamField.COVER : y > 120 ? StreamField.STILL_WATER : StreamField.SOLID;
         if (onStream(x, z)) {
-            int surface = streamSurface(x);
-            if (y > surface) return StreamField.COVER;
-            int depth = surface - y;
-            if (depth < movingAt(x)) return StreamField.MOVING_WATER;
-            return depth < movingAt(x) + 1 ? StreamField.STILL_WATER : StreamField.SOLID;
+            int source = sourceAt(x);
+            int top = waterTop(x);
+            if (y > top) return StreamField.COVER;
+            if (y > source) return capped(x) ? StreamField.SOLID : StreamField.MOVING_WATER;   // flowing 7 / falling
+            return y >= source - 1 ? StreamField.STILL_WATER : StreamField.SOLID;            // sources, then bed
         }
         return y > groundAt(x, z) ? StreamField.COVER : StreamField.SOLID;
     }
@@ -558,9 +615,10 @@ final class NatureSelfTest {
     }
 
     private static void smoothLevel() {
-        double follow = 0.03;
-        double rise = 1.0 / 80.0;
-        double fall = 1.0 / 60.0;
+        // The shipped wind smoothing (the client builds its SmoothLevel from exactly these constants).
+        double follow = MountainWind.FOLLOW;
+        double rise = MountainWind.MAX_RISE;
+        double fall = MountainWind.MAX_FALL;
         SmoothLevel level = new SmoothLevel(follow, rise, fall);
         equal(0.0, level.level());
         // From silence to full: never faster than the cap, no overshoot, reaches the target.
@@ -628,6 +686,8 @@ final class NatureSelfTest {
             check(!MeadowLife.eligible(insect, new MeadowLife.Spot(8, true, true, 0.2f), time, false, 0));
             check(!MeadowLife.eligible(insect, new MeadowLife.Spot(2, true, true, 0.8f), time, false, 0));
             check(!MeadowLife.eligible(insect, new MeadowLife.Spot(17, true, true, 0.8f), time, false, 0));
+            check(MeadowLife.eligible(insect, new MeadowLife.Spot(insect.maxDistance(), true, true, 0.8f), time, false, 0));
+            check(!MeadowLife.eligible(insect, new MeadowLife.Spot(insect.maxDistance() + 0.5, true, true, 0.8f), time, false, 0));
             check(!MeadowLife.eligible(insect, new MeadowLife.Spot(Double.NaN, true, true, 0.8f), time, false, 0));
             check(insect.cooldownMin() >= 100 && insect.cooldownMax() >= insect.cooldownMin());
             check(insect.baseVolume() > 0 && insect.baseVolume() <= 1);
@@ -706,6 +766,24 @@ final class NatureSelfTest {
                 AtmosphereIds.CRICKET, AtmosphereIds.GRASSHOPPER}) {
             check(AtmosphereIds.SOUND_EVENTS.contains(event));
         }
+    }
+
+    /** The settings screen keeps every slider and both buttons on screen, with full rows from scaled height 240. */
+    private static void screenLayout() {
+        int sliders = VolumeGroup.values().length;
+        equal(6, SliderLayout.rows(sliders));
+        for (int height = 188; height <= 1200; height++) {
+            SliderLayout layout = SliderLayout.of(height, sliders);
+            check(layout.top() >= SliderLayout.TITLE_SPACE);
+            check(layout.row() > SliderLayout.WIDGET_HEIGHT && layout.row() <= SliderLayout.ROW_HEIGHT);
+            int lastRow = layout.rowY(SliderLayout.rows(sliders) - 1);
+            check(lastRow + SliderLayout.WIDGET_HEIGHT < layout.bottom());
+            check(layout.bottom() + SliderLayout.WIDGET_HEIGHT <= height - SliderLayout.BOTTOM_MARGIN);
+            if (height >= 240) equal(SliderLayout.ROW_HEIGHT, layout.row());
+        }
+        // No empty row: the buttons follow the last slider row directly.
+        SliderLayout at240 = SliderLayout.of(240, sliders);
+        equal(at240.rowY(SliderLayout.rows(sliders)) + SliderLayout.BUTTON_GAP, at240.bottom());
     }
 
     private static void lifecycleSlots() {

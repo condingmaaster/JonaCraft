@@ -13,6 +13,7 @@ import net.minecraft.client.sounds.SoundManager;
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.LightLayer;
+import net.minecraft.util.Mth;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.material.FogType;
 import net.minecraft.world.phys.Vec3;
@@ -24,13 +25,9 @@ import net.minecraft.world.phys.Vec3;
  * With the switch off the target is zero: the bed fades out, after which nothing is read or played.
  */
 final class MountainWindSound {
-    /** One-pole follow per tick and caps: full level from silence takes at least 80 ticks, silence at least 60. */
-    static final double FOLLOW = 0.03;
-    static final double MAX_RISE = 1.0 / 80.0;
-    static final double MAX_FALL = 1.0 / 60.0;
 
     private final MountainWind wind = new MountainWind();
-    private final SmoothLevel smooth = new SmoothLevel(FOLLOW, MAX_RISE, MAX_FALL);
+    private final SmoothLevel smooth = new SmoothLevel(MountainWind.FOLLOW, MountainWind.MAX_RISE, MountainWind.MAX_FALL);
     private final BedLifecycle lifecycle = new BedLifecycle(1);
     private final BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
     private final LoopSoundInstance.Source source = new LoopSoundInstance.Source() {
@@ -64,8 +61,8 @@ final class MountainWindSound {
         }
         Vec3 position = camera.getPosition();
         if (on) {
-            int cx = BlockPos.containing(position).getX();
-            int cz = BlockPos.containing(position).getZ();
+            int cx = Mth.floor(position.x);
+            int cz = Mth.floor(position.z);
             for (int s = 0; s < MountainWind.RING_SAMPLES_PER_TICK; s++) {
                 int i = wind.nextRingPoint();
                 int x = cx + MountainWind.ringDx(i);
@@ -77,7 +74,7 @@ final class MountainWindSound {
                 int surface = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
                 wind.record(i, surface, level.getBlockState(cursor.set(x, surface - 1, z)).is(BlockTags.LEAVES));
             }
-            int sky = level.getBrightness(LightLayer.SKY, BlockPos.containing(position));
+            int sky = level.getBrightness(LightLayer.SKY, cursor.set(cx, Mth.floor(position.y), cz));
             boolean submerged = camera.getFluidInCamera() != FogType.NONE;
             target = wind.target(position.y, sky, level.getRainLevel(1.0f), level.getThunderLevel(1.0f), submerged);
         } else {

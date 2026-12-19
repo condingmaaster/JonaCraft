@@ -10,7 +10,8 @@ import java.util.function.DoubleSupplier;
  * mountain wind is low (ridges stay quiet). Per-kind cooldowns, one insect at a time. Pure Java.
  */
 public final class MeadowLife {
-    public static final int RADIUS = 16;
+    /** Sampling radius around the camera; each insect also has its own, smaller audible limit. */
+    public static final int RADIUS = 15;
     public static final int MIN_DISTANCE = 4;
     /** Mountain wind level above which no insect is heard. */
     public static final double MAX_WIND = 0.35;
@@ -23,9 +24,9 @@ public final class MeadowLife {
     public static final int NIGHT_END = 22500;
 
     public enum Insect {
-        //          key            sound event               cooldown       dur  volume
-        GRASSHOPPER("grasshopper", AtmosphereIds.GRASSHOPPER, 400, 1200, 40, 0.80),
-        CRICKET("cricket", AtmosphereIds.CRICKET, 140, 420, 40, 0.80);
+        //          key            sound event               cooldown       dur  volume  max distance
+        GRASSHOPPER("grasshopper", AtmosphereIds.GRASSHOPPER, 400, 1200, 40, 0.80, 11),
+        CRICKET("cricket", AtmosphereIds.CRICKET, 140, 420, 40, 0.80, 15);
 
         private final String key;
         private final String soundEvent;
@@ -33,14 +34,17 @@ public final class MeadowLife {
         private final int cooldownMax;
         private final int durationTicks;
         private final double volume;
+        private final int maxDistance;
 
-        Insect(String key, String soundEvent, int cooldownMin, int cooldownMax, int durationTicks, double volume) {
+        Insect(String key, String soundEvent, int cooldownMin, int cooldownMax, int durationTicks, double volume,
+               int maxDistance) {
             this.key = key;
             this.soundEvent = soundEvent;
             this.cooldownMin = cooldownMin;
             this.cooldownMax = cooldownMax;
             this.durationTicks = durationTicks;
             this.volume = volume;
+            this.maxDistance = maxDistance;
         }
 
         public String key() { return key; }
@@ -49,6 +53,11 @@ public final class MeadowLife {
         public int cooldownMax() { return cooldownMax; }
         public int durationTicks() { return durationTicks; }
         public double baseVolume() { return volume; }
+        /**
+         * Farthest spot (blocks) this insect is placed at: below its {@code attenuation_distance} in sounds.json
+         * (checked by the self-test), so no emission is silent and wastes a cooldown.
+         */
+        public int maxDistance() { return maxDistance; }
     }
 
     /**
@@ -91,7 +100,7 @@ public final class MeadowLife {
     public static boolean eligible(Insect insect, Spot spot, long dayTime, boolean raining, double wind) {
         if (raining || !(wind <= MAX_WIND) || chance(insect, dayTime) <= 0.0) return false;
         if (!spot.grassy() || !spot.skyAccess() || !(spot.temperature() >= MIN_TEMPERATURE)) return false;
-        return spot.distance() >= MIN_DISTANCE && spot.distance() <= RADIUS;
+        return spot.distance() >= MIN_DISTANCE && spot.distance() <= insect.maxDistance();
     }
 
     /** True when any insect could be heard now, so the client may skip sampling otherwise. */

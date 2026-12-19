@@ -11,6 +11,7 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.util.Mth;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
 
@@ -35,9 +36,8 @@ final class MeadowSounds {
         boolean raining = level.isRaining();
         if (!MeadowLife.active(dayTime, raining, wind)) return;
         int radius = MeadowLife.RADIUS;
-        BlockPos center = BlockPos.containing(camera);
-        int x = center.getX() + random.nextInt(2 * radius + 1) - radius;
-        int z = center.getZ() + random.nextInt(2 * radius + 1) - radius;
+        int x = Mth.floor(camera.x) + random.nextInt(2 * radius + 1) - radius;
+        int z = Mth.floor(camera.z) + random.nextInt(2 * radius + 1) - radius;
         if (!level.hasChunk(x >> 4, z >> 4)) return;
         int surface = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
         BlockState plant = level.getBlockState(cursor.set(x, surface, z));

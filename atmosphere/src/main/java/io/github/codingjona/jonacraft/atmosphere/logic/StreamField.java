@@ -74,6 +74,8 @@ public final class StreamField {
     }
 
     private final boolean[] used = new boolean[MAX_CELLS];
+    /** Cells a voice is anchored to: never evicted for a newcomer (they still expire when unseen). */
+    private final boolean[] pinned = new boolean[MAX_CELLS];
     private final Kind[] kind = new Kind[MAX_CELLS];
     private final long[] key = new long[MAX_CELLS];
     private final int[] cellPass = new int[MAX_CELLS];
@@ -177,8 +179,24 @@ public final class StreamField {
         }
     }
 
+    /** Forgets all pins; the voices pin their cells again every tick. */
+    public void clearPins() {
+        for (int i = 0; i < MAX_CELLS; i++) pinned[i] = false;
+    }
+
+    /** Protects the cell with this key from eviction until the next {@link #clearPins()}; unknown keys are ignored. */
+    public void pin(long id) {
+        int cell = find(id);
+        if (cell >= 0) pinned[cell] = true;
+    }
+
+    public boolean pinned(int cell) { return used[cell] && pinned[cell]; }
+
     public void reset() {
-        for (int i = 0; i < MAX_CELLS; i++) used[i] = false;
+        for (int i = 0; i < MAX_CELLS; i++) {
+            used[i] = false;
+            pinned[i] = false;
+        }
         pass = 0;
     }
 
@@ -192,8 +210,9 @@ public final class StreamField {
             }
         }
         if (slot < 0) {
-            // Full: the farthest cell gives way, unless the new one is farther still.
+            // Full: the farthest cell no voice is anchored to gives way, unless the new one is farther still.
             for (int i = 0; i < MAX_CELLS; i++) {
+                if (pinned[i]) continue;
                 double d = distanceSq(posX[i], posY[i], posZ[i]);
                 if (d > farthest) {
                     farthest = d;
@@ -203,6 +222,7 @@ public final class StreamField {
             if (slot < 0) return -1;
         }
         used[slot] = true;
+        pinned[slot] = false;
         kind[slot] = k;
         key[slot] = id;
         cellPass[slot] = pass;

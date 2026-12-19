@@ -14,6 +14,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.util.Mth;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.Vec3;
@@ -34,6 +35,7 @@ final class StreamSounds {
     private final LoopSoundInstance[] instances = new LoopSoundInstance[StreamVoices.MAX_VOICES];
     private final LoopSoundInstance.Source[] sources = new LoopSoundInstance.Source[StreamVoices.MAX_VOICES];
     private final boolean[] held = new boolean[StreamVoices.MAX_VOICES];
+    private final boolean[] startable = new boolean[StreamVoices.MAX_VOICES];
     private final BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
     private final StreamField.ColumnProbe probe = this::classify;
     private ClientLevel level;
@@ -70,9 +72,12 @@ final class StreamSounds {
         idle = false;
         this.level = level;
         field.beginTick(camera.x, camera.y, camera.z, scan.pass());
-        scanColumns(level, BlockPos.containing(camera));
+        scanColumns(level, Mth.floor(camera.x), Mth.floor(camera.z));
         field.expire();
-        if (now % StreamVoices.SELECT_INTERVAL_TICKS == 0) voices.select(field, camera.x, camera.y, camera.z, held);
+        if (now % StreamVoices.SELECT_INTERVAL_TICKS == 0) {
+            for (int slot = 0; slot < StreamVoices.MAX_VOICES; slot++) startable[slot] = lifecycle.canStartAt(slot, now);
+            voices.select(field, camera.x, camera.y, camera.z, held, startable);
+        }
         voices.tick(field, held);
         for (int slot = 0; slot < StreamVoices.MAX_VOICES; slot++) {
             LoopSoundInstance instance = instances[slot];
@@ -92,13 +97,13 @@ final class StreamSounds {
     }
 
     /** Budgeted rolling scan: at most COLUMNS_PER_TICK columns and LOOKUPS_PER_TICK reads, loaded chunks only. */
-    private void scanColumns(ClientLevel level, BlockPos center) {
+    private void scanColumns(ClientLevel level, int centerX, int centerZ) {
         budget.begin();
         int minY = level.getMinBuildHeight();
         while (budget.startColumn()) {
             int index = scan.next();
-            int x = center.getX() + scan.dx(index);
-            int z = center.getZ() + scan.dz(index);
+            int x = centerX + scan.dx(index);
+            int z = centerZ + scan.dz(index);
             if (!level.hasChunk(x >> 4, z >> 4) || !budget.lookup()) continue;
             int top = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z) - 1;
             if (top < minY) continue;
