@@ -1709,6 +1709,10 @@ public final class WildlifeSelfTest {
 
     private static void raiders() {
         // The group search box covers the whole flank start range, so a flanker always finds itself in its group.
+        // Flank timing: never within the vanilla melee cooldown after a hit (no damage-rate gain), never-hit is fine.
+        check(RaiderLogic.MELEE_COOLDOWN_TICKS == 20);
+        for (long t = -5; t < RaiderLogic.MELEE_COOLDOWN_TICKS; t++) check(!RaiderLogic.flankTimingOk(t));
+        check(RaiderLogic.flankTimingOk(RaiderLogic.MELEE_COOLDOWN_TICKS) && RaiderLogic.flankTimingOk(Long.MAX_VALUE));
         check(RaiderLogic.GROUP_RANGE >= RaiderLogic.FLANK_MAX);
         RaiderLogic.PillagerMove hold = RaiderLogic.PillagerMove.HOLD;
         RaiderLogic.PillagerMove back = RaiderLogic.PillagerMove.BACK_OFF;

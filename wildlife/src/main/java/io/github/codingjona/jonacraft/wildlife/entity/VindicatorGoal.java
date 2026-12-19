@@ -17,7 +17,10 @@ import net.minecraft.world.phys.Vec3;
  * target, the one nearest the target's facing charges straight in (vanilla) and every other one first circles to a
  * side or rear slot on a 3-block ring (never across the target's face), then hands over to the vanilla melee goal on
  * arrival, after 60 ticks at most, or as soon as it is inside 3.5 blocks. The slot is frozen when the flank starts.
- * One flank per 100 ticks. Interrupting the melee goal is harmless (it only drops a creative/spectator target).
+ * One flank per 100 ticks, and only when the vindicator has not hit for the vanilla melee cooldown (20 ticks): the
+ * melee goal's start() resets its cooldown to 0, so this keeps the first hit after a flank no earlier than vanilla.
+ * Its stop() lowers the axe (setAggressive(false)); the flank keeps the vindicator aggressive. Otherwise interrupting
+ * the melee goal only drops a creative/spectator target, which vanilla would drop too.
  * Targeting, attack, damage, door breaking, raids and patrols stay vanilla.
  */
 final class VindicatorGoal extends MonsterGoal {
@@ -72,7 +75,10 @@ final class VindicatorGoal extends MonsterGoal {
             return;
         }
         int count = assign(target);
-        if (order > 0 && RaiderLogic.flank(count, distance, vindicator.isPatrolling(), now, lastFlankEnd)) {
+        long sinceHit = vindicator.getLastHurtMob() == null ? Long.MAX_VALUE
+                : (long) vindicator.tickCount - vindicator.getLastHurtMobTimestamp();
+        if (order > 0 && RaiderLogic.flank(count, distance, vindicator.isPatrolling(), now, lastFlankEnd)
+                && RaiderLogic.flankTimingOk(sinceHit)) {
             mode = Mode.FLANK;
             flankTarget = target;
             flankUntil = now + RaiderLogic.FLANK_MAX_TICKS;
@@ -88,6 +94,8 @@ final class VindicatorGoal extends MonsterGoal {
         }
         mode = Mode.VANILLA;
         flankTarget = null;
+        // We kept the axe raised while flanking; without a target vanilla would show crossed arms again.
+        if (vindicator.getTarget() == null) vindicator.setAggressive(false);
         forgive();
     }
 
@@ -122,6 +130,8 @@ final class VindicatorGoal extends MonsterGoal {
     protected void act(long now) {
         LivingEntity target = vindicator.getTarget();
         if (mode != Mode.FLANK || target == null) return;
+        // The interrupted melee goal's stop() lowered the axe (setAggressive(false)); it stays raised while flanking.
+        vindicator.setAggressive(true);
         vindicator.getLookControl().setLookAt(target, 30f, 30f);
         if (now < nextPath && !vindicator.getNavigation().isDone()) return;
         double current = TacticsLogic.relativeBearing(target.getX(), target.getZ(), target.getYHeadRot(),
@@ -162,9 +172,9 @@ final class VindicatorGoal extends MonsterGoal {
 
     @Override
     protected String detail(long now) {
-        return tacticSummary() + String.format(Locale.ROOT, " distance=%s flankLeft=%d patrolling=%s raid=%s",
+        return tacticSummary() + String.format(Locale.ROOT, " distance=%s flankLeft=%d patrolling=%s aggressive=%s raid=%s",
                 distance != distance ? "-" : String.format(Locale.ROOT, "%.1f", distance),
-                mode == Mode.FLANK ? Math.max(0, flankUntil - now) : 0, vindicator.isPatrolling(),
+                mode == Mode.FLANK ? Math.max(0, flankUntil - now) : 0, vindicator.isPatrolling(), vindicator.isAggressive(),
                 vindicator.getCurrentRaid() != null);
     }
 }
