@@ -148,11 +148,29 @@ def worldgen_script(label):
     return s
 
 
+def determinism_script():
+    """One run of the two-world comparison (determinism.py): the worldgen region, then a block dump of it for
+    blockdiff.py, the citrine census and the stream reference numbers of region A. The dump comes before
+    streamcheck, which schedules fluid ticks."""
+    freeze = ["gamerule randomTickSpeed 0", "gamerule doFireTick false", "gamerule mobGriefing false"]
+    s = ["mark start"] + common() + freeze + ["wait 20", "jonacraft perf start", "mark gen-determinism",
+                                      "forceload add -1136 -208 -881 47"]
+    s += ["genwait 240", "jonacraft perf report", "jonacraft perf digest -1136 -208 -881 47 detail",
+          "jonacraft_terra blockdump -1136 -208 -881 47", "wait 10",
+          "execute positioned -1000 0 -80 run jonacraft_terra crystals 8",
+          "execute positioned -1000 100 -80 run jonacraft_terra streams 256",
+          "execute positioned -1000 100 -80 run jonacraft_terra streamcheck start 256", "wait 20",
+          "jonacraft_terra streamcheck result", "wait 2",
+          "forceload remove -1136 -208 -881 47", "mark end", "stop"]
+    return s
+
+
 def main():
     out = Path(sys.argv[1] if len(sys.argv) > 1 else ".")
     out.mkdir(parents=True, exist_ok=True)
     (out / "flat.txt").write_text("\n".join(flat_script()) + "\n")
     (out / "worldgen.txt").write_text("\n".join(worldgen_script("region")) + "\n")
+    (out / "determinism.txt").write_text("\n".join(determinism_script()) + "\n")
 
 
 if __name__ == "__main__":
