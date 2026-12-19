@@ -22,9 +22,13 @@ import net.minecraft.world.level.levelgen.placement.PlacedFeature;
 public final class TerraWorldgen {
     private TerraWorldgen() {}
 
-    public static void register(Collection<Block> crystals) {
+    /**
+     * @param crystals the citrine clusters, smallest first (debug command)
+     * @param pebbles  river pebbles and @param sedge sedge, placed on stream banks
+     */
+    public static void register(Collection<Block> crystals, Block pebbles, Block sedge) {
         Registry.register(BuiltInRegistries.FEATURE, JonaCraftTerra.id(TerraIds.STREAM_FEATURE_TYPE),
-                new MountainStreamFeature());
+                new MountainStreamFeature(pebbles, sedge));
         Registry.register(BuiltInRegistries.FEATURE, JonaCraftTerra.id(TerraIds.CRYSTAL_FEATURE_TYPE),
                 new CaveCrystalFeature());
         // Appended as the last entry of their step in every overworld biome: the feature seeds of all earlier

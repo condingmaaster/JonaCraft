@@ -74,13 +74,24 @@ public final class JonaCraftTerra implements ModInitializer {
             Optional.of(feature(TerraIds.LARCH_TREE)), Optional.of(feature(TerraIds.LARCH_TALL_TREE)),
             Optional.empty(), Optional.empty());
 
+    /**
+     * Alder sapling growth: usually the single-stemmed alder, sometimes (20%) the multi-stemmed clump that
+     * alders form along streams.
+     */
+    public static final TreeGrower ALDER_GROWER = new TreeGrower(MOD_ID + "_alder", 0.2f,
+            Optional.empty(), Optional.empty(),
+            Optional.of(feature(TerraIds.ALDER_TREE)), Optional.of(feature(TerraIds.ALDER_CLUMP_TREE)),
+            Optional.empty(), Optional.empty());
+
     public static final WoodFamily MAPLE = new WoodFamily(TerraIds.MAPLE, MapColor.SAND, MapColor.COLOR_BROWN);
     public static final WoodFamily REDWOOD = new WoodFamily(TerraIds.REDWOOD, MapColor.TERRACOTTA_RED,
             MapColor.TERRACOTTA_BROWN);
     /** Every wood family; the order must be {@link TerraIds#WOODS}. */
     public static final WoodFamily LARCH = new WoodFamily(TerraIds.LARCH, MapColor.TERRACOTTA_ORANGE,
             MapColor.TERRACOTTA_GRAY);
-    public static final List<WoodFamily> WOODS = List.of(MAPLE, REDWOOD, LARCH);
+    public static final WoodFamily ALDER = new WoodFamily(TerraIds.ALDER, MapColor.TERRACOTTA_ORANGE,
+            MapColor.TERRACOTTA_BLACK);
+    public static final List<WoodFamily> WOODS = List.of(MAPLE, REDWOOD, LARCH, ALDER);
 
     public static final Block RED_MAPLE_LEAVES = leaves(MapColor.COLOR_RED);
     public static final Block ORANGE_MAPLE_LEAVES = leaves(MapColor.COLOR_ORANGE);
@@ -90,6 +101,8 @@ public final class JonaCraftTerra implements ModInitializer {
     public static final Block REDWOOD_SAPLING = sapling(REDWOOD_GROWER, MapColor.PLANT);
     public static final Block LARCH_LEAVES = leaves(MapColor.COLOR_YELLOW);
     public static final Block LARCH_SAPLING = sapling(LARCH_GROWER, MapColor.COLOR_YELLOW);
+    public static final Block ALDER_LEAVES = leaves(MapColor.PLANT);
+    public static final Block ALDER_SAPLING = sapling(ALDER_GROWER, MapColor.PLANT);
     public static final Block FALLEN_MAPLE_LEAVES = new FallenLeavesBlock(BlockBehaviour.Properties.of()
             .mapColor(MapColor.TERRACOTTA_ORANGE)
             .noCollission()
@@ -110,6 +123,19 @@ public final class JonaCraftTerra implements ModInitializer {
     public static final Block TALL_ALPINE_GRASS = new DoublePlantBlock(plant(MapColor.PLANT).replaceable()
             .ignitedByLava());
     public static final Block MOUNTAIN_HEATHER = new HeatherBlock(plant(MapColor.COLOR_PINK).ignitedByLava());
+    // Floodplain plants. Stew effects as the comparable vanilla flowers: marsh marigold like the dandelion
+    // (saturation 0.35 s), meadowsweet like the oxeye daisy (regeneration 8 s; it is the old aspirin plant).
+    public static final Block SEDGE = new SedgeBlock(plant(MapColor.PLANT).replaceable().ignitedByLava());
+    public static final Block MARSH_MARIGOLD = new FlowerBlock(MobEffects.SATURATION, 0.35f,
+            plant(MapColor.COLOR_YELLOW));
+    public static final Block MEADOWSWEET = new FlowerBlock(MobEffects.REGENERATION, 8.0f, plant(MapColor.SNOW));
+    /** Small stones: quick to break by hand, stone sounds, pushed pistons break them. */
+    public static final Block RIVER_PEBBLES = new RiverPebblesBlock(BlockBehaviour.Properties.of()
+            .mapColor(MapColor.STONE)
+            .noCollission()
+            .strength(0.2f)
+            .sound(SoundType.STONE)
+            .pushReaction(PushReaction.DESTROY));
     /** Plain stone values (strength 1.5, blast resistance 6, needs a pickaxe to drop). */
     public static final Block LICHEN_STONE = new Block(BlockBehaviour.Properties.of()
             .mapColor(MapColor.STONE)
@@ -241,6 +267,7 @@ public final class JonaCraftTerra implements ModInitializer {
             for (String path : TerraIds.CAVE_PLANTS) entries.accept(items.get(path));
             for (String path : TerraIds.CLUSTERS) entries.accept(items.get(path));
             for (String path : TerraIds.CITRINE_CLUSTERS) entries.accept(items.get(path));
+            for (String path : TerraIds.PEBBLES) entries.accept(items.get(path));
         });
         ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.INGREDIENTS).register(entries -> {
             entries.accept(items.get(TerraIds.CRYSTAL_SHARD));
@@ -256,7 +283,7 @@ public final class JonaCraftTerra implements ModInitializer {
 
         // Highlands streams and citrine grottos: feature types, placement (inert outside Highlands worlds) and
         // the debug command.
-        TerraWorldgen.register(TerraIds.CITRINE_CLUSTERS.stream().map(BLOCKS::get).toList());
+        TerraWorldgen.register(TerraIds.CITRINE_CLUSTERS.stream().map(BLOCKS::get).toList(), RIVER_PEBBLES, SEDGE);
 
         LOGGER.info("JonaCraft Terra loaded: {} blocks and {} sign blocks, {} wood families, data-driven biomes"
                 + " and preview presets", BLOCKS.size(), TerraIds.SIGN_BLOCKS.size(), WOODS.size());
@@ -275,12 +302,18 @@ public final class JonaCraftTerra implements ModInitializer {
         blocks.putAll(LARCH.blocks());
         blocks.put(TerraIds.LARCH_LEAVES, LARCH_LEAVES);
         blocks.put(TerraIds.LARCH_SAPLING, LARCH_SAPLING);
+        blocks.putAll(ALDER.blocks());
+        blocks.put(TerraIds.ALDER_LEAVES, ALDER_LEAVES);
+        blocks.put(TerraIds.ALDER_SAPLING, ALDER_SAPLING);
         blocks.put(TerraIds.GENTIAN, GENTIAN);
         blocks.put(TerraIds.EDELWEISS, EDELWEISS);
         blocks.put(TerraIds.ALPINE_ASTER, ALPINE_ASTER);
         blocks.put(TerraIds.ALPINE_GRASS, ALPINE_GRASS);
         blocks.put(TerraIds.TALL_ALPINE_GRASS, TALL_ALPINE_GRASS);
         blocks.put(TerraIds.MOUNTAIN_HEATHER, MOUNTAIN_HEATHER);
+        blocks.put(TerraIds.SEDGE, SEDGE);
+        blocks.put(TerraIds.MARSH_MARIGOLD, MARSH_MARIGOLD);
+        blocks.put(TerraIds.MEADOWSWEET, MEADOWSWEET);
         blocks.put(TerraIds.LICHEN_STONE, LICHEN_STONE);
         blocks.put(TerraIds.CRYSTAL_BLOCK, CRYSTAL_BLOCK);
         blocks.put(TerraIds.CRYSTAL_LAMP, CRYSTAL_LAMP);
@@ -292,6 +325,7 @@ public final class JonaCraftTerra implements ModInitializer {
         blocks.put(TerraIds.CITRINE_CLUSTERS.get(0), SMALL_CITRINE_CLUSTER);
         blocks.put(TerraIds.CITRINE_CLUSTERS.get(1), MEDIUM_CITRINE_CLUSTER);
         blocks.put(TerraIds.CITRINE_CLUSTERS.get(2), LARGE_CITRINE_CLUSTER);
+        blocks.put(TerraIds.RIVER_PEBBLES, RIVER_PEBBLES);
         return blocks;
     }
 
@@ -306,6 +340,7 @@ public final class JonaCraftTerra implements ModInitializer {
         for (String path : TerraIds.CAVE_PLANTS) cutout.add(BLOCKS.get(path));
         for (String path : TerraIds.CLUSTERS) cutout.add(BLOCKS.get(path));
         for (String path : TerraIds.CITRINE_CLUSTERS) cutout.add(BLOCKS.get(path));
+        for (String path : TerraIds.PEBBLES) cutout.add(BLOCKS.get(path));
         return cutout;
     }
 

@@ -357,3 +357,83 @@ Self-test (`WorldgenDataSelfTest`, 60206 checks): ids, block states with the six
 Limits: clusters only grow on base stone (stone, deepslate, granite, diorite, andesite, tuff), not on ores, dripstone or calcite; grottos ignore water-filled caves (origin must be air); no budding block and no regrowth; light is block light only (the texture is not emissive). Not verified without a client: the models and textures in game, the soft light in a dark cave, the pitched sounds.
 
 **Only a client can judge:** mountain silhouettes and whether the valleys read as valleys, how the wider rivers and floodplains look, snow and stone surfaces on the raised peaks, cave and ore distribution under higher terrain (ore heights are vanilla and absolute, so mountains have more stone above the ore bands), sky/cloud height relative to the new peaks, and client FPS with the taller columns.
+
+## Development prototype: valley floodplain ("Bergtal-Aue") and stream banks ("Bachufer")
+
+**What exists.**
+- **Alder** (`alder_*`): the fourth wood family through `WoodFamily`. It has the 15 family blocks (log, wood, stripped log and wood, planks, stairs, slab, fence, fence gate, door, trapdoor, button, pressure plate, leaves, sapling), standing, wall and hanging signs, sign items, an `alder_logs` tag, the larch family's recipes, loot, stripping, flammability and composting, and twins in every vanilla tag that lists larch. Map colours: terracotta orange planks, terracotta black bark.
+- **Two tree forms** (data features, both checked on the sapling with `would_survive`):
+  - `alder`: a single straight stem 7-11 high with a narrow blob crown, radius 2 and height 4.
+  - `alder_clump`: a multi-stemmed alder with the cherry trunk placer, 1-3 side stems at most 3 out, and small blob crowns.
+  - The sapling grows the clump in 20 % of cases.
+- **Plants**:
+  - `sedge` (Segge): a waterline grass. It grows on soil, sand, gravel and clay, drops only with shears, and is replaceable.
+  - `marsh_marigold` (Sumpfdotterblume): a flower giving yellow dye.
+  - `meadowsweet` (Mädesüß): a flower giving white dye.
+  - Both flowers are in `small_flowers`, compostable and flammable.
+- **`river_pebbles`** (Flusskiesel): a sea-pickle-like block with 1-3 stones.
+  - It waterlogs and stacks by right-clicking with the item.
+  - It needs a sturdy face below, has no collision, and is mined with a pickaxe.
+  - Each stone drops one pebble (explosion decay). Four pebbles craft into cobblestone.
+- **No wet ground block.** Mud, clay and coarse dirt already cover the natural uses, and a new soil block would need its own farming and drop rules.
+- **Biome `valley_floodplain`**:
+  - Plains layout, temperature 0.6, downfall 0.8, lush green grass and foliage.
+  - Vegetation: alders, sedge patches only next to water, marigold and meadowsweet patches, tall grass, sugar cane and pumpkins.
+  - Spawns: no wolves, frogs added.
+  - It is also in the `terra_preview` checkerboard.
+- **Stream banks**: `StreamBanks` is pure; `MountainStreamFeature` writes the result.
+  - Every bank column of a stream plan that is not a planned stream column is hashed by position: 16 % pebbles (1/2/3 stones at 50/30/20), 14 % sedge, 8 % moss carpet, the rest bare.
+  - The block is set only where the ground is sturdy and dry at the bank level or one above it, with air above.
+  - Sedge that cannot stay there becomes a pebble.
+  - Writes stay inside the chunk. Planning is unchanged: only the plan and the position decide, and no block is read for the decision.
+
+**Selection (Highlands only).** `gen_highlands.py` cuts the vanilla multi-noise boxes at the rule's bounds before merging. It relabels the surface boxes (depth 0 or 1) of plains, sunflower plains, forest, flower forest and taiga where all of these hold:
+- weirdness |w| is in 0.08-0.15 (the band beside the river band, which is |w| < 0.05),
+- continentalness is in -0.11..0.30,
+- erosion is in -0.2225..0.55 (swamps and windswept erosion keep their biomes),
+- temperature is in -0.45..0.20.
+
+Result: 134 of 15 753 split boxes, merged into 14 floodplain entries of `world_preset/highlands.json`. Vanilla presets, the nether, the end and the preview preset's own list are untouched (the preview only gains a checkerboard cell).
+
+**Self-tests** (hooked into `check`):
+- `WorldgenDataSelfTest`, 85 085 checks:
+  - Alder ids, states, models, textures, loot, recipes and tags.
+  - Both tree features: trunk and foliage limits, decaying leaves, `would_survive` on the sapling.
+  - Grove placement: at most 4 a chunk, dry ground only.
+  - The biome file: steps, own features only in steps 7 and 9, spawners, colours.
+  - Patches: bounded, air only, sedge only beside water.
+  - River pebble states, shapes, loot and the recipe.
+  - Floodplain selection by nearest match over 8640 surface climates: the floodplain wins 228 of them, every one inside the rule, and it wins all 96 lowland climates of the rule.
+- `StreamSelfTest`, 3 858 746 checks: bank decorations stay in their chunk and only on bank columns. They are never on a planned or written stream column, are the same in any shifted window, and sit in a cell that is air in the fluid model. No written water stands above that cell, and none beside it can spread into it: 2922 of 7863 decorated cells in the cone scenario are beside falling water, which never spreads sideways. Over all scenarios 17 518 bank columns are decorated. The shares hold within 1 % over 360 000 positions.
+
+**Server runs** (headless, seed 12345, Highlands, fresh worlds, no client; three runs, 0 ERROR or Exception lines in each; one "Can't keep up" per `forceload`):
+
+| Measured | result |
+|---|---|
+| Region A (-1000, -80), radius 256, same commands as the baseline | 20 springs, ends {WATER 15, POND 4, LENGTH 1}, 37 tarns, 52 notches (identical) |
+| A `streamcheck` (2 fresh worlds) | 0 of 11 315 recorded cells changed (baseline: 0 of 11 050; more cells are now recorded around the same 1061 columns) |
+| A cost per chunk, planning and bank decoration included | 3.30 and 3.71 ms (baseline 3.1-3.2; this machine varies by this much between identical runs) |
+| A floodplain | none within 8 chunks (stony peaks, forest, savanna, grove, plains, river) |
+| Nearest floodplain (`locate biome`) | from A (344, -1264), 1791 blocks; from (2000, 2000) 2422 blocks; from (-3000, 1000) 1651 blocks |
+| Floodplain region F, 400 loaded chunks within 16 of (344, -1264) | floodplain 556 of 6400 surface columns (8.7 %) at x 334..506, z -1422..-1106, beside 1165 river columns and among plains (3473) and forest (1133) |
+| F plants, first grove density (0-3 trees a chunk) | 68 alder logs and 527 alder leaves in the floodplain, about 8 trees |
+| F plants, shipped density (1-4 a chunk) | 157 alder logs and 1176 alder leaves in the floodplain (about 18 trees; the debug counter finds 14 upright logs on soil), 105 sedge, 30 marsh marigold, 73 meadowsweet; no alder outside the floodplain |
+| F `streamcheck` | 0 of 2616 cells changed (1 spring, ends WATER) |
+| Bank decoration, A run (counters since start, 565 chunks) | 456 planned: 150 pebbles, 89 sedge, 64 moss placed, 153 skipped. In the 289 loaded chunks around A: 71 pebble blocks, 49 sedge, 29 moss carpets |
+
+**Choices.**
+- Floodplains are rare. They sit only on the lowland strips beside rivers, inside the rule above, which is why A has none. The strip width follows the |w| 0.08-0.15 band.
+- The grove density was doubled after the first measurement (8 trees on about 35 chunk-areas of floodplain looked like plains with a stray tree). It is still an open meadow with clumps.
+- A third of bank decorations are skipped, mostly where the noise ground differs from the bank level (carvers, later features, steep banks). That is accepted rather than forcing ground.
+
+**Not shown.**
+- Nothing was looked at in a client. That covers how the floodplain, the alder shapes (especially the cherry-placer clumps), the pebble models and the bank decoration look, and whether alder leaves read as alder next to maple and larch.
+- Textures:
+  - Drawn new (checked as enlarged previews only): log, log top, stripped log and top, planks, leaves, sapling, sedge, marsh marigold, meadowsweet, pebble block and item.
+  - **Placeholders by palette remap of the larch art** (same layout as larch, alder colours): door top and bottom, trapdoor, door, sign and hanging sign items, sign entity textures, hanging sign GUI.
+  - The sapling and the sedge are simple and should be redrawn.
+- Gameplay that was not tried: pebble stacking by hand, sapling growth of both forms, shears drop of sedge, the cobblestone recipe, frog spawns, composting.
+- Not checked against structures: decoration next to village terrain (bank columns are not gated by the structure margin; the banks themselves never were).
+- The tree counter of `/jonacraft_terra valley` misses some trees (upright log on soil only). Logs and leaves are counted exactly.
+- One seed, three regions.
+- Debug: `/jonacraft_terra valley [chunks]` (operator level 2, chunks at most 16, 5 s budget, loaded chunks only) prints surface biome columns, alder trees, logs, leaves, valley plants, pebbles and moss in and outside the floodplain, plus the bank decoration counters.

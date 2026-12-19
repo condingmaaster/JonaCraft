@@ -98,7 +98,13 @@ public final class TerraIds {
 
     public static final Wood LARCH = new Wood("larch", List.of(LARCH_LEAVES), LARCH_SAPLING, List.of());
 
-    public static final List<Wood> WOODS = List.of(MAPLE, REDWOOD, LARCH);
+    public static final String ALDER_LEAVES = "alder_leaves";
+    public static final String ALDER_SAPLING = "alder_sapling";
+
+    /** Alder of the valley floodplain: dark bark, orange-red heartwood, round leaves with small cones. */
+    public static final Wood ALDER = new Wood("alder", List.of(ALDER_LEAVES), ALDER_SAPLING, List.of());
+
+    public static final List<Wood> WOODS = List.of(MAPLE, REDWOOD, LARCH, ALDER);
 
     /** Blocks with an axis property (pillar block states). */
     public static final List<String> PILLARS = WOODS.stream().flatMap(wood -> wood.pillars().stream()).toList();
@@ -116,16 +122,22 @@ public final class TerraIds {
     public static final String TALL_ALPINE_GRASS = "tall_alpine_grass";
     public static final String MOUNTAIN_HEATHER = "mountain_heather";
     public static final String LICHEN_STONE = "lichen_stone";
+    /** Floodplain and stream bank plants: a waterline sedge and two wet-meadow flowers. */
+    public static final String SEDGE = "sedge";
+    public static final String MARSH_MARIGOLD = "marsh_marigold";
+    public static final String MEADOWSWEET = "meadowsweet";
+    /** The plants of the valley floodplain and the stream banks (the others are alpine). */
+    public static final List<String> VALLEY_PLANTS = List.of(SEDGE, MARSH_MARIGOLD, MEADOWSWEET);
 
     /** Small alpine flowers (vanilla {@code small_flowers} tag, dye recipes, suspicious stew). */
-    public static final List<String> FLOWERS = List.of(GENTIAN, EDELWEISS, ALPINE_ASTER);
+    public static final List<String> FLOWERS = List.of(GENTIAN, EDELWEISS, ALPINE_ASTER, MARSH_MARIGOLD, MEADOWSWEET);
     /** Two blocks high; the block state has a {@code half} property and the item shows the upper half. */
     public static final List<String> DOUBLE_PLANTS = List.of(TALL_ALPINE_GRASS, "tall_glowcap");
     /** Plants drawn as a cross of two flat cutout textures, in registration order. */
     public static final List<String> PLANTS = List.of(GENTIAN, EDELWEISS, ALPINE_ASTER, ALPINE_GRASS,
-            TALL_ALPINE_GRASS, MOUNTAIN_HEATHER);
+            TALL_ALPINE_GRASS, MOUNTAIN_HEATHER, SEDGE, MARSH_MARIGOLD, MEADOWSWEET);
     /** Plants that drop only when cut with shears. */
-    public static final List<String> SHEARED = List.of(ALPINE_GRASS, TALL_ALPINE_GRASS);
+    public static final List<String> SHEARED = List.of(ALPINE_GRASS, TALL_ALPINE_GRASS, SEDGE);
     /** Double plant and the single block it drops (two of them). */
     public static final java.util.Map<String, String> SHORT_FORMS = java.util.Map.of(TALL_ALPINE_GRASS, ALPINE_GRASS);
     /** Plain full cubes mined with a pickaxe. */
@@ -136,6 +148,13 @@ public final class TerraIds {
     /** Models of the lichen stone; its block state picks one at random. */
     public static final List<String> LICHEN_STONE_MODELS = List.of(LICHEN_STONE, "lichen_stone_pale",
             "lichen_stone_crusted");
+
+    /**
+     * Rounded river pebbles on stream banks: one to three stones per block ({@code pebbles} property), stacked by
+     * using more on the block like sea pickles, waterloggable, dropping one item per stone.
+     */
+    public static final String RIVER_PEBBLES = "river_pebbles";
+    public static final List<String> PEBBLES = List.of(RIVER_PEBBLES);
 
     public static final String GLOWCAP_MUSHROOM = "glowcap_mushroom";
     public static final String TALL_GLOWCAP = "tall_glowcap";
@@ -169,11 +188,12 @@ public final class TerraIds {
     public static final List<String> CODE_FEATURES = List.of(STREAM_FEATURE, CRYSTAL_FEATURE);
     /** Dye recipes {@code <dye>_dye_from_<plant>}: plant path and vanilla dye colour. */
     public static final java.util.Map<String, String> DYES = java.util.Map.of(GENTIAN, "blue", EDELWEISS, "white",
-            ALPINE_ASTER, "purple", MOUNTAIN_HEATHER, "pink", "glowcap_mushroom", "cyan");
+            ALPINE_ASTER, "purple", MOUNTAIN_HEATHER, "pink", "glowcap_mushroom", "cyan", MARSH_MARIGOLD, "yellow",
+            MEADOWSWEET, "white");
 
     /** Every path registered as a block with a plain block item of the same path (signs are separate). */
     public static final List<String> BLOCKS = java.util.stream.Stream.of(WOOD_BLOCKS, PLANTS, STONES, CAVE_PLANTS,
-                    CLUSTERS, CITRINE_CLUSTERS)
+                    CLUSTERS, CITRINE_CLUSTERS, PEBBLES)
             .flatMap(List::stream).toList();
     /** Sign blocks of every family: standing, wall, ceiling hanging and wall hanging. */
     public static final List<String> SIGN_BLOCKS = WOODS.stream().flatMap(wood -> wood.signBlocks().stream()).toList();
@@ -191,6 +211,12 @@ public final class TerraIds {
     /** Configured features grown by the larch sapling: the usual slender tree and the rarer tall one. */
     public static final String LARCH_TREE = "larch";
     public static final String LARCH_TALL_TREE = "tall_larch";
+
+    /** Configured features grown by the alder sapling: the single-stemmed tree and the rarer multi-stemmed clump. */
+    public static final String ALDER_TREE = "alder";
+    public static final String ALDER_CLUMP_TREE = "alder_clump";
+    /** The Highlands valley floor biome ("Bergtal-Aue") and its vegetation. */
+    public static final String FLOODPLAIN = "valley_floodplain";
 
     /**
      * Built-in resource pack (folder {@code resourcepacks/<path>} of the mod) that redraws the vanilla sign

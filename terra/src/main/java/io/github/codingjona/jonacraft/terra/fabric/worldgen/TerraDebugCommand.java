@@ -26,7 +26,8 @@ import net.minecraft.world.level.material.Fluids;
  * {@code /jonacraft_terra streams [radius]} lists planned streams near the caller and how many of their
  * centre columns in loaded chunks really hold water; {@code /jonacraft_terra heights [points]} compares the
  * fast stream height sampler with the vanilla noise column; {@code /jonacraft_terra crystals [chunks]} counts the
- * cave crystal clusters in loaded chunks by size and facing. Both only read; neither loads a chunk.
+ * cave crystal clusters in loaded chunks by size and facing; {@code /jonacraft_terra valley [chunks]} surveys the
+ * floodplain biome, alders, valley plants and bank decoration in loaded chunks. They only read; none loads a chunk.
  */
 public final class TerraDebugCommand {
     private TerraDebugCommand() {}
@@ -76,6 +77,11 @@ public final class TerraDebugCommand {
                         .executes(context -> crystals(context, crystals, 8))
                         .then(Commands.argument("chunks", IntegerArgumentType.integer(0, MAX_CHUNKS))
                                 .executes(context -> crystals(context, crystals,
+                                        IntegerArgumentType.getInteger(context, "chunks")))))
+                .then(Commands.literal("valley")
+                        .executes(context -> valley(context, 8))
+                        .then(Commands.argument("chunks", IntegerArgumentType.integer(0, MAX_CHUNKS))
+                                .executes(context -> valley(context,
                                         IntegerArgumentType.getInteger(context, "chunks"))))));
     }
 
@@ -505,5 +511,111 @@ public final class TerraDebugCommand {
         say(context, String.format("crystals: %d in %d loaded chunks (%.2f per chunk); first at %s; %s",
                 total, loadedChunks, loadedChunks == 0 ? 0.0 : total / (double) loadedChunks, first, counts));
         return total;
+    }
+
+    /**
+     * Floodplain and stream bank survey in the loaded chunks within {@code chunks} chunks of the caller (nothing
+     * is loaded; the survey stops after the 5 s budget and says so): surface biome per 4x4 column (the biome stored in the chunk at the surface height), alder trees
+     * (upright alder logs on soil) inside and outside the floodplain, the valley plants, river pebbles and moss
+     * carpets, and the bank decoration counters of the stream feature since the server started.
+     */
+    private static int valley(CommandContext<CommandSourceStack> context, int chunks) {
+        ServerLevel level = context.getSource().getLevel();
+        BlockPos at = BlockPos.containing(context.getSource().getPosition());
+        int cx = SectionPos.blockToSectionCoord(at.getX()), cz = SectionPos.blockToSectionCoord(at.getZ());
+        String flood = io.github.codingjona.jonacraft.terra.TerraIds.id(io.github.codingjona.jonacraft.terra.TerraIds.FLOODPLAIN);
+        Block alderLog = block(io.github.codingjona.jonacraft.terra.TerraIds.ALDER.log());
+        Map<Block, String> counted = new java.util.LinkedHashMap<>();
+        counted.put(block(io.github.codingjona.jonacraft.terra.TerraIds.ALDER_LEAVES), "alder_leaves");
+        for (String plant : io.github.codingjona.jonacraft.terra.TerraIds.VALLEY_PLANTS) counted.put(block(plant), plant);
+        counted.put(block(io.github.codingjona.jonacraft.terra.TerraIds.RIVER_PEBBLES), "river_pebbles");
+        counted.put(net.minecraft.world.level.block.Blocks.MOSS_CARPET, "moss_carpet");
+        Map<String, Integer> biomes = new TreeMap<>();
+        Map<String, Integer> blocks = new java.util.LinkedHashMap<>();
+        Map<String, Integer> inFlood = new java.util.LinkedHashMap<>();
+        int loaded = 0, columns = 0, floodColumns = 0, trees = 0, floodTrees = 0;
+        int minX = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        long deadline = System.nanoTime() + BUDGET_NANOS;
+        boolean complete = true;
+        for (int x = cx - chunks; x <= cx + chunks && complete; x++) {
+            for (int z = cz - chunks; z <= cz + chunks; z++) {
+                if (System.nanoTime() > deadline) {
+                    complete = false;
+                    break;
+                }
+                LevelChunk chunk = level.getChunkSource().getChunkNow(x, z);
+                if (chunk == null) continue;
+                loaded++;
+                boolean[] floodQuart = new boolean[16];
+                for (int q = 0; q < 16; q++) {
+                    int bx = x * 16 + (q & 3) * 4 + 2, bz = z * 16 + (q >> 2) * 4 + 2;
+                    int top = chunk.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE,
+                            bx & 15, bz & 15);
+                    String biome = chunk.getNoiseBiome(bx >> 2, top >> 2, bz >> 2).unwrapKey()
+                            .map(key -> key.location().toString()).orElse("?");
+                    biomes.merge(biome, 1, Integer::sum);
+                    columns++;
+                    if (biome.equals(flood)) {
+                        floodQuart[q] = true;
+                        floodColumns++;
+                        minX = Math.min(minX, bx);
+                        maxX = Math.max(maxX, bx);
+                        minZ = Math.min(minZ, bz);
+                        maxZ = Math.max(maxZ, bz);
+                    }
+                }
+                LevelChunkSection[] sections = chunk.getSections();
+                for (int s = 0; s < sections.length; s++) {
+                    LevelChunkSection section = sections[s];
+                    if (section.hasOnlyAir() || !section.maybeHas(state -> state.is(alderLog)
+                            || counted.containsKey(state.getBlock()))) continue;
+                    int baseY = level.getSectionYFromSectionIndex(s) * 16;
+                    for (int i = 0; i < 4096; i++) {
+                        int lx = i & 15, ly = i >> 8 & 15, lz = i >> 4 & 15;
+                        BlockState state = section.getBlockState(lx, ly, lz);
+                        boolean inside = floodQuart[(lx >> 2) + (lz >> 2) * 4];
+                        String name = counted.get(state.getBlock());
+                        if (name != null) {
+                            blocks.merge(name, 1, Integer::sum);
+                            if (inside) inFlood.merge(name, 1, Integer::sum);
+                        } else if (state.is(alderLog)) {
+                            blocks.merge("alder_log", 1, Integer::sum);
+                            if (inside) inFlood.merge("alder_log", 1, Integer::sum);
+                            if (state.getValue(
+                                net.minecraft.world.level.block.RotatedPillarBlock.AXIS) == net.minecraft.core.Direction.Axis.Y
+                                && chunk.getBlockState(pos.set(x * 16 + lx, baseY + ly - 1, z * 16 + lz))
+                                        .is(net.minecraft.tags.BlockTags.DIRT)) {
+                                trees++;
+                                if (inside) floodTrees++;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (!complete) say(context, "valley: time budget used up, only part of the area surveyed");
+        String box = floodColumns == 0 ? "none" : String.format("x %d..%d, z %d..%d", minX, maxX, minZ, maxZ);
+        say(context, String.format("valley: %d loaded chunks within %d chunks of %d %d; floodplain %d of %d surface"
+                + " columns (%.1f %%) at %s", loaded, chunks, at.getX(), at.getZ(), floodColumns, columns,
+                columns == 0 ? 0.0 : 100.0 * floodColumns / columns, box));
+        Map<String, Integer> top = new java.util.LinkedHashMap<>();
+        biomes.entrySet().stream().sorted((a, b) -> b.getValue() - a.getValue()).limit(8)
+                .forEach(entry -> top.put(entry.getKey(), entry.getValue()));
+        say(context, "valley biomes (most columns): " + top);
+        say(context, String.format("valley plants: %d alder trees (%d in the floodplain); blocks %s; of those in the"
+                + " floodplain %s", trees, floodTrees, blocks, inFlood));
+        StreamCache cache = StreamCache.current(level);
+        if (cache != null) {
+            say(context, String.format("valley banks: %d decorations planned, %d pebbles, %d sedge, %d moss placed,"
+                    + " %d skipped (ground not at the bank level or no air above)", cache.bankPlanned.get(),
+                    cache.bankPebbles.get(), cache.bankSedge.get(), cache.bankMoss.get(), cache.bankSkipped.get()));
+        }
+        return floodColumns;
+    }
+
+    private static Block block(String name) {
+        return net.minecraft.core.registries.BuiltInRegistries.BLOCK.get(
+                io.github.codingjona.jonacraft.terra.fabric.JonaCraftTerra.id(name));
     }
 }

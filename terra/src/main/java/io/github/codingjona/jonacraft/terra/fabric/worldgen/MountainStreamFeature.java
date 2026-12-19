@@ -3,13 +3,16 @@ package io.github.codingjona.jonacraft.terra.fabric.worldgen;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import io.github.codingjona.jonacraft.terra.StreamBanks;
 import io.github.codingjona.jonacraft.terra.StreamColumns;
 import io.github.codingjona.jonacraft.terra.StreamPlanner;
+import io.github.codingjona.jonacraft.terra.fabric.RiverPebblesBlock;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
 import net.minecraft.core.BlockPos;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.world.level.chunk.ChunkAccess;
@@ -21,7 +24,9 @@ import net.minecraft.world.level.levelgen.structure.StructureStart;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.WorldGenLevel;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.FallingBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.feature.Feature;
@@ -38,6 +43,9 @@ import net.minecraft.world.level.material.Fluids;
  * a river mouth, sources from the ground up to the planned level), the ground above it opened, and at every step down a short falling/flowing water column like the one vanilla water
  * forms itself. Neighbouring dry columns get a bank at the water level wherever the ground is lower. The
  * placed water is already in its stable state, so no fluid ticks are scheduled.
+ *
+ * <p>Last, the bank columns get their decoration ({@link StreamBanks}: river pebbles, sedge, moss carpet) on the
+ * ground just above the highest bank level, again only in this chunk and only on dry bank columns.
  */
 public final class MountainStreamFeature extends Feature<MountainStreamFeature.Config> {
     /** Data-driven tuning, see {@link StreamPlanner.Params}; the sea level comes from the generator. */
@@ -84,8 +92,14 @@ public final class MountainStreamFeature extends Feature<MountainStreamFeature.C
     /** Chunks between a column and the start chunk of a structure that keeps the stream away. */
     static final int START_REACH = 7;
 
-    public MountainStreamFeature() {
+    private final Block pebbles;
+    private final Block sedge;
+
+    /** @param pebbles the river pebbles block, @param sedge the sedge block (bank decoration) */
+    public MountainStreamFeature(Block pebbles, Block sedge) {
         super(Config.CODEC);
+        this.pebbles = pebbles;
+        this.sedge = sedge;
     }
 
     @Override public boolean place(FeaturePlaceContext<Config> context) {
@@ -136,6 +150,13 @@ public final class MountainStreamFeature extends Feature<MountainStreamFeature.C
                 channel(level, pos, StreamPlanner.keyX(key), StreamPlanner.keyZ(key), water));
         plan.banks().forEach((key, levels) -> {
             for (int y : levels) bank(level, pos, StreamPlanner.keyX(key), y, StreamPlanner.keyZ(key));
+        });
+        StreamBanks.decorate(plan, planned.keySet()).forEach((key, decoration) -> {
+            cache.bankPlanned.incrementAndGet();
+            int x = StreamPlanner.keyX(key), z = StreamPlanner.keyZ(key);
+            AtomicLong placed = decorate(level, pos, x, plan.banks().get(key).last(), z, decoration, cache);
+            if (placed == null) cache.bankSkipped.incrementAndGet();
+            else placed.incrementAndGet();
         });
         return !plan.water().isEmpty();
     }
@@ -293,6 +314,50 @@ public final class MountainStreamFeature extends Feature<MountainStreamFeature.C
             BlockState state = grassy ? (fill == y ? material : Blocks.DIRT.defaultBlockState()) : material;
             level.setBlock(pos.set(x, fill, z), state, 2);
         }
+    }
+
+    /**
+     * Places one bank decoration on the ground that ends at the bank level {@code top} (or one block higher) under
+     * open air; returns the counter of what was placed, or null when the column has no such ground or the
+     * decoration would not survive there. Sedge that cannot root (stone) becomes a single pebble.
+     */
+    private AtomicLong decorate(WorldGenLevel level, BlockPos.MutableBlockPos pos, int x, int top, int z,
+                                       StreamBanks.Decoration decoration, StreamCache cache) {
+        int at = -1;
+        for (int ground = top; ground <= top + 1; ground++) {
+            BlockState below = level.getBlockState(pos.set(x, ground, z));
+            if (!below.isFaceSturdy(level, pos, Direction.UP) || !below.getFluidState().isEmpty()) continue;
+            if (level.getBlockState(pos.set(x, ground + 1, z)).isAir()) {
+                at = ground + 1;
+                break;
+            }
+        }
+        if (at < 0) return null;
+        pos.set(x, at, z);
+        BlockState state;
+        AtomicLong counter;
+        switch (decoration.kind()) {
+            case SEDGE -> {
+                state = sedge.defaultBlockState();
+                counter = cache.bankSedge;
+                if (!state.canSurvive(level, pos)) {
+                    state = pebbles.defaultBlockState();
+                    counter = cache.bankPebbles;
+                }
+            }
+            case MOSS -> {
+                state = Blocks.MOSS_CARPET.defaultBlockState();
+                counter = cache.bankMoss;
+            }
+            default -> {
+                state = pebbles.defaultBlockState().setValue(
+                        RiverPebblesBlock.PEBBLES, decoration.count());
+                counter = cache.bankPebbles;
+            }
+        }
+        if (!state.canSurvive(level, pos)) return null;
+        level.setBlock(pos, state, 2);
+        return counter;
     }
 
     private static int hash(int x, int z) {

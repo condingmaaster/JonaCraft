@@ -30,6 +30,16 @@
     "jonacraft_terra:larch_door",
     "jonacraft_terra:larch_trapdoor",
     "jonacraft_terra:larch_pressure_plate",
-    "jonacraft_terra:larch_button"
+    "jonacraft_terra:larch_button",
+    "#jonacraft_terra:alder_logs",
+    "jonacraft_terra:alder_planks",
+    "jonacraft_terra:alder_stairs",
+    "jonacraft_terra:alder_slab",
+    "jonacraft_terra:alder_fence",
+    "jonacraft_terra:alder_fence_gate",
+    "jonacraft_terra:alder_door",
+    "jonacraft_terra:alder_trapdoor",
+    "jonacraft_terra:alder_pressure_plate",
+    "jonacraft_terra:alder_button"
   ]
 }

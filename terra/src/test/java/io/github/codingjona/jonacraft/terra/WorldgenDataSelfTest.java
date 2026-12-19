@@ -24,7 +24,8 @@ public final class WorldgenDataSelfTest {
     private static final String REDWOOD_BIOME_ID = "jonacraft_terra:old_growth_redwood";
     private static final String REDWOOD_TREES = "jonacraft_terra:trees_old_growth_redwood";
     private static final String ALPINE_BIOME_ID = "jonacraft_terra:alpine_meadow";
-    private static final List<String> BIOMES = List.of("maple_wood", "old_growth_redwood", "alpine_meadow");
+    private static final List<String> BIOMES = List.of("maple_wood", "old_growth_redwood", "alpine_meadow",
+            "valley_floodplain");
     private static final List<String> PRESETS = List.of("maple_wood_preview", "old_growth_redwood_preview",
             "alpine_meadow_preview", "terra_preview", "highlands");
     private static final List<String> MAPLE_FEATURES = List.of(TREES, LITTER);
@@ -48,6 +49,8 @@ public final class WorldgenDataSelfTest {
         redwoodBiome();
         redwoodWorldgen();
         larchWorldgen();
+        alderWorldgen();
+        floodplainBiome();
         plantAssetsAndData();
         alpineBiome();
         caveLife();
@@ -254,6 +257,7 @@ public final class WorldgenDataSelfTest {
                     "facing", facing, "powered", bool);
         }
         if (TerraIds.DOUBLE_PLANTS.contains(block)) return Map.of("half", List.of("lower", "upper"));
+        if (TerraIds.PEBBLES.contains(block)) return Map.of("pebbles", List.of("1", "2", "3"), "waterlogged", bool);
         if (TerraIds.CLUSTERS.contains(block) || TerraIds.CITRINE_CLUSTERS.contains(block)) return Map.of("facing", List.of("down", "east", "north", "south",
                 "up", "west"));
         return Map.of();
@@ -283,12 +287,13 @@ public final class WorldgenDataSelfTest {
         }
         check(TerraIds.WOOD_BLOCKS.size() == expected && TerraIds.BLOCKS.size() == expected
                 + TerraIds.PLANTS.size() + TerraIds.STONES.size() + TerraIds.CAVE_PLANTS.size()
-                + TerraIds.CLUSTERS.size() + TerraIds.CITRINE_CLUSTERS.size()
+                + TerraIds.CLUSTERS.size() + TerraIds.CITRINE_CLUSTERS.size() + TerraIds.PEBBLES.size()
                 && Set.copyOf(TerraIds.BLOCKS).size() == TerraIds.BLOCKS.size(), "distinct block ids");
         check(TerraIds.MAPLE.blocks().size() == 18, "eighteen maple blocks");
         check(TerraIds.REDWOOD.blocks().size() == 15 && TerraIds.LARCH.blocks().size() == 15
-                && TerraIds.WOODS.equals(List.of(TerraIds.MAPLE, TerraIds.REDWOOD, TerraIds.LARCH)),
-                "fifteen redwood and fifteen larch blocks");
+                && TerraIds.ALDER.blocks().size() == 15
+                && TerraIds.WOODS.equals(List.of(TerraIds.MAPLE, TerraIds.REDWOOD, TerraIds.LARCH, TerraIds.ALDER)),
+                "fifteen redwood, fifteen larch and fifteen alder blocks");
         check(TerraIds.BLOCKS.containsAll(List.of("maple_log", "stripped_maple_log", "maple_wood", "maple_planks",
                 "red_maple_leaves", "orange_maple_leaves", "golden_maple_leaves", "maple_sapling",
                 "fallen_maple_leaves")), "the nine original block ids are unchanged");
@@ -384,10 +389,12 @@ public final class WorldgenDataSelfTest {
         // One texture per plant and stone, a second one for the upper half of a double plant.
         // Lichen stone has three textures; cave plants, clusters and plain items one each; the three citrine
         // clusters share one facet texture.
-        check(textures.size() == 14 + 11 + 11 + 2 * TerraIds.WOODS.size() + TerraIds.PLANTS.size()
+        // River pebbles: one block texture for the stones and a flat item icon.
+        check(textures.size() == 14 + 11 + 11 + 11 + 2 * TerraIds.WOODS.size() + TerraIds.PLANTS.size()
                 + TerraIds.DOUBLE_PLANTS.size() + TerraIds.STONES.size() + TerraIds.LICHEN_STONE_MODELS.size() - 1
-                + TerraIds.CAVE_PLANTS.size() + TerraIds.CLUSTERS.size() + 1 + TerraIds.ITEMS.size(),
-                "14 maple, 11 redwood and 11 larch textures, two sign icons per family, plants and stones: "
+                + TerraIds.CAVE_PLANTS.size() + TerraIds.CLUSTERS.size() + 1 + TerraIds.ITEMS.size()
+                + 2 * TerraIds.PEBBLES.size(),
+                "14 maple, 11 redwood, 11 larch and 11 alder textures, two sign icons per family, plants and stones: "
                         + textures.size());
         for (String texture : textures) png(texture, 16, 16);
     }
@@ -701,7 +708,8 @@ public final class WorldgenDataSelfTest {
                     "dye recipe " + name);
             recipes.add(name + ".json");
         }
-        recipes.addAll(List.of("crystal_block.json", "crystal_lamp.json", "glowcap_stew.json", "citrine_block.json"));
+        recipes.addAll(List.of("crystal_block.json", "crystal_lamp.json", "glowcap_stew.json", "citrine_block.json",
+                "cobblestone_from_river_pebbles.json"));
         check(files("data/jonacraft_terra/recipe/").equals(recipes), "no stray recipe file");
         check(files("data/jonacraft_terra/tags/block/").equals(files("data/jonacraft_terra/tags/item/"))
                 && files("data/jonacraft_terra/tags/item/").size() == TerraIds.WOODS.size(), "one log tag per family");
@@ -757,7 +765,7 @@ public final class WorldgenDataSelfTest {
                 .map(wood -> TerraIds.id(wood.log())).toList()), "natural logs tag");
         // Trees and saplings must be able to grow through the leaf litter.
         List<String> growThrough = new ArrayList<>(List.of(litter));
-        for (String plant : List.of(TerraIds.ALPINE_GRASS, TerraIds.TALL_ALPINE_GRASS)) growThrough.add(TerraIds.id(plant));
+        for (String plant : TerraIds.SHEARED) growThrough.add(TerraIds.id(plant));
         List<String> sword = new ArrayList<>(growThrough);
         sword.add(TerraIds.id(TerraIds.MOUNTAIN_HEATHER));
         for (String plant : TerraIds.FLOWERS) growThrough.add(TerraIds.id(plant));
@@ -834,14 +842,67 @@ public final class WorldgenDataSelfTest {
         check(tag("minecraft", "block", "small_flowers").equals(flowers), "block tag small_flowers");
         check(tag("minecraft", "item", "small_flowers").equals(flowers), "item tag small_flowers");
         check(tag("minecraft", "block", "replaceable").equals(List.of(TerraIds.id(TerraIds.ALPINE_GRASS),
-                TerraIds.id(TerraIds.TALL_ALPINE_GRASS))), "replaceable grasses");
+                TerraIds.id(TerraIds.TALL_ALPINE_GRASS), TerraIds.id(TerraIds.SEDGE))), "replaceable grasses");
+        check(TerraIds.SHEARED.equals(List.of(TerraIds.ALPINE_GRASS, TerraIds.TALL_ALPINE_GRASS, TerraIds.SEDGE)),
+                "grasses that drop only to shears");
         List<String> pickaxe = new ArrayList<>(TerraIds.STONES);
         pickaxe.addAll(TerraIds.CLUSTERS);
         pickaxe.addAll(TerraIds.CITRINE_CLUSTERS);
+        pickaxe.addAll(TerraIds.PEBBLES);
         check(tag("minecraft", "block", "mineable/pickaxe").equals(pickaxe.stream().map(TerraIds::id).toList()),
                 "pickaxe tag");
         check(TerraIds.BLOCKS.containsAll(TerraIds.PLANTS) && TerraIds.BLOCKS.containsAll(TerraIds.STONES),
                 "plants and stones are registered blocks");
+        riverPebbles();
+    }
+
+    /**
+     * River pebbles: one to three stones per block (three models, four rotations each, the same for dry and
+     * waterlogged), dropping one pebble per stone; four pebbles make a cobblestone.
+     */
+    private static void riverPebbles() throws IOException {
+        String pebbles = TerraIds.RIVER_PEBBLES;
+        check(TerraIds.PEBBLES.equals(List.of(pebbles)) && TerraIds.BLOCKS.contains(pebbles), "pebble ids");
+        Map<String, Object> variants = object(object(load(ASSETS + "blockstates/" + pebbles + ".json")).get("variants"));
+        for (int n = 1; n <= 3; n++) {
+            String model = TerraIds.id("block/" + pebbles + "_" + n);
+            for (String water : List.of("false", "true")) {
+                List<Object> options = list(variants.get("pebbles=" + n + ",waterlogged=" + water));
+                Set<Double> turns = new TreeSet<>();
+                for (Object option : options) {
+                    Map<String, Object> entry = object(option);
+                    check(model.equals(entry.get("model")), "pebble model for count " + n);
+                    turns.add(entry.containsKey("y") ? number(entry, "y") : 0.0);
+                }
+                check(options.size() == 4 && turns.equals(Set.of(0.0, 90.0, 180.0, 270.0)), "four pebble rotations");
+            }
+            Map<String, Object> block = object(load(ASSETS + "models/block/" + pebbles + "_" + n + ".json"));
+            List<Object> elements = list(block.get("elements"));
+            check(elements.size() == 2 * n, "two boxes (body and rounded top) per stone: " + n);
+            for (Object element : elements) {
+                List<Object> from = list(object(element).get("from"));
+                List<Object> to = list(object(element).get("to"));
+                for (int axis = 0; axis < 3; axis++) {
+                    double a = ((Number) from.get(axis)).doubleValue(), b = ((Number) to.get(axis)).doubleValue();
+                    check(a >= 0 && b <= 16 && a < b, "pebble box inside the block");
+                }
+                check(((Number) to.get(1)).doubleValue() <= 4, "pebbles stay low");
+            }
+        }
+        Map<String, Object> table = object(load("data/jonacraft_terra/loot_table/blocks/" + pebbles + ".json"));
+        List<Object> functions = list(object(list(object(list(table.get("pools")).get(0)).get("entries")).get(0))
+                .get("functions"));
+        for (int n = 2; n <= 3; n++) {
+            Map<String, Object> setCount = object(functions.get(n - 2));
+            check("minecraft:set_count".equals(setCount.get("function")) && number(setCount, "count") == n
+                    && list(setCount.get("conditions")).equals(List.of(Map.of("condition",
+                    "minecraft:block_state_property", "block", TerraIds.id(pebbles),
+                    "properties", Map.of("pebbles", String.valueOf(n))))), "pebble block drops " + n);
+        }
+        check(object(load("data/jonacraft_terra/recipe/cobblestone_from_river_pebbles.json")).equals(Map.of(
+                "type", "minecraft:crafting_shaped", "category", "building",
+                "key", Map.of("#", Map.of("item", TerraIds.id(pebbles))), "pattern", List.of("##", "##"),
+                "result", Map.of("count", 1.0, "id", "minecraft:cobblestone"))), "cobblestone from pebbles");
     }
 
     /** Glowcaps, crystals and the lamp: assets, loot, uses and the bounded underground features of every biome. */
@@ -1142,8 +1203,9 @@ public final class WorldgenDataSelfTest {
         List<String> states = new ArrayList<>();
         Map<String, Object> flowers = object(object(load(DATA + "configured_feature/alpine_flowers.json")).get("config"));
         strings(flowers, "Name", states);
-        check(Set.copyOf(states).equals(Set.copyOf(TerraIds.PLANTS.stream().map(TerraIds::id).toList())),
-                "flower feature offers every plant: " + states);
+        check(Set.copyOf(states).equals(Set.copyOf(TerraIds.PLANTS.stream()
+                        .filter(plant -> !TerraIds.VALLEY_PLANTS.contains(plant)).map(TerraIds::id).toList())),
+                "flower feature offers every alpine plant: " + states);
         for (String name : List.of("alpine_flowers", "patch_alpine_grass", "patch_tall_alpine_grass",
                 "patch_mountain_heather", "patch_edelweiss", "patch_alpine_aster")) {
             Map<String, Object> patch = object(load(DATA + "configured_feature/" + name + ".json"));
@@ -1501,6 +1563,143 @@ public final class WorldgenDataSelfTest {
         check(number(object(list(trees.get("placement")).get(0)), "chance") >= 2, "the meadow stays open");
     }
 
+    /**
+     * Alder trees: the single-stemmed tree (straight trunk, narrow conical blob crown) and the multi-stemmed clump
+     * (cherry trunk placer: leaning side stems with small crowns), both of alder logs and decaying alder leaves.
+     */
+    private static void alderWorldgen() throws IOException {
+        Map<String, Object> log = Map.of("Name", TerraIds.id(TerraIds.ALDER.log()), "Properties", Map.of("axis", "y"));
+        Map<String, Object> leaves = Map.of("Name", TerraIds.id(TerraIds.ALDER_LEAVES), "Properties",
+                Map.of("distance", "7", "persistent", "false", "waterlogged", "false"));
+        Map<String, Object> sapling = Map.of("Name", TerraIds.id(TerraIds.ALDER_SAPLING), "Properties",
+                Map.of("stage", "0"));
+        check(TerraIds.ALDER.sapling().equals(TerraIds.ALDER_SAPLING)
+                && TerraIds.ALDER.leaves().equals(List.of(TerraIds.ALDER_LEAVES)), "alder family members");
+        for (String name : List.of(TerraIds.ALDER_TREE, TerraIds.ALDER_CLUMP_TREE)) {
+            Map<String, Object> feature = object(load(DATA + "configured_feature/" + name + ".json"));
+            check("minecraft:tree".equals(feature.get("type")) && feature.size() == 2, "tree feature " + name);
+            Map<String, Object> config = object(feature.get("config"));
+            check(config.keySet().equals(Set.of("decorators", "dirt_provider", "foliage_placer", "foliage_provider",
+                    "force_dirt", "ignore_vines", "minimum_size", "trunk_placer", "trunk_provider")),
+                    "tree config keys of " + name);
+            check(object(config.get("trunk_provider")).equals(Map.of("type", "minecraft:simple_state_provider",
+                    "state", log)), "alder trunk of " + name);
+            check(object(config.get("foliage_provider")).equals(Map.of("type", "minecraft:simple_state_provider",
+                    "state", leaves)), "decaying alder foliage of " + name);
+            Map<String, Object> placer = object(config.get("foliage_placer"));
+            // Blob rows shrink by one every two rows upwards: radius 2 gives rows of 1, 1, 2, 2(, 3) from the top,
+            // a narrow cone well inside the leaf decay distance.
+            check("minecraft:blob_foliage_placer".equals(placer.get("type")) && number(placer, "radius") == 2
+                    && number(placer, "height") >= 3 && number(placer, "height") <= 4, "narrow rounded crown of " + name);
+            check(list(config.get("decorators")).isEmpty(), "no decorators on " + name);
+            Map<String, Object> trunk = object(config.get("trunk_placer"));
+            double base = number(trunk, "base_height");
+            double tallest = base + number(trunk, "height_rand_a") + number(trunk, "height_rand_b");
+            if (name.equals(TerraIds.ALDER_TREE)) {
+                check("minecraft:straight_trunk_placer".equals(trunk.get("type")) && trunk.size() == 4
+                        && base >= 6 && tallest <= 12, "single straight alder stem, 6 to 12 high");
+            } else {
+                check("minecraft:cherry_trunk_placer".equals(trunk.get("type")) && base >= 5 && tallest <= 10,
+                        "multi-stemmed alder clump");
+                List<Double> counts = new ArrayList<>();
+                for (Object entry : list(object(trunk.get("branch_count")).get("distribution"))) {
+                    counts.add(number(object(entry), "data"));
+                }
+                check(!counts.isEmpty() && counts.stream().allMatch(c -> c >= 1 && c <= 3), "one to three side stems");
+                check(number(object(trunk.get("branch_horizontal_length")), "max_inclusive") <= 3,
+                        "side stems stay close to the main stem");
+            }
+            Map<String, Object> placed = placedFeature(TerraIds.id(name + "_checked"));
+            check(TerraIds.id(name).equals(placed.get("feature")), "checked feature of " + name);
+            check(list(placed.get("placement")).equals(List.of(Map.of("type", "minecraft:block_predicate_filter",
+                    "predicate", Map.of("type", "minecraft:would_survive", "state", sapling)))),
+                    "would_survive on the alder sapling: " + name);
+        }
+        check(selector("trees_valley_floodplain").equals(Set.of(TerraIds.ALDER_TREE, TerraIds.ALDER_CLUMP_TREE)),
+                "selector offers both alder forms");
+        Map<String, Object> trees = placedFeature("jonacraft_terra:trees_valley_floodplain");
+        check(placementTypes(trees).equals(List.of("minecraft:count", "minecraft:in_square",
+                "minecraft:surface_water_depth_filter", "minecraft:heightmap", "minecraft:biome")),
+                "grove placement for alders");
+        double most = 0;
+        for (Object entry : list(object(object(list(trees.get("placement")).get(0)).get("count")).get("distribution"))) {
+            most = Math.max(most, number(object(entry), "data"));
+        }
+        check(most <= 4, "an open floodplain: at most four alders a chunk");
+        check(number(object(list(trees.get("placement")).get(2)), "max_water_depth") == 0,
+                "alders root on dry ground (never on stream or lake water)");
+    }
+
+    /**
+     * The valley floodplain: plains layout with alders, the waterline sedge and the two wet-meadow flowers in the
+     * vegetation step, cave features at the end of step 7, temperate climate and wet-meadow colours.
+     */
+    private static void floodplainBiome() throws IOException {
+        Map<String, Object> biome = object(load(DATA + "biome/" + TerraIds.FLOODPLAIN + ".json"));
+        Map<String, Object> maple = object(load(DATA + "biome/maple_wood.json"));
+        check(biome.keySet().equals(maple.keySet()), "same top-level keys as the maple biome");
+        check(number(biome, "temperature") >= 0.5 && number(biome, "temperature") <= 0.8, "temperate, never snowy");
+        check(number(biome, "downfall") >= 0.7 && number(biome, "downfall") <= 0.9, "wet downfall");
+        Map<String, Object> effects = object(biome.get("effects"));
+        for (String key : List.of("sky_color", "fog_color", "water_color", "water_fog_color",
+                "foliage_color", "grass_color")) {
+            double colour = number(effects, key);
+            check(colour == Math.rint(colour) && colour >= 0 && colour <= 0xFFFFFF, "colour " + key);
+        }
+        int grass = (int) number(effects, "grass_color");
+        check((grass >> 8 & 255) > (grass >> 16 & 255) + 30 && (grass >> 8 & 255) > (grass & 255) + 30,
+                "lush green grass");
+        Map<String, Object> spawners = object(biome.get("spawners"));
+        check(spawners.size() == 8, "no unknown spawn category");
+        for (Object category : spawners.values()) {
+            for (Object entry : list(category)) {
+                Map<String, Object> spawner = object(entry);
+                vanillaId(spawner.get("type"));
+                check(number(spawner, "weight") >= 1 && number(spawner, "minCount") >= 1
+                        && number(spawner, "minCount") <= number(spawner, "maxCount"), "spawner numbers");
+            }
+        }
+        List<Object> steps = list(biome.get("features"));
+        check(steps.size() == 11, "11 feature steps");
+        for (int step = 0; step < steps.size(); step++) {
+            for (Object feature : list(steps.get(step))) {
+                if (((String) feature).startsWith("jonacraft_terra:")) {
+                    check(step == 7 || step == 9, "own features only decorate: " + feature);
+                    placedFeature((String) feature);
+                } else {
+                    vanillaId(feature);
+                }
+            }
+        }
+        List<Object> vegetation = list(steps.get(9));
+        List<String> own = List.of("jonacraft_terra:trees_valley_floodplain", "jonacraft_terra:patch_sedge",
+                "jonacraft_terra:patch_marsh_marigold", "jonacraft_terra:patch_meadowsweet");
+        check(vegetation.containsAll(own) && vegetation.indexOf("minecraft:glow_lichen") == 0, "floodplain vegetation");
+        check(vegetation.stream().noneMatch(id -> ((String) id).startsWith("minecraft:trees_")
+                || ((String) id).startsWith("minecraft:flower_")), "no vanilla trees or flowers");
+        check(list(steps.get(10)).equals(List.of("minecraft:freeze_top_layer")), "top layer step");
+        // Every valley plant has a bounded patch that only fills air; the sedge only at the waterline.
+        for (String plant : TerraIds.VALLEY_PLANTS) {
+            Map<String, Object> patch = object(load(DATA + "configured_feature/patch_" + plant + ".json"));
+            Map<String, Object> config = object(patch.get("config"));
+            check("minecraft:random_patch".equals(patch.get("type")) && number(config, "tries") <= 64
+                    && number(config, "xz_spread") <= 7 && number(config, "y_spread") <= 3, "bounded patch " + plant);
+            List<String> names = new ArrayList<>();
+            strings(config, "Name", names);
+            check(names.equals(List.of(TerraIds.id(plant))), "patch places " + plant);
+            List<String> filters = new ArrayList<>();
+            strings(object(config.get("feature")).get("placement"), "blocks", filters);
+            check(filters.equals(List.of("minecraft:air")), "patch only replaces air: " + plant);
+            List<String> predicates = new ArrayList<>();
+            strings(object(config.get("feature")).get("placement"), "type", predicates);
+            check(plant.equals(TerraIds.SEDGE) == predicates.contains("minecraft:matching_fluids"),
+                    "waterline rule of " + plant);
+            List<String> types = placementTypes(placedFeature(TerraIds.id("patch_" + plant)));
+            check(types.contains("minecraft:in_square") && types.contains("minecraft:heightmap")
+                    && "minecraft:biome".equals(types.get(types.size() - 1)), "surface placement of " + plant);
+        }
+    }
+
     /** Every own id in any worldgen file resolves to a block, a biome or a feature file; no unused feature files. */
     private static void worldgenReferences() throws IOException {
         check(files(DATA + "biome/").equals(suffixed(BIOMES, ".json")), "biome files");
@@ -1529,7 +1728,8 @@ public final class WorldgenDataSelfTest {
         }
         // Sapling features are referenced from code only.
         for (String name : List.of(TerraIds.SAPLING_TREE, TerraIds.SAPLING_SECONDARY_TREE, TerraIds.REDWOOD_TREE,
-                TerraIds.REDWOOD_MEGA_TREE, TerraIds.LARCH_TREE, TerraIds.LARCH_TALL_TREE)) {
+                TerraIds.REDWOOD_MEGA_TREE, TerraIds.LARCH_TREE, TerraIds.LARCH_TALL_TREE, TerraIds.ALDER_TREE,
+                TerraIds.ALDER_CLUMP_TREE)) {
             check(exists(DATA + "configured_feature/" + name + ".json"), "sapling feature file " + name);
             referenced.add("configured_feature/" + name);
         }
@@ -1714,13 +1914,15 @@ public final class WorldgenDataSelfTest {
             }
             if (box[4][0] <= 0 && box[4][1] >= 0) boxes.add(box);
         }
-        for (String biome : List.of(BIOME_ID, REDWOOD_BIOME_ID, ALPINE_BIOME_ID, "minecraft:river",
+        for (String biome : List.of(BIOME_ID, REDWOOD_BIOME_ID, ALPINE_BIOME_ID, TerraIds.id(TerraIds.FLOODPLAIN),
+                "minecraft:river",
                 "minecraft:frozen_river", "minecraft:jagged_peaks", "minecraft:frozen_peaks", "minecraft:stony_peaks",
                 "minecraft:deep_ocean", "minecraft:beach", "minecraft:plains", "minecraft:lush_caves")) {
             check(biomes.contains(biome), "highlands lists " + biome);
         }
         check(!biomes.contains("minecraft:meadow") && !biomes.contains("minecraft:birch_forest"),
                 "replaced vanilla biomes are gone");
+        floodplainSelection(entries);
         // Nearest match always picks something; this also proves there is no gap: every surface climate of a
         // deterministic 6^5 grid over the vanilla range [-1, 1] lies inside at least one box.
         double[] grid = {-0.97, -0.6, -0.2, 0.15, 0.55, 0.95};
@@ -1757,6 +1959,113 @@ public final class WorldgenDataSelfTest {
         }
         check(flats.size() == biomes.size() && biomes.size() > 40, "every listed biome ordered");
         check(hasCommonOrder(flats), "the Highlands biomes admit one feature order");
+    }
+
+    /** Bounds of the floodplain rule of gen_highlands.py: weirdness band, continentalness, erosion, temperature. */
+    private static final double[] FLOOD_W = {0.08, 0.15};
+    private static final double[] FLOOD_C = {-0.11, 0.3};
+    private static final double[] FLOOD_E = {-0.2225, 0.55};
+    private static final double[] FLOOD_T = {-0.45, 0.2};
+
+    private static boolean floodRule(double t, double c, double e, double w) {
+        return FLOOD_T[0] <= t && t <= FLOOD_T[1] && FLOOD_C[0] <= c && c <= FLOOD_C[1] && FLOOD_E[0] <= e
+                && e <= FLOOD_E[1] && FLOOD_W[0] <= Math.abs(w) && Math.abs(w) <= FLOOD_W[1];
+    }
+
+    /**
+     * Floodplain selection in the Highlands list: every floodplain box is a surface box (depth 0 or 1) inside the
+     * valley-floor rule, and a grid of surface climates resolved by nearest match (the game's rule: smallest sum
+     * of squared distances to the boxes, offsets 0) picks the floodplain only inside the rule, and there for every
+     * lowland humidity. Grid values avoid every box boundary, so no tie decides.
+     */
+    private static void floodplainSelection(List<Object> entries) {
+        String flood = TerraIds.id(TerraIds.FLOODPLAIN);
+        List<String> names = new ArrayList<>();
+        List<double[][]> boxes = new ArrayList<>();
+        int floodBoxes = 0;
+        for (Object element : entries) {
+            Map<String, Object> entry = object(element);
+            Map<String, Object> parameters = object(entry.get("parameters"));
+            double[][] box = new double[6][];
+            for (int axis = 0; axis < 6; axis++) {
+                Object value = parameters.get(CLIMATE_AXES.get(axis));
+                box[axis] = value instanceof Double point ? new double[] {point, point}
+                        : new double[] {(Double) list(value).get(0), (Double) list(value).get(1)};
+            }
+            if (flood.equals(entry.get("biome"))) {
+                floodBoxes++;
+                check((box[4][0] == 0 && box[4][1] == 0) || (box[4][0] == 1 && box[4][1] == 1),
+                        "floodplain only at the surface (depth 0 or 1)");
+                boolean positive = box[5][0] >= 0;
+                double wLow = positive ? box[5][0] : -box[5][1];
+                double wHigh = positive ? box[5][1] : -box[5][0];
+                check(wLow >= FLOOD_W[0] && wHigh <= FLOOD_W[1], "floodplain beside the river band");
+                check(box[2][0] >= FLOOD_C[0] && box[2][1] <= FLOOD_C[1], "floodplain inland but not far inland");
+                check(box[3][0] >= FLOOD_E[0] && box[3][1] <= FLOOD_E[1], "floodplain on flat ground, swamps kept");
+                check(box[0][0] >= FLOOD_T[0] && box[0][1] <= FLOOD_T[1], "floodplain in cold and temperate climates");
+                check(number(parameters, "offset") == 0, "floodplain offset 0");
+            }
+            names.add((String) entry.get("biome"));
+            boxes.add(box);
+        }
+        check(floodBoxes >= 4, "floodplain boxes present: " + floodBoxes);
+        double[] temperatures = {-0.8, -0.3, -0.1, 0.1, 0.4, 0.8};
+        double[] humidities = {-0.5, -0.2, 0.0, 0.2, 0.5};
+        double[] continents = {-0.3, -0.15, 0.0, 0.2, 0.5, 0.8};
+        double[] erosions = {-0.5, -0.3, -0.1, 0.2, 0.5, 0.7};
+        double[] weirdness = {-0.5, -0.12, -0.1, -0.05, 0.05, 0.1, 0.12, 0.5};
+        int total = 0;
+        int floods = 0;
+        int ruled = 0;
+        int core = 0;
+        int coreFlood = 0;
+        Map<String, Integer> others = new java.util.TreeMap<>();
+        for (int n = 0; n < 6 * 5 * 6 * 6 * 8; n++) {
+            int rest = n;
+            double t = temperatures[rest % 6];
+            rest /= 6;
+            double h = humidities[rest % 5];
+            rest /= 5;
+            double c = continents[rest % 6];
+            rest /= 6;
+            double e = erosions[rest % 6];
+            rest /= 6;
+            double w = weirdness[rest % 8];
+            double[] point = {t, h, c, e, 0, w};
+            String best = null;
+            double bestDistance = Double.MAX_VALUE;
+            for (int i = 0; i < boxes.size(); i++) {
+                double distance = 0;
+                for (int axis = 0; axis < 6; axis++) {
+                    double d = Math.max(0, Math.max(boxes.get(i)[axis][0] - point[axis],
+                            point[axis] - boxes.get(i)[axis][1]));
+                    distance += d * d;
+                }
+                if (distance < bestDistance) {
+                    bestDistance = distance;
+                    best = names.get(i);
+                }
+            }
+            total++;
+            boolean rule = floodRule(t, c, e, w);
+            if (rule) ruled++;
+            if (flood.equals(best)) {
+                floods++;
+                check(rule, "floodplain only on the valley floor: " + java.util.Arrays.toString(point));
+            }
+            // Lowland humidities below the windswept erosion band: plains and forests there, all replaced.
+            if (rule && (h == -0.2 || h == 0.0) && e < 0.45) {
+                core++;
+                if (flood.equals(best)) coreFlood++;
+                else others.merge(best, 1, Integer::sum);
+            }
+        }
+        check(floods > 0 && core > 0 && coreFlood == core, "every lowland valley-floor climate is floodplain: "
+                + coreFlood + " of " + core + ", others " + others);
+        check(floods <= ruled && floods * 20 <= total, "the floodplain stays a small share of the surface");
+        System.out.println("Highlands floodplain selection: " + floods + " of " + total + " surface grid climates ("
+                + ruled + " inside the valley-floor rule, " + coreFlood + " of " + core + " lowland ones), "
+                + floodBoxes + " parameter boxes");
     }
 
     /** Every height gradient of the router either belongs to the bottom layers or reaches the raised ceiling. */
