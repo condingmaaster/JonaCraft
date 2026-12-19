@@ -48,3 +48,24 @@ Scale only after vertical slice is validated: Terra biomes/geology, full graphic
 - Commit substantive coherent artifacts, verify writes, report exact paths and outstanding issues. Avoid duplicating files or marking speculative work as tested.
 - Implementation was explicitly authorized on 2026-12-18. Preserve design constraints; do not mark acceptance gates done until verified. See DEVELOPMENT_STATUS for observed results.
 
+
+## Owner wishes from the live test on 2026-12-19/20 (status as of 2026-12-20, 01:00 local)
+Kept here so nothing gets lost between shifts. "Built" means merged into the integration branch with a green build; none of it is accepted by the owner until he has seen it in a client.
+
+| Wish | Status |
+|---|---|
+| Combat moves that feel different: hip throw landing behind the player, tackle, stumbling kick, heavy attack; visible reactions and animations; keys that do not collide with voice chat | built; bug-hunt findings (15) waiting for a worker; adviser acceptance open |
+| Screw press reachable with one wheel; wheel and machines explain their power; "momentum" instead of "rotation x/60"; creative motor for testing | built; bug hunt running |
+| A belt line must not eat the power: one wheel drives a whole line | built (flat 1 power per line of up to 64 belts) |
+| Belt corner piece with a real curve | in work |
+| Ratio gearbox (reduction gear, 2:1, trades speed for force) | planned by the adviser; in work after the corner piece |
+| Oil lamp carried in the hand, giving light | in work |
+| Mod Menu with an own JonaCraft settings page (profile, sound sliders, main switches) | Mod Menu installed locally; settings page planned by the adviser, not started |
+| Chunk generation on several cores | measured: already multi-threaded; C2ME installed locally at the owner's word; cheaper Highlands decoration still open |
+| About 30 FPS in the Highlands | open; a scan found no single cause; needs measurements in the owner's client |
+| Survival basics (thirst, temperature, food variety, rest) | built, default preset Gentle; polish list open (mixins must not block startup, doc mismatches, cauldron) |
+| Animal needs visible (drinking at streams, sleeping, home range) | in work |
+| Press cake with more uses (deer and chickens, weak fuel, animal feed bread) | proposed to the owner, not started |
+| Flat floor coverings flush with the floor | built on 2026-12-18 (BUILDING.md section 6); the owner reports it does not happen for him: waiting for which covering and which block |
+| Interface replacing vanilla completely | by the owner's order nearly the last step |
+| Voice chat module buildable in the cloud | blocked: upstream API is All Rights Reserved; stubs kept local, not published |
