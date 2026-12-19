@@ -419,7 +419,7 @@ New keys (default true, missing = true, read at server start): `monsters.tactics
 
 ### Not shown / not verified
 - Nothing with a real player (stare, player-triggered targeting, damage feel, smoothness to the eye); all mobs ran in tier FAR.
-- Raids and patrols: no raid was started and no patrol spawned; that patrol members and raid behaviour stay vanilla is argued from javap/goal priorities, not observed. Villager behaviour during a raid (ignored as busy) not observed.
+- Raids and patrols: not observed in this run; see "Raids and patrols: observed" below for the later headless run.
 - Witch REPOSITION (lost sight) not triggered; witch healing raid allies not observed.
 - Enderman with a carried block, in water or daylight, or after a player stare not tested.
 - Villager gait smoothness and trading/sleeping yields only from code and the counters; villagers had no beds/workstations (activity `rest`).
@@ -433,6 +433,57 @@ New keys (default true, missing = true, read at server start): `monsters.tactics
 4. Witch: she backs off when you get close, retreats while drinking when hurt.
 5. Enderman: noise makes it turn and wander a little closer, never right up to you; staring, teleporting and block carrying as in vanilla.
 6. Switch each key off: exactly vanilla.
+
+### Raids and patrols: observed
+Headless test server (flat world, Normal, 1.21.1), same scenario once with the mod set (`monsters.tactics.pillager/vindicator/witch=true`, `villagers.enabled=true`) and once with the vanilla set (those four keys `false`); fresh world each time, `tick sprint` for speed.
+
+**Method.** Debug probe `entity/RaidDebug` (registered with the wildlife command):
+- `jonacraft_wildlife raid start` starts or extends a raid at the command position for a Fabric `FakePlayer`, so no real player and no Bad Omen are needed: 5 waves on Normal.
+- `raid status` logs the raid state, raiders by type, still-standing raiders (moved at most 1 block for 10 s or more, with target, sight, mode and running goals), villager brain activities, the path budget and counters since `raid reset`.
+- The counters are pillager shots and hits, vindicator hits, witch potions on allies (healing/regeneration) and on enemies, hits on villagers and golems, and deaths by type.
+
+Scenarios:
+- Two villages, each with 8 villagers, 8 beds, 8 workstations and a bell. The villagers claimed their POIs for 2400 ticks before the raid.
+  - Village A is open, with 4 normal iron golems.
+  - Village B has its villagers in a closed glass hall, with 6 iron golems of 300 HP outside, so the raid can be won and the villagers survive it.
+- Mass: 40 summoned raiders (24 pillagers with crossbows, 12 vindicators with iron axes, 4 witches) around 4 NoAI golems with 1000 HP, 1200 ticks.
+- Patrols: two summoned patrols (`PatrolLeader`/`Patrolling`/`patrol_target`, leader plus 3, crossbows) with the target 200 blocks away; the second meets a NoAI golem after 60 blocks.
+- Hit rate: 3 repetitions of 12 vindicators and 6 pillagers around 4 NoAI golems, 1200 ticks each.
+
+| | Mod | Vanilla |
+|---|---|---|
+| Village A (open): result, waves, ticks active | loss, 5/5, 5517 | loss, 5/5, 5689 |
+| Village B (defended): result, waves, ticks active | victory, 5/5, 11214 | victory, 5/5, 8928 |
+| Raid (both villages): pillager shots / hits | 287 / 225 | 186 / 157 |
+| Raid: vindicator hits; witch potions on allies | 51; 54 | 41; 54 |
+| Mass (1200 ticks): pillager shots / vindicator hits | 558 / 102 | 514 / 104 |
+| Hit-rate test, 3 reps: vindicator hits | 301 / 293 / 284 | 301 / 300 / 295 |
+| Hit-rate test, 3 reps: pillager shots (hits) | 126 (78) / 125 (67) / 125 (70) | 120 (71) / 122 (63) / 122 (54) |
+| Patrol, free run: leader x after 1600 ticks (start 1000) | 1156, members within 3 blocks | 1155, members within 3 blocks |
+| Patrol facing a golem: held at | x ≈ 1025-1030 (31-36 blocks off) | x ≈ 1025 (same) |
+
+How the table reads:
+- Raid times are single samples. An earlier pair with village B still open gave mod loss 4/5 in 4351 and loss 5/5 in 7043, vanilla loss 5/5 in 4970 and 4718. The spread between runs is as large as the difference between mod and vanilla.
+- The longer mod victory at B (11214 against 8928) comes from one sample. No raider at B stood still for 10 s or more in any sample.
+
+Observed in both configs:
+- Raiders reach the village and attack golems and villagers. Waves advance, a raid ends in a loss when the last villagers die (village A) or in a victory (village B), and it is `stopped` after the end phase.
+- After a loss, the remaining raiders loiter in the empty village with no target and run vanilla goals (`mode=VANILLA`). This is the same in vanilla.
+- Village B villagers (mod): activity `pre_raid`/`raid` throughout the raid, `idle=8` in every sample after the victory. Village A villagers (mod): `pre_raid`, `raid` and `panic`, as in vanilla.
+- Patrol members follow the leader and the group moves to the target. Facing a golem, both configs hold at range (vanilla `HoldGroundAttackGoal`), and the pillagers keep their patrolling flag.
+- Path budget with about 40 raiders (mod): 36-160 path requests per 200-tick window, 2-10 granted without a path, 0 starved, 0 refused by the shared budget (6 per tick).
+- An early run showed raiders frozen for 390 s. They had crossed into a chunk outside the forceloaded area, which is not entity-ticking: a test artifact, fixed by forceloading ±136 blocks.
+
+**No mod defect found**; nothing was changed in the raider or villager goals.
+
+Not shown:
+- No real player: no Bad Omen or Raid Omen bonus wave, no hero effect, no player-triggered targeting; all mobs in tier FAR.
+- Villagers ringing the bell and the `celebrate` activity were not counted or seen in the samples (sampled every 1000 ticks).
+- Witch REPOSITION/back-off during a raid was not counted separately.
+- Vindicator door breaking (Hard only) not tested; the villages had no houses or doors.
+- Flank-path starvation under the budget was never reached (the budget refused nothing). 30-50 raiders all needing new paths in the same tick was not forced.
+- Raid outcomes and timing are one or two samples per config; patrols one sample each.
+- Patrols spawned naturally (`doPatrolSpawning`) and outposts not tested; the patrols were summoned with NBT.
 
 ## Development prototype: deer calves and deer sounds
 Pure rules in `DeerLogic` (checked in `WildlifeSelfTest.deerFamily`); adapter in `entity/DeerEntity` and `entity/DeerGoal`.
