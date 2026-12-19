@@ -88,5 +88,10 @@
   "block.jonacraft_terra.crystal_block": "Crystal Block",
   "block.jonacraft_terra.crystal_lamp": "Crystal Lamp",
   "item.jonacraft_terra.crystal_shard": "Crystal Shard",
-  "item.jonacraft_terra.glowcap_stew": "Glowcap Stew"
+  "item.jonacraft_terra.glowcap_stew": "Glowcap Stew",
+  "block.jonacraft_terra.small_citrine_cluster": "Small Citrine Cluster",
+  "block.jonacraft_terra.medium_citrine_cluster": "Medium Citrine Cluster",
+  "block.jonacraft_terra.large_citrine_cluster": "Large Citrine Cluster",
+  "block.jonacraft_terra.citrine_block": "Citrine Block",
+  "item.jonacraft_terra.citrine_shard": "Citrine Shard"
 }

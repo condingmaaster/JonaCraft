@@ -1,0 +1,178 @@
+package io.github.codingjona.jonacraft.terra.fabric.worldgen;
+
+import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.context.CommandContext;
+import io.github.codingjona.jonacraft.terra.StreamPlanner;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.AmethystClusterBlock;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.level.material.Fluids;
+
+/**
+ * Operator-only measuring tools for the Highlands features (permission level 2), used by headless test runs:
+ * {@code /jonacraft_terra streams [radius]} lists planned streams near the caller and how many of their
+ * centre columns in loaded chunks really hold water; {@code /jonacraft_terra heights [points]} compares the
+ * fast stream height sampler with the vanilla noise column; {@code /jonacraft_terra crystals [chunks]} counts the
+ * cave crystal clusters in loaded chunks by size and facing. Both only read; neither loads a chunk.
+ */
+public final class TerraDebugCommand {
+    private TerraDebugCommand() {}
+
+    public static void register(CommandDispatcher<CommandSourceStack> dispatcher, Collection<Block> crystals) {
+        dispatcher.register(Commands.literal("jonacraft_terra").requires(source -> source.hasPermission(2))
+                .then(Commands.literal("streams")
+                        .executes(context -> streams(context, 256))
+                        .then(Commands.argument("radius", IntegerArgumentType.integer(16, 2048))
+                                .executes(context -> streams(context, IntegerArgumentType.getInteger(context, "radius")))))
+                .then(Commands.literal("heights")
+                        .executes(context -> heights(context, 256))
+                        .then(Commands.argument("points", IntegerArgumentType.integer(1, 4096))
+                                .executes(context -> heights(context, IntegerArgumentType.getInteger(context, "points")))))
+                .then(Commands.literal("crystals")
+                        .executes(context -> crystals(context, crystals, 8))
+                        .then(Commands.argument("chunks", IntegerArgumentType.integer(0, 32))
+                                .executes(context -> crystals(context, crystals,
+                                        IntegerArgumentType.getInteger(context, "chunks"))))));
+    }
+
+    private static void say(CommandContext<CommandSourceStack> context, String line) {
+        context.getSource().sendSuccess(() -> Component.literal(line), false);
+    }
+
+    /** The stream cache of the caller's level; created from the registered configuration if no chunk was generated yet. */
+    private static StreamCache cache(CommandContext<CommandSourceStack> context) {
+        ServerLevel level = context.getSource().getLevel();
+        StreamCache cache = StreamCache.current();
+        if (cache != null && cache.level() == level) return cache;
+        var generator = level.getChunkSource().getGenerator();
+        var configured = level.registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.CONFIGURED_FEATURE)
+                .get(io.github.codingjona.jonacraft.terra.fabric.JonaCraftTerra.id(
+                        io.github.codingjona.jonacraft.terra.TerraIds.STREAM_FEATURE));
+        if (!HighlandsOnly.applies(generator) || configured == null
+                || !(configured.config() instanceof MountainStreamFeature.Config config)) {
+            context.getSource().sendFailure(Component.literal("No streams in this level (not Highlands?)"));
+            return null;
+        }
+        return StreamCache.of(level, generator, config.params(generator.getSeaLevel()));
+    }
+
+    private static int heights(CommandContext<CommandSourceStack> context, int points) {
+        StreamCache cache = cache(context);
+        if (cache == null) return 0;
+        BlockPos at = BlockPos.containing(context.getSource().getPosition());
+        say(context, cache.compare(at.getX(), at.getZ(), points));
+        return 1;
+    }
+
+    private static int streams(CommandContext<CommandSourceStack> context, int radius) {
+        try {
+            return listStreams(context, radius);
+        } catch (RuntimeException e) {
+            StackTraceElement[] trace = e.getStackTrace();
+            context.getSource().sendFailure(Component.literal("streams failed: " + e
+                    + (trace.length > 0 ? " at " + trace[0] : "")));
+            return 0;
+        }
+    }
+
+    private static int listStreams(CommandContext<CommandSourceStack> context, int radius) {
+        StreamCache cache = cache(context);
+        ServerLevel level = context.getSource().getLevel();
+        if (cache == null) return 0;
+        BlockPos at = BlockPos.containing(context.getSource().getPosition());
+        List<StreamPlanner.Stream> streams = cache.streamsIn(at.getX() - radius, at.getZ() - radius,
+                at.getX() + radius, at.getZ() + radius).stream()
+                .filter(s -> Math.abs(s.springX() - at.getX()) <= radius && Math.abs(s.springZ() - at.getZ()) <= radius)
+                .toList();
+        long samples = cache.samples.get();
+        say(context, String.format("streams: %d springs within %d of %d %d; noise samples %d, %.3f ms each",
+                streams.size(), radius, at.getX(), at.getZ(), samples,
+                samples == 0 ? 0.0 : cache.sampleNanos.get() / 1e6 / samples));
+        int result = 0;
+        for (StreamPlanner.Stream stream : streams) {
+            StreamPlanner.Column mouth = stream.mouth();
+            int loaded = 0, wet = 0;
+            Map<String, Integer> dry = new TreeMap<>();
+            StringBuilder profile = new StringBuilder();
+            for (int i = 0; i < stream.centre(); i++) {
+                StreamPlanner.Column column = stream.columns().get(i);
+                if (i % Math.max(1, stream.centre() / 12) == 0 || i == stream.centre() - 1) {
+                    profile.append(' ').append(column.water());
+                }
+                if (level.getChunkSource().getChunkNow(SectionPos.blockToSectionCoord(column.x()),
+                        SectionPos.blockToSectionCoord(column.z())) == null) {
+                    continue;
+                }
+                loaded++;
+                BlockPos pos = new BlockPos(column.x(), column.water(), column.z());
+                if (level.getFluidState(pos).is(Fluids.WATER)) {
+                    wet++;
+                } else {
+                    int surface = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE,
+                            column.x(), column.z());
+                    dry.merge(level.getBlockState(pos).getBlock().builtInRegistryHolder().key().location().getPath()
+                            + (surface - 1 - column.water() >= 0 ? " +" + (surface - 1 - column.water()) : " " + (surface - 1 - column.water())),
+                            1, Integer::sum);
+                }
+            }
+            if (loaded > 0 && wet * 10 >= loaded * 8) result++;
+            say(context, String.format("spring %d %d %d -> mouth %d %d %d (%s): %d columns on the centre line,"
+                            + " %d in all, drop %d; loaded %d, water %d; levels%s",
+                    stream.springX(), stream.springY(), stream.springZ(), mouth.x(), mouth.water(), mouth.z(),
+                    stream.end(), stream.centre(), stream.columns().size(), stream.springY() - mouth.water(),
+                    loaded, wet, profile));
+            if (!dry.isEmpty()) say(context, "  dry columns (block at the water level, top block above it): " + dry);
+        }
+        return result;
+    }
+
+    private static int crystals(CommandContext<CommandSourceStack> context, Collection<Block> crystals, int chunks) {
+        ServerLevel level = context.getSource().getLevel();
+        BlockPos at = BlockPos.containing(context.getSource().getPosition());
+        int cx = SectionPos.blockToSectionCoord(at.getX()), cz = SectionPos.blockToSectionCoord(at.getZ());
+        Map<String, Integer> counts = new TreeMap<>();
+        int loadedChunks = 0, total = 0;
+        String first = null;
+        for (int x = cx - chunks; x <= cx + chunks; x++) {
+            for (int z = cz - chunks; z <= cz + chunks; z++) {
+                LevelChunk chunk = level.getChunkSource().getChunkNow(x, z);
+                if (chunk == null) continue;
+                loadedChunks++;
+                LevelChunkSection[] sections = chunk.getSections();
+                for (int s = 0; s < sections.length; s++) {
+                    LevelChunkSection section = sections[s];
+                    if (section.hasOnlyAir() || !section.maybeHas(state -> crystals.contains(state.getBlock()))) continue;
+                    for (int i = 0; i < 4096; i++) {
+                        BlockState state = section.getBlockState(i & 15, i >> 8 & 15, i >> 4 & 15);
+                        if (!crystals.contains(state.getBlock())) continue;
+                        total++;
+                        String name = state.getBlock().builtInRegistryHolder().key().location().getPath();
+                        counts.merge(name, 1, Integer::sum);
+                        counts.merge("facing=" + state.getValue(AmethystClusterBlock.FACING).getSerializedName(), 1,
+                                Integer::sum);
+                        if (first == null) {
+                            first = (x * 16 + (i & 15)) + " " + (level.getSectionYFromSectionIndex(s) * 16
+                                    + (i >> 8 & 15)) + " " + (z * 16 + (i >> 4 & 15));
+                        }
+                    }
+                }
+            }
+        }
+        say(context, String.format("crystals: %d in %d loaded chunks (%.2f per chunk); first at %s; %s",
+                total, loadedChunks, loadedChunks == 0 ? 0.0 : total / (double) loadedChunks, first, counts));
+        return total;
+    }
+}

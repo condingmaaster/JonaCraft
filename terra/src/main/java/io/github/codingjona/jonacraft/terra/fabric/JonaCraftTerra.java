@@ -1,6 +1,7 @@
 package io.github.codingjona.jonacraft.terra.fabric;
 
 import io.github.codingjona.jonacraft.terra.TerraIds;
+import io.github.codingjona.jonacraft.terra.fabric.worldgen.TerraWorldgen;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -15,6 +16,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.food.FoodProperties;
@@ -131,6 +133,25 @@ public final class JonaCraftTerra implements ModInitializer {
     public static final Block TALL_GLOWCAP = new TallGlowcapBlock(cavePlant().lightLevel(state -> 10));
     public static final Block BLUE_CRYSTAL_CLUSTER = cluster(MapColor.COLOR_BLUE);
     public static final Block VIOLET_CRYSTAL_CLUSTER = cluster(MapColor.COLOR_PURPLE);
+    /**
+     * Citrine: the vanilla amethyst sounds pitched up into a brighter, glassier chime (no new sound files).
+     * Block and clusters share the colour; the clusters glow softly, the bigger the brighter.
+     */
+    private static final SoundType CITRINE_CLUSTER_SOUND = new SoundType(0.9f, 1.4f,
+            SoundEvents.AMETHYST_CLUSTER_BREAK, SoundEvents.AMETHYST_CLUSTER_STEP, SoundEvents.AMETHYST_CLUSTER_PLACE,
+            SoundEvents.AMETHYST_CLUSTER_HIT, SoundEvents.AMETHYST_CLUSTER_FALL);
+    private static final SoundType CITRINE_BLOCK_SOUND = new SoundType(1.0f, 1.3f,
+            SoundEvents.AMETHYST_BLOCK_BREAK, SoundEvents.AMETHYST_BLOCK_STEP, SoundEvents.AMETHYST_BLOCK_PLACE,
+            SoundEvents.AMETHYST_BLOCK_HIT, SoundEvents.AMETHYST_BLOCK_FALL);
+    public static final Block CITRINE_BLOCK = new Block(BlockBehaviour.Properties.of()
+            .mapColor(MapColor.GOLD)
+            .sound(CITRINE_BLOCK_SOUND)
+            .requiresCorrectToolForDrops()
+            .strength(1.5f));
+    /** Collision boxes follow the models: small 4 high, 4 from the edge; medium 9/3; large 13/2. */
+    public static final Block SMALL_CITRINE_CLUSTER = citrineCluster(4.0f, 4.0f, 2);
+    public static final Block MEDIUM_CITRINE_CLUSTER = citrineCluster(9.0f, 3.0f, 3);
+    public static final Block LARGE_CITRINE_CLUSTER = citrineCluster(13.0f, 2.0f, 5);
 
     /** Registration order; the paths must be exactly {@link TerraIds#BLOCKS}. */
     private static final Map<String, Block> BLOCKS = blocks();
@@ -156,6 +177,8 @@ public final class JonaCraftTerra implements ModInitializer {
         // Plain items. The stew restores as much as mushroom stew, can always be eaten, gives 30 seconds of
         // night vision and leaves the bowl.
         items.put(TerraIds.CRYSTAL_SHARD, Registry.register(BuiltInRegistries.ITEM, id(TerraIds.CRYSTAL_SHARD),
+                new Item(new Item.Properties())));
+        items.put(TerraIds.CITRINE_SHARD, Registry.register(BuiltInRegistries.ITEM, id(TerraIds.CITRINE_SHARD),
                 new Item(new Item.Properties())));
         items.put(TerraIds.GLOWCAP_STEW, Registry.register(BuiltInRegistries.ITEM, id(TerraIds.GLOWCAP_STEW),
                 new Item(new Item.Properties().stacksTo(1).food(new FoodProperties.Builder()
@@ -217,9 +240,12 @@ public final class JonaCraftTerra implements ModInitializer {
             for (String path : TerraIds.STONES) entries.accept(items.get(path));
             for (String path : TerraIds.CAVE_PLANTS) entries.accept(items.get(path));
             for (String path : TerraIds.CLUSTERS) entries.accept(items.get(path));
+            for (String path : TerraIds.CITRINE_CLUSTERS) entries.accept(items.get(path));
         });
-        ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.INGREDIENTS).register(entries ->
-                entries.accept(items.get(TerraIds.CRYSTAL_SHARD)));
+        ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.INGREDIENTS).register(entries -> {
+            entries.accept(items.get(TerraIds.CRYSTAL_SHARD));
+            entries.accept(items.get(TerraIds.CITRINE_SHARD));
+        });
         ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.FOOD_AND_DRINKS).register(entries ->
                 entries.accept(items.get(TerraIds.GLOWCAP_STEW)));
 
@@ -227,6 +253,10 @@ public final class JonaCraftTerra implements ModInitializer {
         ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.FUNCTIONAL_BLOCKS).register(entries ->
                 entries.addAfter(Items.CHERRY_HANGING_SIGN,
                         TerraIds.SIGN_ITEMS.stream().map(items::get).toArray(Item[]::new)));
+
+        // Highlands streams and citrine grottos: feature types, placement (inert outside Highlands worlds) and
+        // the debug command.
+        TerraWorldgen.register(TerraIds.CITRINE_CLUSTERS.stream().map(BLOCKS::get).toList());
 
         LOGGER.info("JonaCraft Terra loaded: {} blocks and {} sign blocks, {} wood families, data-driven biomes"
                 + " and preview presets", BLOCKS.size(), TerraIds.SIGN_BLOCKS.size(), WOODS.size());
@@ -254,10 +284,14 @@ public final class JonaCraftTerra implements ModInitializer {
         blocks.put(TerraIds.LICHEN_STONE, LICHEN_STONE);
         blocks.put(TerraIds.CRYSTAL_BLOCK, CRYSTAL_BLOCK);
         blocks.put(TerraIds.CRYSTAL_LAMP, CRYSTAL_LAMP);
+        blocks.put(TerraIds.CITRINE_BLOCK, CITRINE_BLOCK);
         blocks.put(TerraIds.GLOWCAP_MUSHROOM, GLOWCAP_MUSHROOM);
         blocks.put(TerraIds.TALL_GLOWCAP, TALL_GLOWCAP);
         blocks.put(TerraIds.BLUE_CRYSTAL_CLUSTER, BLUE_CRYSTAL_CLUSTER);
         blocks.put(TerraIds.VIOLET_CRYSTAL_CLUSTER, VIOLET_CRYSTAL_CLUSTER);
+        blocks.put(TerraIds.CITRINE_CLUSTERS.get(0), SMALL_CITRINE_CLUSTER);
+        blocks.put(TerraIds.CITRINE_CLUSTERS.get(1), MEDIUM_CITRINE_CLUSTER);
+        blocks.put(TerraIds.CITRINE_CLUSTERS.get(2), LARGE_CITRINE_CLUSTER);
         return blocks;
     }
 
@@ -271,6 +305,7 @@ public final class JonaCraftTerra implements ModInitializer {
         for (String path : TerraIds.PLANTS) cutout.add(BLOCKS.get(path));
         for (String path : TerraIds.CAVE_PLANTS) cutout.add(BLOCKS.get(path));
         for (String path : TerraIds.CLUSTERS) cutout.add(BLOCKS.get(path));
+        for (String path : TerraIds.CITRINE_CLUSTERS) cutout.add(BLOCKS.get(path));
         return cutout;
     }
 
@@ -313,6 +348,19 @@ public final class JonaCraftTerra implements ModInitializer {
                 .sound(SoundType.AMETHYST_CLUSTER)
                 .strength(1.5f)
                 .lightLevel(state -> 5)
+                .requiresCorrectToolForDrops()
+                .pushReaction(PushReaction.DESTROY));
+    }
+
+    /** A citrine cluster of one size: amethyst cluster behaviour (six facings, waterloggable, needs support). */
+    private static Block citrineCluster(float height, float offset, int light) {
+        return new AmethystClusterBlock(height, offset, BlockBehaviour.Properties.of()
+                .mapColor(MapColor.COLOR_ORANGE)
+                .forceSolidOn()
+                .noOcclusion()
+                .sound(CITRINE_CLUSTER_SOUND)
+                .strength(1.5f)
+                .lightLevel(state -> light)
                 .requiresCorrectToolForDrops()
                 .pushReaction(PushReaction.DESTROY));
     }

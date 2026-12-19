@@ -51,9 +51,11 @@ public final class WorldgenDataSelfTest {
         plantAssetsAndData();
         alpineBiome();
         caveLife();
+        citrine();
         worldgenReferences();
         featureOrder();
         highlands();
+        codeFeatures();
         System.out.println("WorldgenDataSelfTest passed: " + checks
                 + " checks (JSON structure only, Minecraft not launched)");
     }
@@ -252,7 +254,7 @@ public final class WorldgenDataSelfTest {
                     "facing", facing, "powered", bool);
         }
         if (TerraIds.DOUBLE_PLANTS.contains(block)) return Map.of("half", List.of("lower", "upper"));
-        if (TerraIds.CLUSTERS.contains(block)) return Map.of("facing", List.of("down", "east", "north", "south",
+        if (TerraIds.CLUSTERS.contains(block) || TerraIds.CITRINE_CLUSTERS.contains(block)) return Map.of("facing", List.of("down", "east", "north", "south",
                 "up", "west"));
         return Map.of();
     }
@@ -281,7 +283,7 @@ public final class WorldgenDataSelfTest {
         }
         check(TerraIds.WOOD_BLOCKS.size() == expected && TerraIds.BLOCKS.size() == expected
                 + TerraIds.PLANTS.size() + TerraIds.STONES.size() + TerraIds.CAVE_PLANTS.size()
-                + TerraIds.CLUSTERS.size()
+                + TerraIds.CLUSTERS.size() + TerraIds.CITRINE_CLUSTERS.size()
                 && Set.copyOf(TerraIds.BLOCKS).size() == TerraIds.BLOCKS.size(), "distinct block ids");
         check(TerraIds.MAPLE.blocks().size() == 18, "eighteen maple blocks");
         check(TerraIds.REDWOOD.blocks().size() == 15 && TerraIds.LARCH.blocks().size() == 15
@@ -380,10 +382,11 @@ public final class WorldgenDataSelfTest {
         check(textures.equals(textureFiles), "every texture file is used and every reference exists: "
                 + textureFiles + " vs " + textures);
         // One texture per plant and stone, a second one for the upper half of a double plant.
-        // Lichen stone has three textures; cave plants, clusters and plain items one each.
+        // Lichen stone has three textures; cave plants, clusters and plain items one each; the three citrine
+        // clusters share one facet texture.
         check(textures.size() == 14 + 11 + 11 + 2 * TerraIds.WOODS.size() + TerraIds.PLANTS.size()
                 + TerraIds.DOUBLE_PLANTS.size() + TerraIds.STONES.size() + TerraIds.LICHEN_STONE_MODELS.size() - 1
-                + TerraIds.CAVE_PLANTS.size() + TerraIds.CLUSTERS.size() + TerraIds.ITEMS.size(),
+                + TerraIds.CAVE_PLANTS.size() + TerraIds.CLUSTERS.size() + 1 + TerraIds.ITEMS.size(),
                 "14 maple, 11 redwood and 11 larch textures, two sign icons per family, plants and stones: "
                         + textures.size());
         for (String texture : textures) png(texture, 16, 16);
@@ -698,7 +701,7 @@ public final class WorldgenDataSelfTest {
                     "dye recipe " + name);
             recipes.add(name + ".json");
         }
-        recipes.addAll(List.of("crystal_block.json", "crystal_lamp.json", "glowcap_stew.json"));
+        recipes.addAll(List.of("crystal_block.json", "crystal_lamp.json", "glowcap_stew.json", "citrine_block.json"));
         check(files("data/jonacraft_terra/recipe/").equals(recipes), "no stray recipe file");
         check(files("data/jonacraft_terra/tags/block/").equals(files("data/jonacraft_terra/tags/item/"))
                 && files("data/jonacraft_terra/tags/item/").size() == TerraIds.WOODS.size(), "one log tag per family");
@@ -834,6 +837,7 @@ public final class WorldgenDataSelfTest {
                 TerraIds.id(TerraIds.TALL_ALPINE_GRASS))), "replaceable grasses");
         List<String> pickaxe = new ArrayList<>(TerraIds.STONES);
         pickaxe.addAll(TerraIds.CLUSTERS);
+        pickaxe.addAll(TerraIds.CITRINE_CLUSTERS);
         check(tag("minecraft", "block", "mineable/pickaxe").equals(pickaxe.stream().map(TerraIds::id).toList()),
                 "pickaxe tag");
         check(TerraIds.BLOCKS.containsAll(TerraIds.PLANTS) && TerraIds.BLOCKS.containsAll(TerraIds.STONES),
@@ -849,7 +853,8 @@ public final class WorldgenDataSelfTest {
         check(TerraIds.CAVE_PLANTS.equals(List.of(TerraIds.GLOWCAP_MUSHROOM, TerraIds.TALL_GLOWCAP))
                 && TerraIds.DOUBLE_PLANTS.contains(TerraIds.TALL_GLOWCAP) && TerraIds.CLUSTERS.size() == 2
                 && TerraIds.STONES.containsAll(List.of(TerraIds.CRYSTAL_BLOCK, TerraIds.CRYSTAL_LAMP))
-                && TerraIds.ITEMS.equals(List.of(TerraIds.CRYSTAL_SHARD, TerraIds.GLOWCAP_STEW)), "cave id lists");
+                && TerraIds.ITEMS.equals(List.of(TerraIds.CRYSTAL_SHARD, TerraIds.GLOWCAP_STEW, TerraIds.CITRINE_SHARD)),
+                "cave id lists");
         for (String model : List.of("glowcap_mushroom", "tall_glowcap_bottom", "tall_glowcap_top",
                 "blue_crystal_cluster", "violet_crystal_cluster")) {
             check(object(load(ASSETS + "models/block/" + model + ".json")).equals(Map.of("parent",
@@ -953,6 +958,113 @@ public final class WorldgenDataSelfTest {
         expected.addAll(TerraIds.CLUSTERS);
         check(placedStates.equals(Set.copyOf(expected.stream().map(TerraIds::id).toList())),
                 "cave features place every cave plant and cluster: " + placedStates);
+    }
+
+    /**
+     * Citrine (TERRA.md, Highlands section "Citrine grottos"): three cluster sizes with element models on one facet
+     * texture, size-dependent shard drops, the block recipe and the grotto feature placed by code.
+     */
+    private static void citrine() throws IOException {
+        String loot = "data/jonacraft_terra/loot_table/blocks/";
+        String shard = TerraIds.id(TerraIds.CITRINE_SHARD);
+        String texture = TerraIds.id("block/citrine_crystal");
+        check(TerraIds.CITRINE_CLUSTERS.equals(List.of("small_citrine_cluster", "medium_citrine_cluster",
+                "large_citrine_cluster")) && TerraIds.STONES.contains(TerraIds.CITRINE_BLOCK)
+                && TerraIds.ITEMS.contains(TerraIds.CITRINE_SHARD), "citrine id lists");
+        // Shards when broken without silk touch: small 1, medium 1-2, large 2-4.
+        double[][] shards = {{1, 1}, {1, 2}, {2, 4}};
+        double previousTop = 0;
+        for (int size = 0; size < 3; size++) {
+            String cluster = TerraIds.CITRINE_CLUSTERS.get(size);
+            String model = TerraIds.id("block/" + cluster);
+            Map<String, Object> variants = object(object(load(ASSETS + "blockstates/" + cluster + ".json")).get("variants"));
+            check(variants.get("facing=up").equals(Map.of("model", model))
+                    && variants.get("facing=down").equals(Map.of("model", model, "x", 180.0))
+                    && variants.get("facing=north").equals(Map.of("model", model, "x", 90.0))
+                    && variants.get("facing=east").equals(Map.of("model", model, "x", 90.0, "y", 90.0))
+                    && variants.get("facing=south").equals(Map.of("model", model, "x", 90.0, "y", 180.0))
+                    && variants.get("facing=west").equals(Map.of("model", model, "x", 90.0, "y", 270.0)),
+                    "cluster rotations of " + cluster);
+            Map<String, Object> json = object(load(ASSETS + "models/block/" + cluster + ".json"));
+            check("minecraft:block/block".equals(json.get("parent"))
+                    && object(json.get("textures")).equals(Map.of("particle", "#crystal", "crystal", texture)),
+                    "element model textures of " + cluster);
+            List<Object> elements = list(json.get("elements"));
+            check(elements.size() >= 6 && elements.size() <= 40, "element count of " + cluster);
+            double top = 0;
+            for (Object element : elements) {
+                Map<String, Object> box = object(element);
+                List<Object> from = list(box.get("from"));
+                List<Object> to = list(box.get("to"));
+                for (int axis = 0; axis < 3; axis++) {
+                    double a = ((Number) from.get(axis)).doubleValue();
+                    double b = ((Number) to.get(axis)).doubleValue();
+                    check(a < b && a >= 0 && b <= 16, "element inside the block: " + cluster);
+                }
+                top = Math.max(top, ((Number) to.get(1)).doubleValue());
+                if (box.containsKey("rotation")) {
+                    Map<String, Object> rotation = object(box.get("rotation"));
+                    check(List.of(-45.0, -22.5, 0.0, 22.5, 45.0).contains(number(rotation, "angle"))
+                            && List.of("x", "y", "z").contains(rotation.get("axis")), "vanilla rotation in " + cluster);
+                }
+                for (Object face : object(box.get("faces")).values()) {
+                    Map<String, Object> entry = object(face);
+                    check("#crystal".equals(entry.get("texture")), "face texture variable in " + cluster);
+                    for (Object uv : list(entry.get("uv"))) {
+                        double value = ((Number) uv).doubleValue();
+                        check(value >= 0 && value <= 16, "face uv inside the texture: " + cluster);
+                    }
+                }
+            }
+            check(top > previousTop, "each citrine size is taller than the one before: " + cluster + " " + top);
+            previousTop = top;
+
+            Map<String, Object> table = object(load(loot + cluster + ".json"));
+            List<Object> children = list(object(list(object(list(table.get("pools")).get(0)).get("entries")).get(0))
+                    .get("children"));
+            Map<String, Object> whole = object(children.get(0));
+            Map<String, Object> broken = object(children.get(1));
+            List<String> enchantments = new ArrayList<>();
+            strings(whole.get("conditions"), "enchantments", enchantments);
+            check(children.size() == 2 && TerraIds.id(cluster).equals(whole.get("name"))
+                    && enchantments.equals(List.of("minecraft:silk_touch")), "silk touch drop of " + cluster);
+            List<Object> functions = list(broken.get("functions"));
+            double low = 1;
+            double high = 1;
+            if (functions.size() == 2) {
+                Map<String, Object> count = object(object(functions.get(0)).get("count"));
+                low = number(count, "min");
+                high = number(count, "max");
+            }
+            check(shard.equals(broken.get("name")) && low == shards[size][0] && high == shards[size][1]
+                    && "minecraft:explosion_decay".equals(object(functions.get(functions.size() - 1)).get("function")),
+                    "shard drop of " + cluster);
+            check(TerraIds.id("blocks/" + cluster).equals(table.get("random_sequence")), "loot sequence " + cluster);
+        }
+        check(object(load("data/jonacraft_terra/recipe/citrine_block.json")).equals(Map.of(
+                "type", "minecraft:crafting_shaped", "category", "building", "key", Map.of("#", Map.of("item", shard)),
+                "pattern", List.of("##", "##"), "result", Map.of("count", 1.0, "id", TerraIds.id(TerraIds.CITRINE_BLOCK)))),
+                "citrine block recipe");
+
+        // The grotto: our feature type with the three sizes, a bounded radius, a few attempts below the surface.
+        Map<String, Object> grotto = object(load(DATA + "configured_feature/" + TerraIds.CRYSTAL_FEATURE + ".json"));
+        check(TerraIds.id(TerraIds.CRYSTAL_FEATURE_TYPE).equals(grotto.get("type")) && grotto.size() == 2, "grotto type");
+        Map<String, Object> config = object(grotto.get("config"));
+        check(config.keySet().equals(Set.of("small", "medium", "large", "radius", "tries"))
+                && TerraIds.id(TerraIds.CITRINE_CLUSTERS.get(0)).equals(config.get("small"))
+                && TerraIds.id(TerraIds.CITRINE_CLUSTERS.get(1)).equals(config.get("medium"))
+                && TerraIds.id(TerraIds.CITRINE_CLUSTERS.get(2)).equals(config.get("large")), "grotto blocks");
+        // Radius 7 or less keeps every write inside the 3x3 chunk area a feature may touch.
+        check(number(config, "radius") >= 1 && number(config, "radius") <= 7
+                && number(config, "tries") >= 1 && number(config, "tries") <= 128, "grotto size limits");
+        Map<String, Object> placed = placedFeature(TerraIds.id(TerraIds.CRYSTAL_FEATURE));
+        check(placementTypes(placed).equals(List.of("minecraft:count", "minecraft:in_square", "minecraft:height_range")),
+                "grotto placement");
+        List<Object> placement = list(placed.get("placement"));
+        check(number(object(placement.get(0)), "count") <= 8, "few grotto attempts per chunk");
+        Map<String, Object> height = object(object(placement.get(2)).get("height"));
+        check(number(object(height.get("min_inclusive")), "absolute") >= -60
+                && number(object(height.get("max_inclusive")), "absolute") <= 48, "grottos below the surface");
     }
 
     /** The alpine meadow: vanilla meadow lists with our own vegetation and boulders. */
@@ -1400,7 +1512,8 @@ public final class WorldgenDataSelfTest {
                     boolean placed = exists(DATA + "placed_feature/" + path + ".json");
                     boolean highlands = path.equals("highlands") && exists(DATA + "noise_settings/highlands.json")
                             && exists("data/jonacraft_terra/dimension_type/highlands.json");
-                    check(block || configured || placed || BIOMES.contains(path) || highlands,
+                    boolean featureType = folder.equals("configured_feature") && TerraIds.FEATURE_TYPES.contains(path);
+                    check(block || configured || placed || BIOMES.contains(path) || highlands || featureType,
                             "dangling id " + value + " in " + folder + "/" + file);
                     if (folder.equals("placed_feature") && configured) referenced.add("configured_feature/" + path);
                     if (!folder.equals("placed_feature") && !folder.equals("world_preset") && placed) {
@@ -1414,6 +1527,11 @@ public final class WorldgenDataSelfTest {
                 TerraIds.REDWOOD_MEGA_TREE, TerraIds.LARCH_TREE, TerraIds.LARCH_TALL_TREE)) {
             check(exists(DATA + "configured_feature/" + name + ".json"), "sapling feature file " + name);
             referenced.add("configured_feature/" + name);
+        }
+        // Highlands streams (and other code-placed features) are added to the biomes by code.
+        for (String name : TerraIds.CODE_FEATURES) {
+            check(exists(DATA + "placed_feature/" + name + ".json"), "code-placed feature file " + name);
+            referenced.add("placed_feature/" + name);
         }
         for (String folder : List.of("configured_feature", "placed_feature")) {
             for (String file : files(DATA + folder + "/")) {
@@ -1447,6 +1565,46 @@ public final class WorldgenDataSelfTest {
                 "order check detects a cycle");
         check(hasCommonOrder(List.of(List.of("9:a", "9:b", "9:c"), List.of("9:a", "9:x", "9:c"))),
                 "order check accepts compatible lists");
+    }
+
+    /**
+     * Features placed by code (TerraWorldgen) rather than by biome files: the mountain streams (the grottos are checked in citrine()). Their files must
+     * match the codec in MountainStreamFeature, and no biome file may list them (they would run twice).
+     */
+    private static void codeFeatures() throws IOException {
+        for (String biome : BIOMES) {
+            List<String> all = new ArrayList<>();
+            strings(object(load(DATA + "biome/" + biome + ".json")).get("features"), null, all);
+            for (String name : TerraIds.CODE_FEATURES) {
+                check(!all.contains(TerraIds.id(name)), name + " is not listed by " + biome);
+            }
+        }
+        Map<String, Object> placed = placedFeature(TerraIds.id(TerraIds.STREAM_FEATURE));
+        check(list(placed.get("placement")).isEmpty(), "streams run once per chunk, at the chunk origin");
+        Map<String, Object> stream = object(load(DATA + "configured_feature/" + TerraIds.STREAM_FEATURE + ".json"));
+        check(TerraIds.id(TerraIds.STREAM_FEATURE_TYPE).equals(stream.get("type")) && stream.size() == 2,
+                "stream feature type");
+        Map<String, Object> config = object(stream.get("config"));
+        check(config.keySet().equals(Set.of("cell_size", "spring_chance", "min_spring_y", "max_spring_y", "max_nodes",
+                "min_nodes", "min_drop")), "stream config keys: " + config.keySet());
+        double cell = number(config, "cell_size");
+        check(cell == Math.rint(cell) && cell >= 16 && cell <= 1024 && cell % StreamPlanner.SPACING == 0,
+                "spring cell size");
+        check(number(config, "spring_chance") > 0 && number(config, "spring_chance") <= 1, "spring chance");
+        // Springs on slopes above the valleys and below the snow-capped summits of the 448-block Highlands world.
+        double low = number(config, "min_spring_y"), high = number(config, "max_spring_y");
+        check(low > 63 + 16 && low < high && high <= 383, "spring height band");
+        double maxNodes = number(config, "max_nodes"), minNodes = number(config, "min_nodes");
+        check(minNodes >= 2 && minNodes <= maxNodes && maxNodes <= 128, "path length limits");
+        check(number(config, "min_drop") >= 4, "streams must fall");
+        for (String key : config.keySet()) {
+            check(key.equals("spring_chance") || number(config, key) == Math.rint(number(config, key)),
+                    "integer stream setting " + key);
+        }
+        // The planner accepts the same values the codec does.
+        StreamPlanner.Params params = new StreamPlanner.Params((int) cell, number(config, "spring_chance"), (int) low,
+                (int) high, (int) maxNodes, (int) minNodes, (int) number(config, "min_drop"), 63);
+        check(params.reach() <= 1024, "bounded planning reach");
     }
 
     private static final List<String> CLIMATE_AXES = List.of("temperature", "humidity", "continentalness", "erosion",

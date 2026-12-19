@@ -1,0 +1,44 @@
+package io.github.codingjona.jonacraft.terra.fabric.worldgen;
+
+import io.github.codingjona.jonacraft.terra.TerraIds;
+import io.github.codingjona.jonacraft.terra.fabric.JonaCraftTerra;
+import java.util.Collection;
+import net.fabricmc.fabric.api.biome.v1.BiomeModifications;
+import net.fabricmc.fabric.api.biome.v1.BiomeSelectors;
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.levelgen.GenerationStep;
+import net.minecraft.world.level.levelgen.placement.PlacedFeature;
+
+/**
+ * Code side of the Highlands streams and crystal grottos: the two feature types, their placement in every
+ * overworld biome (inert outside Highlands worlds, see {@link HighlandsOnly}) and the debug command.
+ */
+public final class TerraWorldgen {
+    private TerraWorldgen() {}
+
+    public static void register(Collection<Block> crystals) {
+        Registry.register(BuiltInRegistries.FEATURE, JonaCraftTerra.id(TerraIds.STREAM_FEATURE_TYPE),
+                new MountainStreamFeature());
+        Registry.register(BuiltInRegistries.FEATURE, JonaCraftTerra.id(TerraIds.CRYSTAL_FEATURE_TYPE),
+                new CaveCrystalFeature());
+        // Appended as the last entry of their step in every overworld biome: the feature seeds of all earlier
+        // features keep their index, so worlds of other types generate exactly as without this module.
+        BiomeModifications.addFeature(BiomeSelectors.foundInOverworld(), GenerationStep.Decoration.FLUID_SPRINGS,
+                placed(TerraIds.STREAM_FEATURE));
+        BiomeModifications.addFeature(BiomeSelectors.foundInOverworld(),
+                GenerationStep.Decoration.UNDERGROUND_DECORATION, placed(TerraIds.CRYSTAL_FEATURE));
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> StreamCache.clear());
+        CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
+                TerraDebugCommand.register(dispatcher, crystals));
+    }
+
+    private static ResourceKey<PlacedFeature> placed(String path) {
+        return ResourceKey.create(Registries.PLACED_FEATURE, JonaCraftTerra.id(path));
+    }
+}

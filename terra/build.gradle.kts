@@ -41,4 +41,6 @@ val biomeSelfTest = selfTest("biomeSelfTest", "BiomeSelfTest",
     "Runs deterministic biome selection tests (not Minecraft biome registration).")
 val worldgenDataSelfTest = selfTest("worldgenDataSelfTest", "WorldgenDataSelfTest",
     "Parses the bundled worldgen and lang JSON and checks its structure (the game is not launched).")
-tasks.check { dependsOn(terrainSelfTest, biomeSelfTest, worldgenDataSelfTest) }
+val streamSelfTest = selfTest("streamSelfTest", "StreamSelfTest",
+    "Runs the mountain stream planner on synthetic terrain (not Minecraft world generation).")
+tasks.check { dependsOn(terrainSelfTest, biomeSelfTest, worldgenDataSelfTest, streamSelfTest) }

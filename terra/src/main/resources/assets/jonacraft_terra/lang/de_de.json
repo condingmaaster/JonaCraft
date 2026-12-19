@@ -88,5 +88,10 @@
   "block.jonacraft_terra.crystal_block": "Kristallblock",
   "block.jonacraft_terra.crystal_lamp": "Kristalllampe",
   "item.jonacraft_terra.crystal_shard": "Kristallsplitter",
-  "item.jonacraft_terra.glowcap_stew": "Leuchtkappensuppe"
+  "item.jonacraft_terra.glowcap_stew": "Leuchtkappensuppe",
+  "block.jonacraft_terra.small_citrine_cluster": "Kleine Citrinstufe",
+  "block.jonacraft_terra.medium_citrine_cluster": "Mittlere Citrinstufe",
+  "block.jonacraft_terra.large_citrine_cluster": "Große Citrinstufe",
+  "block.jonacraft_terra.citrine_block": "Citrinblock",
+  "item.jonacraft_terra.citrine_shard": "Citrinsplitter"
 }

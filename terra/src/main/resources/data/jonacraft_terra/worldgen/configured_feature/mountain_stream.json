@@ -1,0 +1,12 @@
+{
+  "type": "jonacraft_terra:mountain_stream",
+  "config": {
+    "cell_size": 64,
+    "spring_chance": 0.45,
+    "min_spring_y": 100,
+    "max_spring_y": 230,
+    "max_nodes": 64,
+    "min_nodes": 8,
+    "min_drop": 12
+  }
+}
