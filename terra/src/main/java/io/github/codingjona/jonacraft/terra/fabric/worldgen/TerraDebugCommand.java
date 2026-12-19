@@ -41,6 +41,13 @@ public final class TerraDebugCommand {
                         .executes(context -> heights(context, 256))
                         .then(Commands.argument("points", IntegerArgumentType.integer(1, 4096))
                                 .executes(context -> heights(context, IntegerArgumentType.getInteger(context, "points")))))
+                .then(Commands.literal("streamcheck")
+                        .then(Commands.literal("start")
+                                .executes(context -> streamCheckStart(context, 200))
+                                .then(Commands.argument("radius", IntegerArgumentType.integer(16, 2048))
+                                        .executes(context -> streamCheckStart(context,
+                                                IntegerArgumentType.getInteger(context, "radius")))))
+                        .then(Commands.literal("result").executes(TerraDebugCommand::streamCheckResult)))
                 .then(Commands.literal("crystals")
                         .executes(context -> crystals(context, crystals, 8))
                         .then(Commands.argument("chunks", IntegerArgumentType.integer(0, 32))
@@ -75,6 +82,84 @@ public final class TerraDebugCommand {
         BlockPos at = BlockPos.containing(context.getSource().getPosition());
         say(context, cache.compare(at.getX(), at.getZ(), points));
         return 1;
+    }
+
+    /** Cells recorded by {@code streamcheck start}, compared by {@code streamcheck result}. */
+    private static Map<BlockPos, BlockState> snapshot = Map.of();
+
+    /**
+     * Stability check: records every block from one below to six above the water level in every column of the
+     * streams near the caller and in their four neighbours (only where the column's chunk and its eight
+     * neighbours are loaded and ticking, so the stream there is complete), then schedules a fluid tick for
+     * every fluid among them, as a neighbour update would. {@code streamcheck result} later lists what changed.
+     */
+    private static int streamCheckStart(CommandContext<CommandSourceStack> context, int radius) {
+        StreamCache cache = cache(context);
+        if (cache == null) return 0;
+        ServerLevel level = context.getSource().getLevel();
+        BlockPos at = BlockPos.containing(context.getSource().getPosition());
+        Map<BlockPos, BlockState> cells = new java.util.HashMap<>();
+        int columns = 0, skipped = 0;
+        for (StreamPlanner.Stream stream : cache.streamsIn(at.getX() - radius, at.getZ() - radius,
+                at.getX() + radius, at.getZ() + radius)) {
+            for (StreamPlanner.Column column : stream.columns()) {
+                if (Math.abs(column.x() - at.getX()) > radius || Math.abs(column.z() - at.getZ()) > radius) continue;
+                if (!complete(level, column.x(), column.z())) {
+                    skipped++;
+                    continue;
+                }
+                columns++;
+                for (int[] offset : new int[][] {{0, 0}, {1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                    for (int y = column.water() - 1; y <= column.water() + 6; y++) {
+                        BlockPos pos = new BlockPos(column.x() + offset[0], y, column.z() + offset[1]);
+                        cells.putIfAbsent(pos, level.getBlockState(pos));
+                    }
+                }
+            }
+        }
+        int ticks = 0;
+        for (Map.Entry<BlockPos, BlockState> cell : cells.entrySet()) {
+            var fluid = cell.getValue().getFluidState();
+            if (fluid.isEmpty()) continue;
+            level.scheduleTick(cell.getKey(), fluid.getType(), 1);
+            ticks++;
+        }
+        snapshot = cells;
+        say(context, String.format("streamcheck: %d stream columns (%d skipped, chunks not all ticking), %d cells"
+                + " recorded, %d fluid ticks scheduled", columns, skipped, cells.size(), ticks));
+        return columns;
+    }
+
+    private static boolean complete(ServerLevel level, int x, int z) {
+        int cx = SectionPos.blockToSectionCoord(x), cz = SectionPos.blockToSectionCoord(z);
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (level.getChunkSource().getChunkNow(cx + dx, cz + dz) == null
+                        || !level.shouldTickBlocksAt(net.minecraft.world.level.ChunkPos.asLong(cx + dx, cz + dz))) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static int streamCheckResult(CommandContext<CommandSourceStack> context) {
+        ServerLevel level = context.getSource().getLevel();
+        int changed = 0, water = 0;
+        Map<String, Integer> kinds = new TreeMap<>();
+        String first = null;
+        for (Map.Entry<BlockPos, BlockState> cell : snapshot.entrySet()) {
+            if (cell.getValue().getFluidState().is(Fluids.WATER)) water++;
+            BlockState now = level.getBlockState(cell.getKey());
+            if (now == cell.getValue()) continue;
+            changed++;
+            kinds.merge(cell.getValue() + " -> " + now, 1, Integer::sum);
+            if (first == null) first = cell.getKey().toShortString();
+        }
+        say(context, String.format("streamcheck result: %d of %d recorded cells changed (%d were water)%s%s",
+                changed, snapshot.size(), water, first == null ? "" : ", first at " + first,
+                kinds.isEmpty() ? "" : ": " + kinds));
+        return changed;
     }
 
     private static int streams(CommandContext<CommandSourceStack> context, int radius) {

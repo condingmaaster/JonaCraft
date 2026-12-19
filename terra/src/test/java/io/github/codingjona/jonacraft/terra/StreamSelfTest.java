@@ -67,7 +67,97 @@ public final class StreamSelfTest {
         check(ramped != null && ramped.end() == StreamPlanner.End.LENGTH, "length limit");
         verify(ramped, shortPaths, ramp);
 
+        columns(params, cone);
+
         System.out.println("StreamSelfTest passed: " + checks + " checks, " + streams + " streams (synthetic terrain)");
+    }
+
+    /**
+     * {@link StreamColumns}: chunk by chunk writes of all cone streams with a pure "structure" predicate that
+     * blocks scattered patches. Every chunk must decide each column the same way as a window shifted by half a
+     * chunk, and the result must hold water by itself: at its water level every active column is surrounded by
+     * water at least as high or by a bank, and a step always has an active source neighbour at its top.
+     */
+    private static void columns(StreamPlanner.Params params, StreamPlanner.Terrain terrain) {
+        java.util.Map<Long, Integer> planned = new java.util.HashMap<>();
+        for (int cx = -6; cx <= 6; cx++) {
+            for (int cz = -6; cz <= 6; cz++) {
+                StreamPlanner.Stream stream = StreamPlanner.plan(20261219L, cx, cz, params, terrain);
+                if (stream == null) continue;
+                for (StreamPlanner.Column column : stream.columns()) {
+                    planned.merge(StreamPlanner.key(column.x(), column.z()), column.water(), Math::min);
+                }
+            }
+        }
+        // Blocked: 24-block squares on a coarse grid, about one in five, like structures.
+        StreamColumns.Blocked blocked = (x, z, water) -> Math.floorMod(Math.floorDiv(x, 24) * 7 + Math.floorDiv(z, 24) * 3, 5) == 0;
+        java.util.Map<Long, StreamColumns.Water> water = new java.util.HashMap<>();
+        java.util.Map<Long, java.util.SortedSet<Integer>> banks = new java.util.HashMap<>();
+        int blockedColumns = 0;
+        for (int chunkX = -30; chunkX < 30; chunkX++) {
+            for (int chunkZ = -30; chunkZ < 30; chunkZ++) {
+                int x0 = chunkX * 16, z0 = chunkZ * 16;
+                StreamColumns.Plan plan = StreamColumns.plan(window(planned, x0 - 1, z0 - 1, x0 + 16, z0 + 16),
+                        blocked, x0, z0, x0 + 15, z0 + 15);
+                water.putAll(plan.water());
+                banks.putAll(plan.banks());
+                for (long key : plan.water().keySet()) {
+                    int x = StreamPlanner.keyX(key), z = StreamPlanner.keyZ(key);
+                    check(x >= x0 && x <= x0 + 15 && z >= z0 && z <= z0 + 15, "writes stay in the chunk");
+                }
+            }
+        }
+        // A window shifted by half a chunk decides every column the same way (generation order is irrelevant).
+        for (int wx = -20; wx < 20; wx += 3) {
+            for (int wz = -20; wz < 20; wz += 3) {
+                int x0 = wx * 16 + 8, z0 = wz * 16 + 8;
+                StreamColumns.Plan plan = StreamColumns.plan(window(planned, x0 - 1, z0 - 1, x0 + 16, z0 + 16),
+                        blocked, x0, z0, x0 + 15, z0 + 15);
+                plan.water().forEach((key, value) -> check(value.equals(water.get(key)), "same water in any window"));
+                plan.banks().forEach((key, value) -> check(value.equals(banks.get(key)), "same banks in any window"));
+            }
+        }
+        for (java.util.Map.Entry<Long, Integer> entry : planned.entrySet()) {
+            long key = entry.getKey();
+            int x = StreamPlanner.keyX(key), z = StreamPlanner.keyZ(key);
+            if (Math.abs(x) >= 30 * 16 - 1 || Math.abs(z) >= 30 * 16 - 1) continue;
+            boolean isBlocked = blocked.test(x, z, entry.getValue());
+            if (isBlocked) blockedColumns++;
+            check(water.containsKey(key) != isBlocked, "water exactly in planned, unblocked columns");
+        }
+        int steps = 0, interruptions = 0;
+        int[][] sides = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        for (java.util.Map.Entry<Long, StreamColumns.Water> entry : water.entrySet()) {
+            int x = StreamPlanner.keyX(entry.getKey()), z = StreamPlanner.keyZ(entry.getKey());
+            StreamColumns.Water own = entry.getValue();
+            boolean source = own.top() == own.level();
+            for (int[] side : sides) {
+                long next = StreamPlanner.key(x + side[0], z + side[1]);
+                StreamColumns.Water other = water.get(next);
+                if (other != null) {
+                    // Water beside the source at its level: a source, falling water or the flowing top cell.
+                    check(other.top() >= own.level(), "neighbour water reaches the level");
+                    if (other.level() == own.top()) source = true;
+                } else {
+                    java.util.SortedSet<Integer> bank = banks.get(next);
+                    check(bank != null && bank.contains(own.level()), "dry neighbour is banked at the water level");
+                    if (planned.containsKey(next)) interruptions++;
+                }
+            }
+            check(source, "step top has a source beside it");
+            if (own.top() > own.level()) steps++;
+        }
+        check(steps > 20 && blockedColumns > 50 && interruptions > 5,
+                "test covers steps, blocked columns and interruptions: " + steps + " " + blockedColumns + " " + interruptions);
+    }
+
+    private static java.util.Map<Long, Integer> window(java.util.Map<Long, Integer> planned, int x0, int z0, int x1, int z1) {
+        java.util.Map<Long, Integer> part = new java.util.HashMap<>();
+        planned.forEach((key, value) -> {
+            int x = StreamPlanner.keyX(key), z = StreamPlanner.keyZ(key);
+            if (x >= x0 && x <= x1 && z >= z0 && z <= z1) part.put(key, value);
+        });
+        return part;
     }
 
     private static boolean same(StreamPlanner.Params params, StreamPlanner.Terrain terrain, long a, long b) {

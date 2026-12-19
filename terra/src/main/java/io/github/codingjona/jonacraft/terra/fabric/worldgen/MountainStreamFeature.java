@@ -2,12 +2,11 @@ package io.github.codingjona.jonacraft.terra.fabric.worldgen;
 
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import io.github.codingjona.jonacraft.terra.StreamColumns;
 import io.github.codingjona.jonacraft.terra.StreamPlanner;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.TreeSet;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.WorldGenLevel;
@@ -63,51 +62,47 @@ public final class MountainStreamFeature extends Feature<MountainStreamFeature.C
                 context.config().params(context.chunkGenerator().getSeaLevel()));
         int x0 = chunk.getMinBlockX(), z0 = chunk.getMinBlockZ(), x1 = chunk.getMaxBlockX(), z1 = chunk.getMaxBlockZ();
 
-        // Water columns of this chunk plus a one-block margin (their banks and steps reach into the chunk).
-        Map<Long, Integer> water = new HashMap<>();
+        // Planned water columns of this chunk plus a one-block margin (their banks and steps reach into the chunk).
+        Map<Long, Integer> planned = new HashMap<>();
         for (StreamPlanner.Stream stream : cache.streamsIn(x0 - 1, z0 - 1, x1 + 1, z1 + 1)) {
             for (StreamPlanner.Column column : stream.columns()) {
                 if (column.x() >= x0 - 1 && column.x() <= x1 + 1 && column.z() >= z0 - 1 && column.z() <= z1 + 1) {
-                    water.merge(StreamPlanner.key(column.x(), column.z()), column.water(), Math::min);
+                    planned.merge(StreamPlanner.key(column.x(), column.z()), column.water(), Math::min);
                 }
             }
         }
-        if (water.isEmpty()) return false;
+        if (planned.isEmpty()) return false;
 
-        boolean placed = false;
+        // Which columns hold water and how high their steps reach is decided from the plan alone (see
+        // StreamColumns), never from blocks found in the world, so chunks on both sides of a border agree.
+        StreamColumns.Plan plan = StreamColumns.plan(planned, blocked(level, chunk), x0, z0, x1, z1);
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-        for (int x = x0; x <= x1; x++) {
-            for (int z = z0; z <= z1; z++) {
-                Integer own = water.get(StreamPlanner.key(x, z));
-                if (own != null) {
-                    int top = own;
-                    for (Direction side : Direction.Plane.HORIZONTAL) {
-                        Integer next = water.get(StreamPlanner.key(x + side.getStepX(), z + side.getStepZ()));
-                        if (next != null && next > top) top = next;
-                    }
-                    placed |= channel(level, pos, x, z, own, top);
-                } else {
-                    TreeSet<Integer> banks = new TreeSet<>();
-                    for (Direction side : Direction.Plane.HORIZONTAL) {
-                        Integer next = water.get(StreamPlanner.key(x + side.getStepX(), z + side.getStepZ()));
-                        if (next != null) banks.add(next);
-                    }
-                    for (int y : banks) bank(level, pos, x, y, z);
-                }
-            }
-        }
-        return placed;
+        plan.water().forEach((key, water) ->
+                channel(level, pos, StreamPlanner.keyX(key), StreamPlanner.keyZ(key), water.level(), water.top()));
+        plan.banks().forEach((key, levels) -> {
+            for (int y : levels) bank(level, pos, StreamPlanner.keyX(key), y, StreamPlanner.keyZ(key));
+        });
+        return !plan.water().isEmpty();
     }
 
-    /** One water column: water surface at {@code y}, the step water above it up to {@code top}. */
-    private static boolean channel(WorldGenLevel level, BlockPos.MutableBlockPos pos, int x, int z, int y, int top) {
-        BlockState at = level.getBlockState(pos.set(x, y, z));
-        if (!at.getFluidState().isEmpty()) return false; // already a river, lake or spring: leave it alone
+    /** Columns that must stay dry. */
+    private static StreamColumns.Blocked blocked(WorldGenLevel level, ChunkPos chunk) {
+        return (x, z, water) -> false;
+    }
+
+    /**
+     * One water column: water surface at {@code y}, the step water above it up to {@code top}. Always written,
+     * whatever is there: trunks, fluids or air above end the clearing but never cancel the water, because the
+     * neighbouring columns (possibly generated in another chunk, earlier or later) rely on it.
+     */
+    private static void channel(WorldGenLevel level, BlockPos.MutableBlockPos pos, int x, int z, int y, int top) {
         int clearTo = y;
         for (int above = y + 1; above <= y + CLEARANCE; above++) {
             BlockState state = level.getBlockState(pos.set(x, above, z));
-            if (state.isAir() || state.is(BlockTags.LEAVES)) break;
-            if (!state.getFluidState().isEmpty() || state.is(BlockTags.LOGS)) return false; // water body or trunk
+            if (state.isAir() || state.is(BlockTags.LEAVES) || state.is(BlockTags.LOGS)
+                    || !state.getFluidState().isEmpty()) {
+                break;
+            }
             clearTo = above;
         }
         // Bed: keep the water from draining into a cave and give soil beds a gravel/clay/stone floor.
@@ -139,7 +134,6 @@ public final class MountainStreamFeature extends Feature<MountainStreamFeature.C
                     : Fluids.WATER.getFlowing(8, true).createLegacyBlock();
             level.setBlock(pos.set(x, step, z), state, 2);
         }
-        return true;
     }
 
     /** Makes sure the dry column next to water at {@code y} holds it: fills air or plants with ground. */
