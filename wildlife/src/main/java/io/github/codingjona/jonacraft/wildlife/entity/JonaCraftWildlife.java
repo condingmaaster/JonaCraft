@@ -32,7 +32,9 @@ import net.minecraft.world.entity.animal.Dolphin;
 import net.minecraft.world.entity.animal.Squid;
 import net.minecraft.world.entity.ai.goal.FollowFlockLeaderGoal;
 import net.minecraft.world.entity.animal.Wolf;
+import net.minecraft.world.entity.monster.Drowned;
 import net.minecraft.world.entity.monster.EnderMan;
+import net.minecraft.world.entity.monster.Guardian;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.monster.Pillager;
 import net.minecraft.world.entity.monster.Vindicator;
@@ -226,6 +228,22 @@ public final class JonaCraftWildlife implements ModInitializer {
         } else if (type == EntityType.ENDERMAN && monster instanceof EnderMan enderman && WildlifeRuntime.endermenEnabled()) {
             goal = new EndermanGoal(enderman, SmoothMoveControl.install(enderman));
             monster.goalSelector.addGoal(EndermanGoal.PRIORITY, goal);
+        } else if (type == EntityType.DROWNED && monster instanceof Drowned drowned
+                && (WildlifeRuntime.drownedEnabled() || WildlifeRuntime.drownedTactics())) {
+            // The vanilla DrownedMoveControl is kept. The range keeping is its own flagless goal so it can never
+            // interrupt the trident goal; the hearing goal carries it for inspect output.
+            DrownedRangeGoal range = null;
+            if (WildlifeRuntime.drownedTactics()) {
+                range = new DrownedRangeGoal(drowned);
+                monster.goalSelector.addGoal(DrownedRangeGoal.PRIORITY, range);
+            }
+            goal = new DrownedGoal(drowned, range);
+            monster.goalSelector.addGoal(DrownedGoal.PRIORITY, goal);
+        } else if (type == EntityType.GUARDIAN && monster instanceof Guardian guardian
+                && WildlifeRuntime.guardiansEnabled()) {
+            // Exactly the guardian type: the elder guardian (own type) stays completely vanilla.
+            goal = new GuardianGoal(guardian);
+            monster.goalSelector.addGoal(GuardianGoal.PRIORITY, goal);
         }
         return goal;
     }

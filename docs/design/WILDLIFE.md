@@ -113,7 +113,7 @@ State after the run of 2026-12-18 (branch `agent/wildlife-birds-deer`). Deer, wo
 - The wolf adapter now uses gait speeds, the budget, the tier interval and the smooth control (wild wolves only).
 
 ### Zombie and skeleton (exactly `minecraft:zombie` and `minecraft:skeleton`)
-Husk, drowned, zombie villager, zombified piglin, stray, bogged and wither skeleton are not touched (type check). One goal each; targeting, attacks, damage, health, equipment, burning and drops are vanilla.
+Husk, drowned, zombie villager, zombified piglin, stray, bogged and wither skeleton are not touched by these goals (type check; drowned later got their own goals, see "Drowned and guardian"). One goal each; targeting, attacks, damage, health, equipment, burning and drops are vanilla.
 - Zombie (`ZombieGoal`, priority 1): wandering is vanilla but 25 % slower with a slow sway; APPROACH walks to a deterministic spread slot around the target (fan of up to six angles among zombies chasing the same target within 10 blocks) and hands over to the vanilla melee goal inside 3.5 blocks; INVESTIGATE walks to the last seen position or the loudest recent noise for at most 8 s; SEEK_SHADE for a burning zombie without a target (vanilla zombies have no flee-sun goal).
 - Skeleton (`SkeletonGoal`, priority 3, above the vanilla bow goal): RETREAT when the target is inside 4.5 blocks, REPOSITION to a sampled spot with a clear line when the target was unseen for 2 s; each move lasts at most 2.5 s and is followed by a 3 s pause in which only the vanilla bow goal acts. Vanilla already strafes and keeps a band while it sees the target; that is not replaced.
 - Noise: `WildlifeRuntime.postNoise(level, x, y, z, range, source, uuid)` feeds a per-level `NoiseBuffer` (32 entries, 10 s lifetime, merge within 3 blocks). The only source so far is a player breaking a block (range 16). `PLAYER_SPRINT` is defined but not fed.
@@ -369,8 +369,8 @@ Branch `agent/wildlife-farm-animals` (base `agent/core-dev-candidate-3`). Exactl
 1. Fox and rabbit (own goal sets with sleep/pounce and hop; same foundation, own switches).
 2. Horse, donkey, llama, camel (herd cohesion for untamed ones only; tamed/saddled stay vanilla).
 3. Goat; cat/ocelot (wild only); parrot; bee last (its own flight AI).
-4. Husk, drowned, stray as variants of the zombie/skeleton goals (villager, pillager, vindicator, witch, enderman: done, see below).
-5. Water mobs (cod, salmon, squid, dolphin): started, see "Development prototype: water mobs" (own 3D logic, not `groupVector`).
+4. Husk, stray as variants of the zombie/skeleton goals (villager, pillager, vindicator, witch, enderman: done, see below; drowned: own hearing and trident range goals, see "Drowned and guardian").
+5. Water mobs: prototype for cod, salmon, tropical fish, pufferfish, dolphin, squid, glow squid, drowned and guardian, see "Development prototype: water mobs" (own 3D logic, not `groupVector`). Elder guardian, turtle, axolotl, frog: not touched.
 
 ## Development prototype: villagers, illagers, witch, enderman
 Branch `agent/wildlife-more-mobs` (base `agent/core-dev-candidate-3`). Exactly `minecraft:villager`, `minecraft:pillager`, `minecraft:vindicator`, `minecraft:witch` and `minecraft:enderman`; one goal each, decisions pure (`VillagerLogic`, `RaiderLogic`, `EndermanLogic`, tested in `WildlifeSelfTest`). Every goal yields to vanilla for everything that matters; with its switch off nothing is attached and the mob is 100 % vanilla.
@@ -672,3 +672,52 @@ Branch `agent/wildlife-water-mobs` (base `agent/core-dev-candidate-3`). Exact va
 2. Drop an item near dolphins: they still play with it.
 3. Swim slowly towards a squid: it drifts away before you reach it; sneaking lets you get closer; hit it and it still inks and flees.
 4. Set `water.dolphin=false` / `water.squid=false`: completely vanilla again.
+
+### Drowned and guardian
+- **Drowned hearing (`monsters.drowned`, `entity/DrownedGoal`, priority 7 = the vanilla random stroll, MOVE+LOOK).** Exactly `minecraft:drowned`. A drowned without a target walks to a noise it hears and searches there, using the zombie's hearing code (`MonsterGoal.listen`/`actHearing`; the global `monsters.hearing` switch also applies).
+  - At night it takes up any audible noise. By day it takes one up only while it is in water and the noise is in water too (`WaterLogic.drownedHears`).
+  - Go to water by day (1), trident and melee attacks (2), go to the beach at night (5) and swim up (6) all outrank it. Its move control stays the vanilla `DrownedMoveControl`, so hearing never fights the day/night water logic.
+  - Thinking is tiered by the nearest player's distance (shared water tier, `fishtier` forces it).
+- **Trident range (`monsters.tactics.drowned`, `entity/DrownedRangeGoal`, flagless).** The trident goal's `stop()` ends the throw charge, so this goal holds no flags and never touches navigation. It only acts while the vanilla trident goal is running and standing: trident in hand, path stopped, target within its 10-block radius and in sight.
+  - Target inside 4 blocks: it backs off until 6.5.
+  - On land it backs off with the vanilla strafe input (the move control will not step off ledges).
+  - While swimming the vanilla swim control ignores strafing, so it gets a horizontal push of 0.012 b/t away from the target (about 0.11 b/t at the drag limit), only into free water.
+  - Aiming, charging, throwing, melee drowned and targeting stay vanilla.
+- **Guardian (`monsters.guardian`, `entity/GuardianGoal`, priority 7 = the vanilla random stroll).** Exactly `minecraft:guardian`. **The elder guardian is completely untouched** (no goal attached).
+  - The laser goal (4) outranks it, and the goal does nothing while there is a target. The laser, its charge-up, the thorns spikes and targeting are never touched; the laser code was not changed at all.
+  - A calm guardian in water hears a noise in water (at least 0.25 loud, inside its home restriction if it has one). It turns, drifts closer at 0.7 on budgeted paths, stops 8 blocks short, brakes to 30 % of its speed and lingers 3 s looking at the place.
+  - Sound never sets a target.
+- **Pure rules** in `WaterLogic` (`drownedHears`, `drownedBackOff` with hysteresis, `drownedNudge`, `guardianInterested`, `guardianMayFollow`, `guardianStep`), covered in `drownedAndGuardian()`.
+- **Inspect** shows mode, tier, reason (including day refusals), inWater/swimming, trident, and the range line (`backing`, distance, backOffs, strafeTicks, swimTicks, blocked) for drowned. For guardians it shows step, reason, linger time, stops, refused noises, restriction and `laser=vanilla`. Startup log: `Wildlife config: monsters.drowned=.. tactics.drowned=.. monsters.guardian=..`.
+
+### Evidence, drowned and guardian (headless server, flat world, glass water tanks, no player, tier forced active)
+- **Drowned hearing by day.**
+  - Noise on land 11 blocks away (audible, loudness 0.48): not taken up, `dayRefusals=1`, stays `VANILLA`.
+  - Noise in water 17 blocks away: `mode=TURN reason=following noise in water (day)`, then `INVESTIGATE ... walking=true`.
+  - It moved only about 3 blocks closer in 13 s, from (3.5, 1.9) to (5.9, 3.9), before its interest ran out. Without a target a drowned is not in swim mode, so it walks along the bottom at vanilla's slow in-water walking pace.
+- **Trident drowned in water vs an invulnerable NoAI iron golem summoned 3 blocks away.**
+  - `range: backing=false distance=7.2 backOffs=1 swimTicks=39 blocked=0`: it pushed itself back from 3 to 7.2 blocks, against the tank wall.
+  - It kept throwing: the trident entities on the ground grew from 10 to 12 to 16, and it still held `"minecraft:trident"`.
+- **Trident drowned on land at night, same set-up.**
+  - At 3 s: `backing=true distance=5.6 strafeTicks=52`.
+  - At 8 s: `backing=false distance=6.6`; x went from 45 to 41.9.
+- **Guardian, noise 22.6 blocks away (rerun with the brake).**
+  - At 2 s: `DRIFT`. At 4 s: 11.3 blocks. At 6 s: `LINGER reason=stand-off reached` at 8.1 blocks. Then `VANILLA`.
+  - A second noise behind it: lingered at 7.7 blocks.
+  - In the first run, before the brake, it overshot to about 5.3–6.2 blocks.
+- **Elder guardian:** inspect at the elder found only the normal guardian 10.4 blocks away, so no goal is attached to the elder.
+- **Counts at the end:** 2 drowned, 1 guardian, 1 elder guardian.
+- WildlifeSelfTest: 1111918 checks.
+
+### Not shown (drowned, guardian)
+- **A real player.** A drowned spotting, chasing and throwing at a swimming player; the guardian laser at a player. No client was started. Only the golem target and test noises from the command (`EXTERNAL`) were used, not mining or sprinting.
+- **An ocean monument:** restriction, many guardians, elder guardians, mining fatigue. No monument was generated.
+- **Drowned hearing on land at night,** and in a real river or ocean. Underwater the walk is slow (vanilla physics), so hearing there is weak.
+- **The backing drowned against a slope or a ledge on land.** The vanilla strafe ledge check was not tested.
+- **The look on the client:** the drowned's swim back-pedal and the guardian's turn and drift.
+
+### Client checklist for the owner (drowned, guardian)
+1. Night, near a river with drowned: break a block on the shore; a drowned without a target comes looking.
+2. Swim at a trident drowned: it backs off a little when you get close and keeps throwing; melee drowned charge as before.
+3. Ocean monument: mine near a guardian without being seen; it turns, drifts closer and stops some blocks away. Once it spots you, the laser works exactly as before. Elder guardians behave exactly as before.
+4. `monsters.drowned=false`, `monsters.tactics.drowned=false`, `monsters.guardian=false`: completely vanilla again.

@@ -40,6 +40,7 @@ public final class WildlifeSelfTest {
         deerFamily();
         fishSchools();
         dolphinsAndSquid();
+        drownedAndGuardian();
         System.out.println("WildlifeSelfTest passed: " + checks + " checks (pure logic, not Minecraft entities)");
     }
 
@@ -986,7 +987,7 @@ public final class WildlifeSelfTest {
         } catch (java.io.IOException e) {
             throw new AssertionError(e);
         }
-        check(written.size() == 32 && ConfigLogic.monster(written, ConfigLogic.ROAM) && ConfigLogic.monster(written, ConfigLogic.ZOMBIE) && ConfigLogic.monster(written, ConfigLogic.SKELETON));
+        check(written.size() == 35 && ConfigLogic.monster(written, ConfigLogic.ROAM) && ConfigLogic.monster(written, ConfigLogic.ZOMBIE) && ConfigLogic.monster(written, ConfigLogic.SKELETON));
         // Hearing switch: on by default (also when the key is missing in an older file), off with the master switch.
         check(ConfigLogic.monster(written, ConfigLogic.HEARING) && ConfigLogic.monster(new java.util.Properties(), ConfigLogic.HEARING));
         written.setProperty(ConfigLogic.HEARING, "false");
@@ -2571,6 +2572,104 @@ public final class WildlifeSelfTest {
         check(Double.isFinite(d[0]) && Double.isFinite(d[1]) && Double.isFinite(d[2]));
         // Gentler than vanilla's own random swim (0.2), and slower than its hurt flee.
         check(WaterLogic.SQUID_DRIFT < 0.2);
+    }
+
+    private static void drownedAndGuardian() {
+        // Config: hearing, tactic and guardian switches, default on; the tactic also follows monsters.tactics.
+        java.util.Properties props = new java.util.Properties();
+        try {
+            props.load(new java.io.StringReader(ConfigLogic.defaults()));
+        } catch (java.io.IOException e) {
+            throw new AssertionError(e);
+        }
+        check("true".equals(props.getProperty(ConfigLogic.DROWNED)) && ConfigLogic.monster(props, ConfigLogic.DROWNED));
+        check("true".equals(props.getProperty(ConfigLogic.GUARDIAN)) && ConfigLogic.monster(props, ConfigLogic.GUARDIAN));
+        check("true".equals(props.getProperty(ConfigLogic.TACTICS_DROWNED))
+                && ConfigLogic.tactic(props, ConfigLogic.TACTICS_DROWNED));
+        check(ConfigLogic.monster(null, ConfigLogic.DROWNED) && ConfigLogic.tactic(null, ConfigLogic.TACTICS_DROWNED));
+        props.setProperty(ConfigLogic.TACTICS, "false");
+        check(!ConfigLogic.tactic(props, ConfigLogic.TACTICS_DROWNED) && ConfigLogic.monster(props, ConfigLogic.DROWNED));
+        props.setProperty(ConfigLogic.MONSTERS, "false");
+        check(!ConfigLogic.monster(props, ConfigLogic.GUARDIAN) && !ConfigLogic.monster(props, ConfigLogic.DROWNED));
+
+        // Drowned hearing: any noise at night; by day only in water, towards a noise in water.
+        for (boolean in : new boolean[] {false, true}) {
+            for (boolean noise : new boolean[] {false, true}) {
+                check(WaterLogic.drownedHears(false, in, noise));
+                check(WaterLogic.drownedHears(true, in, noise) == (in && noise));
+            }
+        }
+
+        // Trident range: only while standing, start inside 4, keep going until 6.5, never on bad numbers.
+        check(WaterLogic.drownedBackOff(false, 3.9, true) && !WaterLogic.drownedBackOff(false, 4.1, true));
+        check(WaterLogic.drownedBackOff(true, 6.4, true) && !WaterLogic.drownedBackOff(true, 6.6, true));
+        check(!WaterLogic.drownedBackOff(true, 2, false) && !WaterLogic.drownedBackOff(false, 2, false));
+        check(!WaterLogic.drownedBackOff(false, Double.NaN, true) && !WaterLogic.drownedBackOff(true, -1, true));
+        check(WaterLogic.DROWNED_BACK_OFF < WaterLogic.DROWNED_BACK_OFF_UNTIL
+                && WaterLogic.DROWNED_BACK_OFF_UNTIL < WaterLogic.DROWNED_TRIDENT_RANGE);
+        // Hysteresis: a distance wobbling around 4 to 6 switches backing on once and off once, not every tick.
+        boolean backing = false;
+        int switches = 0;
+        for (int t = 0; t < 400; t++) {
+            double d = t < 100 ? 8.0 - t * 0.05 : t < 300 ? 4.5 + Math.sin(t * 0.3) * 1.2 + (t - 100) * 0.0 : 7.5;
+            boolean next = WaterLogic.drownedBackOff(backing, d, true);
+            if (next != backing) switches++;
+            backing = next;
+        }
+        check(switches == 2 && !backing);
+        // Swim push: horizontal, away from the target, fixed size; zero straight above or with bad numbers.
+        double[] n = new double[2];
+        WaterLogic.drownedNudge(0, 0, 3, 4, n);
+        check(n[0] < 0 && n[1] < 0 && Math.abs(Math.hypot(n[0], n[1]) - WaterLogic.DROWNED_SWIM_NUDGE) < 1e-12);
+        WaterLogic.drownedNudge(1, 1, 1, 1, n);
+        check(n[0] == 0 && n[1] == 0);
+        WaterLogic.drownedNudge(0, 0, Double.NaN, 0, n);
+        check(n[0] == 0 && n[1] == 0);
+        Random random = new Random(21);
+        for (int i = 0; i < 500; i++) {
+            double px = random.nextGaussian() * 20, pz = random.nextGaussian() * 20;
+            double tx = random.nextGaussian() * 20, tz = random.nextGaussian() * 20;
+            WaterLogic.drownedNudge(px, pz, tx, tz, n);
+            // Moving by the push never brings the drowned closer to the target.
+            check(Math.hypot(px + n[0] - tx, pz + n[1] - tz) >= Math.hypot(px - tx, pz - tz) - 1e-12);
+        }
+        // Terminal speed under the swim drag (0.9 per tick) stays a gentle back-pedal, below a player's swim speed.
+        check(WaterLogic.DROWNED_SWIM_NUDGE / (1 - 0.9) < 0.15);
+
+        // Guardian: follows only in water, towards a noise in water, inside its restriction; loud enough only.
+        check(WaterLogic.guardianMayFollow(true, true, true));
+        check(!WaterLogic.guardianMayFollow(false, true, true) && !WaterLogic.guardianMayFollow(true, false, true)
+                && !WaterLogic.guardianMayFollow(true, true, false));
+        check(WaterLogic.guardianInterested(0.25f) && !WaterLogic.guardianInterested(0.24f));
+        MonsterLogic.Hearing.Phase idle = MonsterLogic.Hearing.Phase.IDLE;
+        check(WaterLogic.guardianStep(idle, 20, 100, Long.MIN_VALUE) == WaterLogic.GuardianStep.IDLE);
+        check(WaterLogic.guardianStep(null, 20, 100, Long.MIN_VALUE) == WaterLogic.GuardianStep.IDLE);
+        check(WaterLogic.guardianStep(MonsterLogic.Hearing.Phase.TURN, 20, 100, Long.MIN_VALUE)
+                == WaterLogic.GuardianStep.TURN);
+        check(WaterLogic.guardianStep(MonsterLogic.Hearing.Phase.INVESTIGATE, 8.1, 100, Long.MIN_VALUE)
+                == WaterLogic.GuardianStep.DRIFT);
+        check(WaterLogic.guardianStep(MonsterLogic.Hearing.Phase.INVESTIGATE, 8.0, 100, Long.MIN_VALUE)
+                == WaterLogic.GuardianStep.STOP);
+        check(WaterLogic.guardianStep(MonsterLogic.Hearing.Phase.SEARCH, 3, 100, Long.MIN_VALUE)
+                == WaterLogic.GuardianStep.STOP);
+        check(WaterLogic.guardianStep(MonsterLogic.Hearing.Phase.INVESTIGATE, Double.NaN, 100, Long.MIN_VALUE)
+                == WaterLogic.GuardianStep.STOP);
+        check(WaterLogic.guardianStep(MonsterLogic.Hearing.Phase.INVESTIGATE, 20, 100, 160)
+                == WaterLogic.GuardianStep.LINGER);
+        check(WaterLogic.guardianStep(idle, 20, 160, 160) == WaterLogic.GuardianStep.IDLE);
+        // Drifting towards a noise never ends closer than the stand-off: simulate a straight approach at 0.07 b/t.
+        double d = 20;
+        WaterLogic.GuardianStep step = WaterLogic.GuardianStep.DRIFT;
+        for (int t = 0; t < 1000 && step == WaterLogic.GuardianStep.DRIFT; t++) {
+            step = WaterLogic.guardianStep(MonsterLogic.Hearing.Phase.INVESTIGATE, d, t, Long.MIN_VALUE);
+            if (step == WaterLogic.GuardianStep.DRIFT) d -= 0.07;
+        }
+        check(step == WaterLogic.GuardianStep.STOP && d > WaterLogic.GUARDIAN_STANDOFF - 0.07 - 1e-9);
+        check(WaterLogic.GUARDIAN_STANDOFF > EndermanLogic.STANDOFF && WaterLogic.GUARDIAN_SPEED < 1.0);
+        // The brake leaves less than a third of the speed; coasting under drag 0.9 then stays below 1.5 blocks
+        // from a fast 0.45 b/t.
+        check(WaterLogic.GUARDIAN_BRAKE > 0 && WaterLogic.GUARDIAN_BRAKE < 1
+                && 0.45 * WaterLogic.GUARDIAN_BRAKE / (1 - 0.9) < 1.5);
     }
 
     private static void check(boolean value) {

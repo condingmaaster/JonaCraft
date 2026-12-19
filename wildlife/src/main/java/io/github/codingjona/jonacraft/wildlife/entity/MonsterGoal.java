@@ -110,7 +110,7 @@ abstract class MonsterGoal extends Goal {
     private void consider() {
         long now = mob.level().getGameTime();
         observe(now);
-        int interval = control == null ? Locomotion.Tier.ACTIVE.decisionInterval() : control.tier().decisionInterval();
+        int interval = decisionInterval();
         // A monster that is following a sound thinks at the fastest rate whatever its tier, and gaining or
         // losing a target is noticed at once so the vanilla attack goal is never held up by our own move.
         if (hearing.phase() != MonsterLogic.Hearing.Phase.IDLE) {
@@ -134,6 +134,14 @@ abstract class MonsterGoal extends Goal {
                     mob.getType().toShortString(), mob.getUUID().toString().substring(0, 8), now, before, mode(),
                     mob.distanceTo(mob.getTarget()), tacticSummary()));
         }
+    }
+
+    /**
+     * Ticks between decisions: the smooth control's tier, or ACTIVE without one. Water monsters (no control of ours)
+     * override this with their own tier by player distance.
+     */
+    protected int decisionInterval() {
+        return control == null ? Locomotion.Tier.ACTIVE.decisionInterval() : control.tier().decisionInterval();
     }
 
     /** Short tactic numbers for the debug log; empty when the monster has no tactics. */

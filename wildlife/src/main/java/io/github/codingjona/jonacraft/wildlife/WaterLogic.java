@@ -1,8 +1,9 @@
 package io.github.codingjona.jonacraft.wildlife;
 
 /**
- * Pure rules for the careful additions to dolphins and squid: when a dolphin that strayed from its pod swims back,
- * and which way a squid drifts away from a threat. No Minecraft types; the entity goals only gather the numbers.
+ * Pure rules for the careful additions to dolphins and squid (when a dolphin that strayed from its pod swims back,
+ * which way a squid drifts away from a threat) and to drowned and guardians (when a noise is followed, when a
+ * trident drowned backs off). No Minecraft types; the entity goals only gather the numbers.
  */
 public final class WaterLogic {
     /** Dolphins within this radius count as the pod; the nearest {@link #POD_MEMBERS} define its centre. */
@@ -92,5 +93,88 @@ public final class WaterLogic {
         out[2] = rz * SQUID_DRIFT;
         double vertical = Double.isFinite(ay) ? Math.max(-1.0, Math.min(1.0, ay / 3.0)) : 0.0;
         out[1] = vertical * SQUID_DRIFT_VERTICAL;
+    }
+
+    // ---- Drowned -------------------------------------------------------------------------------------------------
+
+    /** Trident drowned: back off when the target comes this close while the trident goal stands and throws ... */
+    public static final double DROWNED_BACK_OFF = 4.0;
+    /** ... and keep backing off until it is this far again (hysteresis, no wobble at the edge). */
+    public static final double DROWNED_BACK_OFF_UNTIL = 6.5;
+    /** The vanilla trident goal's attack radius (javap: {@code new DrownedTridentAttackGoal(this, 1.0, 40, 10.0f)}). */
+    public static final double DROWNED_TRIDENT_RANGE = 10.0;
+    /** Backwards input on land (vanilla strafe units, as the skeleton bow goal uses). */
+    public static final float DROWNED_STRAFE_BACK = -0.5f;
+    /** Horizontal push per tick while swimming, where the vanilla swim control ignores strafing (drag 0.9: ~0.11 b/t). */
+    public static final double DROWNED_SWIM_NUDGE = 0.012;
+    /** Walking speed towards a heard noise (multiple of the movement attribute). */
+    public static final double DROWNED_HEAR_SPEED = 0.9;
+
+    /**
+     * Whether a drowned without a target takes up a noise. At night any audible noise. By day only while it is in
+     * water itself and the noise is in water too, so hearing never pulls it onto land against vanilla's day logic
+     * (go to water by day, to the beach at night).
+     */
+    public static boolean drownedHears(boolean day, boolean inWater, boolean noiseInWater) {
+        return !day || (inWater && noiseInWater);
+    }
+
+    /**
+     * Trident range keeping. Only while the vanilla trident goal is running and standing (in range, sight, no path):
+     * start below {@link #DROWNED_BACK_OFF}, continue until {@link #DROWNED_BACK_OFF_UNTIL}.
+     */
+    public static boolean drownedBackOff(boolean backing, double distance, boolean standing) {
+        if (!standing || !Double.isFinite(distance) || distance < 0) return false;
+        return distance < (backing ? DROWNED_BACK_OFF_UNTIL : DROWNED_BACK_OFF);
+    }
+
+    /**
+     * Horizontal push away from the target while swimming, written into {@code out} as x, z; zero when the target
+     * is straight above or below (or a number is not finite).
+     */
+    public static void drownedNudge(double px, double pz, double tx, double tz, double[] out) {
+        double dx = px - tx, dz = pz - tz;
+        double h = Math.sqrt(dx * dx + dz * dz);
+        if (!Double.isFinite(h) || h < 1.0e-6) {
+            out[0] = 0;
+            out[1] = 0;
+            return;
+        }
+        out[0] = dx / h * DROWNED_SWIM_NUDGE;
+        out[1] = dz / h * DROWNED_SWIM_NUDGE;
+    }
+
+    // ---- Guardian ------------------------------------------------------------------------------------------------
+
+    public enum GuardianStep { IDLE, TURN, DRIFT, STOP, LINGER }
+
+    /** A guardian never drifts closer to a noise than this. */
+    public static final double GUARDIAN_STANDOFF = 8.0;
+    public static final int GUARDIAN_LINGER_TICKS = 60;
+    public static final double GUARDIAN_SPEED = 0.7;
+    public static final float GUARDIAN_MIN_LOUDNESS = 0.25f;
+    /** Share of its velocity a guardian keeps when it reaches the stand-off (it coasts far under water drag). */
+    public static final double GUARDIAN_BRAKE = 0.3;
+
+    /** Whether a noise is loud enough at the guardian (walls already counted) to be taken up at all. */
+    public static boolean guardianInterested(float loudness) {
+        return loudness >= GUARDIAN_MIN_LOUDNESS;
+    }
+
+    /**
+     * Whether a guardian keeps following a noise: it must be in water itself, the noise must be in water and inside
+     * its home restriction (if it has one), so it never leaves the water or its monument for a sound.
+     */
+    public static boolean guardianMayFollow(boolean inWater, boolean noiseInWater, boolean withinRestriction) {
+        return inWater && noiseInWater && withinRestriction;
+    }
+
+    /** Step for the hearing phase; STOP means: stop following now and linger, looking at the place. */
+    public static GuardianStep guardianStep(MonsterLogic.Hearing.Phase phase, double distanceToNoise, long now,
+            long lingerUntil) {
+        if (lingerUntil != Long.MIN_VALUE && now < lingerUntil) return GuardianStep.LINGER;
+        if (phase == null || phase == MonsterLogic.Hearing.Phase.IDLE) return GuardianStep.IDLE;
+        if (phase == MonsterLogic.Hearing.Phase.TURN) return GuardianStep.TURN;
+        return !(distanceToNoise > GUARDIAN_STANDOFF) ? GuardianStep.STOP : GuardianStep.DRIFT;
     }
 }

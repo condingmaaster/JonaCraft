@@ -18,6 +18,9 @@ public final class ConfigLogic {
     public static final String TACTICS_VINDICATOR = "monsters.tactics.vindicator";
     public static final String TACTICS_WITCH = "monsters.tactics.witch";
     public static final String ENDERMAN = "monsters.enderman";
+    public static final String DROWNED = "monsters.drowned";
+    public static final String TACTICS_DROWNED = "monsters.tactics.drowned";
+    public static final String GUARDIAN = "monsters.guardian";
     public static final String VILLAGERS = "villagers.enabled";
     public static final String VILLAGER_HEARING = "villagers.hearing";
     public static final String VILLAGER_HIDE = "villagers.hide";
@@ -96,6 +99,11 @@ public final class ConfigLogic {
                 + "# Endermen without a target turn towards noises and drift a few blocks closer; stare, teleport,\n"
                 + "# block carrying and water behaviour stay vanilla.\n"
                 + ENDERMAN + "=true\n"
+                + "# Drowned without a target walk to noises (by day only noises in water while in water); trident drowned\n"
+                + "# back off when a target comes within 4 blocks. Guardians (not elder guardians) without a target turn\n"
+                + "# towards noises in water and drift closer, stopping 8 blocks short. Attacks, the laser, targeting and\n"
+                + "# the day/night water logic stay vanilla.\n"
+                + DROWNED + "=true\n" + TACTICS_DROWNED + "=true\n" + GUARDIAN + "=true\n"
                 + "# Villagers (the vanilla brain is never replaced): look towards noises, hide indoors from nearby fights\n"
                 + "# through the vanilla bell reaction, smoother walking while calm.\n"
                 + VILLAGERS + "=true\n" + VILLAGER_HEARING + "=true\n" + VILLAGER_HIDE + "=true\n" + VILLAGER_GAIT + "=true\n"

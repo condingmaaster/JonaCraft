@@ -39,6 +39,9 @@ public final class WildlifeRuntime {
     private static boolean vindicatorTactics = true;
     private static boolean witchTactics = true;
     private static boolean endermen = true;
+    private static boolean drowned = true;
+    private static boolean drownedTactics = true;
+    private static boolean guardians = true;
     private static boolean villagerHearing = true;
     private static boolean villagerHide = true;
     private static boolean villagerGait = true;
@@ -78,6 +81,9 @@ public final class WildlifeRuntime {
     public static boolean vindicatorTactics() { return vindicatorTactics; }
     public static boolean witchTactics() { return witchTactics; }
     public static boolean endermenEnabled() { return endermen; }
+    public static boolean drownedEnabled() { return drowned; }
+    public static boolean drownedTactics() { return drownedTactics; }
+    public static boolean guardiansEnabled() { return guardians; }
     public static boolean villagerHearing() { return villagerHearing; }
     public static boolean villagerHide() { return villagerHide; }
     public static boolean villagerGait() { return villagerGait; }
@@ -195,6 +201,11 @@ public final class WildlifeRuntime {
         vindicatorTactics = ConfigLogic.tactic(properties, ConfigLogic.TACTICS_VINDICATOR);
         witchTactics = ConfigLogic.tactic(properties, ConfigLogic.TACTICS_WITCH);
         endermen = ConfigLogic.monster(properties, ConfigLogic.ENDERMAN);
+        drowned = ConfigLogic.monster(properties, ConfigLogic.DROWNED);
+        drownedTactics = ConfigLogic.tactic(properties, ConfigLogic.TACTICS_DROWNED);
+        guardians = ConfigLogic.monster(properties, ConfigLogic.GUARDIAN);
+        LOGGER.info("Wildlife config: monsters.drowned={} tactics.drowned={} monsters.guardian={}", drowned,
+                drownedTactics, guardians);
         villagerHearing = ConfigLogic.villager(properties, ConfigLogic.VILLAGER_HEARING);
         // Hiding is a reaction to something heard, so it needs hearing as well.
         villagerHide = villagerHearing && ConfigLogic.villager(properties, ConfigLogic.VILLAGER_HIDE);
