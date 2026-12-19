@@ -118,6 +118,11 @@ public final class JonaCraftWildlife implements ModInitializer {
             Entity attacker = damageSource.getEntity();
             if (attacker == null || attacker == victim || !(victim.level() instanceof ServerLevel server)) return;
             if (!(attacker instanceof Enemy) && !(victim instanceof Enemy)) return;
+            // Only villagers listen to fights: no villager in hearing range, no noise (keeps the shared buffer free).
+            if (server.getEntitiesOfClass(Villager.class, AABB.ofSize(victim.position(), FIGHT_RANGE * 2,
+                    FIGHT_RANGE * 2, FIGHT_RANGE * 2), Villager::isAlive).isEmpty()) {
+                return;
+            }
             WildlifeRuntime.postNoise(server, victim.getX(), victim.getY(), victim.getZ(), FIGHT_RANGE,
                     NoiseBuffer.Source.FIGHT, attacker.getUUID());
         });

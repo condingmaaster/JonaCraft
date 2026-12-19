@@ -1647,6 +1647,35 @@ public final class WildlifeSelfTest {
             for (long t = 1000; t < 1000 + VillagerLogic.LISTEN_INTERVAL; t++) if (VillagerLogic.listenTick(t, id)) hits++;
             check(hits == 1);
         }
+        // Fight noises can never push out monster-relevant noises and hold at most FIGHT_CAPACITY slots.
+        NoiseBuffer full = new NoiseBuffer();
+        for (int i = 0; i < NoiseBuffer.CAPACITY; i++) {
+            full.post(new NoiseBuffer.Noise(i * 10, 64, 0, 16f, NoiseBuffer.Source.BLOCK_BREAK, null, 100 + i));
+        }
+        for (int i = 0; i < 20; i++) full.post(new NoiseBuffer.Noise(i * 10, 64, 50, 12f, NoiseBuffer.Source.FIGHT, null, 140 + i));
+        int breaks = 0, fightSlots = 0;
+        for (NoiseBuffer.Noise n : full.snapshot(160)) {
+            if (n.source() == NoiseBuffer.Source.BLOCK_BREAK) breaks++;
+            if (n.source() == NoiseBuffer.Source.FIGHT) fightSlots++;
+        }
+        check(breaks == NoiseBuffer.CAPACITY && fightSlots == 0);
+        NoiseBuffer mixed = new NoiseBuffer();
+        for (int i = 0; i < 10; i++) mixed.post(new NoiseBuffer.Noise(i * 10, 64, 0, 16f, NoiseBuffer.Source.BLOCK_BREAK, null, 100 + i));
+        for (int i = 0; i < 40; i++) mixed.post(new NoiseBuffer.Noise(i * 10, 64, 50, 12f, NoiseBuffer.Source.FIGHT, null, 120 + i));
+        breaks = 0;
+        fightSlots = 0;
+        long newestFight = Long.MIN_VALUE;
+        for (NoiseBuffer.Noise n : mixed.snapshot(170)) {
+            if (n.source() == NoiseBuffer.Source.BLOCK_BREAK) breaks++;
+            if (n.source() == NoiseBuffer.Source.FIGHT) {
+                fightSlots++;
+                newestFight = Math.max(newestFight, n.time());
+            }
+        }
+        check(breaks == 10 && fightSlots == NoiseBuffer.FIGHT_CAPACITY && newestFight == 159);
+        // A new block break still gets in after a flood of fights (free slots remain).
+        mixed.post(new NoiseBuffer.Noise(500, 64, 0, 16f, NoiseBuffer.Source.BLOCK_BREAK, null, 171));
+        check(mixed.loudestAt(500, 64, 0, 172, Long.MIN_VALUE, NoiseBuffer.MONSTER_MASK).time() == 171);
         // Noise masks: monsters never hear fights, villagers hear everything.
         NoiseBuffer buffer = new NoiseBuffer();
         buffer.post(new NoiseBuffer.Noise(0, 64, 0, 12f, NoiseBuffer.Source.FIGHT, null, 10));
