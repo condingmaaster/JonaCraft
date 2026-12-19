@@ -803,3 +803,9 @@ Branch `agent/wildlife-water-mobs` (base `agent/core-dev-candidate-3`). Exact va
   - Everything within the social radius is always considered. Past 64 candidates in the previous scan, farther ones are sampled at 64/N by a hash of candidate id and tick (`SchoolLogic.scanTakes`), not by visiting order, so the work stays bounded and the thinning is even in every direction.
   - `school` prints `neighbourBias` (mean x/z offset of the chosen neighbours, near 0 when balanced); inspect shows `scanned`.
   - Self-test: brute-force comparison on random sets, and a 20×15 grid visited in x order gives a mean offset under 0.5 (the old first-24 cap: about −9.6 in x).
+- **Fish rest in tanks and small pools.** At each tier refresh the goal measures the free water through the fish's block along x and z (up to 4 blocks each side, 16 block lookups at most). Confined water yields to vanilla idling with reason `confined water (vanilla idle)` (`SchoolLogic.confined`):
+  - Enter: one side at most 2 wide, or both at most 4.
+  - Leave: only once the narrow side is at least 4 and the long side at least 6 (hysteresis).
+  - So 2×2, 3×3 and 4×4 tanks and 2-wide canals are vanilla; a 3-wide river and anything 5×5 or larger still school.
+  - Before, the steering never went below 0.55× cruise, and in a 2×2×2 tank every probe hit glass, so fish never rested.
+  - Inspect has a `water:` line (extent, confined, `avgSpeed`, `avgTurn`: running averages of the real speed and yaw change, whoever moves the fish). `school` prints `confined`, `avgSpeed` and `avgTurn` per species.

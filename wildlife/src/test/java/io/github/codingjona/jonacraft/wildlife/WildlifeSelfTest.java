@@ -2811,6 +2811,15 @@ public final class WildlifeSelfTest {
         check(!WaterLogic.drownedWaypoint(true, false) && WaterLogic.drownedWaypoint(true, true));
         check(WaterLogic.drownedWaypoint(false, false) && WaterLogic.drownedWaypoint(false, true));
         neighbourScan();
+        // Confined water: 2x2 and 3x3 tanks, a 2-wide canal and a 4x4 pool yield to vanilla; open water, a 3-wide
+        // river and a big pool do not. Hysteresis: once confined, a 5x5 spot is not yet open, 4x6 is.
+        check(SchoolLogic.confined(2, 2, false) && SchoolLogic.confined(3, 3, false));
+        check(SchoolLogic.confined(2, 9, false) && SchoolLogic.confined(4, 4, false));
+        check(!SchoolLogic.confined(9, 9, false) && !SchoolLogic.confined(3, 9, false) && !SchoolLogic.confined(5, 5, false));
+        check(SchoolLogic.confined(5, 5, true) && SchoolLogic.confined(3, 9, true));
+        check(!SchoolLogic.confined(4, 6, true) && !SchoolLogic.confined(9, 9, true));
+        int full = 1 + 2 * SchoolLogic.CONFINE_PROBE;
+        check(!SchoolLogic.confined(full, full, true));
     }
 
     private static void neighbourScan() {

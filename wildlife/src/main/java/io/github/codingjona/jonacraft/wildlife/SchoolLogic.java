@@ -562,6 +562,23 @@ public final class SchoolLogic {
         return s.radius * (regrouping ? REGROUP_SEARCH_FACTOR : 2.0);
     }
 
+    /** Blocks probed from the fish's block in each of the four horizontal directions to measure its free water. */
+    public static final int CONFINE_PROBE = 4;
+
+    /**
+     * Whether the water around a fish is too small to school in (tank, aquarium, garden pool), from the free water
+     * extent along x and along z through the fish's block (1 plus the water blocks found on both sides, each side
+     * at most {@link #CONFINE_PROBE}). Schooling there means every probe hits glass and the fish never rests, so the
+     * goal yields to vanilla idling. Enter when one side is at most 2 wide or both at most 4; leave only once the
+     * water is clearly open (narrow side at least 4 and long side at least 6), so a fish at the edge of a pool does
+     * not flip between the two every refresh.
+     */
+    public static boolean confined(int extentX, int extentZ, boolean wasConfined) {
+        int narrow = Math.min(extentX, extentZ), wide = Math.max(extentX, extentZ);
+        if (wasConfined) return !(narrow >= 4 && wide >= 6);
+        return narrow <= 2 || wide <= 4;
+    }
+
     /** Ticks between thinks (neighbour query, probes, threat check) per tier; 0 = this tier is left to vanilla. */
     public static int thinkInterval(Locomotion.Tier tier) {
         if (tier == null) return 0;

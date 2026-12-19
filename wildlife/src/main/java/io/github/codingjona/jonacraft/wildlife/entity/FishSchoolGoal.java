@@ -99,6 +99,12 @@ final class FishSchoolGoal extends Goal {
     private int scatterSide;
     private int scatters;
     private double leaderDistance = Double.NaN;
+    // Confined-water check (tier refresh) and the motion averages shown by inspect.
+    private boolean confined;
+    private int extentX = -1, extentZ = -1;
+    private long motionTick = Long.MIN_VALUE;
+    private float motionYaw;
+    private double avgSpeed, avgTurn;
 
     FishSchoolGoal(AbstractFish fish, SchoolLogic.Species species) {
         this.fish = fish;
@@ -202,6 +208,8 @@ final class FishSchoolGoal extends Goal {
         } else if (now >= nextTierCheck || nextTierCheck - now > TIER_REFRESH_TICKS) {
             refreshTier();
             nextTierCheck = now + TIER_REFRESH_TICKS + Math.floorMod(fish.getId(), 5);
+        } else {
+            sampleMotion(now);
         }
         String why = yieldReason();
         if (why != null) {
@@ -223,12 +231,53 @@ final class FishSchoolGoal extends Goal {
         if (fish.isLeashed()) return "leashed";
         if (fish.getTarget() != null) return "has target";
         if (fish instanceof Pufferfish puffer && puffer.getPuffState() != 0) return "puffed (vanilla)";
+        if (confined) return "confined water (vanilla idle)";
         return null;
     }
 
     private void refreshTier() {
         tier = waterTier(fish, tier);
+        sampleMotion(fish.level().getGameTime());
+        // Free water around the fish, at the tier refresh only (16 block lookups at most, every 20+ ticks).
+        if (tier != Locomotion.Tier.FAR && fish.isInWater() && WildlifeRuntime.fishEnabled(species)) {
+            BlockPos at = fish.blockPosition();
+            extentX = 1 + freeRun(at, 1, 0) + freeRun(at, -1, 0);
+            extentZ = 1 + freeRun(at, 0, 1) + freeRun(at, 0, -1);
+            confined = SchoolLogic.confined(extentX, extentZ, confined);
+        }
     }
+
+    private int freeRun(BlockPos at, int dx, int dz) {
+        Level level = fish.level();
+        int run = 0;
+        while (run < SchoolLogic.CONFINE_PROBE
+                && water(level, at.getX() + dx * (run + 1) + 0.5, at.getY() + 0.5, at.getZ() + dz * (run + 1) + 0.5)) {
+            run++;
+        }
+        return run;
+    }
+
+    /**
+     * Running averages of the real speed and of the yaw change per tick (whoever moves the fish, this goal or
+     * vanilla), for inspect and the {@code school} command: shows whether fish actually rest.
+     */
+    private void sampleMotion(long now) {
+        float yaw = fish.getYRot();
+        long dt = now - motionTick;
+        if (motionTick != Long.MIN_VALUE && dt > 0 && dt <= 40) {
+            double turn = Math.abs(Mth.wrapDegrees(yaw - motionYaw)) / dt;
+            double speed = fish.getDeltaMovement().length();
+            double a = Math.min(1.0, 0.05 * dt);
+            avgTurn += (turn - avgTurn) * a;
+            avgSpeed += (speed - avgSpeed) * a;
+        }
+        motionTick = now;
+        motionYaw = yaw;
+    }
+
+    boolean confined() { return confined; }
+    double avgSpeed() { return avgSpeed; }
+    double avgTurn() { return avgTurn; }
 
     /** Tier of a water mob from the nearest player (or the {@code fishtier} override); shared by all water goals. */
     static Locomotion.Tier waterTier(Entity mob, Locomotion.Tier previous) {
@@ -530,6 +579,8 @@ final class FishSchoolGoal extends Goal {
                                 + " scatterLeft=%dt regroupLeft=%dt hop=%d side=%d scatters=%d", speed, species.cruise(),
                         threatName, threatDistance, approach, Math.max(0, scatterUntil - now),
                         Math.max(0, regroupUntil - now), alarmHop, scatterSide, scatters),
+                String.format(Locale.ROOT, "water: extent=%dx%d confined=%s avgSpeed=%.3f b/t avgTurn=%.1f deg/t",
+                        extentX, extentZ, confined, avgSpeed, avgTurn),
                 String.format(Locale.ROOT, "fromBucket=%s persistent=%s (vanilla, never written by this goal)",
                         fish.fromBucket(), fish.isPersistenceRequired() || fish.fromBucket())
         };
