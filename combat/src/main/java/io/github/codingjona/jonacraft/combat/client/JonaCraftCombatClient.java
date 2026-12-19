@@ -3,6 +3,7 @@ package io.github.codingjona.jonacraft.combat.client;
 import com.mojang.blaze3d.platform.InputConstants;
 import io.github.codingjona.jonacraft.combat.JonaCraftCombat;
 import io.github.codingjona.jonacraft.combat.logic.CombatMath;
+import io.github.codingjona.jonacraft.combat.logic.KeyDefaults;
 import io.github.codingjona.jonacraft.combat.logic.Move;
 import io.github.codingjona.jonacraft.combat.logic.Reject;
 import io.github.codingjona.jonacraft.combat.net.CombatPayloads;
@@ -18,7 +19,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.EntityHitResult;
-import org.lwjgl.glfw.GLFW;
 
 /** Client: key mappings, move requests, synced animation state and the stamina bar. */
 public final class JonaCraftCombatClient implements ClientModInitializer {
@@ -35,14 +35,14 @@ public final class JonaCraftCombatClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
-        dodge = KeyBindingHelper.registerKeyBinding(new KeyMapping("key.jonacraft_combat.dodge",
-                InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_LEFT_ALT, CATEGORY));
-        kick = KeyBindingHelper.registerKeyBinding(new KeyMapping("key.jonacraft_combat.kick",
-                InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_V, CATEGORY));
-        heavy = KeyBindingHelper.registerKeyBinding(new KeyMapping("key.jonacraft_combat.heavy",
-                InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_R, CATEGORY));
-        grab = KeyBindingHelper.registerKeyBinding(new KeyMapping("key.jonacraft_combat.grab",
-                InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_G, CATEGORY));
+        dodge = KeyBindingHelper.registerKeyBinding(new KeyMapping(KeyDefaults.DODGE_ID,
+                InputConstants.Type.KEYSYM, KeyDefaults.DODGE, CATEGORY));
+        kick = KeyBindingHelper.registerKeyBinding(new KeyMapping(KeyDefaults.KICK_ID,
+                InputConstants.Type.KEYSYM, KeyDefaults.KICK, CATEGORY));
+        heavy = KeyBindingHelper.registerKeyBinding(new KeyMapping(KeyDefaults.HEAVY_ID,
+                InputConstants.Type.KEYSYM, KeyDefaults.HEAVY, CATEGORY));
+        grab = KeyBindingHelper.registerKeyBinding(new KeyMapping(KeyDefaults.GRAB_ID,
+                InputConstants.Type.KEYSYM, KeyDefaults.GRAB, CATEGORY));
 
         ClientPlayNetworking.registerGlobalReceiver(CombatPayloads.MoveState.TYPE, (payload, context) -> {
             if (context.client().level == null) {

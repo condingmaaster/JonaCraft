@@ -1,7 +1,7 @@
 {
   "key.categories.jonacraft_combat": "JonaCraft Combat",
   "key.jonacraft_combat.dodge": "Dodge (with direction)",
-  "key.jonacraft_combat.kick": "Kick / Shove",
+  "key.jonacraft_combat.kick2": "Kick / Tackle (sprinting)",
   "key.jonacraft_combat.heavy": "Heavy Attack (hold)",
-  "key.jonacraft_combat.grab": "Grab / Throw (unarmed)"
+  "key.jonacraft_combat.grab2": "Grab / Hip Throw (unarmed)"
 }

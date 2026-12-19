@@ -32,18 +32,39 @@ Non-goals (V1)
 
 ## 2. Inputs (default key bindings)
 
-Vanilla 1.21.1 already uses W A S D, Space, Shift, Ctrl, E, Q, F, T, /, L, P, C, X, Tab, 1–9, F1–F3, F5, F11, mouse
-buttons. Our defaults avoid all of them. Every binding is a normal `KeyMapping` in category
-"JonaCraft Combat" and can be rebound or unbound in Controls.
+Vanilla 1.21.1 uses W A S D, Space, Shift, Ctrl, E, Q, F, T, /, Tab, L, P, C, X (the two creative hotbar keys), 1-9, F1-F3,
+F5, F11 and the mouse buttons; Simple Voice Chat (shipped next to this module) uses G (groups), M (mute), N (disable),
+H (hide icons), V (menu) and Caps Lock (push to talk); B is kept free as well. Our defaults avoid all of them. Every
+binding is a normal `KeyMapping` in category "JonaCraft Combat" and can be rebound or unbound in Controls.
 
 | Action | Default | Input rule |
 |---|---|---|
-| Dodge / side step | **Left Alt** | press while holding a movement key → dodge that way relative to the view; no movement key → back-step |
-| Kick / shove | **V** | press; unarmed → roundhouse kick variant; while holding a grabbed mob → takedown |
+| Dodge / side step | **Left Alt** | press while holding a movement key -> dodge that way relative to the view; no movement key -> back-step |
+| Kick / tackle | **Z** | press; with a weapon in hand a quick snap kick, unarmed a roundhouse, **while sprinting (run-up of 10 ticks) a tackle**; while holding a grabbed mob -> takedown |
 | Heavy attack | **R** (hold) | hold to charge, release to strike; weapon in main hand selects the variant |
-| Grab / throw (unarmed) | **G** | first press grabs, second press (or hold timeout) throws in the look direction |
+| Grab / hip throw (unarmed) | **Y** | first press grabs, second press (or the hold timeout after 6 ticks) throws the mob over the hip behind you |
 | Light combo | vanilla attack (left click) | consecutive full-strength hits within the combo window |
 | Parry | vanilla use with shield (right click) | raise the shield shortly before a melee hit lands |
+
+Key conflict table (the self-test fails if a default is on the blocked list). Rows after the first block are from
+memory and not verified against the mods' current versions; they only concern players who install those mods.
+
+| Key | Used by | Combat default? |
+|---|---|---|
+| G, M, N, H, V, Caps Lock | Simple Voice Chat (default Controls entries) | no (the old grab G and kick V were moved away) |
+| B | reserved next to the voice chat keys | no |
+| X, C | vanilla: load / save hotbar activator | no (X was proposed for grab and rejected for this reason) |
+| W A S D Space Shift Ctrl E Q F T / Tab L P 1-9 F1 F2 F3 F5 F11 | vanilla | no |
+| Z | not used by vanilla; zoom mods (e.g. WI Zoom) and minimap zoom (Xaero) may use it | **kick / tackle** |
+| Y | not used by vanilla; Xaero's minimap settings may use it | **grab / hip throw** |
+| R | not used by vanilla in-game; JEI/REI use it only inside inventory screens, Iris may use it to reload shaders | **heavy (unchanged)** |
+| Left Alt | not used by vanilla; free-look camera mods and some Linux window managers use it | **dodge (unchanged)** |
+| J, K, U, I, O | JourneyMap, Iris, JEI/Xaero | not used by us |
+
+Migration: `options.txt` stores the key of every binding once the game has run, so changed defaults would be
+ignored by existing players. The kick and grab bindings therefore got new ids (`key.jonacraft_combat.kick2`,
+`key.jonacraft_combat.grab2`); the old entries stay in `options.txt` unread. Nothing writes to `options.txt`. Dodge
+and heavy keep their ids and therefore any rebinding the owner already made.
 
 Decision: heavy attack uses a dedicated hold key instead of "hold left click", because re-interpreting the vanilla
 attack key needs invasive client mixins on `Minecraft.startAttack`/`continueAttack` and would break mining feel.

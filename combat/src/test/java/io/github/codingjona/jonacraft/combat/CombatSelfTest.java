@@ -6,6 +6,7 @@ import io.github.codingjona.jonacraft.combat.logic.CombatState;
 import io.github.codingjona.jonacraft.combat.logic.CombatState.Phase;
 import io.github.codingjona.jonacraft.combat.logic.DamageRules;
 import io.github.codingjona.jonacraft.combat.logic.DamageRules.Hit;
+import io.github.codingjona.jonacraft.combat.logic.KeyDefaults;
 import io.github.codingjona.jonacraft.combat.logic.Move;
 import io.github.codingjona.jonacraft.combat.logic.MoveCatalog;
 import io.github.codingjona.jonacraft.combat.logic.MoveSpec;
@@ -39,6 +40,7 @@ public final class CombatSelfTest {
         switches();
         geometry();
         damageRules();
+        keys();
         BridgeSelfTest.run();
         PoseSelfTest.run();
         resources();
@@ -434,6 +436,35 @@ public final class CombatSelfTest {
         check(!DamageRules.sweepHits(2.5, 3, 1.5, 0, 1, 1, 2, true), "no sweep a floor up");
         check(!DamageRules.sweepHits(2.5, 3, -1.5, 0, 1, 1, 2, true), "no sweep a floor down");
         check(!DamageRules.sweepHits(2.5, 3, 0, 0, 1, 2, -0.5, true), "no sweep behind");
+    }
+
+    /** Default keys: no collision with vanilla or Simple Voice Chat, no two combat bindings on one key, ids renamed. */
+    private static void keys() throws IOException {
+        int[] defaults = {KeyDefaults.DODGE, KeyDefaults.KICK, KeyDefaults.HEAVY, KeyDefaults.GRAB};
+        String[] names = {"dodge", "kick", "heavy", "grab"};
+        var blocked = KeyDefaults.blocked();
+        check(blocked.containsKey((int) 'G') && blocked.containsKey((int) 'M') && blocked.containsKey((int) 'N')
+                && blocked.containsKey((int) 'H') && blocked.containsKey((int) 'V') && blocked.containsKey((int) 'B')
+                && blocked.containsKey(KeyDefaults.KEY_CAPS_LOCK), "blocked list holds the voice chat keys");
+        check(blocked.containsKey((int) 'X') && blocked.containsKey((int) 'C'), "blocked list holds the vanilla hotbar keys");
+        for (int i = 0; i < defaults.length; i++) {
+            check(!blocked.containsKey(defaults[i]), names[i] + " default " + defaults[i] + " collides with "
+                    + blocked.get(defaults[i]));
+            for (int j = i + 1; j < defaults.length; j++) {
+                check(defaults[i] != defaults[j], names[i] + " and " + names[j] + " share a default key");
+            }
+        }
+        check(KeyDefaults.KICK == 'Z' && KeyDefaults.GRAB == 'Y' && KeyDefaults.HEAVY == 'R'
+                && KeyDefaults.DODGE == KeyDefaults.KEY_LEFT_ALT, "documented defaults");
+        check(!KeyDefaults.KICK_ID.equals("key.jonacraft_combat.kick") && !KeyDefaults.GRAB_ID.equals("key.jonacraft_combat.grab"),
+                "kick and grab ids are renamed so options.txt cannot keep the old keys");
+        Path lang = RES.resolve("assets/jonacraft_combat/lang");
+        for (String f : new String[] {"en_us.json", "de_de.json"}) {
+            Set<String> k = langKeys(lang.resolve(f));
+            for (String id : new String[] {KeyDefaults.DODGE_ID, KeyDefaults.KICK_ID, KeyDefaults.HEAVY_ID, KeyDefaults.GRAB_ID}) {
+                check(k.contains(id), f + " has a text for " + id);
+            }
+        }
     }
 
     /** Keys of a flat lang JSON file (all keys are simple strings). */
