@@ -8,5 +8,10 @@
   "entity.jonacraft_wildlife.owl": "Eule",
   "item.jonacraft_wildlife.owl_spawn_egg": "Eule-Spawn-Ei",
   "entity.jonacraft_wildlife.raven": "Rabe",
-  "item.jonacraft_wildlife.raven_spawn_egg": "Rabe-Spawn-Ei"
+  "item.jonacraft_wildlife.raven_spawn_egg": "Rabe-Spawn-Ei",
+  "subtitles.jonacraft_wildlife.entity.deer.ambient": "Hirsch brummt",
+  "subtitles.jonacraft_wildlife.entity.deer.alarm": "Hirsch schreckt",
+  "subtitles.jonacraft_wildlife.entity.deer.hurt": "Hirsch nimmt Schaden",
+  "subtitles.jonacraft_wildlife.entity.deer.death": "Hirsch stirbt",
+  "subtitles.jonacraft_wildlife.entity.deer.calf": "Kitz fiept"
 }

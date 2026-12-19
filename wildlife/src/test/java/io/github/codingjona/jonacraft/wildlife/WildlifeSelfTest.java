@@ -37,6 +37,7 @@ public final class WildlifeSelfTest {
         villagers();
         raiders();
         endermen();
+        deerFamily();
         System.out.println("WildlifeSelfTest passed: " + checks + " checks (pure logic, not Minecraft entities)");
     }
 
@@ -1864,6 +1865,91 @@ public final class WildlifeSelfTest {
         check(ConfigLogic.monster(props, ConfigLogic.ENDERMAN));
         props.setProperty(ConfigLogic.ENDERMAN, "false");
         check(!ConfigLogic.monster(props, ConfigLogic.ENDERMAN) && ConfigLogic.monster(props, ConfigLogic.ZOMBIE));
+    }
+
+    private static void deerFamily() {
+        // Growth: newborn 0, half-way 0.5, adult 1, clamped below the vanilla start age.
+        check(DeerLogic.growth(-24000) == 0f && DeerLogic.growth(0) == 1f && DeerLogic.growth(500) == 1f);
+        check(Math.abs(DeerLogic.growth(-12000) - 0.5f) < 1e-6f && DeerLogic.growth(-40000) == 0f);
+        check(DeerLogic.growthPercent(-24000) == 0 && DeerLogic.growthPercent(-6000) == 75
+                && DeerLogic.growthPercent(0) == 100);
+        float previous = -1f;
+        for (int age = -24000; age <= 0; age += 1000) {
+            float s = DeerLogic.fawnScale(DeerLogic.growth(age));
+            check(s > previous && s >= DeerLogic.FAWN_SCALE_BIRTH && s <= DeerLogic.FAWN_SCALE_GROWN);
+            previous = s;
+        }
+        check(DeerLogic.fawnScale(-1f) == DeerLogic.FAWN_SCALE_BIRTH
+                && DeerLogic.fawnScale(2f) == DeerLogic.FAWN_SCALE_GROWN);
+
+        // Mother: the doe when exactly one parent has antlers, else the first parent.
+        check(DeerLogic.chooseMother(true, false) == 1 && DeerLogic.chooseMother(false, true) == 0);
+        check(DeerLogic.chooseMother(false, false) == 0 && DeerLogic.chooseMother(true, true) == 0);
+
+        // Calf modes with follow hysteresis.
+        check(DeerLogic.calfMode(Double.NaN, false, false, false, false) == DeerLogic.CalfMode.NO_MOTHER);
+        check(DeerLogic.calfMode(-1, true, false, true, false) == DeerLogic.CalfMode.NO_MOTHER);
+        check(DeerLogic.calfMode(2, false, false, false, false) == DeerLogic.CalfMode.STAY);
+        check(DeerLogic.calfMode(5, false, false, false, false) == DeerLogic.CalfMode.FOLLOW);
+        check(DeerLogic.calfMode(2.5, false, false, false, true) == DeerLogic.CalfMode.FOLLOW);
+        check(DeerLogic.calfMode(1.5, false, false, false, true) == DeerLogic.CalfMode.STAY);
+        check(DeerLogic.calfMode(1, true, false, false, false) == DeerLogic.CalfMode.RUN_TO_MOTHER);
+        check(DeerLogic.calfMode(1, false, true, true, false) == DeerLogic.CalfMode.RUN_TO_MOTHER);
+        check(DeerLogic.calfMode(3, false, true, false, false) == DeerLogic.CalfMode.LIE_BY);
+        check(DeerLogic.calfMode(6, false, true, false, false) == DeerLogic.CalfMode.FOLLOW);
+        check(DeerLogic.calfGait(DeerLogic.CalfMode.RUN_TO_MOTHER, 1) == Locomotion.Gait.SPRINT);
+        check(DeerLogic.calfGait(DeerLogic.CalfMode.FOLLOW, 5) == Locomotion.Gait.WALK);
+        check(DeerLogic.calfGait(DeerLogic.CalfMode.FOLLOW, 12) == Locomotion.Gait.TROT);
+
+        // Calls: only calm, separated calves (or orphans), with a cooldown.
+        check(DeerLogic.calfCalls(DeerLogic.CalfMode.FOLLOW, 10, 100));
+        check(!DeerLogic.calfCalls(DeerLogic.CalfMode.FOLLOW, 10, 20));
+        check(!DeerLogic.calfCalls(DeerLogic.CalfMode.FOLLOW, 5, 100));
+        check(!DeerLogic.calfCalls(DeerLogic.CalfMode.RUN_TO_MOTHER, 20, 100));
+        check(!DeerLogic.calfCalls(DeerLogic.CalfMode.STAY, 20, 100));
+        check(DeerLogic.calfCalls(DeerLogic.CalfMode.NO_MOTHER, Double.NaN, DeerLogic.CALL_COOLDOWN_TICKS));
+
+        // Lag: counts only for a calf on the threat side of the adult; plain distance without a threat.
+        check(DeerLogic.lagBehind(0, 0, 0, 6, 0, 20) == 6.0);
+        check(DeerLogic.lagBehind(0, 0, 0, -6, 0, 20) == 0.0);
+        check(DeerLogic.lagBehind(0, 0, 3, 4, Double.NaN, Double.NaN) == 5.0);
+        check(DeerLogic.fleeStep(0, 10) == DeerLogic.FleeStep.RUN);
+        check(DeerLogic.fleeStep(Double.NaN, 10) == DeerLogic.FleeStep.RUN);
+        check(DeerLogic.fleeStep(5, 10) == DeerLogic.FleeStep.SLOW);
+        check(DeerLogic.fleeStep(9, 10) == DeerLogic.FleeStep.WAIT);
+        check(DeerLogic.fleeStep(9, 3) == DeerLogic.FleeStep.SLOW);
+        check(DeerLogic.fleeStep(9, Double.NaN) == DeerLogic.FleeStep.WAIT);
+        check(DeerLogic.fleeSpeed(DeerLogic.FleeStep.RUN, 1.6) == 1.6);
+        check(DeerLogic.fleeSpeed(DeerLogic.FleeStep.SLOW, 1.6) == Locomotion.Gait.TROT.speed());
+        check(DeerLogic.fleeSpeed(DeerLogic.FleeStep.SLOW, 0.9) == 0.9);
+        check(DeerLogic.fleeSpeed(DeerLogic.FleeStep.WAIT, 1.6) == 0.0);
+        check(DeerLogic.motherReturns(9) && !DeerLogic.motherReturns(8) && !DeerLogic.motherReturns(2));
+
+        // Natural herds: never the first member, needs a free doe, about NATURAL_CALF_CHANCE of the rest.
+        check(!DeerLogic.naturalCalf(0, 3, 0f) && !DeerLogic.naturalCalf(2, 0, 0f) && DeerLogic.naturalCalf(1, 1, 0.1f));
+        check(!DeerLogic.naturalCalf(1, 1, DeerLogic.NATURAL_CALF_CHANCE));
+        Random random = new Random(31);
+        int calves = 0;
+        for (int i = 0; i < 10000; i++) {
+            if (DeerLogic.naturalCalf(1, 1, random.nextFloat())) calves++;
+            int age = DeerLogic.naturalCalfAge(random.nextFloat());
+            check(age >= DeerLogic.NATURAL_CALF_AGE_MIN && age < DeerLogic.NATURAL_CALF_AGE_MAX);
+        }
+        check(calves > 3200 && calves < 3800);
+        check(DeerLogic.naturalCalfAge(0f) == -24000 && DeerLogic.naturalCalfAge(-5f) == -24000
+                && DeerLogic.naturalCalfAge(5f) < DeerLogic.NATURAL_CALF_AGE_MAX);
+
+        // Foster mother: nearest doe in range, else nearest adult, never a calf or anything out of range.
+        double[] dist = {3, 5, 9, 30};
+        check(DeerLogic.pickFoster(dist, new boolean[]{false, true, true, true},
+                new boolean[]{false, true, false, false}, 4) == 2);
+        check(DeerLogic.pickFoster(dist, new boolean[]{false, true, true, true},
+                new boolean[]{false, true, true, false}, 4) == 1);
+        check(DeerLogic.pickFoster(dist, new boolean[]{false, false, false, true},
+                new boolean[]{false, false, false, false}, 4) == -1);
+        check(DeerLogic.pickFoster(dist, new boolean[]{true, true, true, true},
+                new boolean[]{false, false, false, false}, 0) == -1);
+        check(DeerLogic.pickFoster(new double[]{Double.NaN}, new boolean[]{true}, new boolean[]{false}, 1) == -1);
     }
 
     private static void check(boolean value) {

@@ -70,6 +70,7 @@ public final class JonaCraftWildlife implements ModInitializer {
 
     @Override
     public void onInitialize() {
+        WildlifeSounds.register();
         WildlifeEntities.register();
         WildlifeRuntime.loadConfig();
         ServerEntityEvents.ENTITY_LOAD.register((entity, level) -> {

@@ -162,7 +162,7 @@ State after the second run of 2026-12-18. This section supersedes the "Prepared,
 - FORAGE walks to grass and grazes 3 s with the head down (non-destructive: the block stays); DRINK the same at water; REST lies down, but only near the herd; FLEE sprints away. Speeds are the shared gaits (walk 0.8, trot 1.15, sprint 1.6) ramped by `SmoothMoveControl`; paths go through the budget; decisions follow the simulation tier.
 - Herd: `Locomotion.groupVector` (cohesion radius 7, shrinking with sociability; separation 1.6) moves a calm straggler back once per idle slot. A deer that perceived a threat itself alarms herd members (threat 0.7); second-hand alarm is not passed on. Fleeing members follow the lowest-UUID fleeing neighbour's destination with an individual offset.
 - Idle life: `Locomotion.idleAct` once per 3 s slot: glance left/right, look back with the alert posture, sniff with the head down, shift a few blocks, or stand.
-- Needs (hunger, thirst, fatigue) are saved with the entity. No breeding (`isFood` is false, no offspring), no babies, no sounds, no predation by wolves (vanilla wolf targeting does not include it).
+- Needs (hunger, thirst, fatigue) are saved with the entity. No predation by wolves (vanilla wolf targeting does not include it). (Breeding, calves and sounds were added later, see "Development prototype: deer calves and deer sounds".)
 - Spawns in `maple_wood` and `alpine_meadow` through the biome creature list (weight 6, groups of 2-4), vanilla animal placement rule plus a cap of 8 within 64 blocks for live spawns. Spawn egg, leather loot (0-2), en_us/de_de.
 - Original model: 5x6x13 body, 9-pixel legs, 8-pixel neck, skull with snout, ears, short tail with a white underside that is raised in flight, light rump patch, antlers on 40 % of individuals (by UUID). Leg swing and body bob scale with the vanilla walk animation speed; graze, alert and lying poses are blended on the client.
 - `/jonacraft_wildlife scare` (test aid) makes the nearest deer perceive a full threat at the command position for 3 s.
@@ -433,3 +433,75 @@ New keys (default true, missing = true, read at server start): `monsters.tactics
 4. Witch: she backs off when you get close, retreats while drinking when hurt.
 5. Enderman: noise makes it turn and wander a little closer, never right up to you; staring, teleporting and block carrying as in vanilla.
 6. Switch each key off: exactly vanilla.
+
+## Development prototype: deer calves and deer sounds
+Pure rules in `DeerLogic` (checked in `WildlifeSelfTest.deerFamily`); adapter in `entity/DeerEntity` and `entity/DeerGoal`.
+
+### Calves
+- **Breeding food: apples and sweet berries** (fruit that deer browse in the wild; both are easy to get early; wheat is left out so a player with wheat does not lead cows and deer at once; sweet berries also tempt foxes, as in vanilla). Vanilla `BreedGoal` and `TemptGoal` (priority 2/3, under the panic goal): two fed adults make a calf, a fed calf grows faster, a player holding either fruit is followed and is not counted as a threat by the deer's own perception.
+- **Mother**: the parent without antlers when exactly one of the two has antlers, otherwise the first-fed parent (`DeerLogic.chooseMother`). Saved as the UUID tag `Mother` (read only while the deer is a baby); cleared when the calf grows up.
+- **Spawn egg on a deer** (vanilla route `SpawnEggItem.spawnOffspringFromSpawnEgg` -> `getBreedOffspring`): on an adult the calf's mother is that adult; on a calf the new calf gets the same mother (a sibling).
+- **Growth**: vanilla age, -24000 to 0 (one in-game day). The server syncs the growth in whole percent every 2 s (`DATA_GROWTH`), the client scales the fawn model from 0.5 (newborn) to 0.72 (just before adult); hitbox 0.6 of the adult. At age 0 the deer switches to the adult model and texture (antlers appear for the 40 % of individuals with antlers, by UUID).
+- **Natural calves**: for natural and chunk-generation spawns the herd shares one group data object; vanilla's random babies are off for deer, instead each member after the first is a calf with chance 0.35 if a doe of the herd is still without a calf, aged -24000..-6000, and that doe is its mother. Commands and spawn eggs never create natural calves.
+- **Calf behaviour** (`DeerLogic.calfMode`): STAY within 3.5 blocks (copies its mother's grazing, glances around, looks at her), FOLLOW when farther (walk; trot beyond 8 blocks; hysteresis: stops at 1.8), LIE_BY when the mother lies within 4 blocks, RUN_TO_MOTHER (sprint, urgent path) when she flees or the calf itself perceives a threat. A calf more than 8 blocks from its calm mother bleats (at most every 4 s); she answers by turning to it and walks back to it in her next idle slot (`motherReturns`, beyond 8 blocks).
+- **Herd protects calves** (`fleeStep`): in a flight each adult looks at its own calves and every calf of the herd within 10 blocks; a calf counts as lagging only if it is on the threat side of the adult. Lag over 3 blocks: the adult slows to a trot; over 7: it stops, turns to the calf in the alert posture and waits, unless the threat is within 4 blocks (then it trots on).
+- **Orphans**: a calf without a loaded living mother for 5 s adopts the nearest doe within 24 blocks, else the nearest adult.
+- **Model** (`DeerModel.createFawnLayer`, texture `deer_fawn.png`, original, 64x32): its own build, not the adult scaled down: shorter 7-pixel barrel, relatively larger 5x4x5 skull, big ears, short muzzle, long thin legs (9 pixels against a 5-pixel-tall body), no antlers; rufous coat with a darker dorsal line and rows of cream spots along the back and flanks, pale throat, belly and tail underside, same hoof and nose colours as the adult. Graze, alert, flight and lying poses use the same pose code with fawn-specific constants.
+### Sounds (`entity/WildlifeSounds`, files and provenance in `wildlife/SOUND_SOURCES.md`)
+- All 18 files are original syntheses, labelled as such. No CC0/PD deer recording was found: Commons deer recordings are CC BY-SA only, and the only PD hit is an elk bugle. The files are mono OGG, level-matched to measured vanilla animal loudness.
+- Events, each with an en_us/de_de subtitle:
+
+  | Event | Files | Subtitle (en_us / de_de) |
+  |---|---|---|
+  | `entity.deer.ambient` | 3 | "Deer grunts" / "Hirsch brummt" |
+  | `entity.deer.alarm` | 2 snorts, 1 bark | "Deer snorts in alarm" / "Hirsch schreckt" |
+  | `entity.deer.hurt` | 3 | "Deer hurts" / "Hirsch nimmt Schaden" |
+  | `entity.deer.death` | 2 | "Deer dies" / "Hirsch stirbt" |
+  | `entity.deer.calf` | 3 | "Fawn bleats" / "Kitz fiept" |
+  | `entity.deer.step` | 4 | vanilla "Footsteps" |
+- When each sound plays:
+  - The vanilla ambient timer is set to an average of 20 s (deer are quiet). Calves use the calf bleat for ambient and hurt.
+  - The alarm snort plays when an adult that saw the threat itself starts to flee, at most every 10 s.
+  - A calf bleats when it calls for its mother, and the mother answers with a contact grunt, at most every 4 s.
+  - A dying calf is pitched up.
+  - Step volume is 0.15 for adults and 0.1 for calves (calves also at pitch 1.3).
+- Category NEUTRAL, like vanilla animals. The atmosphere mod's `volume.animals` slider only scales its own emitters, not entity sounds, so it does not apply here.
+- `inspect` (adult) counts `alarms=`.
+
+### Diagnostics
+- `inspect` shows a `family:` line, for a calf `family: calf age=.. growth=.. mother=<uuid8> motherLoaded=.. motherDist=.. mode=.. calls=.. adoptions=..`, for an adult `family: adult age=.. inLove=.. calves=.. nearestCalf=.. calfLag=.. fleeStep=.. waits=.. slowed=.. returns=.. answers=.. alarms=..`.
+
+### Evidence (headless server in the worktree, flat world, forceloaded, no player; all deer in tier FAR)
+- `./gradlew --no-daemon check build` green; WildlifeSelfTest 369131 checks (including `deerFamily`).
+- **Follow, call and answer.** The calf was summoned 12 blocks from its mother:
+  - `family: calf age=-23981 growth=0.00 mother=00000011 motherLoaded=true motherDist=12.0 mode=FOLLOW calls=1`. The mother at the same time shows `answers=1`.
+  - 3 s later: `motherDist=7.1 mode=FOLLOW`.
+  - 15 s later: `motherDist=2.5 mode=LIE_BY`, with `posture=LIE`.
+  - `data get ... Mother` gives `[I; 17, 0, 0, 1]`.
+- **Breeding.** Both adults had `data merge ... {InLove:600}`. Afterwards there was a new deer with `Age -23759` and `Mother [I; 17, 0, 0, 1]`, and the parents had `Age 5758` (vanilla breeding cooldown).
+- **Herd waits for a calf.** A NoAI wolf stood 6 blocks from a doe, and her calf was frozen with NoAI 9 blocks behind her on the wolf's side.
+  - The doe: `action=FLEE ... posture=ALERT` and `family: adult ... calves=1 nearestCalf=9.0 calfLag=9.0 fleeStep=WAIT waits=1 ... alarms=1`. A nearby antlered adult with no calf in range fled at `fleeStep=RUN` with `alarms=1`.
+  - After the calf was released: calf `mode=RUN_TO_MOTHER motherDist=9.0`, then the doe `calfLag=4.6 fleeStep=SLOW slowed=1`, then `calfLag=1.3 fleeStep=RUN`. The calf reached `motherDist=1.5`.
+- **Second-hand alarm gives no snort.** A calf startled with `scare` ran to its mother (`mode=RUN_TO_MOTHER motherDist=1.0`). She fled from the herd alarm with `alarms=0`.
+- **Orphan.** After `kill` of the mother, the calf showed 10 s later `mother=00000023 ... adoptions=1 calls=3`, and `data get ... Mother` gave `[I; 35, 0, 0, 1]`.
+- **Growing up.** After `data merge ... {Age:-60}`: `family: calf age=-60 growth=1.00`. 6 s later: `Age 0`, `Found no elements matching Mother`, `family: adult ... calves=0`.
+- In one run, a doe with only a weak wolf threat (9.5 blocks) did not flee when her calf fled first-hand. She went to `posture=ALERT` and stayed IDLE. This comes from the existing herd-alarm and mind thresholds, which were not changed here.
+
+### Not verified
+- **Everything visual.** The fawn model, texture and proportions in the game, the scaling with growth, the poses and the shadow were only checked in an offline preview renderer that mirrors the model code. Whether the model switch at age 0 looks clean is also unverified.
+- **Every sound.** The files were checked only by measurement and spectrograms; nobody has listened to them. Whether they read as "deer", how loud they are next to vanilla animals in the game, and whether the subtitles show up are all unverified. That the alarm, call and answer sounds are actually emitted is shown only through the counters, not on a client.
+- **Spawn egg on an adult or a calf.** This needs a player. Only the vanilla code path was read with javap.
+- **Natural calves in herds.** The flat world has none of the deer biomes, so no natural or chunk-generation herd was observed. Only the pure rule was tested.
+- **Feeding.** A player feeding apples or berries, tempting, and feeding a calf to speed its growth all need a player and were not tested. Breeding was started with the `InLove` tag instead.
+- **The mother walking back to a far calf in an idle slot.** The `returns=` counter was never seen above 0: in the run the calf always came to her first.
+- **Calves with mothers in unloaded chunks.** These adopt after 5 s, which is by design but was not observed across a chunk border.
+- **Real-player behaviour.** All deer ran in tier FAR, and nothing was tested with a real player nearby (tier NEAR, smoothness to the eye).
+
+### Client checklist for the owner
+1. Spawn egg on a deer: a spotted fawn appears and keeps close to that deer, and lies down beside her when she rests.
+2. Feed two deer apples or sweet berries: hearts, then a fawn. Holding the fruit makes deer follow you instead of fleeing.
+3. Walk away with the mother on a lead (or push the calf away): the fawn bleats ("Kitz fiept") and the doe grunts back and comes.
+4. Sprint at a herd with a fawn behind: the first deer snorts, the adults run, and the doe holds back or trots until the fawn catches up.
+5. Listen: are the ambient grunt, snort and bark, hurt, death, fawn bleat and steps believable, not too loud and not too quiet next to cows and goats? Are the steps audible but soft?
+6. Look: is the fawn readable as a young deer (head, ears, legs, spots)? Does it grow smoothly, and does the switch to the adult look acceptable?
+

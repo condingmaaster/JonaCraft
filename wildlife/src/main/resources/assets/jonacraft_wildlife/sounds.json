@@ -1,0 +1,50 @@
+{
+  "entity.deer.ambient": {
+    "subtitle": "subtitles.jonacraft_wildlife.entity.deer.ambient",
+    "sounds": [
+      "jonacraft_wildlife:entity/deer/ambient1",
+      "jonacraft_wildlife:entity/deer/ambient2",
+      "jonacraft_wildlife:entity/deer/ambient3"
+    ]
+  },
+  "entity.deer.alarm": {
+    "subtitle": "subtitles.jonacraft_wildlife.entity.deer.alarm",
+    "sounds": [
+      "jonacraft_wildlife:entity/deer/alarm1",
+      "jonacraft_wildlife:entity/deer/alarm2",
+      "jonacraft_wildlife:entity/deer/alarm3"
+    ]
+  },
+  "entity.deer.hurt": {
+    "subtitle": "subtitles.jonacraft_wildlife.entity.deer.hurt",
+    "sounds": [
+      "jonacraft_wildlife:entity/deer/hurt1",
+      "jonacraft_wildlife:entity/deer/hurt2",
+      "jonacraft_wildlife:entity/deer/hurt3"
+    ]
+  },
+  "entity.deer.death": {
+    "subtitle": "subtitles.jonacraft_wildlife.entity.deer.death",
+    "sounds": [
+      "jonacraft_wildlife:entity/deer/death1",
+      "jonacraft_wildlife:entity/deer/death2"
+    ]
+  },
+  "entity.deer.calf": {
+    "subtitle": "subtitles.jonacraft_wildlife.entity.deer.calf",
+    "sounds": [
+      "jonacraft_wildlife:entity/deer/calf1",
+      "jonacraft_wildlife:entity/deer/calf2",
+      "jonacraft_wildlife:entity/deer/calf3"
+    ]
+  },
+  "entity.deer.step": {
+    "subtitle": "subtitles.block.generic.footsteps",
+    "sounds": [
+      "jonacraft_wildlife:entity/deer/step1",
+      "jonacraft_wildlife:entity/deer/step2",
+      "jonacraft_wildlife:entity/deer/step3",
+      "jonacraft_wildlife:entity/deer/step4"
+    ]
+  }
+}
