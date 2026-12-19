@@ -29,6 +29,9 @@ The flow for one feature:
 
 Keep adviser questions small: name the files or the diff, state the question, and say what has already been ruled out. One adviser call per point is the norm; small mechanical tasks (a typo, a tag entry) need none. This replaces the earlier rule that every agent runs on Opus.
 
+## Report format: name the helpers
+The owner cannot see subagent calls in the app, only the coordinator's messages. Every interim and final report therefore carries a section "Helpers" listing each agent that ran since the last report: role and model (worker on Sonnet, adviser on Opus, bug hunter on Haiku, review), its task in a few words, the result, and for scans how many findings were confirmed and how many were false alarms. If no agent ran, the report says so. Reports state the new state only and do not repeat earlier messages.
+
 ## Optional RTK (Rust Token Killer)
 Upstream: https://github.com/rtk-ai/rtk (external project, not part of JonaCraft). RTK filters common terminal command output to reduce the text sent into coding-agent context. It may reduce input-token use; it does not guarantee a proportional reduction in weekly limits, reasoning tokens or cost. It is not a mod, runtime dependency, or requirement for builds/CI.
 
