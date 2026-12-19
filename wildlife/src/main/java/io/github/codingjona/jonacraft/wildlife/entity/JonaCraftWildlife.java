@@ -25,7 +25,11 @@ import net.minecraft.world.entity.ai.goal.WrappedGoal;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.animal.Wolf;
+import net.minecraft.world.entity.monster.EnderMan;
 import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.monster.Pillager;
+import net.minecraft.world.entity.monster.Vindicator;
+import net.minecraft.world.entity.monster.Witch;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.entity.monster.Creeper;
@@ -181,8 +185,32 @@ public final class JonaCraftWildlife implements ModInitializer {
         } else if (type == EntityType.CREEPER && monster instanceof Creeper creeper && WildlifeRuntime.creeperTactics()) {
             goal = new CreeperGoal(creeper);
             monster.goalSelector.addGoal(CreeperGoal.PRIORITY, goal);
+        } else if (type == EntityType.PILLAGER && monster instanceof Pillager pillager && WildlifeRuntime.pillagerTactics()) {
+            // Flagless and without a move control of ours: the vanilla crossbow goal is never interrupted.
+            goal = new PillagerGoal(pillager);
+            monster.goalSelector.addGoal(PillagerGoal.PRIORITY, goal);
+        } else if (type == EntityType.VINDICATOR && monster instanceof Vindicator vindicator
+                && WildlifeRuntime.vindicatorTactics()) {
+            goal = new VindicatorGoal(vindicator, ownMovesOnly(vindicator));
+            monster.goalSelector.addGoal(VindicatorGoal.PRIORITY, goal);
+        } else if (type == EntityType.WITCH && monster instanceof Witch witch && WildlifeRuntime.witchTactics()) {
+            goal = new WitchGoal(witch, ownMovesOnly(witch));
+            monster.goalSelector.addGoal(WitchGoal.PRIORITY, goal);
+        } else if (type == EntityType.ENDERMAN && monster instanceof EnderMan enderman && WildlifeRuntime.endermenEnabled()) {
+            goal = new EndermanGoal(enderman, SmoothMoveControl.install(enderman));
+            monster.goalSelector.addGoal(EndermanGoal.PRIORITY, goal);
         }
         return goal;
+    }
+
+    /** Smooth control that only shapes our own moves (raid pathing, patrols and every vanilla move stay exact). */
+    private static SmoothMoveControl ownMovesOnly(Monster monster) {
+        SmoothMoveControl control = SmoothMoveControl.install(monster);
+        if (control != null) {
+            control.setOwnMoveOnly(true);
+            control.setSmooth(true);
+        }
+        return control;
     }
 
     /**
