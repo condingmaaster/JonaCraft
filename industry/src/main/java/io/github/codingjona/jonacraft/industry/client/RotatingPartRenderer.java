@@ -1,5 +1,7 @@
 package io.github.codingjona.jonacraft.industry.client;
 
+import io.github.codingjona.jonacraft.industry.IndustryConfig;
+
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import io.github.codingjona.jonacraft.core.JonaCraftCore;
@@ -79,7 +81,10 @@ public final class RotatingPartRenderer<T extends BlockEntity> implements BlockE
     private final Vector3f position = new Vector3f();
     private final Vector3f normal = new Vector3f();
 
-    public RotatingPartRenderer(ResourceLocation modelId, Aim<T> aim) { this(modelId, aim, 64); }
+    /** Drawn up to the profile's part distance ({@code render.part_distance}, 64 on balanced). */
+    public RotatingPartRenderer(ResourceLocation modelId, Aim<T> aim) {
+        this(modelId, aim, IndustryConfig.clientDetail().partDistance());
+    }
 
     public RotatingPartRenderer(ResourceLocation modelId, Aim<T> aim, int viewDistance) {
         this.modelId = modelId;

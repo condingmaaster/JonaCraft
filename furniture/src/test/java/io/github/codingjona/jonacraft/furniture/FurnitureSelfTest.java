@@ -222,7 +222,25 @@ public final class FurnitureSelfTest {
         off.setProperty("oil_lamp.enabled", "maybe");
         check(FurnitureConfig.parse(off).oilLamp(), "nonsense value falls back");
         check(!FurnitureConfig.DEFAULTS.enabled("unknown"), "unknown feature is off");
-        for (FurnitureConfig c : List.of(new FurnitureConfig(true), new FurnitureConfig(false))) {
+        // Performance profile: unset distance follows the profile, an explicit value wins over every profile.
+        for (String profile : new String[]{null, "balanced", "ultra", "bogus"}) {
+            check(FurnitureConfig.DEFAULTS.shelfItemDistance(profile) == FurnitureConfig.DEFAULT_SHELF_DISTANCE,
+                    "shelf distance follows profile " + profile);
+        }
+        check(FurnitureConfig.DEFAULTS.shelfItemDistance(" Performance ") == FurnitureConfig.PERFORMANCE_SHELF_DISTANCE,
+                "performance profile shortens shelf distance");
+        Properties dist = new Properties();
+        dist.setProperty(FurnitureConfig.SHELF_ITEM_DISTANCE, "40");
+        for (String profile : new String[]{null, "performance", "balanced", "ultra"}) {
+            check(FurnitureConfig.parse(dist).shelfItemDistance(profile) == 40, "explicit shelf distance wins " + profile);
+        }
+        dist.setProperty(FurnitureConfig.SHELF_ITEM_DISTANCE, "9999");
+        check(FurnitureConfig.parse(dist).shelfItemDistance("performance") == FurnitureConfig.MAX_DISTANCE, "clamped high");
+        dist.setProperty(FurnitureConfig.SHELF_ITEM_DISTANCE, "far");
+        check(FurnitureConfig.parse(dist).shelfItemDistance("performance") == FurnitureConfig.PERFORMANCE_SHELF_DISTANCE,
+                "nonsense distance follows profile");
+        for (FurnitureConfig c : List.of(new FurnitureConfig(true), new FurnitureConfig(false),
+                new FurnitureConfig(true, 32))) {
             Properties back = new Properties();
             try {
                 back.load(new java.io.StringReader(c.toFileText()));

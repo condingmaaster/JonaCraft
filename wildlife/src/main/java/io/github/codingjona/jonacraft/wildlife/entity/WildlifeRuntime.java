@@ -3,6 +3,7 @@ package io.github.codingjona.jonacraft.wildlife.entity;
 import io.github.codingjona.jonacraft.wildlife.ConfigLogic;
 import io.github.codingjona.jonacraft.wildlife.NoiseBuffer;
 import io.github.codingjona.jonacraft.wildlife.PathBudget;
+import io.github.codingjona.jonacraft.wildlife.PerformanceTuning;
 import io.github.codingjona.jonacraft.wildlife.TacticsLogic;
 import java.io.IOException;
 import java.io.Reader;
@@ -59,6 +60,10 @@ public final class WildlifeRuntime {
     private static boolean glowSquid = true;
     // Test aid (a headless server has no player to measure distance to): null = tier by nearest player.
     private static io.github.codingjona.jonacraft.wildlife.Locomotion.Tier forcedWaterTier;
+    // Performance knobs: raw file values kept so the profile (known only once every mod is initialised) can be
+    // applied at server start; an explicit value in the file always wins over the profile.
+    private static Properties tuningSource = new Properties();
+    private static volatile int fishThinkTicks = io.github.codingjona.jonacraft.wildlife.SchoolLogic.DEFAULT_THINK_TICKS;
     // Server thread only. Weak keys: a removed entity or a logged-out player never stays referenced.
     private static final Map<Entity, Long> STAGGER = new WeakHashMap<>();
     private static final Map<Entity, Long> PARRY = new WeakHashMap<>();
@@ -68,6 +73,22 @@ public final class WildlifeRuntime {
     private WildlifeRuntime() {}
 
     public static PathBudget budget() { return budget; }
+    /** ACTIVE-tier school think interval for this session (profile default or explicit config value). */
+    public static int fishThinkTicks() { return fishThinkTicks; }
+
+    /**
+     * Applies the performance profile published by JonaCraft Core (absent: wildlife's own default, balanced).
+     * Called at server start, when every mod's initializer has run.
+     */
+    static void applyProfile() {
+        Object shared = FabricLoader.getInstance().getObjectShare().get(PerformanceTuning.SHARE_KEY);
+        PerformanceTuning.Profile profile = PerformanceTuning.profile(shared);
+        PerformanceTuning.Values values = PerformanceTuning.resolve(tuningSource, profile);
+        fishThinkTicks = values.fishThinkTicks();
+        LOGGER.info("Wildlife performance: profile={} fish_think_ticks={}{}", profile.name().toLowerCase(
+                java.util.Locale.ROOT), fishThinkTicks,
+                PerformanceTuning.isExplicit(tuningSource, PerformanceTuning.FISH_THINK_TICKS) ? " (explicit)" : "");
+    }
     public static boolean zombiesEnabled() { return zombies; }
     public static boolean skeletonsEnabled() { return skeletons; }
     public static boolean hearingEnabled() { return hearing; }
@@ -189,6 +210,7 @@ public final class WildlifeRuntime {
             LOGGER.warn("Wildlife config {} could not be read, using defaults: {}", file, e.toString());
             properties = new Properties();
         }
+        tuningSource = properties;
         zombies = ConfigLogic.monster(properties, ConfigLogic.ZOMBIE);
         skeletons = ConfigLogic.monster(properties, ConfigLogic.SKELETON);
         hearing = ConfigLogic.monster(properties, ConfigLogic.HEARING);

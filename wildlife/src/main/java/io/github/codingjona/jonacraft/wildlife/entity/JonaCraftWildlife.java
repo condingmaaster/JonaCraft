@@ -123,6 +123,7 @@ public final class JonaCraftWildlife implements ModInitializer {
                 }
             }
         });
+        ServerLifecycleEvents.SERVER_STARTING.register(server -> WildlifeRuntime.applyProfile());
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
             LOADED.clear();
             MONSTERS.clear();

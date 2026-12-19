@@ -1,10 +1,13 @@
 package io.github.codingjona.jonacraft.furniture.client;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import io.github.codingjona.jonacraft.furniture.JonaCraftFurniture;
 import io.github.codingjona.jonacraft.furniture.ShelfUnitBlock;
 import io.github.codingjona.jonacraft.furniture.StorageBlockEntity;
 import io.github.codingjona.jonacraft.furniture.WallShelfBlock;
+import io.github.codingjona.jonacraft.furniture.logic.FurnitureConfig;
 import io.github.codingjona.jonacraft.furniture.logic.ShelfLayout;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
 import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
@@ -28,8 +31,18 @@ public final class ShelfUnitRenderer implements BlockEntityRenderer<StorageBlock
     /** Reused for every rotation; rendering happens on the render thread only. */
     private final Quaternionf rotation = new Quaternionf();
 
+    /** Shelf contents are small; on the performance profile they are only drawn up close. */
+    private final int viewDistance;
+
     public ShelfUnitRenderer(BlockEntityRendererProvider.Context context) {
         this.items = context.getItemRenderer();
+        Object profile = FabricLoader.getInstance().getObjectShare().get(FurnitureConfig.PROFILE_SHARE_KEY);
+        this.viewDistance = JonaCraftFurniture.config().shelfItemDistance(profile instanceof String s ? s : null);
+    }
+
+    @Override
+    public int getViewDistance() {
+        return viewDistance;
     }
 
     @Override

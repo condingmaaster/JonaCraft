@@ -59,6 +59,7 @@ public final class WorldgenDataSelfTest {
         featureOrder();
         highlands();
         codeFeatures();
+        profileIndependence();
         System.out.println("WorldgenDataSelfTest passed: " + checks
                 + " checks (JSON structure only, Minecraft not launched)");
     }
@@ -2265,6 +2266,32 @@ public final class WorldgenDataSelfTest {
     private static double number(Map<String, Object> map, String key) {
         check(map.get(key) instanceof Double, "expected number at " + key);
         return (Double) map.get(key);
+    }
+
+    /**
+     * World generation must be the same in every performance profile (docs/design/PERFORMANCE.md): no terra source or
+     * data file may read the profile or the perf probe. The runtime half of this (equal block digests of the same
+     * region under the performance and ultra profiles) is in the measurement notes.
+     */
+    private static void profileIndependence() throws IOException {
+        java.nio.file.Path root = java.nio.file.Path.of("src", "main");
+        if (!java.nio.file.Files.isDirectory(root)) root = java.nio.file.Path.of("terra", "src", "main");
+        check(java.nio.file.Files.isDirectory(root), "terra sources found for the profile scan");
+        List<String> banned = List.of("PerformanceProfile", "performance_profile", "JonaCraftCore.profile",
+                "PerfProbe", "PerfLedger");
+        int scanned = 0;
+        try (java.util.stream.Stream<java.nio.file.Path> files = java.nio.file.Files.walk(root)) {
+            for (java.nio.file.Path file : (Iterable<java.nio.file.Path>) files::iterator) {
+                String name = file.toString().replace('\\', '/');
+                if (!java.nio.file.Files.isRegularFile(file) || !(name.endsWith(".java") || name.endsWith(".json"))) {
+                    continue;
+                }
+                String text = java.nio.file.Files.readString(file, java.nio.charset.StandardCharsets.UTF_8);
+                for (String word : banned) check(!text.contains(word), name + " must not use " + word);
+                scanned++;
+            }
+        }
+        check(scanned > 50, "profile scan covered the terra sources (" + scanned + " files)");
     }
 
     private static void check(boolean value, String what) {

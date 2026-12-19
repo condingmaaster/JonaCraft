@@ -11,7 +11,7 @@ import java.util.Properties;
 
 /** Global runtime safety limits. Invalid configuration is not silently rewritten. */
 public record CoreConfig(int schemaVersion, int queueCapacity, int perModuleCapacity,
-                         int maxTasksPerTick, long budgetNanos) {
+                         int maxTasksPerTick, long budgetNanos, PerformanceProfile profile) {
     public static final int SCHEMA = 1;
     public static final int MAX_FILE_BYTES = 64 * 1024;
 
@@ -22,6 +22,14 @@ public record CoreConfig(int schemaVersion, int queueCapacity, int perModuleCapa
                 || budgetNanos < 100_000L || budgetNanos > 10_000_000L) {
             throw new IllegalArgumentException("Invalid Core configuration bounds or schema");
         }
+        java.util.Objects.requireNonNull(profile, "profile");
+    }
+
+    /** Scheduler limits only; the performance profile is {@link PerformanceProfile#BALANCED}. */
+    public CoreConfig(int schemaVersion, int queueCapacity, int perModuleCapacity, int maxTasksPerTick,
+                      long budgetNanos) {
+        this(schemaVersion, queueCapacity, perModuleCapacity, maxTasksPerTick, budgetNanos,
+                PerformanceProfile.BALANCED);
     }
 
     public static CoreConfig defaults() {
@@ -35,7 +43,8 @@ public record CoreConfig(int schemaVersion, int queueCapacity, int perModuleCapa
                 readInt(properties, "queueCapacity", d.queueCapacity()),
                 readInt(properties, "perModuleCapacity", d.perModuleCapacity()),
                 readInt(properties, "maxTasksPerTick", d.maxTasksPerTick()),
-                readLong(properties, "budgetNanos", d.budgetNanos()));
+                readLong(properties, "budgetNanos", d.budgetNanos()),
+                PerformanceProfile.parse(properties.getProperty(PerformanceProfile.CONFIG_KEY)));
     }
 
     public static CoreConfig load(Path file) throws IOException {
@@ -45,6 +54,10 @@ public record CoreConfig(int schemaVersion, int queueCapacity, int perModuleCapa
             try {
                 Files.writeString(file, """
                         # JonaCraft Core configuration; budget is in nanoseconds.
+                        # profile = performance | balanced | ultra: defaults for every module's budgets and caps
+                        # (see docs/design/PERFORMANCE.md). An explicit value in a module's own config wins.
+                        # World generation is the same in every profile.
+                        profile=balanced
                         schemaVersion=1
                         queueCapacity=4096
                         perModuleCapacity=256

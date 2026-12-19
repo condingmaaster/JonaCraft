@@ -4,6 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import io.github.codingjona.jonacraft.industry.BeltBlock;
 import io.github.codingjona.jonacraft.industry.BeltBlockEntity;
+import io.github.codingjona.jonacraft.industry.IndustryConfig;
 import io.github.codingjona.jonacraft.industry.BeltSlope;
 import io.github.codingjona.jonacraft.industry.logic.BeltTrack;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -26,9 +27,15 @@ public final class BeltRenderer implements BlockEntityRenderer<BeltBlockEntity> 
     private static final float SCALE = 0.42f;
     private final ItemRenderer items;
 
+    /** Items on belts are small; on the performance profile they are only drawn up close. */
+    private final int viewDistance;
+
     public BeltRenderer(BlockEntityRendererProvider.Context context) {
         this.items = context.getItemRenderer();
+        this.viewDistance = IndustryConfig.clientDetail().itemDistance();
     }
+
+    @Override public int getViewDistance() { return viewDistance; }
 
     @Override public void render(BeltBlockEntity belt, float partialTick, PoseStack pose, MultiBufferSource buffers,
                                  int light, int overlay) {

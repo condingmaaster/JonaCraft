@@ -1,6 +1,7 @@
 package io.github.codingjona.jonacraft.industry;
 
 import io.github.codingjona.jonacraft.core.JonaCraftCore;
+import io.github.codingjona.jonacraft.industry.logic.ClientDetail;
 import io.github.codingjona.jonacraft.industry.logic.DebrisRule;
 import io.github.codingjona.jonacraft.industry.logic.FeatureSwitches;
 import net.fabricmc.loader.api.FabricLoader;
@@ -22,11 +23,26 @@ public final class IndustryConfig {
     public static final String FILE = "jonacraft_industry.properties";
     private static volatile DebrisRule.Settings debris = DebrisRule.Settings.DEFAULTS;
     private static volatile FeatureSwitches features = FeatureSwitches.DEFAULTS;
+    private static volatile Map<String, String> raw = Map.of();
+    private static volatile ClientDetail clientDetail;
 
     public static DebrisRule.Settings debris() { return debris; }
 
     /** Which optional machines are switched on (screw press, power gauge). */
     public static FeatureSwitches features() { return features; }
+
+    /**
+     * Client draw caps: explicit values from the file, the rest from Core's performance profile. Resolved on first
+     * use (renderers are built after every mod's initializer ran, so the profile is known by then).
+     */
+    public static ClientDetail clientDetail() {
+        ClientDetail current = clientDetail;
+        if (current == null) {
+            current = ClientDetail.resolve(raw, JonaCraftCore.profile());
+            clientDetail = current;
+        }
+        return current;
+    }
 
     static void load() {
         Path path;
@@ -52,6 +68,8 @@ public final class IndustryConfig {
         Map<String, String> values = new HashMap<>();
         for (String key : properties.stringPropertyNames()) values.put(key, properties.getProperty(key));
         debris = DebrisRule.Settings.from(values);
+        raw = Map.copyOf(values);
+        clientDetail = null;
         features = FeatureSwitches.from(values);
         JonaCraftCore.LOGGER.info("JonaCraft Industry config: debris.accumulation={}, debris.max_layers={}, debris.logs_per_layer={}, "
                         + "press.enabled={}, gauge.enabled={}, chute.enabled={}, belt.enabled={}, belt_carry.enabled={}",
@@ -79,7 +97,16 @@ public final class IndustryConfig {
                         + "# Conveyor belt: shaft-driven horizontal item transport (true/false).\n"
                         + "belt.enabled=" + FeatureSwitches.DEFAULTS.belt() + "\n"
                         + "# Running belts carry mobs and players standing on them, slower than walking (true/false).\n"
-                        + "belt_carry.enabled=" + FeatureSwitches.DEFAULTS.beltCarry() + "\n");
+                        + "belt_carry.enabled=" + FeatureSwitches.DEFAULTS.beltCarry() + "\n"
+                        + "# Client draw caps. Unset, they follow the profile in config/jonacraft/core.properties\n"
+                        + "# (docs/design/PERFORMANCE.md); remove the # to fix a value, which then wins over the profile.\n"
+                        + "# Blocks up to which items on belts are drawn (8-128; performance 24, otherwise 64).\n"
+                        + "#" + ClientDetail.ITEM_DISTANCE + "=64\n"
+                        + "# Blocks up to which turning parts are drawn, the water wheel twice as far (8-128;\n"
+                        + "# performance 32, balanced 64, ultra 96).\n"
+                        + "#" + ClientDetail.PART_DISTANCE + "=64\n"
+                        + "# Machine particles only on every n-th tick on average (1-8; performance 2, otherwise 1).\n"
+                        + "#" + ClientDetail.PARTICLE_EVERY + "=1\n");
             }
         } catch (Exception exception) {
             JonaCraftCore.LOGGER.warn("JonaCraft Industry: could not write default config {}", path, exception);
