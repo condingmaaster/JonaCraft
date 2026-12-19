@@ -3,6 +3,7 @@ package io.github.codingjona.jonacraft.furniture.client;
 import com.mojang.blaze3d.vertex.PoseStack;
 import io.github.codingjona.jonacraft.furniture.ShelfUnitBlock;
 import io.github.codingjona.jonacraft.furniture.StorageBlockEntity;
+import io.github.codingjona.jonacraft.furniture.WallShelfBlock;
 import io.github.codingjona.jonacraft.furniture.logic.ShelfLayout;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
@@ -16,9 +17,10 @@ import net.minecraft.world.level.block.state.BlockState;
 import org.joml.Quaternionf;
 
 /**
- * Draws the nine slots of a shelf unit as small items in its two compartments: blocks as little cubes standing on the
- * board, flat items upright and leaning slightly against the back. Positions come from {@link ShelfLayout} (authored
- * for a shelf whose front faces north) and turn with the shelf. Chests of drawers and empty shelves draw nothing.
+ * Draws the nine slots of a shelf unit as small items in its two compartments, and the five slots of a wall shelf on
+ * its board: blocks as little cubes standing on the board, flat items upright and leaning slightly against the back
+ * (or the wall). Positions come from {@link ShelfLayout} (authored for a piece whose front faces north) and turn with
+ * the piece. Chests of drawers and empty shelves draw nothing.
  */
 public final class ShelfUnitRenderer implements BlockEntityRenderer<StorageBlockEntity> {
     private static final float PX = 1f / 16f;
@@ -42,13 +44,14 @@ public final class ShelfUnitRenderer implements BlockEntityRenderer<StorageBlock
         }
         Direction facing = state.getValue(HorizontalDirectionalBlock.FACING);
         boolean down = state.hasProperty(ShelfUnitBlock.DOWN) && state.getValue(ShelfUnitBlock.DOWN);
+        boolean wall = state.getBlock() instanceof WallShelfBlock;
         long seed = shelf.getBlockPos().asLong();
         pose.pushPose();
         pose.translate(0.5f, 0f, 0.5f);
         // Clockwise seen from above: north 0, east 1, south 2, west 3 quarter turns (like Boxes.rotate).
         pose.mulPose(rotation.rotationY((float) Math.toRadians(-90.0 * facing.get2DDataValue() + 180.0)));
         pose.translate(-0.5f, 0f, -0.5f);
-        for (int slot = 0; slot < ShelfLayout.SLOTS && slot < shelf.getContainerSize(); slot++) {
+        for (int slot = 0; slot < ShelfLayout.slots(wall) && slot < shelf.getContainerSize(); slot++) {
             ItemStack stack = shelf.getItem(slot);
             if (stack.isEmpty()) {
                 continue;
@@ -56,7 +59,8 @@ public final class ShelfUnitRenderer implements BlockEntityRenderer<StorageBlock
             boolean block = items.getModel(stack, shelf.getLevel(), null, 0).isGui3d();
             float yaw = ShelfLayout.yawDegrees(seed, slot, block);
             pose.pushPose();
-            pose.translate(ShelfLayout.x(slot) * PX, ShelfLayout.y(slot, down) * PX, ShelfLayout.z(slot, block) * PX);
+            pose.translate(ShelfLayout.x(wall, slot) * PX, ShelfLayout.y(wall, slot, down) * PX,
+                    ShelfLayout.z(wall, slot, block) * PX);
             pose.mulPose(rotation.rotationY((float) Math.toRadians(yaw)));
             if (block) {
                 float size = ShelfLayout.BLOCK_SIZE;

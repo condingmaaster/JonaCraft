@@ -65,7 +65,7 @@ public final class JonaCraftFurniture implements ModInitializer {
             block(finish + "_dining_table", new TableBlock(piece(color)));
             block(finish + "_chair", new ChairBlock(piece(color)));
             storage.add(block(finish + "_drawer_chest", new StorageBlock(piece(color), Boxes.DRAWER_CHEST, 3)));
-            block(finish + "_wall_shelf", new FurnitureBlock(piece(color), Boxes.WALL_SHELF, true));
+            storage.add(block(finish + "_wall_shelf", new WallShelfBlock(piece(color), Boxes.WALL_SHELF)));
         }
         if (!new ArrayList<>(BLOCKS.keySet()).equals(FurnitureIds.allBlocks())) {
             throw new IllegalStateException("Registered blocks differ from FurnitureIds.allBlocks()");
