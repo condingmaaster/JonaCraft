@@ -281,11 +281,19 @@ public final class TerraDebugCommand {
         }
         say(context, String.format("streams summary: ends %s; %d tarns, %d notches/flats crossed; longest %s;"
                 + " largest drop %s", ends, tarns, notches, describe(longest), describe(deepest)));
-        long plans = cache.plans.get(), chunks = cache.chunks.get();
+        long plans = cache.plans.get(), chunks = cache.chunks.get(), streamPlans = cache.streamPlans.get();
         say(context, String.format("streams cost: %d spring cells planned, %.3f ms each; %d chunks written,"
                         + " %.3f ms per chunk (planning included)", plans,
                 plans == 0 ? 0.0 : cache.planNanos.get() / 1e6 / plans, chunks,
                 chunks == 0 ? 0.0 : cache.chunkNanos.get() / 1e6 / chunks));
+        say(context, String.format("streams profile: %d plans gave a stream (%.0f lattice points each), %d did not"
+                        + " (%.1f points each); %d noise samples for %d lattice lookups (%.0f %% computed),"
+                        + " %.1f density evaluations per sample", streamPlans,
+                streamPlans == 0 ? 0.0 : cache.streamPoints.get() / (double) streamPlans, plans - streamPlans,
+                plans == streamPlans ? 0.0 : cache.otherPoints.get() / (double) (plans - streamPlans), samples,
+                cache.streamPoints.get() + cache.otherPoints.get(),
+                100.0 * samples / Math.max(1, cache.streamPoints.get() + cache.otherPoints.get()),
+                samples == 0 ? 0.0 : cache.evaluations.get() / (double) samples));
         int result = 0;
         for (StreamPlanner.Stream stream : streams) {
             StreamPlanner.Column mouth = stream.mouth();

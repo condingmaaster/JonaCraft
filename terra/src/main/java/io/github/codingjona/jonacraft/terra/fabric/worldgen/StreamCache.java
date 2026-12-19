@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import io.github.codingjona.jonacraft.terra.GenerationCache;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicLong;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.chunk.ChunkGenerator;
@@ -16,7 +17,9 @@ import net.minecraft.world.level.levelgen.RandomState;
  * Shared, bounded cache of noise heights and planned streams for one world. Values are pure functions of the
  * seed, so dropping the cache or computing an entry twice on two worldgen threads changes nothing in the
  * output. Heights come from the noise router's final density at a few points of the column, without loading
- * or generating any chunk.
+ * or generating any chunk. The density is evaluated through memoised copies of the router ({@link StreamDensity}),
+ * which compute the climate splines once per column instead of once per sample (about 20 times cheaper, same
+ * values).
  */
 public final class StreamCache {
     /**
@@ -37,6 +40,8 @@ public final class StreamCache {
     private final GenerationCache<Long, Integer> heights = new GenerationCache<>(HEIGHT_GENERATION);
     private final GenerationCache<Long, Optional<StreamPlanner.Stream>> streams = new GenerationCache<>(STREAM_GENERATION);
     private final StreamPlanner.Terrain terrain = this::sampleHeight;
+    /** Memoised density copies, one lent to each thread that is scanning a column (see {@link StreamDensity}). */
+    private final ConcurrentLinkedQueue<StreamDensity> densities = new ConcurrentLinkedQueue<>();
     /** Noise column evaluations and the nanoseconds they took (debug statistics). */
     final AtomicLong samples = new AtomicLong();
     final AtomicLong sampleNanos = new AtomicLong();
@@ -45,6 +50,11 @@ public final class StreamCache {
     final AtomicLong planNanos = new AtomicLong();
     /** Feature calls (one per generated Highlands chunk) and their total nanoseconds, planning included. */
     final AtomicLong chunks = new AtomicLong();
+    /** Density evaluations of the memoised scans, plans that produced a stream and lattice points they used. */
+    final AtomicLong evaluations = new AtomicLong();
+    final AtomicLong streamPlans = new AtomicLong();
+    final AtomicLong streamPoints = new AtomicLong();
+    final AtomicLong otherPoints = new AtomicLong();
     final AtomicLong chunkNanos = new AtomicLong();
 
     private StreamCache(ServerLevel level, ChunkGenerator generator, StreamPlanner.Params params) {
@@ -96,7 +106,7 @@ public final class StreamCache {
         Integer known = heights.get(key);
         if (known != null) return known;
         long start = System.nanoTime();
-        int height = densityHeight(x, z);
+        int height = memoHeight(x, z);
         sampleNanos.addAndGet(System.nanoTime() - start);
         samples.incrementAndGet();
         heights.put(key, height);
@@ -108,8 +118,35 @@ public final class StreamCache {
         return generator.getBaseHeight(x, z, Heightmap.Types.OCEAN_FLOOR_WG, level, random);
     }
 
-    private double density(int x, int y, int z) {
+    /**
+     * {@link #densityHeight} with a memoised density copy from the pool: the same evaluations as the plain router,
+     * so the same height, but the climate splines are computed once per column instead of once per sample.
+     */
+    private int memoHeight(int x, int z) {
+        StreamDensity density = densities.poll();
+        if (density == null) density = new StreamDensity(random.router().finalDensity());
+        try {
+            StreamDensity memo = density;
+            int[] count = {0};
+            int height = densityHeight(x, z, (px, py, pz) -> {
+                count[0]++;
+                return memo.compute(px, py, pz);
+            });
+            evaluations.addAndGet(count[0]);
+            return height;
+        } finally {
+            densities.offer(density);
+        }
+    }
+
+    /** The router's final density at one point, evaluated without any memo (reference for {@link #compare}). */
+    private double plainDensity(int x, int y, int z) {
         return random.router().finalDensity().compute(new DensityFunction.SinglePointContext(x, y, z));
+    }
+
+    @FunctionalInterface
+    private interface Density {
+        double at(int x, int y, int z);
     }
 
     /**
@@ -121,16 +158,16 @@ public final class StreamCache {
      * differ from {@link #exactHeight} where terrain overhangs the start height or where a cave opens at the
      * start height inside a peak; {@code /jonacraft_terra streams} reports the measured difference.
      */
-    private int densityHeight(int x, int z) {
+    private int densityHeight(int x, int z, Density density) {
         int cell = generator instanceof net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator noise
                 ? noise.generatorSettings().value().noiseSettings().getCellHeight() : 8;
         int minY = level.getMinBuildHeight();
         int maxY = level.getMaxBuildHeight();
         int y = minY + Math.floorDiv(START_Y - minY, cell) * cell;
-        double d = density(x, y, z);
+        double d = density.at(x, y, z);
         if (d > 0) {
             while (y + cell < maxY) {
-                double above = density(x, y + cell, z);
+                double above = density.at(x, y + cell, z);
                 if (above <= 0) return crossing(y, d, above, cell);
                 y += cell;
                 d = above;
@@ -138,9 +175,9 @@ public final class StreamCache {
             return maxY;
         }
         while (y - 2 * cell >= minY) {
-            double below = density(x, y - 2 * cell, z);
+            double below = density.at(x, y - 2 * cell, z);
             if (below > 0) {
-                double middle = density(x, y - cell, z);
+                double middle = density.at(x, y - cell, z);
                 return middle > 0 ? crossing(y - cell, middle, d, cell) : crossing(y - 2 * cell, below, middle, cell);
             }
             y -= 2 * cell;
@@ -158,17 +195,21 @@ public final class StreamCache {
     /** Maximum and mean absolute difference between the fast and the vanilla height on a lattice grid. */
     String compare(int centreX, int centreZ, int count) {
         int side = Math.max(1, (int) Math.sqrt(count));
-        int max = 0, worstX = 0, worstZ = 0;
-        long sum = 0, fastNanos = 0, exactNanos = 0;
+        int max = 0, worstX = 0, worstZ = 0, unequal = 0;
+        long sum = 0, fastNanos = 0, exactNanos = 0, plainNanos = 0;
         for (int i = 0; i < side * side; i++) {
             int x = Math.floorDiv(centreX, 4) * 4 + (i % side - side / 2) * 36;
             int z = Math.floorDiv(centreZ, 4) * 4 + (i / side - side / 2) * 36;
             long t0 = System.nanoTime();
-            int fast = densityHeight(x, z);
+            int plain = densityHeight(x, z, this::plainDensity);
             long t1 = System.nanoTime();
+            plainNanos += t1 - t0;
+            int fast = memoHeight(x, z);
+            fastNanos += System.nanoTime() - t1;
+            if (fast != plain) unequal++;
+            long te = System.nanoTime();
             int exact = exactHeight(x, z);
-            exactNanos += System.nanoTime() - t1;
-            fastNanos += t1 - t0;
+            exactNanos += System.nanoTime() - te;
             int diff = Math.abs(fast - exact);
             sum += diff;
             if (diff > max) {
@@ -179,8 +220,9 @@ public final class StreamCache {
         }
         int n = side * side;
         return String.format("height check: %d lattice points, max diff %d (at %d %d), mean diff %.3f;"
-                        + " fast %.3f ms, vanilla %.3f ms per point",
-                n, max, worstX, worstZ, sum / (double) n, fastNanos / 1e6 / n, exactNanos / 1e6 / n);
+                        + " fast %.3f ms (memoised; %d differ from the unmemoised scan, %.3f ms), vanilla %.3f ms per point",
+                n, max, worstX, worstZ, sum / (double) n, fastNanos / 1e6 / n, unequal, plainNanos / 1e6 / n,
+                exactNanos / 1e6 / n);
     }
 
     /** The stream of one spring cell (planned on first use). */
@@ -189,10 +231,20 @@ public final class StreamCache {
         Optional<StreamPlanner.Stream> known = streams.get(key);
         if (known != null) return known;
         long start = System.nanoTime();
+        int[] points = {0};
         Optional<StreamPlanner.Stream> planned = Optional.ofNullable(
-                StreamPlanner.plan(level.getSeed(), cellX, cellZ, params, terrain));
+                StreamPlanner.plan(level.getSeed(), cellX, cellZ, params, (x, z) -> {
+                    points[0]++;
+                    return terrain.surface(x, z);
+                }));
         planNanos.addAndGet(System.nanoTime() - start);
         plans.incrementAndGet();
+        if (planned.isPresent()) {
+            streamPlans.incrementAndGet();
+            streamPoints.addAndGet(points[0]);
+        } else {
+            otherPoints.addAndGet(points[0]);
+        }
         streams.put(key, planned);
         return planned;
     }
