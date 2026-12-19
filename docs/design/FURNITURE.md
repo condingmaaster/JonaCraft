@@ -23,11 +23,11 @@ Behaviour:
 - Panel: a 2 pixel thin board lying against the surface it was placed on (six directions). It does not open, needs no support and is not waterloggable.
 - Shelf unit: open shelving with 9 slots. Stored items are drawn in the two compartments (see "Shelf units" below). Shelf units of the same finish and facing that touch side by side or on top of each other connect into one shelf and share one screen.
 - Chest of drawers: 27 slots (vanilla three-row chest screen).
-- Both storage pieces drop their contents when broken. No comparator output, no redstone, no hopper side rules beyond what any vanilla container gives.
+- All three storage pieces drop their contents when broken. No comparator output, no redstone, no hopper side rules beyond what any vanilla container gives.
 - Side table: single block.
 - Dining table: tables of the same finish join with every horizontal neighbour of the same finish, so rows of any length (there is no maximum; each block only looks at its four neighbours) and large surfaces (L shapes, 3x3, ...) form. Legs stand only in corners where both adjacent sides are open; the 2 pixel rail under an open edge continues without gaps across joined blocks.
 - Chair: right-click with an empty main hand (not sneaking) to sit; sneak to stand up. One sitter per chair.
-- Wall shelf: board on two steel brackets against the wall it was placed on. It has collision, so items and players can rest on it. It does not need the wall to stay.
+- Wall shelf: board on two steel brackets against the wall it was placed on. It has collision, so items and players can rest on it. It does not need the wall to stay. It holds 5 slots (right-click opens the vanilla hopper screen with the shelf's name), and the items stand on the board in the world (see "Wall shelf contents" below).
 - All blocks: axe-mineable, wood sound, flammable (burn 5, spread 20), drop themselves. Stairs and slabs are in the vanilla `stairs` and `slabs` tags (not the wooden ones, so they are neither plank substitutes nor fuel).
 - Sawdust burns for 100 ticks in a furnace (half an item per sawdust). This is done through the tag `jonacraft_furniture:sawdust_fuel`, which lists `jonacraft_industry:sawdust` as an optional entry, and `FuelRegistry.INSTANCE.add(tag, 100)`. The brief suggested looking the item up by id at init; the tag was chosen because it does not depend on mod load order and is simply empty without Industry.
 
@@ -39,7 +39,14 @@ Item display (client, `client/ShelfUnitRenderer`, a block entity renderer regist
 - Block items are 3.5 pixel cubes in the middle of the board; flat items stand upright, 5 pixels high, leaning 8 degrees against the back, staggered in depth (neighbouring flat items overlap by about 1.5 pixels). Each slot has a small fixed turn (up to 14 degrees for blocks, 7 for flat items) derived from position and slot, so a shelf always looks the same. Display context `FIXED`; block or flat is the item model's `isGui3d()`.
 - Light is the packed light the dispatcher passes for the shelf's position; default block entity view distance; empty shelves and chests of drawers return at once; the renderer allocates nothing per frame itself (one reused quaternion).
 - Sync: shelf units send a block entity data packet whose tag holds only `Items` (empty slots omitted, an emptied shelf sends `Items: []`). It goes out from `setChanged()` (slot changes, not every tick) through `sendBlockUpdated`; the chunk holder sends at most one per position and tick. Chests of drawers still send nothing.
-- The wall shelf was left as it is: it has no block entity, and giving it an inventory, interaction and drops is not a small change.
+
+### Wall shelf contents
+
+The wall shelf (`WallShelfBlock`, a `StorageBlock` with 5 slots and wall-mounted placement) uses the same block entity type (`jonacraft_furniture:storage`, `Items` format), the same sync and the same renderer as the shelf unit; nothing is duplicated. `StorageBlock` now carries the slot count (5, 9 or 27) and whether the contents are shown; `StorageBlockEntity` takes both from the block and opens the hopper menu for 5 slots.
+
+- Positions (`logic/ShelfLayout`, `WALL_SLOTS`, `wallX`, `wallZ`, `WALL_BOARD_TOP`; authored for a north-facing shelf whose wall is at z = 16, turned with `facing` exactly like the shelf unit): slots 0-4 left to right as seen from the front at x 14, 11, 8, 5, 2 on the board top (y 10). Block items alternate between a front (z 11) and a back (z 14) position, so neighbouring cubes stand in different rows; flat items lean against the wall at z 13.8 / 13.0. Sizes, lean and per-slot turn are the shelf unit's.
+- Sync: like the shelf unit, only `Items` on slot changes.
+- Saved worlds: wall shelves placed before this change had no block entity; one is created the first time the server asks for it (opening the shelf, a hopper, `data`), so old shelves start empty and work without being replaced. Hoppers see the 5 slots like any container.
 
 Connections: properties `left`, `right`, `up`, `down` (as seen from the front; right = `facing` turned counter-clockwise), true when the neighbour is a shelf unit of the same block (finish) and facing. They are recomputed in `updateShape` on every neighbour change. The model is multipart (7 parts per facing): a shelf connected to the right drops its right wall and extends its boards by one pixel, so the neighbour's left wall is the single divider; a shelf connected below drops its plinth and bottom board, so the lower shelf's top board is the single divider. `left` and `up` do not change the model. Different finishes and different facings never connect. The outline and collision stay the full single-shelf shape.
 
@@ -88,7 +95,7 @@ Not included: recipe-book unlock advancements, stonecutter recipes.
 
 ## Limits
 
-- No waterlogging on any piece. No redstone interaction. The wall shelf holds no items.
+- No waterlogging on any piece. No redstone interaction. Wall shelves do not connect to each other and have no shared screen.
 - Shelf screens show at most six connected shelves (see the window rule). Hoppers still see each shelf's own 9 slots only.
 - `setblock`-placed tables default to the x axis (this only changes how the properties are named, not the look).
 - A sitter who leaves the chair is put on top of it (vanilla default dismount position).
@@ -121,9 +128,17 @@ Headless dedicated server (`:candidate:runServer`, flat world, forceloaded, no p
 
 Not shown by the server: the update tag going to a client (no client; the code sends only `Items`) and the shared screen, which needs a player to open a menu.
 
+### Wall shelf contents (branch `agent/furniture-wallshelf-heads`)
+
+`./gradlew --no-daemon check build`: build successful, `FurnitureSelfTest passed: 11814 checks` (new: the five wall slots stand on the board top, inside the board and clear of the wall for blocks and leaning flat items, left to right, neighbouring cubes in different depth rows, same-row cubes apart even at the largest turn; shared accessors; the wall shelf is registered as a storage block).
+
+Headless `:candidate:runServer` (flat world, forceloaded, no player), exact lines: wall shelves placed facing north, east, south and west (`execute if block ...[facing=...]`: 4 x `Test passed`); `item replace` into slots 0 and 4 → `0, -59, 4 has the following block data: [{count: 3, Slot: 0b, id: "minecraft:diamond"}, {count: 9, Slot: 4b, id: "minecraft:oak_planks"}]`; slot 5 → `The target does not have slot 5`; the east, south and west shelves read back `book` in slot 2, `apple` in slot 1 and (via `data merge`) `lantern` in slot 3; clearing slot 0 left `[{count: 9, Slot: 4b, id: "minecraft:oak_planks"}]`; `setblock ... air destroy` → `Test passed, count: 2` item entities, `{count: 9, id: "minecraft:oak_planks"}` and `{count: 1, id: "jonacraft_furniture:white_wall_shelf"}`. After a restart the three remaining shelves read back the same `Items`.
+
+Not shown by the server: the items drawn on the board (renderer), the update packet reaching a client, and the hopper screen (needs a player).
+
 ## To check in a client
 
-Shelf and table update: item positions and sizes in the compartments (blocks as small cubes, flat items upright, the lower row in a stacked shelf), that items appear and disappear right after adding or taking them, the connected look of side-by-side and stacked shelves (one divider, no doubled boards), the shared screen of 2 to 6 connected shelves and its row order (top row first, left to right), the screen closing when a member is broken, long and large tables (legs only at outer corners, rails without gaps), and the already placed shelves and tables in the existing world.
+Wall shelf: the five items on the board in all four facings (cubes alternating front/back, flat items leaning against the wall, nothing poking into the wall or off the front), items appearing and disappearing right after a change, the hopper screen and its title. Shelf and table update: item positions and sizes in the compartments (blocks as small cubes, flat items upright, the lower row in a stacked shelf), that items appear and disappear right after adding or taking them, the connected look of side-by-side and stacked shelves (one divider, no doubled boards), the shared screen of 2 to 6 connected shelves and its row order (top row first, left to right), the screen closing when a member is broken, long and large tables (legs only at outer corners, rails without gaps), and the already placed shelves and tables in the existing world.
 
 
 

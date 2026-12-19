@@ -6,7 +6,7 @@ import net.fabricmc.fabric.api.client.rendering.v1.BlockEntityRendererRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
 import net.minecraft.client.renderer.entity.NoopRenderer;
 
-/** Client entrypoint: an invisible renderer for the seat helper and the item display of the shelf units. */
+/** Client entrypoint: an invisible renderer for the seat helper and the item display of shelf units and wall shelves. */
 public final class JonaCraftFurnitureClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {

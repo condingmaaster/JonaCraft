@@ -3,7 +3,8 @@ package io.github.codingjona.jonacraft.furniture.logic;
 /**
  * Where the nine slots of a shelf unit stand, in model pixels of a shelf whose front faces north (front edge at
  * z = 0, back panel at z = 15). Slots 0-3 stand on the middle shelf (top at y = 9), slots 4-8 on the bottom board
- * (top at y = 2), each row from left to right as seen from the front (high x to low x). Pure arithmetic, no Minecraft
+ * (top at y = 2), each row from left to right as seen from the front (high x to low x). The wall shelf's five slots
+ * stand in one row on its board (see {@link #WALL_SLOTS}). Pure arithmetic, no Minecraft
  * classes, so the self-test can check it.
  */
 public final class ShelfLayout {
@@ -37,6 +38,47 @@ public final class ShelfLayout {
             return slot % 2 == 0 ? 9.0f : 10.0f;
         }
         return slot % 2 == 0 ? 12.6f : 11.8f;
+    }
+
+    // ---------------------------------------------------------------- wall shelf
+    /** Slots of a wall shelf: one row on its board, alternating between a front and a back position. */
+    public static final int WALL_SLOTS = 5;
+    private static final float[] WALL_X = {14f, 11f, 8f, 5f, 2f};
+    /** Top of the wall shelf's board (board y 8..10, depth z 9..16 with the wall behind z = 16). */
+    public static final float WALL_BOARD_TOP = 10f;
+
+    /** Left to right as seen from the front (high x to low x), 3 pixels apart over the full board width. */
+    public static float wallX(int slot) {
+        return WALL_X[slot];
+    }
+
+    /**
+     * Blocks stand alternately at the front and the back of the 7 pixel deep board, so neighbouring cubes (3 pixels
+     * apart) sit in different rows; flat items lean against the wall, staggered a little.
+     */
+    public static float wallZ(int slot, boolean block) {
+        if (block) {
+            return slot % 2 == 0 ? 11.0f : 14.0f;
+        }
+        return slot % 2 == 0 ? 13.8f : 13.0f;
+    }
+
+    // ---------------------------------------------------------------- shared by both pieces
+    /** X of a slot on a wall shelf ({@code wall}) or a shelf unit. */
+    public static float x(boolean wall, int slot) {
+        return wall ? wallX(slot) : x(slot);
+    }
+
+    public static float y(boolean wall, int slot, boolean connectedBelow) {
+        return wall ? WALL_BOARD_TOP : y(slot, connectedBelow);
+    }
+
+    public static float z(boolean wall, int slot, boolean block) {
+        return wall ? wallZ(slot, block) : z(slot, block);
+    }
+
+    public static int slots(boolean wall) {
+        return wall ? WALL_SLOTS : SLOTS;
     }
 
     /** A small turn per slot, fixed by position and slot so the same shelf always looks the same. */

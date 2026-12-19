@@ -5,6 +5,7 @@ import io.github.codingjona.jonacraft.furniture.logic.FurnitureIds;
 import io.github.codingjona.jonacraft.furniture.logic.ShelfGroups;
 import io.github.codingjona.jonacraft.furniture.logic.ShelfLayout;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -126,6 +127,47 @@ public final class FurnitureSelfTest {
             check(ShelfLayout.y(slot, false) + ShelfLayout.FLAT_SIZE * Math.cos(Math.toRadians(ShelfLayout.LEAN_DEGREES))
                     <= top + 0.01f, "flat item fits under the board above, slot " + slot);
             check(ShelfLayout.y(slot, true) <= ShelfLayout.y(slot, false), "connected below lowers the bottom row");
+        }
+        // Wall shelf: five slots on the board (x 0..16, z 9..16, top at y 10), clear of the wall at z = 16 and of
+        // each other, left to right as seen from the front; the shared accessors pick the right layout.
+        double[] board = bounds(new double[][] {Boxes.WALL_SHELF[0]});
+        check(ShelfLayout.WALL_BOARD_TOP == board[4], "wall slots stand on the board top");
+        check(ShelfLayout.slots(true) == ShelfLayout.WALL_SLOTS && ShelfLayout.slots(false) == ShelfLayout.SLOTS,
+                "slot counts");
+        float leanBack = (float) (ShelfLayout.FLAT_SIZE * Math.sin(Math.toRadians(ShelfLayout.LEAN_DEGREES)));
+        for (int slot = 0; slot < ShelfLayout.WALL_SLOTS; slot++) {
+            for (boolean block : new boolean[] {true, false}) {
+                float half = (block ? ShelfLayout.BLOCK_SIZE : 3f) / 2f;
+                float x = ShelfLayout.x(true, slot);
+                float z = ShelfLayout.z(true, slot, block);
+                check(x == ShelfLayout.wallX(slot) && z == ShelfLayout.wallZ(slot, block)
+                        && ShelfLayout.y(true, slot, true) == ShelfLayout.WALL_BOARD_TOP, "wall accessors " + slot);
+                check(x - half >= board[0] && x + half <= board[3], "wall slot x " + slot);
+                check(z - half >= board[2], "wall slot reaches past the board front, slot " + slot);
+                check(z + (block ? half : leanBack + 0.5f) <= board[5], "wall slot goes into the wall, slot " + slot);
+                check(ShelfLayout.x(false, slot) == ShelfLayout.x(slot)
+                        && ShelfLayout.z(false, slot, block) == ShelfLayout.z(slot, block), "shelf accessors " + slot);
+            }
+            // Left to right; neighbouring cubes stand in different depth rows (at most corners touch), cubes in the
+            // same row stay apart even when both are turned by the largest yaw.
+            double turned = ShelfLayout.BLOCK_SIZE * (Math.cos(Math.toRadians(14)) + Math.sin(Math.toRadians(14)));
+            if (slot > 0) {
+                check(ShelfLayout.wallX(slot - 1) > ShelfLayout.wallX(slot), "wall slots left to right, slot " + slot);
+                check(Math.abs(ShelfLayout.wallZ(slot - 1, true) - ShelfLayout.wallZ(slot, true))
+                        >= ShelfLayout.BLOCK_SIZE - 0.5f, "neighbouring wall cubes in different rows, slot " + slot);
+            }
+            if (slot > 1) {
+                check(ShelfLayout.wallX(slot - 2) - ShelfLayout.wallX(slot) >= turned,
+                        "wall cubes in one row overlap, slot " + slot);
+            }
+        }
+        // The wall shelf is a storage block entity holder (so it is saved, synced, rendered and drops its contents).
+        try {
+            String init = Files.readString(Path.of("src/main/java/io/github/codingjona/jonacraft/furniture/JonaCraftFurniture.java"));
+            check(init.contains("storage.add(block(finish + \"_wall_shelf\", new WallShelfBlock("),
+                    "wall shelf must be registered as a storage block");
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
         }
         // Discovery: a 2 x 3 wall, a gap, a stray far shelf; bounded; no recursion needed for a long line.
         Set<String> wall = new HashSet<>();
