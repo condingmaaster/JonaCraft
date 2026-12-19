@@ -125,6 +125,7 @@ public final class FurnitureSelfTest {
     // ------------------------------------------------------------------ oil lamp
     private static void lampLogic() {
         check(LampFuel.TICKS_PER_BOTTLE == 24000 && LampFuel.CAPACITY == 4 * 24000, "20 minutes per bottle, 4 bottles");
+        check(LampFuel.CHECK_INTERVAL == 200, "one check every 200 ticks (10 s), as documented");
         check(LampFuel.CHECK_INTERVAL >= 20 && LampFuel.CHECK_INTERVAL <= 1200, "coarse but not sluggish check");
         // Level mapping: 0 only when empty, thirds rounded up, never decreasing with more oil.
         check(LampFuel.level(0) == 0 && LampFuel.level(-5) == 0, "empty is level 0");
@@ -479,6 +480,11 @@ public final class FurnitureSelfTest {
                 Map<String, Object> recipe = object(parseFile(file));
                 String type = (String) recipe.get("type");
                 check(type != null, "recipe without type " + file);
+                if ("minecraft:crafting_shaped".equals(type) || "minecraft:crafting_shapeless".equals(type)) {
+                    // Crafting categories of 1.21.1; anything else quietly falls back to "misc".
+                    check(List.of("building", "redstone", "equipment", "misc").contains(recipe.get("category")),
+                            file + " has no valid crafting category: " + recipe.get("category"));
+                }
                 Object conditions = recipe.get("fabric:load_conditions");
                 Set<String> foreign = new HashSet<>();
                 for (Map.Entry<String, Object> e : recipe.entrySet()) {
