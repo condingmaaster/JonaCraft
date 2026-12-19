@@ -1,0 +1,20 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "io.github.codingjona.jonacraft.core.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "refmap": "jonacraft_core.refmap.json",
+  "mixins": [
+    "BoundTickingBlockEntityMixin",
+    "ChunkGeneratorMixin",
+    "MobMixin",
+    "NoiseBasedChunkGeneratorMixin",
+    "PathNavigationMixin",
+    "PlacedFeatureMixin",
+    "ServerLevelMixin",
+    "WrappedGoalMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

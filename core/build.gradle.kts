@@ -3,6 +3,12 @@ plugins {
 }
 version = property("core_version").toString()
 base.archivesName.set("jonacraft-core")
+loom {
+    mixin {
+        // Measuring hooks behind /jonacraft perf; Loom validates the targets and writes this refmap.
+        defaultRefmapName.set("jonacraft_core.refmap.json")
+    }
+}
 dependencies {
     minecraft("com.mojang:minecraft:${property("minecraft_version")}")
     mappings(loom.officialMojangMappings())
