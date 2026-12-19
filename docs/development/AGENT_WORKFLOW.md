@@ -9,6 +9,25 @@
 6. Start a worker using the installed Claude Code version's supported subagent/worktree facility. The project definitions request isolated worktrees; verify branch and working directory before edits. For separate full sessions, make explicit git worktrees/branches from a reviewed base. If the current client lacks worktree support, use a unique independent clone/branch.
 7. Workers return factual short summaries and commits. Review and test incrementally. Integrate changes to the chosen development branch through focused PRs with visibility into CI. Do not claim a finished game solely from a successful Java build.
 
+## Adviser and workers: who runs on which model
+The idea is the one behind Claude Code's adviser feature: a cheaper model does the bulk of the work and a stronger model is consulted only at the few moments where judgement decides the outcome. It saves usage because writing and testing code is most of the tokens, and those run on the cheaper model.
+
+| Role | Definition | Model | Does |
+|---|---|---|---|
+| Coordinator (leader) | the main session | whatever the owner selected for the session | plans, assigns, merges into the integration branch, tests, reports |
+| Adviser | `.claude/agents/advisor.md` | Opus, medium effort, read-only tools | judges plans, hard decisions, finished work, blocked work; writes no code |
+| Implementation workers | `core-worldgen`, `industry-automation`, `visual-content`, `wildlife-ai` | Sonnet, medium effort | build one assigned task in their own worktree and branch |
+| Review | `qa-review` | Sonnet, medium effort | reads the diff for defects; the adviser joins only for tricky diffs |
+
+The flow for one feature:
+1. **Plan.** The coordinator drafts the task (scope, files, acceptance check) and asks the adviser. The adviser answers briefly: recommendation, risks, next steps. The coordinator adjusts the task.
+2. **Build.** A Sonnet worker implements the task and reports branch, commits, test evidence and what is not shown.
+3. **Review.** `qa-review` reads the diff; confirmed findings go back to the same worker.
+4. **Acceptance.** Before the feature is called done, the adviser reads the diff and the evidence and says whether it meets the acceptance check and what is claimed but not shown.
+5. **Blocked.** If a worker fails twice on the same problem, the coordinator asks the adviser for a different approach instead of sending a third attempt. For a hard design decision in the middle of a task the coordinator asks the adviser as well.
+
+Keep adviser questions small: name the files or the diff, state the question, and say what has already been ruled out. One adviser call per point is the norm; small mechanical tasks (a typo, a tag entry) need none. This replaces the earlier rule that every agent runs on Opus.
+
 ## Optional RTK (Rust Token Killer)
 Upstream: https://github.com/rtk-ai/rtk (external project, not part of JonaCraft). RTK filters common terminal command output to reduce the text sent into coding-agent context. It may reduce input-token use; it does not guarantee a proportional reduction in weekly limits, reasoning tokens or cost. It is not a mod, runtime dependency, or requirement for builds/CI.
 

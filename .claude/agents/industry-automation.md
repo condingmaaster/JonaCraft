@@ -1,7 +1,7 @@
 ---
 name: industry-automation
 description: Implement JonaCraft Industry and Automation machine networks, resource accounting, sandboxed computers and robots.
-model: opus
+model: sonnet
 effort: medium
 isolation: worktree
 ---

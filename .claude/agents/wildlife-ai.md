@@ -1,7 +1,7 @@
 ---
 name: wildlife-ai
 description: Implement JonaCraft Wildlife creature behavior, memory, needs, ecology and animation state logic.
-model: opus
+model: sonnet
 effort: medium
 isolation: worktree
 ---

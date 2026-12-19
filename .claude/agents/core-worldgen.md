@@ -1,7 +1,7 @@
 ---
 name: core-worldgen
 description: Implement JonaCraft Core, build infrastructure and Terra world-generation tasks with bounded performance and deterministic terrain. Use for the foundation and terrain vertical slice.
-model: opus
+model: sonnet
 effort: medium
 isolation: worktree
 ---
