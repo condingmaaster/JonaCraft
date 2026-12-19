@@ -3,6 +3,7 @@ package io.github.codingjona.jonacraft.industry;
 import io.github.codingjona.jonacraft.industry.logic.MachineStatus;
 import io.github.codingjona.jonacraft.industry.logic.MillSlots;
 import io.github.codingjona.jonacraft.industry.logic.MillState;
+import io.github.codingjona.jonacraft.industry.logic.StatusFacts;
 import net.minecraft.world.Container;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.player.Inventory;
@@ -112,6 +113,12 @@ public final class ProcessingMenu extends AbstractContainerMenu {
     public MachineStatus status() { return MachineStatus.byIndex(data.get(MillSlots.DATA_STATUS)); }
     /** Power below which the machine does not turn; 0 for machines that take any power. */
     public int minPower() { return data.get(MillSlots.DATA_MIN_POWER); }
+    /** The numbers behind the status text, as synced from the server. */
+    public StatusFacts facts() {
+        return new StatusFacts(power(), minPower(), data.get(MillSlots.DATA_SUPPLY), data.get(MillSlots.DATA_MACHINES),
+                data.get(MillSlots.DATA_BELTS), data.get(MillSlots.DATA_HAVE), data.get(MillSlots.DATA_NEED_INPUT),
+                data.get(MillSlots.DATA_BELT_COST));
+    }
     /** Whether the screen shows a vessel slot instead of the crank button. */
     public boolean hasVesselSlot() { return machine.usesVessels(); }
 

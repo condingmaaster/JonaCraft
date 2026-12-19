@@ -3,6 +3,7 @@ package io.github.codingjona.jonacraft.industry;
 import io.github.codingjona.jonacraft.industry.logic.BeltShape;
 import io.github.codingjona.jonacraft.industry.logic.BeltTrack;
 import io.github.codingjona.jonacraft.industry.logic.ClientDetail;
+import io.github.codingjona.jonacraft.industry.logic.CreativeMotorRule;
 import io.github.codingjona.jonacraft.core.PerformanceProfile;
 import io.github.codingjona.jonacraft.industry.logic.DebrisRule;
 import io.github.codingjona.jonacraft.industry.logic.FeatureSwitches;
@@ -17,9 +18,11 @@ import io.github.codingjona.jonacraft.industry.logic.PowerGauge;
 import io.github.codingjona.jonacraft.industry.logic.RotationIntake;
 import io.github.codingjona.jonacraft.industry.logic.RotationNetwork;
 import io.github.codingjona.jonacraft.industry.logic.SpinMotion;
+import io.github.codingjona.jonacraft.industry.logic.StatusFacts;
 import io.github.codingjona.jonacraft.industry.logic.TransportRules;
 import io.github.codingjona.jonacraft.industry.logic.WaterWheelRule;
 import io.github.codingjona.jonacraft.industry.logic.WheelGeometry;
+import io.github.codingjona.jonacraft.industry.logic.WheelHint;
 
 import java.io.DataInputStream;
 import java.io.IOException;
@@ -82,6 +85,10 @@ public final class IndustrySelfTest {
         splitModels();
         rotorModels();
         waterWheelRule();
+        powerClarity();
+        wheelHints();
+        creativeMotor();
+        momentumTexts();
         wheelGeometry();
         wheelPartResources();
         machines();
@@ -281,7 +288,7 @@ public final class IndustrySelfTest {
         int ticks = 0;
         while (press.canWork(PRESS) && ticks < 10_000) {
             press.addRotation(2);
-            press.advance(PRESS, MillState.speedFor(MachinePower.SCREW_PRESS_MIN));
+            press.advance(PRESS, MillState.speedFor(MachinePower.SCREW_PRESS_NORMAL));
             ticks++;
         }
         // Ten seeds make two bottles of oil (four seeds each); two seeds wait for more.
@@ -344,7 +351,8 @@ public final class IndustrySelfTest {
     private static void pressThresholdsAndStatus() {
         equal(0, MachinePower.HAND_MILL_MIN);
         equal(0, MachinePower.SAW_BENCH_MIN);
-        equal(2 * RotationIntake.POWER_PER_ROTATION, MachinePower.SCREW_PRESS_MIN);
+        equal(6, MachinePower.SCREW_PRESS_MIN);
+        equal(2 * RotationIntake.POWER_PER_ROTATION, MachinePower.SCREW_PRESS_NORMAL);
         check(MachinePower.SCREW_PRESS_MIN > MachinePower.HAND_MILL_MIN);
         int min = MachinePower.SCREW_PRESS_MIN;
         equal(0, MillState.acceptedPower(0, min));
@@ -357,13 +365,14 @@ public final class IndustrySelfTest {
         // Water wheels give 4, 6, 8 or 10. One wheel with three or four flowing positions runs a press alone;
         // shared through a gearbox with a second machine (half each) it is too slow.
         int[] wheel = {4, 6, 8, 10};
-        boolean[] alone = {false, false, true, true};
+        boolean[] alone = {false, true, true, true};
         for (int i = 0; i < wheel.length; i++) {
             equal(alone[i], MillState.acceptedPower(wheel[i], min) > 0);
             check(MillState.acceptedPower(wheel[i] / 2, min) == 0);
             check(MillState.acceptedPower(wheel[i], MachinePower.HAND_MILL_MIN) > 0);
         }
-        // Speeds: 8 power presses at 2 steps per tick (60 ticks per bottle), 16 and more at the maximum 4.
+        // Speeds: 6 power presses slowly (1 step per tick), 8 at 2 steps per tick (60 ticks per bottle), 16 and more at the maximum 4.
+        equal(1, MillState.speedFor(MillState.acceptedPower(6, min)));
         equal(2, MillState.speedFor(MillState.acceptedPower(8, min)));
         equal(MillState.MAX_SPEED, MillState.speedFor(MillState.acceptedPower(16, min)));
 
@@ -411,7 +420,8 @@ public final class IndustrySelfTest {
             equal(status.name().toLowerCase(java.util.Locale.ROOT), status.key());
             String key = "status." + IndustryIds.MOD_ID + "." + status.key();
             check(en.containsKey(key) && de.containsKey(key));
-            int expected = status == MachineStatus.TOO_SLOW ? 2 : status == MachineStatus.LINE_TOO_LONG ? 1 : 0;
+            int expected = status == MachineStatus.TOO_SLOW ? 5 : status == MachineStatus.MORE_INPUT ? 3
+                    : status == MachineStatus.LINE_TOO_LONG ? 1 : 0;
             equal(expected, placeholders((String) en.get(key)));
             equal(expected, placeholders((String) de.get(key)));
             equal(status == MachineStatus.NO_ROTATION || status == MachineStatus.TOO_SLOW
@@ -441,7 +451,7 @@ public final class IndustrySelfTest {
         equal(-60.0f, PowerGauge.needleAngle(0), 0.0001f);
         equal(60.0f, PowerGauge.needleAngle(PowerGauge.FULL_SCALE), 0.0001f);
         equal(0.0f, PowerGauge.needleAngle(PowerGauge.FULL_SCALE / 2), 0.0001f);
-        equal(-30.0f, PowerGauge.needleAngle(MachinePower.SCREW_PRESS_MIN), 0.0001f);   // the red dial mark
+        equal(-30.0f, PowerGauge.needleAngle(MachinePower.SCREW_PRESS_NORMAL), 0.0001f);   // end of the red dial zone
         equal(-60.0f, PowerGauge.needleAngle(-7), 0.0001f);
         equal(60.0f, PowerGauge.needleAngle(Integer.MAX_VALUE), 0.0001f);
         equal(60.0f, PowerGauge.needleAngle(RotationNetwork.MAX_POWER), 0.0001f);
@@ -565,17 +575,22 @@ public final class IndustrySelfTest {
         PowerGauge.Reading huge = new PowerGauge.Reading(10_000, 1, 10_000);
         equal(RotationNetwork.MAX_POWER, huge.power());
         equal(RotationNetwork.MAX_NODES, huge.machines());
-        // Belts on the line: the doc's case, power 8 for one mill and three belts: belts 1 each, the mill 5.
+        // Belts on the line: the doc's case, power 8 for one mill and three belts: the line costs 1 in total, the mill 7.
         RotationIntake withBelts = new RotationIntake();
         check(withBelts.offer(5L, 8, 300, 30, 1, 3));
         PowerGauge.Reading mixed = PowerGauge.Reading.of(withBelts, 301);
         equal(1, mixed.machines());
         equal(3, mixed.belts());
         equal(1, mixed.beltShare());
-        equal(5, mixed.share());
-        // Too little for the belts: they stand still and the machine gets everything.
+        equal(1, mixed.beltCharge());
+        equal(7, mixed.share());
+        // Too little for the belts: they stand still and the machine gets everything (one unit per belt: 3 needed, 2 given).
+        RotationNetwork.setBeltsPerPower(1);
         equal(2, new PowerGauge.Reading(2, 1, 1, 3).share());
         equal(0, new PowerGauge.Reading(2, 1, 1, 3).beltShare());
+        equal(0, new PowerGauge.Reading(2, 1, 1, 3).beltCharge());
+        RotationNetwork.setBeltsPerPower(RotationNetwork.DEFAULT_BELTS_PER_POWER);
+        equal(1, new PowerGauge.Reading(2, 1, 1, 3).share());
         // Belts only: two each when the power allows, no machine share.
         equal(2, new PowerGauge.Reading(8, 1, 0, 3).beltShare());
         equal(0, new PowerGauge.Reading(8, 1, 0, 3).share());
@@ -910,7 +925,7 @@ public final class IndustrySelfTest {
         equal(RotationNetwork.Kind.BELT, belt.kind());
         throwsIae(() -> new RotationNetwork.Part(RotationNetwork.Kind.BELT, RotationNetwork.AXIS_X));
 
-        // Source, shaft, three belts, a mill at the end of the belts: belts 1 each, the mill the rest.
+        // Source, shaft, three belts, a mill at the end of the belts: the line costs 1 in total, the mill gets the rest.
         Map<String, RotationNetwork.Part> cells = new HashMap<>();
         cells.put("0,0,0", RotationNetwork.Part.source(RotationNetwork.AXIS_X));
         cells.put("1,0,0", RotationNetwork.Part.shaft(RotationNetwork.AXIS_X));
@@ -920,17 +935,20 @@ public final class IndustrySelfTest {
         equal(4, result.consumers());
         equal(3, result.belts());
         for (int x = 2; x <= 4; x++) equal(1, result.power(result.find(x, 0, 0)));
-        equal(5, result.power(result.find(5, 0, 0)));
+        equal(7, result.power(result.find(5, 0, 0)));
         equal(8, result.delivered());
+        equal(1, result.lineCharge());
 
-        // Belts only: up to BELT_DEMAND each, the rest of the supply stays unused.
+        // Belts only: the line runs at the fast level (BELT_DEMAND) for twice its cost, the rest of the supply stays unused.
         cells.remove("5,0,0");
         result = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 10, 0);
         for (int x = 2; x <= 4; x++) equal(RotationNetwork.BELT_DEMAND, result.power(result.find(x, 0, 0)));
-        equal(3 * RotationNetwork.BELT_DEMAND, result.delivered());
+        equal(RotationNetwork.BELT_DEMAND, result.delivered());
 
         equal(RotationNetwork.BeltLine.RUNNING, result.beltLine());
-        // Between one and two units per belt: all run at 1, the same on every turn (no belt flips).
+        // Between one and two times the line cost: all run at 1, the same on every turn (no belt flips). One unit per
+        // belt (config value 1) is the old rule: its numbers are checked here, the flat rule follows below.
+        RotationNetwork.setBeltsPerPower(1);
         for (int turn = 0; turn < 3; turn++) {
             result = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 5, turn);
             for (int x = 2; x <= 4; x++) equal(1, result.power(result.find(x, 0, 0)));
@@ -958,6 +976,44 @@ public final class IndustrySelfTest {
         equal(1, RotationNetwork.beltPower(5, 3, 0));
         equal(1, RotationNetwork.beltPower(64, 3, 1));
         equal(0, RotationNetwork.beltPower(2, 3, 1));
+        equal(3, RotationNetwork.lineCost(3));
+        RotationNetwork.setBeltsPerPower(RotationNetwork.DEFAULT_BELTS_PER_POWER);
+        // The flat rule (default 64 belts per power): any line of up to 64 belts costs 1.
+        equal(64, RotationNetwork.beltsPerPower());
+        equal(0, RotationNetwork.lineCost(0));
+        equal(1, RotationNetwork.lineCost(1));
+        equal(1, RotationNetwork.lineCost(64));
+        equal(2, RotationNetwork.beltPower(2, 3, 0));          // fast level: twice the cost
+        equal(1, RotationNetwork.beltPower(1, 3, 0));
+        equal(0, RotationNetwork.beltPower(0, 3, 0));
+        equal(1, RotationNetwork.beltPower(1, 40, 1));          // with a machine: run level 1 for a cost of 1
+        equal(1, RotationNetwork.lineCharge(8, 40, 1));
+        equal(2, RotationNetwork.lineCharge(8, 40, 0));
+        equal(0, RotationNetwork.lineCharge(0, 40, 0));
+        // Cost steps: with 16 belts per power, 1..16 cost 1, 17..32 cost 2, 33..48 cost 3, 49..64 cost 4.
+        RotationNetwork.setBeltsPerPower(16);
+        equal(1, RotationNetwork.lineCost(16));
+        equal(2, RotationNetwork.lineCost(17));
+        equal(2, RotationNetwork.lineCost(32));
+        equal(3, RotationNetwork.lineCost(33));
+        equal(4, RotationNetwork.lineCost(64));
+        RotationNetwork.setBeltsPerPower(1000);
+        equal(RotationNetwork.MAX_BELTS, RotationNetwork.beltsPerPower());   // clamped
+        RotationNetwork.setBeltsPerPower(-5);
+        equal(1, RotationNetwork.beltsPerPower());
+        RotationNetwork.setBeltsPerPower(RotationNetwork.DEFAULT_BELTS_PER_POWER);
+        // The owner's examples: wheel 8, 20 belts, press: press gets 7; wheel 10, 60 belts, press: 9; wheel 4,
+        // 40 belts, mill: 3.
+        int[][] examples = {{8, 20, 7}, {10, 60, 9}, {4, 40, 3}};
+        for (int[] example : examples) {
+            Map<String, RotationNetwork.Part> owner = new HashMap<>();
+            owner.put("0,0,0", RotationNetwork.Part.source(RotationNetwork.AXIS_X));
+            line(owner, 1, example[1], belt);
+            owner.put((example[1] + 1) + ",0,0", machine);
+            RotationNetwork.Result got = RotationNetwork.evaluate(grid(owner), 0, 0, 0, example[0], 0);
+            equal(example[2], got.power(got.find(example[1] + 1, 0, 0)));
+            equal(example[0], got.delivered());
+        }
 
         // Long lines: belts have a budget of their own on top of the other parts' budget.
         Map<String, RotationNetwork.Part> longLine = new HashMap<>();
@@ -970,7 +1026,7 @@ public final class IndustrySelfTest {
         check(!result.truncated());
         equal(RotationNetwork.BeltLine.RUNNING, result.beltLine());
         for (int x = 1; x <= RotationNetwork.MAX_NODES; x++) equal(1, result.power(result.find(x, 0, 1)) > 0 ? 1 : 0);
-        equal(RotationNetwork.MAX_BELTS, result.delivered());
+        equal(RotationNetwork.BELT_DEMAND, result.delivered());   // the whole line costs 1, run at the fast level
         // One belt more than the budget: the walk stops there and the whole belt line stands still.
         longLine.put((RotationNetwork.MAX_BELTS + 1) + ",0,1", belt);
         result = RotationNetwork.evaluate(grid(longLine), 0, 0, 0, RotationNetwork.MAX_POWER, 0);
@@ -1090,7 +1146,7 @@ public final class IndustrySelfTest {
             String[] c = cell.split(",");
             equal(1, result.power(result.find(Integer.parseInt(c[0]), Integer.parseInt(c[1]), Integer.parseInt(c[2]))));
         }
-        equal(3, result.power(result.find(9, 3, 0)));
+        equal(9, result.power(result.find(9, 3, 0)));
         equal(RotationNetwork.BeltLine.RUNNING, result.beltLine());
         // The same line from the top: identical belt set (rotation passes down the ramp too).
         cells.remove("0,0,0");
@@ -1099,8 +1155,11 @@ public final class IndustrySelfTest {
         cells.put("8,3,2", RotationNetwork.Part.source(RotationNetwork.AXIS_Z));
         result = RotationNetwork.evaluate(grid(cells), 8, 3, 2, 10, 0);
         equal(7, result.belts());
-        // Too little for the ramp: the whole line stands still, slopes included.
+        // Too little for the ramp (one unit per belt, the old rule: 7 needed, 5 given): the whole line stands
+        // still, slopes included.
+        RotationNetwork.setBeltsPerPower(1);
         result = RotationNetwork.evaluate(grid(cells), 8, 3, 2, 5, 0);
+        RotationNetwork.setBeltsPerPower(RotationNetwork.DEFAULT_BELTS_PER_POWER);
         equal(RotationNetwork.BeltLine.TOO_SLOW, result.beltLine());
         equal(0, result.power(result.find(5, 1, 0)));
         // A gap in the ramp splits the line.
@@ -1732,7 +1791,7 @@ public final class IndustrySelfTest {
         for (String machine : IndustryIds.MACHINES) {
             check(IndustryIds.BLOCKS.contains(machine) && IndustryIds.ROTOR_BLOCKS.contains(machine));
             for (String key : keys) check(en.containsKey(String.format(key, IndustryIds.MOD_ID, machine)));
-            equal(5, placeholders((String) en.get("message." + IndustryIds.MOD_ID + "." + machine + ".status")));
+            equal(4, placeholders((String) en.get("message." + IndustryIds.MOD_ID + "." + machine + ".status")));
             equal(2, placeholders((String) en.get("gui." + IndustryIds.MOD_ID + "." + machine + ".rotation")));
             equal(2, placeholders((String) en.get("gui." + IndustryIds.MOD_ID + "." + machine + ".power")));
             equal(1, placeholders((String) en.get("gui." + IndustryIds.MOD_ID + "." + machine + ".progress")));
@@ -2209,6 +2268,333 @@ public final class IndustrySelfTest {
             SpinMotion fallback = new SpinMotion(bad);
             fallback.setPower(8);
             check(fallback.target() == shaft.target());
+        }
+    }
+
+    // ---------------------------------------------------------------- power clarity: thresholds, texts, hints, motor
+
+    /** Fills a template of a language file the way Component.translatable does for plain %s arguments. */
+    private static String fill(Map<String, Object> lang, String key, Object... args) {
+        String template = (String) lang.get(key);
+        check(template != null);
+        equal(args.length, placeholders(template));
+        return String.format(template, args);
+    }
+
+    /** The status text as the block entity builds it (same keys, same plural rule), in one language. */
+    private static String statusText(Map<String, Object> lang, MachineStatus status, StatusFacts facts, String inputName,
+                                     boolean compact) {
+        String base = "status." + IndustryIds.MOD_ID + ".";
+        if (status == MachineStatus.TOO_SLOW) {
+            if (compact) return fill(lang, base + "too_slow.short", facts.got(), facts.needs());
+            return fill(lang, base + "too_slow", facts.got(), facts.needs(), facts.supply(),
+                    facts.belts() <= 0 ? fill(lang, base + "belts.none") : fill(lang, base + "belts." + StatusFacts.plural(facts.belts()), facts.belts(), facts.beltCost()),
+                    fill(lang, base + "machines." + StatusFacts.plural(facts.machines()), facts.machines()));
+        }
+        if (status == MachineStatus.MORE_INPUT && facts.needInput() > 0) {
+            if (compact) return fill(lang, base + "more_input.short", facts.needInput(), facts.have());
+            return fill(lang, base + "more_input", facts.needInput(), inputName, facts.have());
+        }
+        return fill(lang, base + status.key());
+    }
+
+    /**
+     * The owner's case: a wheel with one flowing position (power 4), a shaft, three belts and a press. The
+     * numbers the lease carries and the status texts built from them, plus the thresholds 6 / 8 / 16.
+     */
+    private static void powerClarity() throws IOException {
+        Map<String, Object> en = object(json(ASSETS + "lang/en_us.json"));
+        Map<String, Object> de = object(json(ASSETS + "lang/de_de.json"));
+        // Thresholds: slow from 6, normal from 8, fast from 16; never below 6.
+        int min = MachinePower.SCREW_PRESS_MIN;
+        equal(0, MillState.acceptedPower(5, min));
+        equal(6, MillState.acceptedPower(6, min));
+        equal(1, MillState.speedFor(MillState.acceptedPower(6, min)));
+        equal(2, MillState.speedFor(MillState.acceptedPower(8, min)));
+        equal(3, MillState.speedFor(MillState.acceptedPower(12, min)));
+        equal(MillState.MAX_SPEED, MillState.speedFor(MillState.acceptedPower(16, min)));
+        equal(MillState.MAX_SPEED, MillState.speedFor(MillState.acceptedPower(40, min)));
+        check(min > 0);   // a machine with a minimum has no crank
+        // A press at power 6 really works through a recipe (slow, one step per tick), at 5 it never does.
+        MillState slow = new MillState();
+        slow.insert(WHEAT_SEEDS, 4, PRESS);
+        slow.insertVessel(BOTTLE, 1, PRESS);
+        int work = PRESS.find(WHEAT_SEEDS).orElseThrow().workRequired();
+        RotationIntake six = new RotationIntake();
+        six.offer(1L, 6, 0, RotationIntake.MAX_LEASE);
+        int ticks = 0;
+        for (long now = 1; slow.outputCount() == 0 && ticks < 10 * work; now++, ticks++) {
+            int accepted = MillState.acceptedPower(six.rate(now), min);
+            if (accepted > 0) slow.addRotation(six.draw(now));
+            slow.advance(PRESS, accepted > 0 ? MillState.speedFor(accepted) : 1);
+            six.offer(1L, 6, now, RotationIntake.MAX_LEASE);
+        }
+        equal(1, slow.outputCount());
+        check(ticks >= work && ticks < 2 * work);
+        RotationIntake five = new RotationIntake();
+        five.offer(1L, 5, 0, RotationIntake.MAX_LEASE);
+        equal(0, MillState.acceptedPower(five.rate(1), min));
+
+        // The line: wheel supply 4, shaft, 40 belts (cost 1), the press. The press gets 1 of the 4.
+        Map<String, RotationNetwork.Part> cells = new HashMap<>();
+        cells.put("0,0,0", RotationNetwork.Part.source(RotationNetwork.AXIS_X));
+        cells.put("1,0,0", RotationNetwork.Part.shaft(RotationNetwork.AXIS_X));
+        line(cells, 2, 41, RotationNetwork.Part.BELT);
+        cells.put("42,0,0", RotationNetwork.Part.consumer(RotationNetwork.AXIS_X));
+        RotationNetwork.Result result = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 4, 0);
+        equal(1, result.beltNeed());
+        int pressGets = result.power(result.find(42, 0, 0));
+        equal(3, pressGets);
+        // What RotationGrid builds from the evaluation: the unmet need of the machines below their minimum.
+        int unmetNeed = pressGets < min ? min : 0;
+        RotationIntake.Line leaseLine = new RotationIntake.Line(result.supply(), result.machines(), result.belts(),
+                unmetNeed, unmetNeed > 0 ? pressGets : 0);
+        RotationIntake pressIntake = new RotationIntake();
+        check(pressIntake.offer(0L, pressGets, 100, 30, leaseLine));
+        equal(3, pressIntake.rate(101));
+        equal(4, pressIntake.supply(101));
+        equal(1, pressIntake.info(101));
+        equal(40, pressIntake.belts(101));
+        equal(1, pressIntake.beltCost(101));
+        MillState press = new MillState();
+        press.insert(WHEAT_SEEDS, 4, PRESS);
+        press.insertVessel(BOTTLE, 3, PRESS);
+        equal(MachineStatus.TOO_SLOW, press.status(PRESS, pressIntake.lastRate(), min));
+        StatusFacts facts = StatusFacts.of(pressIntake, 101, press, PRESS, min);
+        equal(new StatusFacts(3, 6, 4, 1, 40, 4, 0, 1), facts);
+        check(facts.lineKnown());
+        String english = statusText(en, MachineStatus.TOO_SLOW, facts, "", false);
+        String german = statusText(de, MachineStatus.TOO_SLOW, facts, "", false);
+        equal("Too slow: gets 3, needs 6 (line: 4 power, 40 belts using 1 power, 1 machine)", english);
+        equal("Zu langsam: bekommt 3, braucht 6 (Strecke: 4 Leistung, 40 Bänder brauchen 1 Leistung, 1 Maschine)", german);
+        equal("Gets 3, needs 6", statusText(en, MachineStatus.TOO_SLOW, facts, "", true));
+        equal("Hat 3, braucht 6", statusText(de, MachineStatus.TOO_SLOW, facts, "", true));
+        System.out.println("status text (en): " + english);
+        System.out.println("status text (de): " + german);
+        // Plural rule: one machine, two machines; no belts.
+        equal("Too slow: gets 2, needs 6 (line: 5 power, no belts, 2 machines)",
+                statusText(en, MachineStatus.TOO_SLOW, new StatusFacts(2, 6, 5, 2, 0, 0, 0), "", false));
+        equal("one", StatusFacts.plural(1));
+        equal("other", StatusFacts.plural(0));
+        equal("other", StatusFacts.plural(2));
+        // Nonsense never goes negative.
+        equal(StatusFacts.NONE, new StatusFacts(-1, -2, -3, -4, -5, -6, -7));
+        check(!StatusFacts.NONE.lineKnown());
+
+        // The gauge gets one more line when a machine on the line is below its minimum.
+        PowerGauge.Reading short_ = PowerGauge.Reading.of(pressIntake, 101);
+        check(short_.unmet());
+        equal(6, short_.unmetNeed());
+        equal(3, short_.unmetGets());
+        RotationIntake fine = new RotationIntake();
+        fine.offer(0L, 8, 100, 30, new RotationIntake.Line(8, 1, 0, 0, 0));
+        check(!PowerGauge.Reading.of(fine, 101).unmet());
+        equal(new PowerGauge.Reading(8, 1, 1, 0), PowerGauge.Reading.of(fine, 101));
+        check(en.containsKey("message." + IndustryIds.MOD_ID + ".power_gauge.unmet"));
+        equal("Not enough: a machine on this line needs 6 but gets 1",
+                fill(en, "message." + IndustryIds.MOD_ID + ".power_gauge.unmet", 6, 1));
+        equal("Zu wenig: eine Maschine an dieser Strecke braucht 6, bekommt aber 1",
+                fill(de, "message." + IndustryIds.MOD_ID + ".power_gauge.unmet", 6, 1));
+        // Two sources into one line: supplies add up; the larger unmet need wins; expired leases vanish.
+        RotationIntake two = new RotationIntake();
+        two.offer(1L, 2, 0, 30, new RotationIntake.Line(4, 2, 0, 6, 2));
+        two.offer(2L, 2, 0, 30, new RotationIntake.Line(4, 2, 0, 8, 1));
+        equal(8, two.supply(1));
+        equal(8, two.unmet(1)[0]);
+        equal(1, two.unmet(1)[1]);
+        equal(0, two.supply(100));
+        equal(0, two.unmet(100)[0]);
+        // Bounds of a forged line.
+        RotationIntake.Line wild = new RotationIntake.Line(1_000, -1, 1_000, 1_000, -5);
+        equal(RotationNetwork.MAX_POWER, wild.supply());
+        equal(0, wild.machines());
+        equal(RotationNetwork.MAX_BELTS, wild.belts());
+        equal(0, wild.unmetGets());
+        // Old offers carry no line information.
+        RotationIntake old = new RotationIntake();
+        old.offer(1L, 8, 0, 30, 2, 1);
+        equal(0, old.supply(1));
+        equal(0, old.unmet(1)[0]);
+
+        // The rest of the line numbers also reach a mill sharing the same lease: it is no machine with a minimum.
+        MillState mill = new MillState();
+        mill.insert(RAW_IRON, 1, RECIPES);
+        equal(MachineStatus.RUNNING, mill.status(RECIPES, 1, 0));
+    }
+
+    /** Texts and decision of the water wheel's explanation. */
+    private static void wheelHints() throws IOException {
+        Map<String, Object> en = object(json(ASSETS + "lang/en_us.json"));
+        Map<String, Object> de = object(json(ASSETS + "lang/de_de.json"));
+        equal(WheelHint.JAMMED, WheelHint.decide(2, 0, true));
+        equal(WheelHint.JAMMED, WheelHint.decide(0, 3, true));          // jammed beats everything
+        equal(WheelHint.STILL_WATER, WheelHint.decide(0, 2, false));
+        equal(WheelHint.STILL_WATER, WheelHint.decide(3, 1, false));    // still water seen, not yet four flowing
+        equal(WheelHint.ADD_WATER, WheelHint.decide(0, 0, false));
+        equal(WheelHint.ADD_WATER, WheelHint.decide(3, 0, false));
+        equal(WheelHint.FULL, WheelHint.decide(4, 0, false));
+        equal(WheelHint.FULL, WheelHint.decide(4, 5, false));           // four flowing: nothing to add, even beside still water
+        equal(WheelHint.FULL, WheelHint.decide(12, 0, false));
+        for (int flowing = 0; flowing <= WaterWheelRule.POSITIONS; flowing++) {
+            for (int still = 0; still <= WaterWheelRule.POSITIONS; still++) {
+                WheelHint hint = WheelHint.decide(flowing, still, false);
+                check((hint == WheelHint.FULL) == (flowing >= WaterWheelRule.MAX_SIDES));
+                check(hint != WheelHint.JAMMED);
+                check((hint == WheelHint.STILL_WATER) == (flowing < WaterWheelRule.MAX_SIDES && still > 0));
+            }
+        }
+        equal(0, WheelHint.counted(-2));
+        equal(3, WheelHint.counted(3));
+        equal(WaterWheelRule.MAX_SIDES, WheelHint.counted(9));
+        for (WheelHint hint : WheelHint.values()) {
+            String key = "message." + IndustryIds.MOD_ID + ".water_wheel.hint." + hint.key();
+            check(en.containsKey(key) && de.containsKey(key));
+            equal(0, placeholders((String) en.get(key)));
+            equal(0, placeholders((String) de.get(key)));
+        }
+        String reading = "message." + IndustryIds.MOD_ID + ".water_wheel.reading";
+        equal("Water wheel: power 4, 1 of 4 positions have flowing water", fill(en, reading, 4, 1, 4));
+        equal("Wasserrad: Leistung 4, an 1 von 4 Stellen fließt Wasser", fill(de, reading, 4, 1, 4));
+        equal("Still water does not count: let it flow", en.get("message." + IndustryIds.MOD_ID + ".water_wheel.hint.still_water"));
+        equal("Add flowing water under or beside the wheel for more power",
+                en.get("message." + IndustryIds.MOD_ID + ".water_wheel.hint.add_water"));
+        // The pure inputs match the power rule: n counted positions give 4 + 2 (n - 1), the same number the text names.
+        for (int n = 1; n <= WaterWheelRule.MAX_SIDES; n++) equal(4 + 2 * (n - 1), WaterWheelRule.power(WheelHint.counted(n), false));
+    }
+
+    /** The creative motor: its settings cycle, nothing in survival gives it, and its files exist. */
+    private static void creativeMotor() throws IOException {
+        Map<String, Object> en = object(json(ASSETS + "lang/en_us.json"));
+        Map<String, Object> de = object(json(ASSETS + "lang/de_de.json"));
+        equal(5, CreativeMotorRule.SETTINGS);
+        int[] expected = {4, 8, 16, 32, 0};
+        for (int setting = 0; setting < expected.length; setting++) equal(expected[setting], CreativeMotorRule.power(setting));
+        equal(8, CreativeMotorRule.power(CreativeMotorRule.DEFAULT));
+        equal(0, CreativeMotorRule.power(-1));
+        equal(0, CreativeMotorRule.power(99));
+        // Forward 4 -> 8 -> 16 -> 32 -> off -> 4; backwards the other way round.
+        int setting = 0;
+        int[] forward = {8, 16, 32, 0, 4};
+        for (int power : forward) {
+            setting = CreativeMotorRule.cycle(setting, false);
+            equal(power, CreativeMotorRule.power(setting));
+        }
+        int[] backward = {0, 32, 16, 8, 4};
+        for (int power : backward) {
+            setting = CreativeMotorRule.cycle(setting, true);
+            equal(power, CreativeMotorRule.power(setting));
+        }
+        for (int bad : new int[]{-5, 7, Integer.MAX_VALUE, Integer.MIN_VALUE}) {
+            int next = CreativeMotorRule.cycle(bad, false);
+            check(next >= 0 && next < CreativeMotorRule.SETTINGS);
+            next = CreativeMotorRule.cycle(bad, true);
+            check(next >= 0 && next < CreativeMotorRule.SETTINGS);
+        }
+        // Every setting is a valid source power for the network.
+        for (int power : expected) check(power <= RotationNetwork.MAX_POWER);
+        // Not obtainable in survival: no recipe, no loot table (listed nowhere that drops blocks), not an ordinary block.
+        String id = IndustryIds.CREATIVE_MOTOR;
+        check(!IndustryIds.BLOCKS.contains(id));
+        check(!exists(DATA + "loot_table/blocks/" + id + ".json"));
+        check(!exists(DATA + "recipe/" + id + ".json"));
+        URL folder = IndustrySelfTest.class.getClassLoader().getResource(DATA + "recipe");
+        check(folder != null);
+        if ("file".equals(folder.getProtocol())) {
+            try {
+                Path root = Path.of(folder.toURI());
+                try (var files = Files.walk(root)) {
+                    for (Path file : files.filter(Files::isRegularFile).toList()) {
+                        check(!Files.readString(file, StandardCharsets.UTF_8).contains(id));
+                    }
+                }
+            } catch (URISyntaxException exception) {
+                throw new AssertionError(exception);
+            }
+        }
+        Map<String, Object> variants = object(object(json(ASSETS + "blockstates/" + id + ".json")).get("variants"));
+        equal(15, variants.size());
+        for (String axis : new String[]{"x", "y", "z"}) {
+            for (int s = 0; s < CreativeMotorRule.SETTINGS; s++) check(variants.containsKey("axis=" + axis + ",setting=" + s));
+        }
+        equal("jonacraft_industry:block/creative_motor", object(variants.get("axis=y,setting=1")).get("model"));
+        check(exists(ASSETS + "models/block/" + id + ".json") && exists(ASSETS + "models/item/" + id + ".json"));
+        png(ASSETS + "textures/block/creative_motor_side.png", 16, 16);
+        png(ASSETS + "textures/block/creative_motor_end.png", 16, 16);
+        for (Map<String, Object> lang : List.of(en, de)) {
+            check(lang.containsKey("block." + IndustryIds.MOD_ID + "." + id));
+            equal(1, placeholders((String) lang.get("message." + IndustryIds.MOD_ID + ".creative_motor.power")));
+            equal(0, placeholders((String) lang.get("message." + IndustryIds.MOD_ID + ".creative_motor.off")));
+            check(lang.containsKey("tooltip." + IndustryIds.MOD_ID + ".creative_motor"));
+            check(lang.containsKey("tooltip." + IndustryIds.MOD_ID + ".creative_motor.use"));
+        }
+        check(((String) en.get("block." + IndustryIds.MOD_ID + "." + id)).contains("test device"));
+        // As a source on a line it behaves like any other: power 8 drives a press alone, 4 does not.
+        Map<String, RotationNetwork.Part> cells = new HashMap<>();
+        cells.put("0,0,0", RotationNetwork.Part.source(RotationNetwork.AXIS_Y));
+        cells.put("0,1,0", RotationNetwork.Part.consumer(RotationNetwork.AXIS_Y));
+        equal(8, RotationNetwork.evaluate(grid(cells), 0, 0, 0, CreativeMotorRule.power(1), 0).power(1));
+        equal(4, RotationNetwork.evaluate(grid(cells), 0, 0, 0, CreativeMotorRule.power(0), 0).power(1));
+        equal(0, RotationNetwork.evaluate(grid(cells), 0, 0, 0, CreativeMotorRule.power(4), 0).power(1));
+        check(MillState.acceptedPower(CreativeMotorRule.power(1), MachinePower.SCREW_PRESS_MIN) > 0);
+        equal(0, MillState.acceptedPower(CreativeMotorRule.power(0), MachinePower.SCREW_PRESS_MIN));
+    }
+
+    /**
+     * The stored rotation is called momentum, shown without a "/ 60" goal in the status sentence, and the
+     * reason the machine is not producing comes first: a missing bottle even while the momentum is full.
+     */
+    private static void momentumTexts() throws IOException {
+        Map<String, Object> en = object(json(ASSETS + "lang/en_us.json"));
+        Map<String, Object> de = object(json(ASSETS + "lang/de_de.json"));
+        for (String machine : IndustryIds.MACHINES) {
+            String status = "message." + IndustryIds.MOD_ID + "." + machine + ".status";
+            String gui = "gui." + IndustryIds.MOD_ID + "." + machine + ".rotation";
+            check(!((String) en.get(status)).contains("rotation") && !((String) de.get(status)).contains("Drehung"));
+            check(((String) en.get(status)).contains("momentum") && ((String) de.get(status)).contains("Schwung"));
+            equal(4, placeholders((String) en.get(status)));
+            equal(4, placeholders((String) de.get(status)));
+            check(((String) en.get(gui)).startsWith("Momentum") && ((String) de.get(gui)).startsWith("Schwung"));
+            check(((String) en.get(gui + "_hint")).contains("not a goal") && ((String) de.get(gui + "_hint")).contains("kein Ziel"));
+            check(!((String) en.get(gui)).contains("Rotation") && !((String) de.get(gui)).contains("Drehung"));
+        }
+        equal("12 in, 3 out, 40% pressed, momentum 58",
+                fill(en, "message." + IndustryIds.MOD_ID + ".screw_press.status", 12, 3, 40, 58));
+        equal("12 Eingang, 3 Ausgang, 40% gepresst, Schwung 58",
+                fill(de, "message." + IndustryIds.MOD_ID + ".screw_press.status", 12, 3, 40, 58));
+        // Press with a full momentum store but no bottle: the status says so, not "running".
+        MillState press = new MillState();
+        press.insert(WHEAT_SEEDS, 8, PRESS);
+        press.addRotation(MillState.MAX_ROTATION);
+        equal(MillState.MAX_ROTATION, press.rotation());
+        equal(MachineStatus.NO_VESSEL, press.status(PRESS, 8, MachinePower.SCREW_PRESS_MIN));
+        equal(MachineStatus.NO_VESSEL, press.status(PRESS, 0, MachinePower.SCREW_PRESS_MIN));
+        equal("Needs a bottle in the bottle slot", statusText(en, MachineStatus.NO_VESSEL, StatusFacts.NONE, "", false));
+        equal("Braucht eine Flasche im Flaschenfach", statusText(de, MachineStatus.NO_VESSEL, StatusFacts.NONE, "", false));
+        // Too few seeds, full momentum: needs 4, has 2.
+        MillState few = new MillState();
+        few.insert(WHEAT_SEEDS, 2, PRESS);
+        few.insertVessel(BOTTLE, 2, PRESS);
+        few.addRotation(MillState.MAX_ROTATION);
+        equal(MachineStatus.MORE_INPUT, few.status(PRESS, 8, MachinePower.SCREW_PRESS_MIN));
+        equal(4, few.inputNeeded(PRESS));
+        StatusFacts facts = StatusFacts.of(new RotationIntake(), 0, few, PRESS, MachinePower.SCREW_PRESS_MIN);
+        equal(4, facts.needInput());
+        equal(2, facts.have());
+        equal("Needs 4 Wheat Seeds, has 2", statusText(en, MachineStatus.MORE_INPUT, facts, "Wheat Seeds", false));
+        equal("Braucht 4 Weizenkörner, hat 2", statusText(de, MachineStatus.MORE_INPUT, facts, "Weizenkörner", false));
+        equal("Needs 4, has 2", statusText(en, MachineStatus.MORE_INPUT, facts, "Wheat Seeds", true));
+        equal("Braucht 4, hat 2", statusText(de, MachineStatus.MORE_INPUT, facts, "Weizenkörner", true));
+        System.out.println("status text (en): " + statusText(en, MachineStatus.MORE_INPUT, facts, "Wheat Seeds", false));
+        System.out.println("status text (de): " + statusText(de, MachineStatus.MORE_INPUT, facts, "Weizenkörner", false));
+        // No shortfall: zero, whatever the slot holds.
+        equal(0, new MillState().inputNeeded(PRESS));
+        MillState enough = new MillState();
+        enough.insert(WHEAT_SEEDS, 4, PRESS);
+        equal(0, enough.inputNeeded(PRESS));
+        // Data fields for the screen sit within the menu's data count.
+        for (int index : new int[]{MillSlots.DATA_SUPPLY, MillSlots.DATA_MACHINES, MillSlots.DATA_BELTS, MillSlots.DATA_HAVE,
+                MillSlots.DATA_NEED_INPUT}) {
+            check(index >= MillSlots.DATA_MIN_POWER + 1 && index < MillSlots.DATA_COUNT);
         }
     }
 
@@ -3281,7 +3667,7 @@ public final class IndustrySelfTest {
 
     private static void slotMenuData() {
         MillState mill = new MillState();
-        equal(8, MillSlots.DATA_COUNT);
+        equal(14, MillSlots.DATA_COUNT);
         check(MillSlots.DATA_STATUS < MillSlots.DATA_COUNT && MillSlots.DATA_MIN_POWER < MillSlots.DATA_COUNT);
         // Status and minimum come from the block entity like power and speed; the pure data says 0.
         equal(0, MillSlots.data(mill, MillSlots.DATA_STATUS, RECIPES));
@@ -3796,7 +4182,7 @@ public final class IndustrySelfTest {
         for (String key : en.keySet()) {
             equal(placeholders((String) en.get(key)), placeholders((String) de.get(key)));
         }
-        equal(5, placeholders((String) en.get("message." + IndustryIds.MOD_ID + ".hand_mill.status")));
+        equal(4, placeholders((String) en.get("message." + IndustryIds.MOD_ID + ".hand_mill.status")));
         equal(2, placeholders((String) en.get("gui." + IndustryIds.MOD_ID + ".hand_mill.rotation")));
         equal(1, placeholders((String) en.get("gui." + IndustryIds.MOD_ID + ".hand_mill.progress")));
         // Classic blit layout: 256x256 canvas holding the 176x166 panel and its overlays.

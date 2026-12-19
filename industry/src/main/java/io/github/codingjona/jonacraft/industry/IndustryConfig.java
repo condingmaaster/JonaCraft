@@ -4,6 +4,7 @@ import io.github.codingjona.jonacraft.core.JonaCraftCore;
 import io.github.codingjona.jonacraft.industry.logic.ClientDetail;
 import io.github.codingjona.jonacraft.industry.logic.DebrisRule;
 import io.github.codingjona.jonacraft.industry.logic.FeatureSwitches;
+import io.github.codingjona.jonacraft.industry.logic.RotationNetwork;
 import net.fabricmc.loader.api.FabricLoader;
 
 import java.io.Reader;
@@ -71,10 +72,21 @@ public final class IndustryConfig {
         raw = Map.copyOf(values);
         clientDetail = null;
         features = FeatureSwitches.from(values);
-        JonaCraftCore.LOGGER.info("JonaCraft Industry config: debris.accumulation={}, debris.max_layers={}, debris.logs_per_layer={}, "
+        RotationNetwork.setBeltsPerPower(wholeNumber(values.get("belt.belts_per_power"), RotationNetwork.DEFAULT_BELTS_PER_POWER));
+        JonaCraftCore.LOGGER.info("JonaCraft Industry config: belt.belts_per_power={}, debris.accumulation={}, debris.max_layers={}, debris.logs_per_layer={}, "
                         + "press.enabled={}, gauge.enabled={}, chute.enabled={}, belt.enabled={}, belt_carry.enabled={}",
-                debris.accumulation(), debris.maxLayers(), debris.logsPerLayer(), features.press(), features.gauge(),
+                RotationNetwork.beltsPerPower(), debris.accumulation(), debris.maxLayers(), debris.logsPerLayer(), features.press(), features.gauge(),
                 features.chute(), features.belt(), features.beltCarry());
+    }
+
+    /** A whole number from a config value; anything else is the fallback. */
+    private static int wholeNumber(String text, int fallback) {
+        if (text == null) return fallback;
+        try {
+            return Integer.parseInt(text.trim());
+        } catch (NumberFormatException exception) {
+            return fallback;
+        }
     }
 
     private static void writeDefaults(Path path) {
@@ -96,6 +108,8 @@ public final class IndustryConfig {
                         + "chute.enabled=" + FeatureSwitches.DEFAULTS.chute() + "\n"
                         + "# Conveyor belt: shaft-driven horizontal item transport (true/false).\n"
                         + "belt.enabled=" + FeatureSwitches.DEFAULTS.belt() + "\n"
+                        + "# Belts one power unit pays for: a connected belt line costs 1 power per started n belts (1-64; default 64 = a flat 1 power; 1 = per belt).\n"
+                        + "belt.belts_per_power=" + RotationNetwork.DEFAULT_BELTS_PER_POWER + "\n"
                         + "# Running belts carry mobs and players standing on them, slower than walking (true/false).\n"
                         + "belt_carry.enabled=" + FeatureSwitches.DEFAULTS.beltCarry() + "\n"
                         + "# Client draw caps. Unset, they follow the profile in config/jonacraft/core.properties\n"

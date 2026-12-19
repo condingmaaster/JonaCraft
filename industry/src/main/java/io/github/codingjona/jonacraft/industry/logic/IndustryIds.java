@@ -22,6 +22,8 @@ public final class IndustryIds {
     public static final String PRESSING = "pressing";
     /** In-line gauge that shows the power its shaft line carries. */
     public static final String POWER_GAUGE = "power_gauge";
+    /** Creative-only test motor: not in {@link #BLOCKS} because it has no loot table, recipe or survival use. */
+    public static final String CREATIVE_MOTOR = "creative_motor";
     /** Wooden gravity chute: moves single items down or diagonally down, no power. */
     public static final String CHUTE = "chute";
     /** Shaft-driven conveyor belt. */

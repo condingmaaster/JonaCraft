@@ -8,6 +8,7 @@ import io.github.codingjona.jonacraft.industry.logic.MillRecipes;
 import io.github.codingjona.jonacraft.industry.logic.MillSlots;
 import io.github.codingjona.jonacraft.industry.logic.MillState;
 import io.github.codingjona.jonacraft.industry.logic.RotationIntake;
+import io.github.codingjona.jonacraft.industry.logic.StatusFacts;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
@@ -121,6 +122,17 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
             }
             if (index == MillSlots.DATA_STATUS) return machineStatus().ordinal();
             if (index == MillSlots.DATA_MIN_POWER) return machine.minPower();
+            if (index >= MillSlots.DATA_SUPPLY && index <= MillSlots.DATA_BELT_COST) {
+                StatusFacts facts = facts();
+                return switch (index) {
+                    case MillSlots.DATA_SUPPLY -> facts.supply();
+                    case MillSlots.DATA_MACHINES -> facts.machines();
+                    case MillSlots.DATA_BELTS -> facts.belts();
+                    case MillSlots.DATA_HAVE -> facts.have();
+                    case MillSlots.DATA_BELT_COST -> facts.beltCost();
+                    default -> facts.needInput();
+                };
+            }
             return MillSlots.data(state, index, recipes());
         }
         @Override public void set(int index, int value) { /* read-only: nothing may write mill values */ }
@@ -342,7 +354,7 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
         if (accepted > 0) {
             held.shrink(accepted);
             markDirty();
-            player.displayClientMessage(status(), true);
+            player.displayClientMessage(statusLine(), true);
         } else {
             player.displayClientMessage(Component.translatable(machine.key("message", "input_blocked")), true);
         }
@@ -354,8 +366,13 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
      */
     void crank(Player player) {
         crank();
-        player.displayClientMessage(status().append(" - ").append(reason()).append(" - ")
+        player.displayClientMessage(statusLine().append(" - ")
                 .append(Component.translatable(machine.key("message", "open_hint"))), true);
+    }
+
+    /** The reason first, then the numbers: {@code <reason> | <in>, <out>, <progress>, momentum}. */
+    MutableComponent statusLine() {
+        return reason().append(" | ").append(status());
     }
 
     /** One crank interaction, from the block or from the screen's crank button; ignored where not crankable. */
@@ -407,8 +424,13 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
 
     private MutableComponent status() {
         return Component.translatable(machine.key("message", "status"),
-                state.inputCount(), state.outputCount(), state.progressPercent(recipes()),
-                state.rotation(), MillState.MAX_ROTATION);
+                state.inputCount(), state.outputCount(), state.progressPercent(recipes()), state.rotation());
+    }
+
+    /** The numbers behind the status text; the line values come from the leases the sources granted. */
+    StatusFacts facts() {
+        if (level == null) return StatusFacts.NONE;
+        return StatusFacts.of(intake, level.getGameTime(), state, recipes(), machine.minPower());
     }
 
     /**
@@ -425,7 +447,8 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
      * output with no chute below to take it away adds a hint how to carry it off.
      */
     MutableComponent reason() {
-        MutableComponent text = reason(machineStatus(), intake.lastRate(), machine.minPower());
+        Item input = itemOf(state.inputId());
+        MutableComponent text = reason(machineStatus(), facts(), input == null ? Component.empty() : input.getDescription(), false);
         if (outputHint()) text.append(" - ").append(Component.translatable("status." + JonaCraftIndustry.MOD_ID + ".output_full.hint"));
         return text;
     }
@@ -436,9 +459,34 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
                 && !(level.getBlockEntity(worldPosition.below()) instanceof ChuteBlockEntity);
     }
 
-    public static MutableComponent reason(MachineStatus status, int power, int minPower) {
+    /**
+     * The status as text. "Too slow" names what the machine gets against what it needs and the line behind it
+     * ("Too slow: gets 1, needs 6 (line: 4 power, 3 belts, 1 machine)"); "needs more input" names the item and
+     * the counts. {@code compact} gives the short forms for the screen's title row ("Gets 1, needs 6").
+     */
+    public static MutableComponent reason(MachineStatus status, StatusFacts facts, Component inputName, boolean compact) {
         String key = "status." + JonaCraftIndustry.MOD_ID + "." + status.key();
-        return status == MachineStatus.TOO_SLOW ? Component.translatable(key, power, minPower) : Component.translatable(key);
+        if (status == MachineStatus.TOO_SLOW) {
+            if (compact) return Component.translatable(key + ".short", facts.got(), facts.needs());
+            return Component.translatable(key, facts.got(), facts.needs(), facts.supply(),
+                    beltsText(facts), countText("machines", facts.machines()));
+        }
+        if (status == MachineStatus.MORE_INPUT && facts.needInput() > 0) {
+            if (compact) return Component.translatable(key + ".short", facts.needInput(), facts.have());
+            return Component.translatable(key, facts.needInput(), inputName, facts.have());
+        }
+        return Component.translatable(key);
+    }
+
+    /** "no belts" / "1 belt using 1 power" / "20 belts using 2 power". */
+    private static MutableComponent beltsText(StatusFacts facts) {
+        String key = "status." + JonaCraftIndustry.MOD_ID + ".belts." + StatusFacts.beltsKey(facts.belts());
+        return facts.belts() <= 0 ? Component.translatable(key) : Component.translatable(key, facts.belts(), facts.beltCost());
+    }
+
+    /** "3 belts" / "1 machine": the noun follows the count. */
+    private static MutableComponent countText(String noun, int count) {
+        return Component.translatable("status." + JonaCraftIndustry.MOD_ID + "." + noun + "." + StatusFacts.plural(count), count);
     }
 
     private static String idOf(Item item) { return BuiltInRegistries.ITEM.getKey(item).toString(); }
@@ -495,7 +543,16 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
         // Diagnostic only (shown by /data get, like a shaft's Power): the shaft power arriving and the
         // status it leads to; never loaded.
         tag.putInt("Power", intake.lastRate());
-        if (level != null) tag.putString("Status", machineStatus().key());
+        if (level != null) {
+            tag.putString("Status", machineStatus().key());
+            // The numbers the status text names (never loaded): what the line supplies and who shares it.
+            StatusFacts facts = facts();
+            tag.putInt("Needs", facts.needs());
+            tag.putInt("LineSupply", facts.supply());
+            tag.putInt("LineMachines", facts.machines());
+            tag.putInt("LineBelts", facts.belts());
+            tag.putInt("LineBeltCost", facts.beltCost());
+        }
         if (!spill.isEmpty()) {
             // Saved before it could be dropped: keep it for the next load.
             ListTag list = new ListTag();

@@ -29,6 +29,8 @@ public final class PowerGaugeBlockEntity extends BlockEntity implements Rotation
     private static final String SOURCES_KEY = "Sources";
     private static final String MACHINES_KEY = "Machines";
     private static final String BELTS_KEY = "Belts";
+    private static final String UNMET_NEED_KEY = "UnmetNeed";
+    private static final String UNMET_GETS_KEY = "UnmetGets";
     private static final String ENABLED_KEY = "Enabled";
 
     private final RotationIntake intake = new RotationIntake();
@@ -65,9 +67,15 @@ public final class PowerGaugeBlockEntity extends BlockEntity implements Rotation
     /** The action-bar text: power, rotation units per machine-tick, turns per minute, sources and machines. */
     MutableComponent readingText() {
         if (!enabled) return Component.translatable("message." + JonaCraftIndustry.MOD_ID + ".power_gauge.disabled");
-        return Component.translatable("message." + JonaCraftIndustry.MOD_ID + ".power_gauge.reading",
+        MutableComponent text = Component.translatable("message." + JonaCraftIndustry.MOD_ID + ".power_gauge.reading",
                 reading.power(), reading.rotationUnits(), reading.rpm(), reading.sources(), reading.machines(),
-                reading.share(), reading.belts(), reading.beltShare());
+                reading.share(), reading.belts(), reading.beltCharge());
+        // One more line when a machine on the line is below its minimum: which need is not met.
+        if (reading.unmet()) {
+            text.append(" | ").append(Component.translatable("message." + JonaCraftIndustry.MOD_ID + ".power_gauge.unmet",
+                    reading.unmetNeed(), reading.unmetGets()));
+        }
+        return text;
     }
 
     @Override public Packet<ClientGamePacketListener> getUpdatePacket() {
@@ -84,6 +92,8 @@ public final class PowerGaugeBlockEntity extends BlockEntity implements Rotation
         tag.putInt(SOURCES_KEY, reading.sources());
         tag.putInt(MACHINES_KEY, reading.machines());
         tag.putInt(BELTS_KEY, reading.belts());
+        tag.putInt(UNMET_NEED_KEY, reading.unmetNeed());
+        tag.putInt(UNMET_GETS_KEY, reading.unmetGets());
         tag.putBoolean(ENABLED_KEY, enabled);
     }
 
@@ -91,7 +101,7 @@ public final class PowerGaugeBlockEntity extends BlockEntity implements Rotation
         super.loadAdditional(tag, registries);
         // The record clamps every value to its bounds.
         reading = new PowerGauge.Reading(tag.getInt(POWER_KEY), tag.getInt(SOURCES_KEY), tag.getInt(MACHINES_KEY),
-                tag.getInt(BELTS_KEY));
+                tag.getInt(BELTS_KEY), tag.getInt(UNMET_NEED_KEY), tag.getInt(UNMET_GETS_KEY));
         enabled = !tag.contains(ENABLED_KEY) || tag.getBoolean(ENABLED_KEY);
         motion.setPower(reading.power());
         needle.setPower(enabled ? reading.power() : 0);

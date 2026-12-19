@@ -7,10 +7,11 @@ package io.github.codingjona.jonacraft.industry.logic;
  * pass rotation through) transmit it along their own axis only. <em>Gearboxes</em> transmit it to all six
  * sides, so a network may branch, turn corners and close into loops. <em>Consumers</em> end a line and draw
  * what reaches them. <em>Belts</em> are small consumers that also pass rotation on to both horizontal axes,
- * so one shaft drives a whole belt line. A belt line runs as one: every belt reached takes one unit (two
- * on a line without machines, when the supply allows it for all of them) and the machines share the rest
- * equally; when the supply cannot give every belt one unit, or the line is longer than the walk may follow,
- * no belt gets anything and the machines share the whole supply ({@link #beltPower}, {@link BeltLine}).
+ * so one shaft drives a whole belt line. A belt line runs as one and is charged by its length, not per
+ * belt: {@link #lineCost} is one unit per started {@link #beltsPerPower()} belts (64 by default, so any line within the belt limit costs 1). The line
+ * takes that cost once (twice on a line without machines, when the supply allows it) and the machines share
+ * the rest equally; when the supply cannot pay the cost once, or the line is longer than the walk may follow,
+ * no belt runs and the machines share the whole supply ({@link #beltPower}, {@link BeltLine}).
  * {@link #evaluate} walks outwards from one source over a {@link Grid} lookup and splits that source's
  * supply among the consumers it reaches.
  *
@@ -34,8 +35,22 @@ public final class RotationNetwork {
     public static final int MAX_CELLS = MAX_NODES + MAX_BELTS;
     /** Upper bound of the power one source may offer per tick. */
     public static final int MAX_POWER = 64;
-    /** Most a belt takes from one source: one unit always first, a second one only on a line without machines. */
+    /** Run level of a belt line without machines when the supply covers twice the line cost: the fast speed. */
     public static final int BELT_DEMAND = 2;
+    /** Default and bounds of belts paid for by one power unit. */
+    public static final int DEFAULT_BELTS_PER_POWER = 64;
+    private static volatile int beltsPerPower = DEFAULT_BELTS_PER_POWER;
+
+    /** Belts one power unit pays for (see {@link #lineCost}). */
+    public static int beltsPerPower() { return beltsPerPower; }
+
+    /** Sets the belts per power unit from the config; clamped to 1..{@link #MAX_BELTS} (1 is one unit per belt). */
+    public static void setBeltsPerPower(int value) { beltsPerPower = Math.max(1, Math.min(MAX_BELTS, value)); }
+
+    /** Power a belt line of this length costs to run at all: one unit per started {@link #beltsPerPower()} belts. */
+    public static int lineCost(int belts) {
+        return belts <= 0 ? 0 : (belts + beltsPerPower - 1) / beltsPerPower;
+    }
 
     public static final int AXIS_X = 0;
     public static final int AXIS_Y = 1;
@@ -60,14 +75,21 @@ public final class RotationNetwork {
     }
 
     /**
-     * Power each belt of a line gets from one source: 2 on a line without machines when the supply covers
-     * two per belt, otherwise 1 when it covers one per belt, otherwise 0 for all of them. The same for every
-     * belt, so a line never runs half and never flips between belts.
+     * Run level of every belt of a line (its speed in power units, as a belt reads it): 2 on a line without
+     * machines when the supply covers twice the line cost, otherwise 1 when it covers the cost once,
+     * otherwise 0 for all of them. The same for every belt, so a line never runs half and never flips between
+     * belts. What the line takes from the supply is {@link #lineCharge}.
      */
     public static int beltPower(int supply, int belts, int machines) {
         if (belts <= 0) return 0;
-        if (machines <= 0 && supply >= belts * BELT_DEMAND) return BELT_DEMAND;
-        return supply >= belts ? 1 : 0;
+        int cost = lineCost(belts);
+        if (machines <= 0 && supply >= cost * BELT_DEMAND) return BELT_DEMAND;
+        return supply >= cost ? 1 : 0;
+    }
+
+    /** What a belt line takes from the supply: its cost times its run level, 0 when it stands still. */
+    public static int lineCharge(int supply, int belts, int machines) {
+        return lineCost(belts) * beltPower(supply, belts, machines);
     }
 
     /** What occupies one cell. Shafts and sources have a real axis; consumers may use {@link #ANY_AXIS}. */
@@ -172,13 +194,14 @@ public final class RotationNetwork {
         private int supply;
         private boolean truncated;
         private BeltLine beltLine = BeltLine.RUNNING;
+        private int lineCharge;
 
         public int count() { return count; }
         public int x(int node) { return xs[node]; }
         public int y(int node) { return ys[node]; }
         public int z(int node) { return zs[node]; }
         public Kind kind(int node) { return parts[node].kind(); }
-        /** Consumers and belts: their share. Shafts, gearboxes and sources: the supply turning them. */
+        /** Machines: their share. Belts: their run level (1 or 2, see {@link #beltPower}). Shafts, gearboxes and sources: the supply turning them. */
         public int power(int node) { return power[node]; }
         /** Machines and belts reached. */
         public int consumers() { return consumers; }
@@ -192,13 +215,16 @@ public final class RotationNetwork {
         public int machines() { return consumers - belts; }
         /** How the belt line fares; {@link BeltLine#RUNNING} also without belts. */
         public BeltLine beltLine() { return beltLine; }
-        /** Power the belt line needs to run at all: one unit per belt. */
-        public int beltNeed() { return belts; }
+        /** Power the belt line needs to run at all: {@link #lineCost} of its belts. */
+        public int beltNeed() { return lineCost(belts); }
 
-        /** Sum of all consumer shares. */
+        /** What the belt line takes from the supply (cost times run level); 0 without belts or when it stands still. */
+        public int lineCharge() { return lineCharge; }
+
+        /** Sum of all machine shares and what the belt line takes: never more than the supply. */
         public int delivered() {
-            int sum = 0;
-            for (int node = 0; node < count; node++) if (parts[node].consumes()) sum += power[node];
+            int sum = lineCharge;
+            for (int node = 0; node < count; node++) if (parts[node].kind() == Kind.CONSUMER) sum += power[node];
             return sum;
         }
 
@@ -299,7 +325,8 @@ public final class RotationNetwork {
         int machines = result.consumers - belts;
         int perBelt = result.truncated ? 0 : beltPower(result.supply, belts, machines);
         if (belts > 0 && perBelt == 0) result.beltLine = result.truncated ? BeltLine.TOO_LONG : BeltLine.TOO_SLOW;
-        int left = result.supply - perBelt * belts;
+        result.lineCharge = result.truncated ? 0 : lineCharge(result.supply, belts, machines);
+        int left = result.supply - result.lineCharge;
         int share = machines == 0 ? 0 : left / machines;
         int remainder = machines == 0 ? 0 : left % machines;
         int offset = machines == 0 ? 0 : Math.floorMod(turn, machines);

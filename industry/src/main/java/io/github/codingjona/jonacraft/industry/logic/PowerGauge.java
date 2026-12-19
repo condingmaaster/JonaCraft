@@ -11,7 +11,7 @@ package io.github.codingjona.jonacraft.industry.logic;
  *
  * <p>Dial: the needle sweeps {@link #SWEEP} degrees, from {@link #MIN_ANGLE} at no power to
  * {@link #MAX_ANGLE} at {@link #FULL_SCALE} and above, linear in between. The dial texture marks every
- * 4 units and has a red mark at 8, the screw press minimum.
+ * 4 units and has a red zone up to 8 (the screw press runs from 6, at normal speed from 8).
  */
 public final class PowerGauge {
     /** Power at which the needle reaches the end of the scale: two strong water wheels with room to spare. */
@@ -44,34 +44,47 @@ public final class PowerGauge {
     }
 
     /** One reading: the numbers the gauge prints. All values are within their bounds. */
-    public record Reading(int power, int sources, int machines, int belts) {
+    public record Reading(int power, int sources, int machines, int belts, int unmetNeed, int unmetGets) {
         public Reading {
             power = Math.max(0, Math.min(RotationNetwork.MAX_POWER, power));
             sources = Math.max(0, Math.min(RotationIntake.SLOTS, sources));
             machines = Math.max(0, Math.min(RotationNetwork.MAX_NODES, machines));
             belts = Math.max(0, Math.min(RotationNetwork.MAX_BELTS, belts));
+            unmetNeed = Math.max(0, Math.min(RotationNetwork.MAX_POWER, unmetNeed));
+            unmetGets = Math.max(0, Math.min(RotationNetwork.MAX_POWER, unmetGets));
         }
+
+        /** A reading of a line where every machine has what it needs. */
+        public Reading(int power, int sources, int machines, int belts) { this(power, sources, machines, belts, 0, 0); }
 
         /** A reading of a line without belts. */
         public Reading(int power, int sources, int machines) { this(power, sources, machines, 0); }
 
         public static Reading of(RotationIntake intake, long now) {
-            return new Reading(intake.rate(now), intake.sources(now), intake.info(now), intake.belts(now));
+            int[] unmet = intake.unmet(now);
+            return new Reading(intake.rate(now), intake.sources(now), intake.info(now), intake.belts(now),
+                    unmet[0], unmet[1]);
         }
+
+        /** True when at least one machine on the line gets less than its minimum. */
+        public boolean unmet() { return unmetNeed > 0; }
 
         public int rpm() { return PowerGauge.rpm(power); }
         public int rotationUnits() { return PowerGauge.rotationUnits(power); }
         public float needleAngle() { return PowerGauge.needleAngle(power); }
 
-        /** Power each belt gets ({@link RotationNetwork#beltPower}): 0 when the line cannot feed them all. */
+        /** Run level of the belts ({@link RotationNetwork#beltPower}): 0 when the line cannot pay its cost. */
         public int beltShare() { return RotationNetwork.beltPower(power, belts, machines); }
 
+        /** What the belt line takes from the power in total ({@link RotationNetwork#lineCharge}). */
+        public int beltCharge() { return RotationNetwork.lineCharge(power, belts, machines); }
+
         /**
-         * Power each machine on the line gets after the belts took theirs, rounded down (0 without machines).
+         * Power each machine on the line gets after the belt line took its cost, rounded down (0 without machines).
          * Exact for one source; with several sources whose lines reach different machines it is an estimate,
          * which the text says.
          */
-        public int share() { return machines == 0 ? 0 : (power - beltShare() * belts) / machines; }
+        public int share() { return machines == 0 ? 0 : (power - beltCharge()) / machines; }
     }
 
     /**

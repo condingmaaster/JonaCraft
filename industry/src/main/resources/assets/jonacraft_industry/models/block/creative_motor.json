@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/cube_column",
+  "textures": {
+    "particle": "jonacraft_industry:block/creative_motor_side",
+    "end": "jonacraft_industry:block/creative_motor_end",
+    "side": "jonacraft_industry:block/creative_motor_side"
+  }
+}

@@ -279,7 +279,7 @@ public final class BeltBlockEntity extends BlockEntity implements RotationReceiv
         MutableComponent reason = switch (status) {
             case TOO_SLOW -> Component.translatable("status.jonacraft_industry.belt_too_slow", noticeNeed, noticeSupply);
             case LINE_TOO_LONG -> Component.translatable("status.jonacraft_industry.line_too_long", RotationNetwork.MAX_BELTS);
-            default -> ProcessingBlockEntity.reason(status, rotation.lastRate(), 1);
+            default -> ProcessingBlockEntity.reason(status, io.github.codingjona.jonacraft.industry.logic.StatusFacts.NONE, Component.empty(), false);
         };
         return Component.translatable("message.jonacraft_industry.belt.status", items, reason);
     }

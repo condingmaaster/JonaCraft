@@ -174,6 +174,15 @@ public final class JonaCraftIndustry implements ModInitializer {
     public static final Item POWER_GAUGE_ITEM = new BlockItem(POWER_GAUGE, new Item.Properties());
     public static final BlockEntityType<PowerGaugeBlockEntity> POWER_GAUGE_ENTITY =
             BlockEntityType.Builder.of(PowerGaugeBlockEntity::new, POWER_GAUGE).build(null);
+    /** Creative-only test source: no loot table, no recipe, set by right-click (see {@link CreativeMotorBlock}). */
+    public static final Block CREATIVE_MOTOR = new CreativeMotorBlock(BlockBehaviour.Properties.of()
+            .mapColor(MapColor.METAL)
+            .strength(2.0f, 6.0f)
+            .sound(SoundType.METAL)
+            .noLootTable());
+    public static final Item CREATIVE_MOTOR_ITEM = new BlockItem(CREATIVE_MOTOR, new Item.Properties());
+    public static final BlockEntityType<CreativeMotorBlockEntity> CREATIVE_MOTOR_ENTITY =
+            BlockEntityType.Builder.of(CreativeMotorBlockEntity::new, CREATIVE_MOTOR).build(null);
     /** Wooden gravity chute: single items downhill, no power. */
     public static final Block CHUTE = new ChuteBlock(BlockBehaviour.Properties.of()
             .mapColor(MapColor.WOOD)
@@ -255,6 +264,9 @@ public final class JonaCraftIndustry implements ModInitializer {
         Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.BELT), BELT);
         Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.BELT), BELT_ITEM);
         Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id(IndustryIds.BELT), BELT_ENTITY);
+        Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.CREATIVE_MOTOR), CREATIVE_MOTOR);
+        Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.CREATIVE_MOTOR), CREATIVE_MOTOR_ITEM);
+        Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id(IndustryIds.CREATIVE_MOTOR), CREATIVE_MOTOR_ENTITY);
         CompostingChanceRegistry.INSTANCE.add(PRESS_CAKE, 0.65f);
         FeatureCondition.register();
 
@@ -269,6 +281,7 @@ public final class JonaCraftIndustry implements ModInitializer {
                     entries.accept(WATER_WHEEL_ITEM);
                     if (IndustryConfig.features().chute()) entries.accept(CHUTE_ITEM);
                     if (IndustryConfig.features().belt()) entries.accept(BELT_ITEM);
+                    entries.accept(CREATIVE_MOTOR_ITEM);
                 });
         ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.INGREDIENTS)
                 .register(entries -> {

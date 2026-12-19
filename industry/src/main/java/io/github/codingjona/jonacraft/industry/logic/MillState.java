@@ -168,6 +168,13 @@ public final class MillState {
         return power > 0 ? MachineStatus.TOO_SLOW : MachineStatus.NO_ROTATION;
     }
 
+    /** How many input items one operation needs when the input slot holds fewer; 0 in every other case. */
+    public int inputNeeded(MillRecipes recipes) {
+        if (inputCount <= 0) return 0;
+        MillRecipes.Recipe recipe = recipes.find(inputId).orElse(null);
+        return recipe != null && inputCount < recipe.inputCount() ? recipe.inputCount() : 0;
+    }
+
     /** Adds rotation up to the bound. Returns true when the stored rotation changed. */
     public boolean crank() {
         int next = Math.min(MAX_ROTATION, rotation + CRANK_ROTATION);
