@@ -7,8 +7,20 @@ import java.util.UUID;
  * into one entry. Pure data structure; the adapter posts events and listeners ask for the loudest audible one.
  */
 public final class NoiseBuffer {
-    /** EXTERNAL is reserved for sources outside this mod (for example a later voice-level bridge). */
-    public enum Source { PLAYER_SPRINT, BLOCK_BREAK, EXTERNAL }
+    /**
+     * EXTERNAL is reserved for sources outside this mod (for example a later voice-level bridge). FIGHT is a hostile
+     * mob hitting something or being hit; only villagers listen to it (monsters ignore it, see {@link #MONSTER_MASK}).
+     */
+    public enum Source {
+        PLAYER_SPRINT, BLOCK_BREAK, EXTERNAL, FIGHT;
+
+        public int bit() { return 1 << ordinal(); }
+    }
+
+    /** Every source. */
+    public static final int ALL = (1 << Source.values().length) - 1;
+    /** What monsters react to: everything except fights (so a village fight does not pull in every zombie around). */
+    public static final int MONSTER_MASK = ALL & ~Source.FIGHT.bit();
 
     /** {@code range} is the distance in blocks at which the noise fades to nothing. */
     public record Noise(double x, double y, double z, float range, Source source, UUID sourceId, long time) {
@@ -69,10 +81,15 @@ public final class NoiseBuffer {
 
     /** Like {@link #loudestAt(double, double, double, long)}, but only noises posted or refreshed after a time. */
     public Noise loudestAt(double x, double y, double z, long now, long newerThan) {
+        return loudestAt(x, y, z, now, newerThan, ALL);
+    }
+
+    /** Like {@link #loudestAt(double, double, double, long, long)}, restricted to the sources in {@code mask}. */
+    public Noise loudestAt(double x, double y, double z, long now, long newerThan, int mask) {
         Noise best = null;
         float bestLoudness = 0f;
         for (Noise n : slots) {
-            if (n == null || expired(n, now) || n.time() <= newerThan) continue;
+            if (n == null || expired(n, now) || n.time() <= newerThan || (mask & n.source().bit()) == 0) continue;
             float loudness = n.loudnessAt(x, y, z);
             if (loudness > bestLoudness) {
                 best = n;

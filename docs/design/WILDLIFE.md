@@ -369,5 +369,60 @@ Branch `agent/wildlife-farm-animals` (base `agent/core-dev-candidate-3`). Exactl
 1. Fox and rabbit (own goal sets with sleep/pounce and hop; same foundation, own switches).
 2. Horse, donkey, llama, camel (herd cohesion for untamed ones only; tamed/saddled stay vanilla).
 3. Goat; cat/ocelot (wild only); parrot; bee last (its own flight AI).
-4. Husk, drowned, stray as variants of the zombie/skeleton goals; enderman, witch, pillager later.
+4. Husk, drowned, stray as variants of the zombie/skeleton goals (villager, pillager, vindicator, witch, enderman: done, see below).
 5. Water mobs (cod, salmon, squid, dolphin): schooling with `groupVector` in 3D.
+
+## Development prototype: villagers, illagers, witch, enderman
+Branch `agent/wildlife-more-mobs` (base `agent/core-dev-candidate-3`). Exactly `minecraft:villager`, `minecraft:pillager`, `minecraft:vindicator`, `minecraft:witch` and `minecraft:enderman`; one goal each, decisions pure (`VillagerLogic`, `RaiderLogic`, `EndermanLogic`, tested in `WildlifeSelfTest`). Every goal yields to vanilla for everything that matters; with its switch off nothing is attached and the mob is 100 % vanilla.
+
+### Villager (switches `villagers.enabled`, `villagers.hearing`, `villagers.hide`, `villagers.gait`)
+- **The Brain is not replaced or edited.** A flagless goal (priority 0, never blocks a vanilla goal; villagers run their AI through the Brain anyway) only writes two memories the vanilla Brain already understands: `LOOK_TARGET` (a `BlockPosTracker` at the noise, 50 ticks; the vanilla `LookAtTargetSink` turns the head) and, for loud noises, `HEARD_BELL_TIME = now`, exactly what a ringing bell writes. The vanilla core behaviours `ReactToBell` / `SetHiddenState` then switch to the HIDE activity and end it 300 ticks later; vanilla does the hiding, also its "no raid here" check.
+- **Hearing** every 10 ticks (staggered): loudest noise since the last check (walls attenuate). LOOK at loudness >= 0.15; HIDE for a fight (new noise source `FIGHT`, posted by `AFTER_DAMAGE` when a monster hits or is hit, range 12) at >= 0.3 and for any other noise at >= 0.6, at most once per 20 s.
+- **Busy = ignored** (counted `ignoredBusy`): sleeping, trading, passenger, no AI, a raid at its position, or activity panic/raid/pre_raid/hide/celebrate.
+- **Gait.** Our smooth move control is installed (villagers use the plain `MoveControl`) and is FULL only while the villager is not busy; in panic, raid, hide etc. it is OFF (plain vanilla tick).
+- Monsters do not hear `FIGHT` (mask `NoiseBuffer.MONSTER_MASK`), so the zombie/skeleton hearing is unchanged.
+
+### Pillager (switch `monsters.tactics.pillager`)
+`RangedCrossbowAttackGoal.stop()` clears the attack target and empties a charged crossbow (javap), so it must never be interrupted. The pillager goal therefore holds **no flags** and never touches navigation; it only adds `MoveControl.strafe` input (the vanilla bow-goal mechanism, which refuses to strafe off ledges) while the crossbow goal itself is running (found once in the goal selector; the crossbow goal does not set the aggressive flag in 1.21.1), has no path, sees the target and is within 8 blocks: BACK_OFF (target inside 5 blocks, until 6.5), SPREAD sideways away from a raider closer than 2.5 blocks (until 3.5). The side is chosen once per move. A patrol member held by `HoldGroundAttackGoal` (priority 2) is not touched, because the crossbow goal is not running then. Targets that are raiders: nothing.
+
+### Vindicator (switch `monsters.tactics.vindicator`)
+Priority 3 (above melee 4, equal to the raider hold-ground goal, and patrol members are excluded via `isPatrolling`, made accessible by the access widener). With two or more vindicators on one target (searched in a fixed 26-block box), the one nearest the target's facing charges straight in (vanilla); the others circle to side/rear slots on a 3-block ring (never across the target's face), budgeted paths every 10 ticks, and hand over to vanilla melee on arrival (within 25 degrees), after 60 ticks, inside 3.5 blocks, on target change, when starved or with no ground. One flank per 5 s. Door breaking, raids, attacks, targeting stay vanilla. The smooth control shapes only our own moves (`setOwnMoveOnly`).
+
+### Witch (switch `monsters.tactics.witch`)
+Priority 1 above the vanilla ranged attack (2), whose `stop()` only resets its own timers. Short, time-boxed moves followed by a 40-tick vanilla-only pause: BACK_OFF from a target inside 4.5 blocks (about 7 blocks away), RECOVER below half health with the target inside 10 blocks (turn away, walk about 12 blocks, glance back, at most once per 15 s; a BACK_OFF switches straight into it), REPOSITION to a spot with a clear line 6-10 blocks from the target after 2 s without sight. Potions (the healing drink is vanilla `aiStep`), aim, damage, targeting stay vanilla; a target that is a raider (healing allies in a raid) means nothing happens.
+
+### Enderman (switch `monsters.enderman`)
+Priority 7 (its vanilla stroll); freeze-when-looked-at (1), melee (2) and every target goal outrank it, and it does nothing while it has a target. A calm enderman that hears a noise of at least 0.25 (walls counted, fights not heard) turns toward it, drifts at speed 0.7 on budgeted paths, stops 6 blocks short (re-checked every tick) and lingers 3 s looking at the place. Sound never makes it hostile. Calm walking, also the vanilla stroll, goes through the smooth control. Staring, teleporting, block carrying, water and daylight stay vanilla.
+
+### Water mobs: not done, on purpose
+The land foundation does not apply: cod/salmon/tropical fish use `FishMoveControl`, dolphins `SmoothSwimmingMoveControl`, drowned `DrownedMoveControl`, guardians `GuardianMoveControl`, squid have no move control (javap). `SmoothMoveControl.install` only replaces a plain `MoveControl`, and `PathBudget`/`Locomotion` are 2D ground logic. Schooling needs its own 3D steering on top of those controls; nothing was changed for water mobs.
+
+### Config and diagnostics
+New keys (default true, missing = true, read at server start): `monsters.tactics.pillager`, `monsters.tactics.vindicator`, `monsters.tactics.witch`, `monsters.enderman`, `villagers.enabled`, `villagers.hearing`, `villagers.hide`, `villagers.gait`. Startup log: `Wildlife config: tactics(pillager=.. vindicator=.. witch=..) monsters.enderman=.. villagers(hearing=.. hide=.. gait=..)`. `inspect` covers all five (villager: activity, busy reason, `brain untouched (lookTarget=.. heardBell=..)`, hearing counters, movement line; the others: mode, tactic counters, hearing, movement, goal budget). `debug true` adds name tags and logs `villager <id> LOOK|HIDE <SOURCE> loudness=..` and `tactic <species> <id> t=.. A -> B ...`. Nothing visible to players was added (commands and debug tags are developer English), so no lang entries.
+
+### Evidence (headless server in the worktree, flat world, night, forceloaded, `debug true`, no player; all mobs therefore in tier FAR)
+- `./gradlew --no-daemon check build` green; WildlifeSelfTest 359058 checks.
+- Villager LOOK: `villager d3ac00bd LOOK EXTERNAL loudness=0.25 at 1010,-60,1000 t=416`, afterwards `inspect` `brain untouched (lookTarget=true heardBell=-)`.
+- Villager FIGHT noise and busy: zombie vs. iron golem, `villager d3ac00bd LOOK FIGHT loudness=0.16 at 1011,-60,1007 t=976`; another villager `last=ignored FIGHT 0.26 (activity:panic)`.
+- Villager HIDE via the vanilla Brain: `villager aeeecd0a HIDE EXTERNAL loudness=0.98 at 2498,-60,1996 t=418`, then `villager: activity=hide busy=activity:hide ... brain untouched (lookTarget=true heardBell=418)`, still `activity=hide` 12 s later.
+- Pillager: `tactic pillager 5bf0b704 t=253 VANILLA -> BACK_OFF dist=3.0 ... inRange=true`, `tactic pillager 9a8d1f4e t=249 VANILLA -> SPREAD dist=6.3 ... ally=1.0`, back to `HOLD` at 7.0-7.4 blocks with `strafeTicks=46..76`; crossbows kept charging (`charged=true` / `false` alternating), target kept (`target=iron_golem`).
+- Vindicator: `tactic vindicator a5e97483 t=317 VANILLA -> FLANK dist=4.3 group=2 slot=90 order=1`, `FLANK -> VANILLA dist=3.2 ... lastEnd=arrived`; a second one `flanks=2 arrivals=1`; one flank ended `lastEnd=close`.
+- Witch: `tactic witch 343e1571 t=373 VANILLA -> BACK_OFF dist=3.0`, after `damage ... 15`: `BACK_OFF -> RECOVER dist=5.0 ... health=42%`, `RECOVER -> VANILLA dist=6.6 ... health=73%` (vanilla healing potion drunk meanwhile).
+- Enderman: hears `EXTERNAL loudness=0.37 ... 15.1 blocks away` -> `step=DRIFT`, then `step=LINGER lingerLeft=45 stops=1` at `6.0 blocks away`, later `IDLE`; never targeted anything.
+- Fixed from the run: pillager strafe never fired (relied on the aggressive flag), witch flee spot often null (`noSpot=8`, land fallback added), vindicator group box smaller than flank range (rear-slot fallback); the vindicator box fix was not re-run.
+
+### Not shown / not verified
+- Nothing with a real player (stare, player-triggered targeting, damage feel, smoothness to the eye); all mobs ran in tier FAR.
+- Raids and patrols: no raid was started and no patrol spawned; that patrol members and raid behaviour stay vanilla is argued from javap/goal priorities, not observed. Villager behaviour during a raid (ignored as busy) not observed.
+- Witch REPOSITION (lost sight) not triggered; witch healing raid allies not observed.
+- Enderman with a carried block, in water or daylight, or after a player stare not tested.
+- Villager gait smoothness and trading/sleeping yields only from code and the counters; villagers had no beds/workstations (activity `rest`).
+- Vindicator flank with three or more at once: only two flanked in the same fight; slot spread among four not seen.
+
+### Client checklist for the owner
+1. Village at night: make noise (break blocks) near villagers: they look over; fight a zombie near them: some hide (bell behaviour), then come back.
+2. Pillager patrol / outpost: crossbows keep firing; when you rush one it backs off a bit; they do not stand inside each other. A raid runs as before (waves, banner, celebration).
+3. Two or three vindicators: one charges, others come around your sides/back.
+4. Witch: she backs off when you get close, retreats while drinking when hurt.
+5. Enderman: noise makes it turn and wander a little closer, never right up to you; staring, teleporting and block carrying as in vanilla.
+6. Switch each key off: exactly vanilla.

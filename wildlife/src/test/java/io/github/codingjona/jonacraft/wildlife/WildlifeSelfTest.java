@@ -34,6 +34,9 @@ public final class WildlifeSelfTest {
         herdAndDeer();
         zombieTactics();
         farmAnimals();
+        villagers();
+        raiders();
+        endermen();
         System.out.println("WildlifeSelfTest passed: " + checks + " checks (pure logic, not Minecraft entities)");
     }
 
@@ -980,7 +983,7 @@ public final class WildlifeSelfTest {
         } catch (java.io.IOException e) {
             throw new AssertionError(e);
         }
-        check(written.size() == 16 && ConfigLogic.monster(written, ConfigLogic.ROAM) && ConfigLogic.monster(written, ConfigLogic.ZOMBIE) && ConfigLogic.monster(written, ConfigLogic.SKELETON));
+        check(written.size() == 24 && ConfigLogic.monster(written, ConfigLogic.ROAM) && ConfigLogic.monster(written, ConfigLogic.ZOMBIE) && ConfigLogic.monster(written, ConfigLogic.SKELETON));
         // Hearing switch: on by default (also when the key is missing in an older file), off with the master switch.
         check(ConfigLogic.monster(written, ConfigLogic.HEARING) && ConfigLogic.monster(new java.util.Properties(), ConfigLogic.HEARING));
         written.setProperty(ConfigLogic.HEARING, "false");
@@ -1574,6 +1577,244 @@ public final class WildlifeSelfTest {
         props.setProperty(ConfigLogic.ANIMALS, "off");
         check(!ConfigLogic.animal(props, ConfigLogic.ANIMAL_COW) && !ConfigLogic.animal(props, ConfigLogic.ANIMAL_WARINESS));
         check(ConfigLogic.defaults().contains(ConfigLogic.ANIMAL_CHICKEN + "=true"));
+    }
+
+    private static void villagers() {
+        // Busy gate: every vanilla state that must never be disturbed blocks the layer.
+        check(VillagerLogic.busy(false, false, false, false, false, null) == null);
+        check(VillagerLogic.busy(false, false, false, false, false, "idle") == null);
+        check(VillagerLogic.busy(false, false, false, false, false, "work") == null);
+        check(VillagerLogic.busy(false, false, false, false, false, "meet") == null);
+        check(VillagerLogic.busy(false, false, false, false, false, "rest") == null);
+        check("sleeping".equals(VillagerLogic.busy(true, false, false, false, false, "rest")));
+        check("trading".equals(VillagerLogic.busy(false, true, false, false, false, "work")));
+        check("passenger".equals(VillagerLogic.busy(false, false, true, false, false, null)));
+        check("noAI".equals(VillagerLogic.busy(true, true, true, true, true, "panic")));
+        check("raid".equals(VillagerLogic.busy(false, false, false, false, true, "idle")));
+        for (String activity : new String[] {"panic", "raid", "pre_raid", "hide", "celebrate"}) {
+            check(("activity:" + activity).equals(VillagerLogic.busy(false, false, false, false, false, activity)));
+        }
+        // Reactions: quiet noises nothing, ordinary noises a glance, a close fight or a very loud external noise hides.
+        long none = Long.MIN_VALUE;
+        check(VillagerLogic.react(NoiseBuffer.Source.BLOCK_BREAK, 0.1f, true, 100, none) == VillagerLogic.Reaction.NONE);
+        check(VillagerLogic.react(NoiseBuffer.Source.FIGHT, Float.NaN, true, 100, none) == VillagerLogic.Reaction.NONE);
+        check(VillagerLogic.react(null, 0.9f, true, 100, none) == VillagerLogic.Reaction.NONE);
+        check(VillagerLogic.react(NoiseBuffer.Source.BLOCK_BREAK, 0.95f, true, 100, none) == VillagerLogic.Reaction.LOOK);
+        check(VillagerLogic.react(NoiseBuffer.Source.PLAYER_SPRINT, 0.95f, true, 100, none) == VillagerLogic.Reaction.LOOK);
+        check(VillagerLogic.react(NoiseBuffer.Source.FIGHT, 0.2f, true, 100, none) == VillagerLogic.Reaction.LOOK);
+        check(VillagerLogic.react(NoiseBuffer.Source.FIGHT, 0.3f, true, 100, none) == VillagerLogic.Reaction.HIDE);
+        check(VillagerLogic.react(NoiseBuffer.Source.FIGHT, 0.9f, false, 100, none) == VillagerLogic.Reaction.LOOK);
+        check(VillagerLogic.react(NoiseBuffer.Source.EXTERNAL, 0.5f, true, 100, none) == VillagerLogic.Reaction.LOOK);
+        check(VillagerLogic.react(NoiseBuffer.Source.EXTERNAL, 0.6f, true, 100, none) == VillagerLogic.Reaction.HIDE);
+        // Hide cooldown, and a clock that went backwards (time set) does not lock hiding forever.
+        check(VillagerLogic.react(NoiseBuffer.Source.FIGHT, 0.9f, true, 100 + VillagerLogic.HIDE_COOLDOWN_TICKS - 1, 100)
+                == VillagerLogic.Reaction.LOOK);
+        check(VillagerLogic.react(NoiseBuffer.Source.FIGHT, 0.9f, true, 100 + VillagerLogic.HIDE_COOLDOWN_TICKS, 100)
+                == VillagerLogic.Reaction.HIDE);
+        check(VillagerLogic.react(NoiseBuffer.Source.FIGHT, 0.9f, true, 50, 100) == VillagerLogic.Reaction.HIDE);
+        // Over a long fight with a hit every 10 ticks a villager is sent at most once per cooldown.
+        long lastHide = none;
+        int sent = 0;
+        for (long t = 0; t < 4000; t += 10) {
+            if (VillagerLogic.react(NoiseBuffer.Source.FIGHT, 0.8f, true, t, lastHide) == VillagerLogic.Reaction.HIDE) {
+                lastHide = t;
+                sent++;
+            }
+        }
+        check(sent == 4000 / VillagerLogic.HIDE_COOLDOWN_TICKS);
+        // Gait only while calm.
+        check(VillagerLogic.smoothGait(true, null) && !VillagerLogic.smoothGait(false, null)
+                && !VillagerLogic.smoothGait(true, "trading") && !VillagerLogic.smoothGait(true, "-"));
+        // Listening stagger: every villager listens exactly once per interval.
+        for (int id = 0; id < 50; id++) {
+            int hits = 0;
+            for (long t = 1000; t < 1000 + VillagerLogic.LISTEN_INTERVAL; t++) if (VillagerLogic.listenTick(t, id)) hits++;
+            check(hits == 1);
+        }
+        // Noise masks: monsters never hear fights, villagers hear everything.
+        NoiseBuffer buffer = new NoiseBuffer();
+        buffer.post(new NoiseBuffer.Noise(0, 64, 0, 12f, NoiseBuffer.Source.FIGHT, null, 10));
+        buffer.post(new NoiseBuffer.Noise(10, 64, 0, 16f, NoiseBuffer.Source.BLOCK_BREAK, null, 12));
+        check(buffer.loudestAt(1, 64, 0, 20, Long.MIN_VALUE, NoiseBuffer.ALL).source() == NoiseBuffer.Source.FIGHT);
+        check(buffer.loudestAt(1, 64, 0, 20, Long.MIN_VALUE, NoiseBuffer.MONSTER_MASK).source() == NoiseBuffer.Source.BLOCK_BREAK);
+        check(buffer.loudestAt(1, 64, 0, 20).source() == NoiseBuffer.Source.FIGHT);
+        check(buffer.loudestAt(1, 64, 0, 20, Long.MIN_VALUE, NoiseBuffer.Source.FIGHT.bit()).x() == 0.0);
+        check(buffer.loudestAt(1, 64, 0, 20, Long.MIN_VALUE, 0) == null);
+        check((NoiseBuffer.MONSTER_MASK & NoiseBuffer.Source.FIGHT.bit()) == 0
+                && (NoiseBuffer.MONSTER_MASK & NoiseBuffer.Source.BLOCK_BREAK.bit()) != 0
+                && (NoiseBuffer.MONSTER_MASK & NoiseBuffer.Source.EXTERNAL.bit()) != 0
+                && (NoiseBuffer.MONSTER_MASK & NoiseBuffer.Source.PLAYER_SPRINT.bit()) != 0);
+        // A fight and a block break in the same place do not merge (different kinds).
+        buffer.post(new NoiseBuffer.Noise(0.5, 64, 0, 12f, NoiseBuffer.Source.BLOCK_BREAK, null, 14));
+        check(buffer.size(20) == 3);
+        // Config: villager switches default on, master switch off disables all of them.
+        java.util.Properties props = new java.util.Properties();
+        check(ConfigLogic.villager(props, ConfigLogic.VILLAGER_HEARING) && ConfigLogic.villager(null, ConfigLogic.VILLAGER_GAIT));
+        props.setProperty(ConfigLogic.VILLAGER_HIDE, "no");
+        check(!ConfigLogic.villager(props, ConfigLogic.VILLAGER_HIDE) && ConfigLogic.villager(props, ConfigLogic.VILLAGER_HEARING));
+        props.setProperty(ConfigLogic.VILLAGERS, "false");
+        check(!ConfigLogic.villager(props, ConfigLogic.VILLAGER_GAIT) && !ConfigLogic.villager(props, ConfigLogic.VILLAGER_HEARING));
+        // Villager switches are independent of the monster master switch.
+        props = new java.util.Properties();
+        props.setProperty(ConfigLogic.MONSTERS, "false");
+        check(ConfigLogic.villager(props, ConfigLogic.VILLAGER_HEARING) && !ConfigLogic.monster(props, ConfigLogic.ENDERMAN));
+        check(ConfigLogic.defaults().contains(ConfigLogic.VILLAGER_GAIT + "=true")
+                && ConfigLogic.defaults().contains(ConfigLogic.VILLAGER_HIDE + "=true"));
+    }
+
+    private static void raiders() {
+        // The group search box covers the whole flank start range, so a flanker always finds itself in its group.
+        check(RaiderLogic.GROUP_RANGE >= RaiderLogic.FLANK_MAX);
+        RaiderLogic.PillagerMove hold = RaiderLogic.PillagerMove.HOLD;
+        RaiderLogic.PillagerMove back = RaiderLogic.PillagerMove.BACK_OFF;
+        RaiderLogic.PillagerMove spread = RaiderLogic.PillagerMove.SPREAD;
+        // Only while the crossbow goal stands; walking towards the target stays vanilla.
+        check(RaiderLogic.pillagerMove(hold, 2.0, 1.0, false) == hold);
+        check(RaiderLogic.pillagerMove(back, 2.0, 1.0, false) == hold);
+        check(RaiderLogic.pillagerMove(hold, Double.NaN, 1.0, true) == hold);
+        // Keep range with hysteresis.
+        check(RaiderLogic.pillagerMove(hold, 4.9, Double.NaN, true) == back);
+        check(RaiderLogic.pillagerMove(hold, 5.5, Double.NaN, true) == hold);
+        check(RaiderLogic.pillagerMove(back, 6.0, Double.NaN, true) == back);
+        check(RaiderLogic.pillagerMove(back, 6.6, Double.NaN, true) == hold);
+        // Backing off wins over spreading.
+        check(RaiderLogic.pillagerMove(hold, 3.0, 1.0, true) == back);
+        // Spread with hysteresis; no ally (NaN) never spreads.
+        check(RaiderLogic.pillagerMove(hold, 7.0, 2.0, true) == spread);
+        check(RaiderLogic.pillagerMove(hold, 7.0, 3.0, true) == hold);
+        check(RaiderLogic.pillagerMove(spread, 7.0, 3.0, true) == spread);
+        check(RaiderLogic.pillagerMove(spread, 7.0, 3.6, true) == hold);
+        check(RaiderLogic.pillagerMove(spread, 7.0, Double.NaN, true) == hold);
+        // Strafe inputs.
+        check(RaiderLogic.strafeForward(back) < 0f && RaiderLogic.strafeForward(spread) == 0f && RaiderLogic.strafeForward(hold) == 0f);
+        check(RaiderLogic.strafeSide(spread, 1) > 0f && RaiderLogic.strafeSide(spread, -1) < 0f && RaiderLogic.strafeSide(hold, 1) == 0f);
+        check(Math.abs(RaiderLogic.strafeSide(back, -1)) < Math.abs(RaiderLogic.strafeSide(spread, -1)));
+        check(Math.abs(RaiderLogic.strafeForward(back)) <= 0.5f && Math.abs(RaiderLogic.strafeSide(spread, 1)) <= 0.5f);
+        // Side away from an ally: a pillager at the origin facing +z (south); its left is +x.
+        check(RaiderLogic.sideAwayFrom(0, 0, 0, 10, 2, 0, 0) == -1);  // ally on the left: step right
+        check(RaiderLogic.sideAwayFrom(0, 0, 0, 10, -2, 0, 0) == 1);  // ally on the right: step left
+        check(RaiderLogic.sideAwayFrom(0, 0, 10, 0, 0, -2, 0) == -1); // facing +x (east), left is -z
+        check(RaiderLogic.sideAwayFrom(0, 0, 0, 10, 0, 3, 4) != RaiderLogic.sideAwayFrom(0, 0, 0, 10, 0, 3, 5));
+        // The step really increases the distance to the ally: apply the side as a world vector and compare.
+        Random random = new Random(41);
+        for (int i = 0; i < 2000; i++) {
+            double px = random.nextDouble() * 20 - 10, pz = random.nextDouble() * 20 - 10;
+            double tx = px + random.nextDouble() * 20 - 10, tz = pz + random.nextDouble() * 20 - 10;
+            double ax = px + random.nextDouble() * 4 - 2, az = pz + random.nextDouble() * 4 - 2;
+            double fx = tx - px, fz = tz - pz, f = Math.hypot(fx, fz);
+            if (f < 0.1) continue;
+            int side = RaiderLogic.sideAwayFrom(px, pz, tx, tz, ax, az, i);
+            double lx = fz / f, lz = -fx / f; // unit left
+            double nx = px + lx * side * 0.3, nz = pz + lz * side * 0.3;
+            double lateral = Math.abs((ax - px) * lx + (az - pz) * lz);
+            if (lateral > 0.05) check(Math.hypot(ax - nx, az - nz) > Math.hypot(ax - px, az - pz));
+        }
+        // Back-off side alternates slowly (every 40 ticks), never every tick.
+        int changes = 0;
+        for (long t = 1; t < 400; t++) if (RaiderLogic.backSide(7, t) != RaiderLogic.backSide(7, t - 1)) changes++;
+        check(changes >= 9 && changes <= 10);
+
+        // Vindicator flanking: group only, mid range, never in a patrol, with cooldown.
+        long none = Long.MIN_VALUE;
+        check(!RaiderLogic.flank(1, 8.0, false, 100, none));
+        check(RaiderLogic.flank(2, 8.0, false, 100, none) && RaiderLogic.flank(5, 4.0, false, 100, none));
+        check(!RaiderLogic.flank(3, 8.0, true, 100, none));
+        check(!RaiderLogic.flank(3, 3.5, false, 100, none) && !RaiderLogic.flank(3, 12.0, false, 100, none));
+        check(!RaiderLogic.flank(3, Double.NaN, false, 100, none));
+        check(!RaiderLogic.flank(3, 8.0, false, 100 + RaiderLogic.FLANK_COOLDOWN_TICKS - 1, 100));
+        check(RaiderLogic.flank(3, 8.0, false, 100 + RaiderLogic.FLANK_COOLDOWN_TICKS, 100));
+        check(RaiderLogic.flank(3, 8.0, false, 50, 100));
+        check(RaiderLogic.flankArrived(80, 90) && RaiderLogic.flankArrived(-170, 170) && !RaiderLogic.flankArrived(0, 90));
+        // Slots for a group of three vindicators: one front (vanilla charge), two on different sides.
+        TacticsLogic.Slots slots = TacticsLogic.assignFlankSlots(new double[] {5, 40, -60});
+        check(slots.angles()[0] == 0f && slots.order()[0] == 0);
+        check(slots.angles()[1] == 90f && slots.angles()[2] == -90f);
+        // A flanker circling from the front to its side slot never crosses the face of the target.
+        for (double start = -170; start <= 170; start += 10) {
+            for (float slot : new float[] {90f, -90f, 180f}) {
+                double current = start;
+                for (int step = 0; step < 6 && Math.abs(TacticsLogic.wrap(current - slot)) > 1e-6; step++) {
+                    double next = TacticsLogic.circleWaypoint(current, slot);
+                    check(Math.abs(TacticsLogic.wrap(next - current)) <= TacticsLogic.CIRCLE_STEP + 1e-9);
+                    current = next;
+                }
+                check(RaiderLogic.flankArrived(current, slot));
+            }
+        }
+
+        // Witch: allies (raid healing) are never treated as a threat.
+        RaiderLogic.WitchMove v = RaiderLogic.WitchMove.VANILLA;
+        check(RaiderLogic.witchMove(true, 2.0, 0.1, true, 0, 100, none) == v);
+        check(RaiderLogic.witchMove(false, Double.NaN, 0.1, true, 0, 100, none) == v);
+        check(RaiderLogic.witchMove(false, 8.0, 1.0, true, 0, 100, none) == v);
+        check(RaiderLogic.witchMove(false, 4.0, 1.0, true, 0, 100, none) == RaiderLogic.WitchMove.BACK_OFF);
+        check(RaiderLogic.witchMove(false, 8.0, 0.4, true, 0, 100, none) == RaiderLogic.WitchMove.RECOVER);
+        check(RaiderLogic.witchMove(false, 11.0, 0.4, true, 0, 100, none) == v);
+        // Recover cooldown; inside it a close target still means backing off.
+        check(RaiderLogic.witchMove(false, 8.0, 0.4, true, 0, 150, 100) == v);
+        check(RaiderLogic.witchMove(false, 3.0, 0.4, true, 0, 150, 100) == RaiderLogic.WitchMove.BACK_OFF);
+        check(RaiderLogic.witchMove(false, 8.0, 0.4, true, 0, 100 + RaiderLogic.WITCH_RECOVER_COOLDOWN_TICKS, 100)
+                == RaiderLogic.WitchMove.RECOVER);
+        // Reposition after losing sight for a while, only within range.
+        check(RaiderLogic.witchMove(false, 12.0, 1.0, false, RaiderLogic.WITCH_BLIND_TICKS, 100, none) == v);
+        check(RaiderLogic.witchMove(false, 12.0, 1.0, false, RaiderLogic.WITCH_BLIND_TICKS + 1, 100, none)
+                == RaiderLogic.WitchMove.REPOSITION);
+        check(RaiderLogic.witchMove(false, 25.0, 1.0, false, 500, 100, none) == v);
+        check(RaiderLogic.witchMoveTicks(RaiderLogic.WitchMove.RECOVER) > RaiderLogic.witchMoveTicks(RaiderLogic.WitchMove.BACK_OFF)
+                && RaiderLogic.witchMoveTicks(v) == 0);
+        check(RaiderLogic.witchFleeDistance(RaiderLogic.WitchMove.RECOVER) > RaiderLogic.witchFleeDistance(RaiderLogic.WitchMove.BACK_OFF));
+        // A pressed, hurt witch over a long fight recovers at most once per cooldown.
+        long lastRecover = none;
+        int recovers = 0;
+        for (long t = 0; t < 3000; t += 10) {
+            if (RaiderLogic.witchMove(false, 6.0, 0.3, true, 0, t, lastRecover) == RaiderLogic.WitchMove.RECOVER) {
+                lastRecover = t;
+                recovers++;
+            }
+        }
+        check(recovers == 3000 / RaiderLogic.WITCH_RECOVER_COOLDOWN_TICKS);
+        // Config: own switches under the tactics master.
+        java.util.Properties props = new java.util.Properties();
+        check(ConfigLogic.tactic(props, ConfigLogic.TACTICS_PILLAGER) && ConfigLogic.tactic(props, ConfigLogic.TACTICS_WITCH));
+        props.setProperty(ConfigLogic.TACTICS_VINDICATOR, "off");
+        check(!ConfigLogic.tactic(props, ConfigLogic.TACTICS_VINDICATOR) && ConfigLogic.tactic(props, ConfigLogic.TACTICS_PILLAGER));
+        props.setProperty(ConfigLogic.TACTICS, "false");
+        check(!ConfigLogic.tactic(props, ConfigLogic.TACTICS_PILLAGER) && !ConfigLogic.tactic(props, ConfigLogic.TACTICS_WITCH));
+    }
+
+    private static void endermen() {
+        long none = Long.MIN_VALUE;
+        MonsterLogic.Hearing.Phase idle = MonsterLogic.Hearing.Phase.IDLE;
+        check(EndermanLogic.step(idle, 20, 100, none) == EndermanLogic.Step.IDLE);
+        check(EndermanLogic.step(null, 20, 100, none) == EndermanLogic.Step.IDLE);
+        check(EndermanLogic.step(MonsterLogic.Hearing.Phase.TURN, 20, 100, none) == EndermanLogic.Step.TURN);
+        check(EndermanLogic.step(MonsterLogic.Hearing.Phase.INVESTIGATE, 20, 100, none) == EndermanLogic.Step.DRIFT);
+        check(EndermanLogic.step(MonsterLogic.Hearing.Phase.SEARCH, 20, 100, none) == EndermanLogic.Step.DRIFT);
+        check(EndermanLogic.step(MonsterLogic.Hearing.Phase.INVESTIGATE, EndermanLogic.STANDOFF, 100, none) == EndermanLogic.Step.STOP);
+        check(EndermanLogic.step(MonsterLogic.Hearing.Phase.INVESTIGATE, 2.0, 100, none) == EndermanLogic.Step.STOP);
+        // Lingering wins until it runs out, whatever the phase.
+        check(EndermanLogic.step(MonsterLogic.Hearing.Phase.INVESTIGATE, 20, 100, 150) == EndermanLogic.Step.LINGER);
+        check(EndermanLogic.step(idle, 20, 149, 150) == EndermanLogic.Step.LINGER);
+        check(EndermanLogic.step(idle, 20, 150, 150) == EndermanLogic.Step.IDLE);
+        // More aloof than monsters, slower than a walk, stand-off well outside melee and stare-trigger range.
+        check(!EndermanLogic.interested(MonsterLogic.HEARING_MIN_LOUDNESS) && EndermanLogic.interested(0.25f)
+                && !EndermanLogic.interested(Float.NaN));
+        check(EndermanLogic.DRIFT_SPEED < Locomotion.Gait.WALK.speed() && EndermanLogic.STANDOFF >= 5.0);
+        // A simulated approach: drifting stops at the stand-off and never ends closer than it by more than one step.
+        double distance = 20.0;
+        long lingerUntil = none;
+        long t = 0;
+        for (; t < 400; t++) {
+            EndermanLogic.Step step = EndermanLogic.step(MonsterLogic.Hearing.Phase.INVESTIGATE, distance, t, lingerUntil);
+            if (step == EndermanLogic.Step.DRIFT) distance -= 0.2;
+            if (step == EndermanLogic.Step.STOP) lingerUntil = t + EndermanLogic.LINGER_TICKS;
+            if (step == EndermanLogic.Step.LINGER) break;
+        }
+        check(distance <= EndermanLogic.STANDOFF && distance > EndermanLogic.STANDOFF - 0.21 && lingerUntil != none);
+        java.util.Properties props = new java.util.Properties();
+        check(ConfigLogic.monster(props, ConfigLogic.ENDERMAN));
+        props.setProperty(ConfigLogic.ENDERMAN, "false");
+        check(!ConfigLogic.monster(props, ConfigLogic.ENDERMAN) && ConfigLogic.monster(props, ConfigLogic.ZOMBIE));
     }
 
     private static void check(boolean value) {

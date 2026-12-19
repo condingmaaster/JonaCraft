@@ -13,6 +13,7 @@ import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -24,7 +25,13 @@ import net.minecraft.world.entity.ai.goal.WrappedGoal;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.animal.Wolf;
+import net.minecraft.world.entity.monster.EnderMan;
+import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.monster.Pillager;
+import net.minecraft.world.entity.monster.Vindicator;
+import net.minecraft.world.entity.monster.Witch;
 import net.minecraft.world.entity.monster.Monster;
+import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.monster.Skeleton;
 import net.minecraft.world.entity.monster.Spider;
@@ -44,6 +51,7 @@ public final class JonaCraftWildlife implements ModInitializer {
     private static final float BLOCK_BREAK_RANGE = 16f;
     private static final float SPRINT_RANGE = 10f;
     private static final int SPRINT_SAMPLE_TICKS = 10;
+    private static final float FIGHT_RANGE = 12f;
 
     // Server thread only. Goals of currently loaded creatures, used solely for the debug name tags.
     private static final Set<WildWolfGoal> LOADED = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -72,6 +80,8 @@ public final class JonaCraftWildlife implements ModInitializer {
                 if (goal != null) MONSTERS.add(goal);
             } else if (entity instanceof Animal animal) {
                 attachFarm(animal);
+            } else if (entity instanceof Villager villager) {
+                attachVillager(villager);
             }
         });
         ServerEntityEvents.ENTITY_UNLOAD.register((entity, level) -> {
@@ -102,6 +112,14 @@ public final class JonaCraftWildlife implements ModInitializer {
             traced = null;
             WildlifeRuntime.reset();
             debugNames = false;
+        });
+        // Fourth noise source: a fight involving a hostile mob (only villagers listen to it).
+        ServerLivingEntityEvents.AFTER_DAMAGE.register((victim, damageSource, baseDamage, damage, blocked) -> {
+            Entity attacker = damageSource.getEntity();
+            if (attacker == null || attacker == victim || !(victim.level() instanceof ServerLevel server)) return;
+            if (!(attacker instanceof Enemy) && !(victim instanceof Enemy)) return;
+            WildlifeRuntime.postNoise(server, victim.getX(), victim.getY(), victim.getZ(), FIGHT_RANGE,
+                    NoiseBuffer.Source.FIGHT, attacker.getUUID());
         });
         // First noise source: a player breaking a block is heard by monsters nearby.
         PlayerBlockBreakEvents.AFTER.register((level, player, pos, state, blockEntity) -> {
@@ -167,8 +185,32 @@ public final class JonaCraftWildlife implements ModInitializer {
         } else if (type == EntityType.CREEPER && monster instanceof Creeper creeper && WildlifeRuntime.creeperTactics()) {
             goal = new CreeperGoal(creeper);
             monster.goalSelector.addGoal(CreeperGoal.PRIORITY, goal);
+        } else if (type == EntityType.PILLAGER && monster instanceof Pillager pillager && WildlifeRuntime.pillagerTactics()) {
+            // Flagless and without a move control of ours: the vanilla crossbow goal is never interrupted.
+            goal = new PillagerGoal(pillager);
+            monster.goalSelector.addGoal(PillagerGoal.PRIORITY, goal);
+        } else if (type == EntityType.VINDICATOR && monster instanceof Vindicator vindicator
+                && WildlifeRuntime.vindicatorTactics()) {
+            goal = new VindicatorGoal(vindicator, ownMovesOnly(vindicator));
+            monster.goalSelector.addGoal(VindicatorGoal.PRIORITY, goal);
+        } else if (type == EntityType.WITCH && monster instanceof Witch witch && WildlifeRuntime.witchTactics()) {
+            goal = new WitchGoal(witch, ownMovesOnly(witch));
+            monster.goalSelector.addGoal(WitchGoal.PRIORITY, goal);
+        } else if (type == EntityType.ENDERMAN && monster instanceof EnderMan enderman && WildlifeRuntime.endermenEnabled()) {
+            goal = new EndermanGoal(enderman, SmoothMoveControl.install(enderman));
+            monster.goalSelector.addGoal(EndermanGoal.PRIORITY, goal);
         }
         return goal;
+    }
+
+    /** Smooth control that only shapes our own moves (raid pathing, patrols and every vanilla move stay exact). */
+    private static SmoothMoveControl ownMovesOnly(Monster monster) {
+        SmoothMoveControl control = SmoothMoveControl.install(monster);
+        if (control != null) {
+            control.setOwnMoveOnly(true);
+            control.setSmooth(true);
+        }
+        return control;
     }
 
     /**
@@ -188,6 +230,19 @@ public final class JonaCraftWildlife implements ModInitializer {
             control.setSmooth(true);
         }
         animal.goalSelector.addGoal(priority, new FarmAnimalGoal(animal, species, control));
+    }
+
+    /**
+     * Exactly the vanilla villager type (wandering traders and zombie villagers are other types): one flagless goal
+     * that never touches the brain's behaviours. The move control is only replaced when the gait switch is on.
+     */
+    private static void attachVillager(Villager villager) {
+        if (villager.getType() != EntityType.VILLAGER || !WildlifeRuntime.villagersEnabled()
+                || VillagerGoal.find(villager) != null) {
+            return;
+        }
+        SmoothMoveControl control = WildlifeRuntime.villagerGait() ? SmoothMoveControl.install(villager) : null;
+        villager.goalSelector.addGoal(0, new VillagerGoal(villager, control));
     }
 
     private static WildWolfGoal find(Wolf wolf) {
@@ -215,7 +270,7 @@ public final class JonaCraftWildlife implements ModInitializer {
             }
         }
         if (nearest == null) {
-            source.sendFailure(Component.literal("No wild wolf, bird, deer or affected monster within "
+            source.sendFailure(Component.literal("No wild wolf, bird, deer, farm animal, villager or affected monster within "
                     + (int) INSPECT_RANGE + " blocks."));
             return 0;
         }
@@ -236,6 +291,7 @@ public final class JonaCraftWildlife implements ModInitializer {
         }
         if (entity instanceof Monster monster) return MonsterGoal.find(monster) != null;
         if (entity instanceof Animal animal && FarmAnimalGoal.speciesOf(animal.getType()) != null) return true;
+        if (entity instanceof Villager villager && villager.getType() == EntityType.VILLAGER) return true;
         return entity instanceof BirdEntity || entity instanceof DeerEntity;
     }
 
@@ -244,6 +300,11 @@ public final class JonaCraftWildlife implements ModInitializer {
         if (entity instanceof Monster monster) return MonsterGoal.find(monster).describe();
         if (entity instanceof BirdEntity bird) return bird.describe();
         if (entity instanceof DeerEntity deer && deer.goal() != null) return deer.goal().describe();
+        if (entity instanceof Villager villager) {
+            VillagerGoal goal = VillagerGoal.find(villager);
+            return goal != null ? goal.describe() : new String[] {"villager: no wildlife goal attached (switch off),"
+                    + " completely VANILLA; move control " + villager.getMoveControl().getClass().getSimpleName()};
+        }
         if (entity instanceof Animal animal) {
             FarmAnimalGoal goal = FarmAnimalGoal.find(animal);
             return goal != null ? goal.describe() : new String[] {"farm animal: no wildlife goal attached (switch off),"

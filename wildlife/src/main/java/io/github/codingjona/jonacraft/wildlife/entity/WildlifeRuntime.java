@@ -35,6 +35,13 @@ public final class WildlifeRuntime {
     private static boolean skeletonTactics = true;
     private static boolean spiderTactics = true;
     private static boolean creeperTactics = true;
+    private static boolean pillagerTactics = true;
+    private static boolean vindicatorTactics = true;
+    private static boolean witchTactics = true;
+    private static boolean endermen = true;
+    private static boolean villagerHearing = true;
+    private static boolean villagerHide = true;
+    private static boolean villagerGait = true;
     private static boolean cows = true;
     private static boolean sheep = true;
     private static boolean pigs = true;
@@ -58,6 +65,15 @@ public final class WildlifeRuntime {
     public static boolean spiderTactics() { return spiderTactics; }
     public static boolean creeperTactics() { return creeperTactics; }
     public static boolean wariness() { return wariness; }
+    public static boolean pillagerTactics() { return pillagerTactics; }
+    public static boolean vindicatorTactics() { return vindicatorTactics; }
+    public static boolean witchTactics() { return witchTactics; }
+    public static boolean endermenEnabled() { return endermen; }
+    public static boolean villagerHearing() { return villagerHearing; }
+    public static boolean villagerHide() { return villagerHide; }
+    public static boolean villagerGait() { return villagerGait; }
+    /** Whether the villager layer is attached at all (any of its parts on). */
+    public static boolean villagersEnabled() { return villagerHearing || villagerGait; }
 
     /** Whether the farm-animal goal may be attached to this species (config switch). */
     public static boolean animalEnabled(io.github.codingjona.jonacraft.wildlife.FarmLogic.Species species) {
@@ -146,6 +162,14 @@ public final class WildlifeRuntime {
         skeletonTactics = ConfigLogic.tactic(properties, ConfigLogic.TACTICS_SKELETON);
         spiderTactics = ConfigLogic.tactic(properties, ConfigLogic.TACTICS_SPIDER);
         creeperTactics = ConfigLogic.tactic(properties, ConfigLogic.TACTICS_CREEPER);
+        pillagerTactics = ConfigLogic.tactic(properties, ConfigLogic.TACTICS_PILLAGER);
+        vindicatorTactics = ConfigLogic.tactic(properties, ConfigLogic.TACTICS_VINDICATOR);
+        witchTactics = ConfigLogic.tactic(properties, ConfigLogic.TACTICS_WITCH);
+        endermen = ConfigLogic.monster(properties, ConfigLogic.ENDERMAN);
+        villagerHearing = ConfigLogic.villager(properties, ConfigLogic.VILLAGER_HEARING);
+        // Hiding is a reaction to something heard, so it needs hearing as well.
+        villagerHide = villagerHearing && ConfigLogic.villager(properties, ConfigLogic.VILLAGER_HIDE);
+        villagerGait = ConfigLogic.villager(properties, ConfigLogic.VILLAGER_GAIT);
         cows = ConfigLogic.animal(properties, ConfigLogic.ANIMAL_COW);
         sheep = ConfigLogic.animal(properties, ConfigLogic.ANIMAL_SHEEP);
         pigs = ConfigLogic.animal(properties, ConfigLogic.ANIMAL_PIG);
@@ -156,5 +180,8 @@ public final class WildlifeRuntime {
                 zombieTactics, skeletonTactics, spiderTactics, creeperTactics);
         LOGGER.info("Wildlife config: animals(cow={} sheep={} pig={} chicken={} wariness={})", cows, sheep, pigs,
                 chickens, wariness);
+        LOGGER.info("Wildlife config: tactics(pillager={} vindicator={} witch={}) monsters.enderman={}"
+                        + " villagers(hearing={} hide={} gait={})", pillagerTactics, vindicatorTactics, witchTactics,
+                endermen, villagerHearing, villagerHide, villagerGait);
     }
 }
