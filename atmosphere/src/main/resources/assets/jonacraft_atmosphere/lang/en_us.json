@@ -18,6 +18,11 @@
   "subtitles.jonacraft_atmosphere.block.leaf_litter.place": "Leaves placed",
   "subtitles.jonacraft_atmosphere.block.leaf_litter.hit": "Leaves rustle",
   "subtitles.jonacraft_atmosphere.block.leaf_litter.fall": "Something lands in leaves",
+  "subtitles.jonacraft_atmosphere.loop.stream_babble": "Stream babbles",
+  "subtitles.jonacraft_atmosphere.loop.stream_rush": "Waterfall rushes",
+  "subtitles.jonacraft_atmosphere.ambient.mountain_wind.loop": "Wind over the ridge",
+  "subtitles.jonacraft_atmosphere.emitter.cricket": "Cricket chirps",
+  "subtitles.jonacraft_atmosphere.emitter.grasshopper": "Grasshopper rasps",
   "jonacraft_atmosphere.options.open": "JonaCraft Sounds...",
   "jonacraft_atmosphere.options.title": "JonaCraft Sounds",
   "jonacraft_atmosphere.options.reset": "Reset to defaults",
@@ -28,6 +33,9 @@
   "jonacraft_atmosphere.options.volume.creak": "Creaking trunks",
   "jonacraft_atmosphere.options.volume.water": "Water",
   "jonacraft_atmosphere.options.volume.animals": "Birds and animals",
+  "jonacraft_atmosphere.options.volume.streams": "Streams and waterfalls",
+  "jonacraft_atmosphere.options.volume.mountain_wind": "Mountain wind",
+  "jonacraft_atmosphere.options.volume.meadow": "Meadow insects",
   "key.jonacraft_atmosphere.sounds": "Open JonaCraft sound settings",
   "key.categories.jonacraft": "JonaCraft"
 }

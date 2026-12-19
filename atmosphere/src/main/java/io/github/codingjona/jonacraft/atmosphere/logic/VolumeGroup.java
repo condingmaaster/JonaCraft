@@ -10,7 +10,13 @@ public enum VolumeGroup {
     DRIPS("drips", 100),
     CREAK("creak", 100),
     WATER("water", 100),
-    ANIMALS("animals", 100);
+    ANIMALS("animals", 100),
+    /** Babbling streams and small waterfalls of the Highlands (positional loops). */
+    STREAMS("streams", 100),
+    /** Wind bed on ridges and peaks. */
+    MOUNTAIN_WIND("mountain_wind", 100),
+    /** Grasshoppers and crickets in sheltered grass. */
+    MEADOW("meadow", 100);
 
     public static final int MAX_PERCENT = 100;
 
@@ -26,7 +32,7 @@ public enum VolumeGroup {
     public String key() { return key; }
     public int defaultPercent() { return defaultPercent; }
 
-    /** The slider that controls an emitter type (never {@link #MASTER} or {@link #WIND}). */
+    /** The slider that controls a block-anchored emitter type (never {@link #MASTER}, {@link #WIND} or the Highlands groups). */
     public static VolumeGroup of(EmitterType type) {
         return switch (type) {
             case SONGBIRD, OWL, RAVEN, WOODPECKER -> ANIMALS;

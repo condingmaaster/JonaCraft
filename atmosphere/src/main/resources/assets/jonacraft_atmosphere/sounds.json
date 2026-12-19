@@ -459,5 +459,80 @@
         "pitch": 0.8
       }
     ]
+  },
+  "loop.stream_babble": {
+    "subtitle": "subtitles.jonacraft_atmosphere.loop.stream_babble",
+    "sounds": [
+      {
+        "name": "jonacraft_atmosphere:loop/stream_babble",
+        "volume": 0.4,
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "loop.stream_rush": {
+    "subtitle": "subtitles.jonacraft_atmosphere.loop.stream_rush",
+    "sounds": [
+      {
+        "name": "jonacraft_atmosphere:loop/stream_rush",
+        "volume": 0.5,
+        "attenuation_distance": 28
+      }
+    ]
+  },
+  "ambient.mountain_wind.loop": {
+    "subtitle": "subtitles.jonacraft_atmosphere.ambient.mountain_wind.loop",
+    "sounds": [
+      {
+        "name": "jonacraft_atmosphere:ambient/mountain_wind_loop",
+        "stream": true,
+        "volume": 0.5
+      }
+    ]
+  },
+  "emitter.cricket": {
+    "subtitle": "subtitles.jonacraft_atmosphere.emitter.cricket",
+    "sounds": [
+      {
+        "name": "jonacraft_atmosphere:emitter/cricket1",
+        "volume": 0.25,
+        "attenuation_distance": 16
+      },
+      {
+        "name": "jonacraft_atmosphere:emitter/cricket2",
+        "volume": 0.25,
+        "attenuation_distance": 16
+      },
+      {
+        "name": "jonacraft_atmosphere:emitter/cricket3",
+        "volume": 0.25,
+        "attenuation_distance": 16
+      },
+      {
+        "name": "jonacraft_atmosphere:emitter/cricket4",
+        "volume": 0.25,
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "emitter.grasshopper": {
+    "subtitle": "subtitles.jonacraft_atmosphere.emitter.grasshopper",
+    "sounds": [
+      {
+        "name": "jonacraft_atmosphere:emitter/grasshopper1",
+        "volume": 0.25,
+        "attenuation_distance": 12
+      },
+      {
+        "name": "jonacraft_atmosphere:emitter/grasshopper2",
+        "volume": 0.25,
+        "attenuation_distance": 12
+      },
+      {
+        "name": "jonacraft_atmosphere:emitter/grasshopper3",
+        "volume": 0.25,
+        "attenuation_distance": 12
+      }
+    ]
   }
 }

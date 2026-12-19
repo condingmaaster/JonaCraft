@@ -35,6 +35,14 @@ public final class AtmosphereIds {
     public static final String TRUNK_CREAK = "emitter.trunk_creak";
     public static final String WATER_TRICKLE = "emitter.water_trickle";
 
+    // Highlands nature sounds (synthesized, see tools/nature_sounds.py). Positional loops are mono and anchored
+    // to moving water; the mountain wind is a non-positional stereo bed; insects are positional one-shots.
+    public static final String STREAM_BABBLE = "loop.stream_babble";
+    public static final String STREAM_RUSH = "loop.stream_rush";
+    public static final String MOUNTAIN_WIND_LOOP = "ambient.mountain_wind.loop";
+    public static final String CRICKET = "emitter.cricket";
+    public static final String GRASSHOPPER = "emitter.grasshopper";
+
     // Block sound set for dry leaf litter (see JonaCraftAtmosphere.LEAF_LITTER_SOUNDS).
     public static final String LITTER_STEP = "block.leaf_litter.step";
     public static final String LITTER_BREAK = "block.leaf_litter.break";
@@ -46,7 +54,8 @@ public final class AtmosphereIds {
     public static final List<String> SOUND_EVENTS = List.of(
             MAPLE_LOOP, MAPLE_MOOD, REDWOOD_LOOP, REDWOOD_MOOD,
             SONGBIRD, OWL, RAVEN, WOODPECKER, LEAF_RUSTLE, LEAF_FALL, LITTER_SCUTTLE, DRIP, TRUNK_CREAK, WATER_TRICKLE,
-            LITTER_STEP, LITTER_BREAK, LITTER_PLACE, LITTER_HIT, LITTER_FALL);
+            LITTER_STEP, LITTER_BREAK, LITTER_PLACE, LITTER_HIT, LITTER_FALL,
+            STREAM_BABBLE, STREAM_RUSH, MOUNTAIN_WIND_LOOP, CRICKET, GRASSHOPPER);
 
     private AtmosphereIds() {}
 
