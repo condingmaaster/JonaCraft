@@ -632,3 +632,43 @@ Branch `agent/wildlife-water-mobs` (base `agent/core-dev-candidate-3`). Exact va
 4. Tropical fish around a reef: smaller, tighter groups; pufferfish drift alone and still puff when you come close.
 5. Set `water.cod=false`: cod behave exactly like vanilla again.
 
+
+### Dolphin, squid and glow squid (careful additions)
+- **Dolphin pod return (`water.dolphin`, `entity/DolphinPodGoal`, priority 3, MOVE).** A dolphin that has strayed more than 10 blocks from the centre of the other dolphins within 24 blocks (up to 4 nearest, at least one mate) swims back towards that centre plus a small personal offset (1.5–3 blocks), at 1.2× speed, via the dolphin's own path navigation and its vanilla `SmoothSwimmingMoveControl`. It stops when it is within 5 blocks, after 100 ticks, or when anything vanilla wants to act, then waits 200 ticks.
+  - It only starts when no vanilla MOVE goal other than random swimming is running. Breathing (priority 0), treasure (1) and swimming with a player (2) outrank it anyway.
+  - Further start conditions: no target, empty mouth (item play stays vanilla), air at least 1200 (breathing stays vanilla), no guardian within 10 blocks, not FAR.
+  - Jumps, item play, boat following and fighting are not touched. Paths are shared with the land budget (`PathBudget`).
+- **Squid and glow squid drift (`water.squid`, `water.glow_squid`, `entity/SquidDriftGoal`, priority 2, flagless).**
+  - A squid with a player within 6 blocks (3 while the player sneaks; spectators ignored) or a guardian, elder guardian, drowned or axolotl within 8 blocks drifts away at 0.12 b/t, gentler than vanilla's own random swim (0.2).
+  - If the water 2 blocks ahead is blocked, it tries turning 60° either way.
+  - It only writes the same movement vector that vanilla's random movement writes. Ink, flee after a hit, tentacles and stranding stay vanilla.
+  - It steps back completely for 100 ticks after being hurt (vanilla flee), out of water, as a passenger or leashed, and in the FAR tier.
+- **Pure rules** live in `WaterLogic` (straggler test, pod progress, pod offset, squid threat radius, drift vector) and are covered in `dolphinsAndSquid()`.
+- **Inspect** shows `pod:` (tier, state, running, yield reason, mates, centre distance, cooldown, air, returns/arrivals/giveUps/budgetRefusals) and `drift:` (tier, drifting, reason, threat and distance, vector, counts). The startup log line includes `dolphin=.. squid=.. glow_squid=..`.
+
+### Evidence, dolphin and squid (headless server, flat world, two glass water tanks, no player, tier forced active)
+- **Dolphin pod:** three dolphins together, one straggler in the far corner.
+  - Straggler after 3 s: `state=return running=true ... mates=3 centreDistance=9.2 ... returns=1`.
+  - 4 s later: `state=arrived ... arrivals=1`.
+  - At 30 s it had drifted out to 10.0 again and started a second return (`returns=2`). Budget refusals stayed at 2–3.
+  - `data get entity @s Air` read 4140 for all four dolphins: breathing is vanilla.
+  - Afterwards the dolphins idle near the bottom: vanilla random swimming stops after 100 ticks without a player close by (`noActionTime`), so pod returns are rare on a headless server.
+- **Squid vs a NoAI drowned 2 blocks away:**
+  - `drift: ... drifting=true reason=drifting (turned 0) threat=drowned dist=2.7`;
+  - x went 49.1 → 46.1 (4 s) → 43.2 (9 s), and the distance reached 7.9.
+  - After `damage ... minecraft:mob_attack by` the drowned: `reason=hurt: vanilla flee`.
+- **Glow squid vs a NoAI axolotl:** x 49.5 → 52.3 → 55.3, then `reason=calm` once out of range.
+- **Counts unchanged:** 4 dolphins, 1 squid, 1 glow squid.
+- WildlifeSelfTest: 1111379 checks.
+
+### Not shown (dolphin, squid)
+- **A real player.** Swimming with a dolphin, feeding it fish, the treasure hunt and squid reacting to a swimming player were not tested; no client was started.
+- **Pod returns in a natural ocean** with players around (the case where vanilla dolphins actually wander), and many pods at once.
+- **The look on the client:** whether the squid drift looks smooth (vanilla rotates the body from the movement vector) and whether dolphins visibly rejoin their pod.
+- **Guardian and elder guardian near squid in a real monument.** Only drowned and axolotl were used as threats.
+
+### Client checklist for the owner (dolphin, squid)
+1. In a warm ocean, watch a dolphin pod for a minute: a dolphin that wanders off comes back to the group; jumping, swimming alongside you (Dolphin's Grace) and treasure leading after feeding raw cod still work.
+2. Drop an item near dolphins: they still play with it.
+3. Swim slowly towards a squid: it drifts away before you reach it; sneaking lets you get closer; hit it and it still inks and flees.
+4. Set `water.dolphin=false` / `water.squid=false`: completely vanilla again.

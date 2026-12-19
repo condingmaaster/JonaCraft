@@ -51,6 +51,9 @@ public final class WildlifeRuntime {
     private static boolean salmon = true;
     private static boolean tropicalFish = true;
     private static boolean pufferfish = true;
+    private static boolean dolphins = true;
+    private static boolean squid = true;
+    private static boolean glowSquid = true;
     // Test aid (a headless server has no player to measure distance to): null = tier by nearest player.
     private static io.github.codingjona.jonacraft.wildlife.Locomotion.Tier forcedWaterTier;
     // Server thread only. Weak keys: a removed entity or a logged-out player never stays referenced.
@@ -100,6 +103,10 @@ public final class WildlifeRuntime {
             case PUFFER -> pufferfish;
         };
     }
+
+    public static boolean dolphinsEnabled() { return dolphins; }
+    public static boolean squidEnabled() { return squid; }
+    public static boolean glowSquidEnabled() { return glowSquid; }
 
     /** Tier forced by the {@code fishtier} test command for every water goal; null when measured from players. */
     public static io.github.codingjona.jonacraft.wildlife.Locomotion.Tier forcedWaterTier() { return forcedWaterTier; }
@@ -201,8 +208,11 @@ public final class WildlifeRuntime {
         salmon = ConfigLogic.water(properties, ConfigLogic.WATER_SALMON);
         tropicalFish = ConfigLogic.water(properties, ConfigLogic.WATER_TROPICAL);
         pufferfish = ConfigLogic.water(properties, ConfigLogic.WATER_PUFFER);
-        LOGGER.info("Wildlife config: water(cod={} salmon={} tropical_fish={} pufferfish={})", cod, salmon,
-                tropicalFish, pufferfish);
+        dolphins = ConfigLogic.water(properties, ConfigLogic.WATER_DOLPHIN);
+        squid = ConfigLogic.water(properties, ConfigLogic.WATER_SQUID);
+        glowSquid = ConfigLogic.water(properties, ConfigLogic.WATER_GLOW_SQUID);
+        LOGGER.info("Wildlife config: water(cod={} salmon={} tropical_fish={} pufferfish={} dolphin={} squid={}"
+                + " glow_squid={})", cod, salmon, tropicalFish, pufferfish, dolphins, squid, glowSquid);
         LOGGER.info("Wildlife config: monsters.zombie={} monsters.skeleton={} monsters.hearing={} monsters.roam={}"
                         + " tactics(zombie={} skeleton={} spider={} creeper={})", zombies, skeletons, hearing, roam,
                 zombieTactics, skeletonTactics, spiderTactics, creeperTactics);

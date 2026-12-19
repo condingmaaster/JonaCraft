@@ -39,6 +39,7 @@ public final class WildlifeSelfTest {
         endermen();
         deerFamily();
         fishSchools();
+        dolphinsAndSquid();
         System.out.println("WildlifeSelfTest passed: " + checks + " checks (pure logic, not Minecraft entities)");
     }
 
@@ -985,7 +986,7 @@ public final class WildlifeSelfTest {
         } catch (java.io.IOException e) {
             throw new AssertionError(e);
         }
-        check(written.size() == 29 &&ConfigLogic.monster(written, ConfigLogic.ROAM) && ConfigLogic.monster(written, ConfigLogic.ZOMBIE) && ConfigLogic.monster(written, ConfigLogic.SKELETON));
+        check(written.size() == 32 && ConfigLogic.monster(written, ConfigLogic.ROAM) && ConfigLogic.monster(written, ConfigLogic.ZOMBIE) && ConfigLogic.monster(written, ConfigLogic.SKELETON));
         // Hearing switch: on by default (also when the key is missing in an older file), off with the master switch.
         check(ConfigLogic.monster(written, ConfigLogic.HEARING) && ConfigLogic.monster(new java.util.Properties(), ConfigLogic.HEARING));
         written.setProperty(ConfigLogic.HEARING, "false");
@@ -2502,6 +2503,74 @@ public final class WildlifeSelfTest {
 
     private static double len(double[] v) {
         return Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    }
+
+    private static void dolphinsAndSquid() {
+        // Config: dolphin, squid and glow squid switches, default on, independent of each other.
+        java.util.Properties props = new java.util.Properties();
+        try {
+            props.load(new java.io.StringReader(ConfigLogic.defaults()));
+        } catch (java.io.IOException e) {
+            throw new AssertionError(e);
+        }
+        for (String key : new String[] {ConfigLogic.WATER_DOLPHIN, ConfigLogic.WATER_SQUID, ConfigLogic.WATER_GLOW_SQUID}) {
+            check("true".equals(props.getProperty(key)) && ConfigLogic.water(props, key) && ConfigLogic.water(null, key));
+        }
+        props.setProperty(ConfigLogic.WATER_SQUID, "no");
+        check(!ConfigLogic.water(props, ConfigLogic.WATER_SQUID) && ConfigLogic.water(props, ConfigLogic.WATER_GLOW_SQUID));
+        props.setProperty(ConfigLogic.WATER, "off");
+        check(!ConfigLogic.water(props, ConfigLogic.WATER_DOLPHIN));
+
+        // Pod: only a straggler with mates, past the cooldown and with plenty of air starts back.
+        check(WaterLogic.podStraggler(1, 12, 0, 4800));
+        check(!WaterLogic.podStraggler(0, 12, 0, 4800));
+        check(!WaterLogic.podStraggler(2, WaterLogic.POD_STRAY, 0, 4800));
+        check(!WaterLogic.podStraggler(2, 12, 1, 4800));
+        check(!WaterLogic.podStraggler(2, 12, 0, WaterLogic.POD_MIN_AIR - 1));
+        check(!WaterLogic.podStraggler(2, Double.NaN, 0, 4800));
+        check(!WaterLogic.podStraggler(2, Double.POSITIVE_INFINITY, 0, 4800));
+        check(WaterLogic.POD_MIN_AIR > 140 && WaterLogic.POD_ARRIVED < WaterLogic.POD_STRAY);
+        check(WaterLogic.podProgress(2, 4, 10, false) == WaterLogic.PodStep.ARRIVED);
+        check(WaterLogic.podProgress(2, 8, 10, false) == WaterLogic.PodStep.RETURN);
+        check(WaterLogic.podProgress(2, 8, WaterLogic.POD_MAX_TICKS, false) == WaterLogic.PodStep.GIVE_UP);
+        check(WaterLogic.podProgress(2, 8, 10, true) == WaterLogic.PodStep.GIVE_UP);
+        check(WaterLogic.podProgress(0, 8, 10, false) == WaterLogic.PodStep.GIVE_UP);
+        check(WaterLogic.podProgress(2, Double.NaN, 10, false) == WaterLogic.PodStep.GIVE_UP);
+        double[] offset = new double[2];
+        Random random = new Random(9);
+        for (int i = 0; i < 500; i++) {
+            long s = random.nextLong();
+            WaterLogic.podOffset(s, offset);
+            double r = Math.sqrt(offset[0] * offset[0] + offset[1] * offset[1]);
+            check(r >= 1.5 - 1e-9 && r <= 3.1 + 1e-9);
+            double[] again = new double[2];
+            WaterLogic.podOffset(s, again);
+            check(again[0] == offset[0] && again[1] == offset[1]);
+        }
+
+        // Squid threats: predators within 8, players within 6 (3 while sneaking).
+        check(WaterLogic.squidThreat(true, 7.9, false) && !WaterLogic.squidThreat(true, 8.1, false));
+        check(WaterLogic.squidThreat(false, 5.9, false) && !WaterLogic.squidThreat(false, 6.1, false));
+        check(!WaterLogic.squidThreat(false, 4, true) && WaterLogic.squidThreat(false, 2.9, true));
+        check(!WaterLogic.squidThreat(true, Double.NaN, false) && !WaterLogic.squidThreat(false, -1, false));
+
+        // Drift: away from the threat, fixed horizontal speed, gentle vertical part, rotations stay horizontal.
+        double[] d = new double[3];
+        WaterLogic.squidDrift(0, 0, 0, -3, 0, 0, 0, 1L, d);
+        check(d[0] > 0 && Math.abs(d[2]) < 1e-12 && d[1] == 0);
+        check(Math.abs(Math.hypot(d[0], d[2]) - WaterLogic.SQUID_DRIFT) < 1e-12);
+        WaterLogic.squidDrift(0, 0, 0, -3, -6, 0, 0, 1L, d);
+        check(d[1] > 0 && d[1] <= WaterLogic.SQUID_DRIFT_VERTICAL + 1e-12);
+        WaterLogic.squidDrift(0, 0, 0, -3, 0, 0, 60, 1L, d);
+        check(d[0] > 0 && d[2] > 0 && Math.abs(Math.toDegrees(Math.atan2(d[2], d[0])) - 60) < 1e-6);
+        WaterLogic.squidDrift(0, 0, 0, -3, 0, 0, -60, 1L, d);
+        check(d[2] < 0);
+        WaterLogic.squidDrift(1, 1, 1, 1, 1, 1, 0, 7L, d);
+        check(Math.abs(Math.hypot(d[0], d[2]) - WaterLogic.SQUID_DRIFT) < 1e-12);
+        WaterLogic.squidDrift(0, 0, 0, Double.NaN, 0, 0, 0, 7L, d);
+        check(Double.isFinite(d[0]) && Double.isFinite(d[1]) && Double.isFinite(d[2]));
+        // Gentler than vanilla's own random swim (0.2), and slower than its hurt flee.
+        check(WaterLogic.SQUID_DRIFT < 0.2);
     }
 
     private static void check(boolean value) {

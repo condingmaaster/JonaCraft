@@ -191,14 +191,16 @@ final class FishSchoolGoal extends Goal {
     }
 
     private void refreshTier() {
+        tier = waterTier(fish, tier);
+    }
+
+    /** Tier of a water mob from the nearest player (or the {@code fishtier} override); shared by all water goals. */
+    static Locomotion.Tier waterTier(Entity mob, Locomotion.Tier previous) {
         Locomotion.Tier forced = WildlifeRuntime.forcedWaterTier();
-        if (forced != null) {
-            tier = forced;
-            return;
-        }
-        Player player = fish.level().getNearestPlayer(fish.getX(), fish.getY(), fish.getZ(), TIER_SEARCH,
+        if (forced != null) return forced;
+        Player player = mob.level().getNearestPlayer(mob.getX(), mob.getY(), mob.getZ(), TIER_SEARCH,
                 EntitySelector.NO_SPECTATORS);
-        tier = Locomotion.tier(tier, player == null ? Double.NaN : Math.sqrt(fish.distanceToSqr(player)));
+        return Locomotion.tier(previous, player == null ? Double.NaN : Math.sqrt(mob.distanceToSqr(player)));
     }
 
     private void think(long now) {

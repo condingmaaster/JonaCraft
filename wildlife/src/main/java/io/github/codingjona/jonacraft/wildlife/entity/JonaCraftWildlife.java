@@ -28,6 +28,8 @@ import net.minecraft.world.entity.ai.goal.WrappedGoal;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.animal.AbstractFish;
 import net.minecraft.world.entity.animal.Animal;
+import net.minecraft.world.entity.animal.Dolphin;
+import net.minecraft.world.entity.animal.Squid;
 import net.minecraft.world.entity.ai.goal.FollowFlockLeaderGoal;
 import net.minecraft.world.entity.animal.Wolf;
 import net.minecraft.world.entity.monster.EnderMan;
@@ -90,6 +92,10 @@ public final class JonaCraftWildlife implements ModInitializer {
                 attachVillager(villager);
             } else if (entity instanceof AbstractFish fish) {
                 attachFish(fish);
+            } else if (entity instanceof Dolphin dolphin) {
+                attachDolphin(dolphin);
+            } else if (entity instanceof Squid squid) {
+                attachSquid(squid);
             }
         });
         ServerEntityEvents.ENTITY_UNLOAD.register((entity, level) -> {
@@ -289,6 +295,25 @@ public final class JonaCraftWildlife implements ModInitializer {
         fish.goalSelector.addGoal(FishSchoolGoal.PRIORITY, school);
     }
 
+    /** Exactly the vanilla dolphin type, behind its switch: one pod goal (priority 3, see {@link DolphinPodGoal}). */
+    private static void attachDolphin(Dolphin dolphin) {
+        if (dolphin.getType() != EntityType.DOLPHIN || !WildlifeRuntime.dolphinsEnabled()
+                || DolphinPodGoal.find(dolphin) != null) {
+            return;
+        }
+        dolphin.goalSelector.addGoal(DolphinPodGoal.PRIORITY, new DolphinPodGoal(dolphin));
+    }
+
+    /** Vanilla squid and glow squid, each behind its own switch: one flagless drift goal after the vanilla goals. */
+    private static void attachSquid(Squid squid) {
+        EntityType<?> type = squid.getType();
+        if ((type != EntityType.SQUID && type != EntityType.GLOW_SQUID) || !SquidDriftGoal.enabledFor(squid)
+                || SquidDriftGoal.find(squid) != null) {
+            return;
+        }
+        squid.goalSelector.addGoal(SquidDriftGoal.PRIORITY, new SquidDriftGoal(squid));
+    }
+
     private static WildWolfGoal find(Wolf wolf) {
         for (WrappedGoal wrapped : wolf.goalSelector.getAvailableGoals()) {
             if (wrapped.getGoal() instanceof WildWolfGoal goal) return goal;
@@ -314,7 +339,7 @@ public final class JonaCraftWildlife implements ModInitializer {
             }
         }
         if (nearest == null) {
-            source.sendFailure(Component.literal("No wild wolf, bird, deer, farm animal, villager, fish or affected monster within "
+            source.sendFailure(Component.literal("No wild wolf, bird, deer, farm animal, villager, water mob or affected monster within "
                     + (int) INSPECT_RANGE + " blocks."));
             return 0;
         }
@@ -337,6 +362,11 @@ public final class JonaCraftWildlife implements ModInitializer {
         if (entity instanceof Animal animal && FarmAnimalGoal.speciesOf(animal.getType()) != null) return true;
         if (entity instanceof Villager villager && villager.getType() == EntityType.VILLAGER) return true;
         if (entity instanceof AbstractFish fish && FishSchoolGoal.speciesOf(fish.getType()) != null) return true;
+        if (entity instanceof Dolphin dolphin && dolphin.getType() == EntityType.DOLPHIN) return true;
+        if (entity instanceof Squid squid && (squid.getType() == EntityType.SQUID
+                || squid.getType() == EntityType.GLOW_SQUID)) {
+            return true;
+        }
         return entity instanceof BirdEntity || entity instanceof DeerEntity;
     }
 
@@ -349,6 +379,16 @@ public final class JonaCraftWildlife implements ModInitializer {
             VillagerGoal goal = VillagerGoal.find(villager);
             return goal != null ? goal.describe() : new String[] {"villager: no wildlife goal attached (switch off),"
                     + " completely VANILLA; move control " + villager.getMoveControl().getClass().getSimpleName()};
+        }
+        if (entity instanceof Dolphin dolphin) {
+            DolphinPodGoal goal = DolphinPodGoal.find(dolphin);
+            return goal != null ? goal.describe() : new String[] {"dolphin: no pod goal attached (switch off),"
+                    + " completely VANILLA"};
+        }
+        if (entity instanceof Squid squid) {
+            SquidDriftGoal goal = SquidDriftGoal.find(squid);
+            return goal != null ? goal.describe() : new String[] {"squid: no drift goal attached (switch off),"
+                    + " completely VANILLA"};
         }
         if (entity instanceof AbstractFish fish) {
             FishSchoolGoal goal = FishSchoolGoal.find(fish);
