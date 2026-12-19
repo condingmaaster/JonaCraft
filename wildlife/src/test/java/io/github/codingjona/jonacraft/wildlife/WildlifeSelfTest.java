@@ -2810,6 +2810,76 @@ public final class WildlifeSelfTest {
         // Drowned by day: dry approach/search points are refused, wet ones allowed; at night everything is allowed.
         check(!WaterLogic.drownedWaypoint(true, false) && WaterLogic.drownedWaypoint(true, true));
         check(WaterLogic.drownedWaypoint(false, false) && WaterLogic.drownedWaypoint(false, true));
+        neighbourScan();
+    }
+
+    private static void neighbourScan() {
+        // offerNearest keeps exactly the k nearest of a stream, sorted, whatever the order (random sets vs sort).
+        java.util.Random rnd = new java.util.Random(7);
+        int k = SchoolLogic.MAX_NEIGHBOURS;
+        for (int round = 0; round < 50; round++) {
+            int size = 1 + rnd.nextInt(60);
+            double[] all = new double[size];
+            double[] best = new double[k];
+            Object[] payload = new Object[k];
+            int count = 0;
+            for (int i = 0; i < size; i++) {
+                all[i] = rnd.nextDouble() * 100;
+                count = SchoolLogic.offerNearest(best, payload, count, k, all[i], i);
+            }
+            double[] original = all.clone();
+            java.util.Arrays.sort(all);
+            check(count == Math.min(k, size));
+            for (int i = 0; i < count; i++) {
+                check(best[i] == all[i]);
+                check(original[(Integer) payload[i]] == best[i]);
+            }
+        }
+        double[] b = new double[k];
+        Object[] p = new Object[k];
+        check(SchoolLogic.offerNearest(b, p, 0, k, Double.NaN, "x") == 0);
+        check(SchoolLogic.offerNearest(b, p, 0, k, -1, "x") == 0);
+        // Dense school: 20x15 fish 1 block apart, visited in x-sorted order (as entity storage does). The focal fish
+        // in the middle must get a balanced neighbour set (mean offset ~0); the old "first 24 found" cap saw only
+        // the western part and pulled the school west.
+        double fx = 10, fz = 7;
+        int count = 0;
+        int visited = 0, taken = 0;
+        double rate = SchoolLogic.scanRate(300);
+        for (int x = 0; x < 20; x++) {
+            for (int z = 0; z < 15; z++) {
+                if (x == fx && z == fz) continue;
+                double d2 = (x - fx) * (x - fx) + (z - fz) * (z - fz);
+                visited++;
+                if (!SchoolLogic.scanTakes(d2, 4.0 * 4.0, x * 100L + z, 1234L, rate)) continue;
+                taken++;
+                count = SchoolLogic.offerNearest(b, p, count, k, d2, new double[] {x - fx, z - fz});
+            }
+        }
+        check(count == k);
+        double mx = 0, mz = 0, oldX = 0;
+        for (int i = 0; i < count; i++) {
+            mx += ((double[]) p[i])[0];
+            mz += ((double[]) p[i])[1];
+            check(b[i] <= 2.0);
+        }
+        check(Math.abs(mx / count) < 0.5 && Math.abs(mz / count) < 0.5);
+        int firstN = 0;
+        for (int x = 0; x < 20 && firstN < SchoolLogic.MAX_CANDIDATES; x++) {
+            for (int z = 0; z < 15 && firstN < SchoolLogic.MAX_CANDIDATES; z++) {
+                oldX += x - fx;
+                firstN++;
+            }
+        }
+        check(oldX / firstN < -8);
+        // Everything within the social radius is always taken; farther candidates are sampled at about the rate, and
+        // the sample does not depend on the visiting order (a hash of candidate and tick).
+        check(SchoolLogic.scanTakes(15.9, 16.0, 1, 1, 0.01) && !SchoolLogic.scanTakes(Double.NaN, 16, 1, 1, 1));
+        check(SchoolLogic.scanRate(10) == 1.0 && Math.abs(SchoolLogic.scanRate(640) - 0.1) < 1e-9);
+        int hits = 0;
+        for (int id = 0; id < 10000; id++) if (SchoolLogic.scanTakes(100, 16, id, 77, 0.25)) hits++;
+        check(hits > 2200 && hits < 2800);
+        check(taken < visited);
     }
 
     private static void check(boolean value) {

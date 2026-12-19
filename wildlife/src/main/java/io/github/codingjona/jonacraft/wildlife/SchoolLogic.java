@@ -51,7 +51,10 @@ public final class SchoolLogic {
         public boolean solitary() { return solitary; }
     }
 
-    /** Neighbours used per fish (the nearest ones); the candidate scan itself is capped at {@link #MAX_CANDIDATES}. */
+    /**
+     * Neighbours used per fish: the nearest ones, chosen while scanning (see {@link #offerNearest}).
+     * {@link #MAX_CANDIDATES} is now only the predator-list capacity of the adapter.
+     */
     public static final int MAX_NEIGHBOURS = 6;
     public static final int MAX_CANDIDATES = 24;
     /** Weight of the avoidance vector against the social terms: blocked water always wins. */
@@ -469,6 +472,58 @@ public final class SchoolLogic {
             }
         }
         return written;
+    }
+
+    /**
+     * Streaming k-nearest: offers one candidate ({@code item} at squared distance {@code d2}) to the sorted best list
+     * ({@code best}/{@code payload}, nearest first, {@code count} filled). Returns the new count. Used while the world
+     * iterates the query box, so the result does not depend on the iteration order (entity storage visits the
+     * lowest x first, which made a "first 24" cap see only the western half of a dense school). No allocation.
+     */
+    public static int offerNearest(double[] best, Object[] payload, int count, int k, double d2, Object item) {
+        int want = Math.max(0, Math.min(k, Math.min(best.length, payload.length)));
+        int n = Math.max(0, Math.min(count, want));
+        if (!(d2 >= 0) || want == 0) return n;
+        int j;
+        if (n < want) {
+            j = n++;
+        } else if (d2 < best[want - 1]) {
+            j = want - 1;
+        } else {
+            return n;
+        }
+        while (j > 0 && best[j - 1] > d2) {
+            best[j] = best[j - 1];
+            payload[j] = payload[j - 1];
+            j--;
+        }
+        best[j] = d2;
+        payload[j] = item;
+        return n;
+    }
+
+    /** Wider-search candidates considered per scan on average; past this the scan samples (see {@link #scanTakes}). */
+    public static final int SCAN_FULL = 64;
+
+    /** Sampling rate for this scan from the number of candidates the previous scan of the same fish met. */
+    public static double scanRate(int lastScanned) {
+        return lastScanned <= SCAN_FULL ? 1.0 : (double) SCAN_FULL / lastScanned;
+    }
+
+    /**
+     * Whether a candidate of a neighbour scan is considered. Everything within the social radius always is (close
+     * neighbours and separation must never be dropped). Farther candidates are sampled at {@code rate} by a hash of
+     * the candidate and the tick, which does not depend on the order the world visits entities in, so a crowded box
+     * is thinned evenly in every direction (a "first N" cap only saw the western, lowest-x part).
+     */
+    public static boolean scanTakes(double d2, double alwaysD2, long candidateId, long tick, double rate) {
+        if (!(d2 >= 0)) return false;
+        if (d2 <= alwaysD2 || rate >= 1.0) return true;
+        long h = candidateId * 0x9E3779B97F4A7C15L + tick * 0xC2B2AE3D27D4EB4FL;
+        h ^= h >>> 31;
+        h *= 0xBF58476D1CE4E5B9L;
+        h ^= h >>> 29;
+        return (h >>> 11) * 0x1.0p-53 < rate;
     }
 
     /** Mean distance of the points to their centroid (school spread); 0 for fewer than two points. */

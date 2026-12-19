@@ -572,7 +572,7 @@ Branch `agent/wildlife-water-mobs` (base `agent/core-dev-candidate-3`). Exact va
   - Runs at priority 3 with the MOVE flag. That puts it above the random swim; panic and fleeing from players still interrupt it, exactly as before.
   - It does not pathfind. It sets the velocity directly each steering tick, minus the 0.005 lift, and turns body and head toward the movement, at most 14° per tick.
   - Every think it reads:
-    - neighbours: one bounded `getEntities` call into a shared scratch list, at most 24 candidates, of which the nearest 6 of the same type are used;
+    - neighbours: one `getEntities` pass whose predicate keeps the nearest 6 of the same type itself (no list, no sort; see "QA fixes" below);
     - predators: axolotl, dolphin, drowned, guardian, elder guardian;
     - the nearest player within 12 blocks;
     - about 8 blocks: 5 probes 2 blocks ahead (forward, ±45°, up and down 35°), plus water 1 and 2 blocks above and 1 below. A probe counts as free when the block is loaded, the fluid is water and the block does not block motion.
@@ -798,3 +798,8 @@ Branch `agent/wildlife-water-mobs` (base `agent/core-dev-candidate-3`). Exact va
   - A noise now only counts as "in water" when its block or the block above it holds water. Before, a block that only touched water at its side counted.
   - By day, every hearing approach point, search point and path end must be under water as well (`WaterLogic.drownedWaypoint`, the new `MonsterGoal.waypointAllowed` hook). Refused points show as `dryWaypoints` in inspect.
   - Not covered: a path whose middle crosses a dry block (only its end is checked).
+- **Unbiased neighbour scan.** The fish neighbour query no longer stops after the first 24 candidates. Entity storage visits sections lowest x first, so in a dense school that cap saw only the western part and pulled the school west.
+  - The query predicate now keeps the 6 nearest itself (`SchoolLogic.offerNearest`, sorted insertion into two fixed arrays) and always returns false, so nothing is collected or sorted.
+  - Everything within the social radius is always considered. Past 64 candidates in the previous scan, farther ones are sampled at 64/N by a hash of candidate id and tick (`SchoolLogic.scanTakes`), not by visiting order, so the work stays bounded and the thinning is even in every direction.
+  - `school` prints `neighbourBias` (mean x/z offset of the chosen neighbours, near 0 when balanced); inspect shows `scanned`.
+  - Self-test: brute-force comparison on random sets, and a 20×15 grid visited in x order gives a mean offset under 0.5 (the old first-24 cap: about −9.6 in x).

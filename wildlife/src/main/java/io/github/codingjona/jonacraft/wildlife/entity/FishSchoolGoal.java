@@ -65,9 +65,14 @@ final class FishSchoolGoal extends Goal {
     private final double[] want = new double[3];
     private final double[] vec = new double[3];
     private final double[] dirs = new double[SchoolLogic.PROBES * 3];
-    private final double[] candD2 = new double[SchoolLogic.MAX_CANDIDATES];
-    private final LivingEntity[] cand = new LivingEntity[SchoolLogic.MAX_CANDIDATES];
-    private final int[] pick = new int[SchoolLogic.MAX_NEIGHBOURS];
+    // Streaming neighbour selection (filled by the scan predicate during one think).
+    private final double[] nearD2 = new double[SchoolLogic.MAX_NEIGHBOURS];
+    private final Object[] near = new Object[SchoolLogic.MAX_NEIGHBOURS];
+    private double scanX, scanY, scanZ;
+    private long scanNow;
+    private double scanRate = 1.0;
+    private int scanIndex, scanCount, lastScanned;
+    private FishSchoolGoal scanAlarm;
     private final BlockPos.MutableBlockPos probe = new BlockPos.MutableBlockPos();
     // Created once per goal (no per-think allocation): own species only, and predators only.
     private final Predicate<Entity> sameSpecies;
@@ -100,7 +105,10 @@ final class FishSchoolGoal extends Goal {
         this.species = species;
         this.ownSeed = AdapterMath.seed(fish.getUUID());
         setFlags(EnumSet.of(Flag.MOVE));
-        this.sameSpecies = e -> e != fish && e.isAlive() && e.getType() == fish.getType();
+        this.sameSpecies = e -> {
+            if (e != fish && e.isAlive() && e.getType() == fish.getType()) scan(e);
+            return false;
+        };
         this.predators = e -> e.isAlive() && isPredator(e.getType());
         GOALS.put(fish, new WeakReference<>(this));
     }
@@ -120,6 +128,17 @@ final class FishSchoolGoal extends Goal {
     }
 
     boolean steering() { return running; }
+
+    /** Mean x/z offset of the chosen neighbours from this fish (null without neighbours or while not steering). */
+    double[] neighbourOffset() {
+        if (!running || in.count <= 0) return null;
+        double x = 0, z = 0;
+        for (int i = 0; i < in.count; i++) {
+            x += in.nx[i] - fish.getX();
+            z += in.nz[i] - fish.getZ();
+        }
+        return new double[] {x / in.count, z / in.count};
+    }
     Mode mode() { return mode; }
     SchoolLogic.Species species() { return species; }
     Locomotion.Tier tier() { return tier; }
@@ -226,44 +245,39 @@ final class FishSchoolGoal extends Goal {
         // Neighbours (own species, capped) and predators (separate small query): bounded, into the shared scratch list.
         double reach = SchoolLogic.searchRadius(species, now < regroupUntil);
         double pr = SchoolLogic.PREDATOR_RADIUS;
+        // Own species: the k nearest are kept while the world iterates the box (the predicate adds nothing to any
+        // list), so the choice does not depend on the storage order; see SchoolLogic.offerNearest / scanTakes.
+        scanX = px;
+        scanY = py;
+        scanZ = pz;
+        scanNow = now;
+        scanRate = SchoolLogic.scanRate(lastScanned);
+        scanIndex = 0;
+        scanCount = 0;
+        scanAlarm = null;
         SCRATCH.clear();
         level.getEntities(LIVING, new AABB(px - reach, py - reach, pz - reach, px + reach, py + reach, pz + reach),
-                sameSpecies, SCRATCH, SchoolLogic.MAX_CANDIDATES);
+                sameSpecies, SCRATCH, 1);
         level.getEntities(LIVING, new AABB(px - pr, py - pr, pz - pr, px + pr, py + pr, pz + pr), predators, SCRATCH,
-                SchoolLogic.MAX_CANDIDATES + MAX_PREDATORS);
-        int count = 0;
+                MAX_PREDATORS);
+        lastScanned = scanIndex;
+        FishSchoolGoal alarm = scanAlarm;
+        scanAlarm = null;
         LivingEntity predator = null;
-        FishSchoolGoal alarm = null;
         double predatorD2 = Double.MAX_VALUE;
-        EntityType<?> own = fish.getType();
         for (int i = 0; i < SCRATCH.size(); i++) {
             LivingEntity other = SCRATCH.get(i);
-            if (other == fish) continue;
-            if (other.getType() == own) {
-                cand[count] = other;
-                candD2[count] = sq(other.getX() - px) + sq(other.getY() + other.getBbHeight() * 0.5 - py) + sq(other.getZ() - pz);
-                count++;
-                FishSchoolGoal goal = other instanceof AbstractFish f ? find(f) : null;
-                // Only a fish within the social radius passes its alarm on, not one seen by the wider search.
-                if (alarm == null && goal != null && goal.running && goal.mode == Mode.SCATTER
-                        && candD2[count - 1] <= species.radius() * species.radius()
-                        && goal.alarmHop < SchoolLogic.ALARM_HOPS
-                        && goal.scatterUntil - now > SchoolLogic.SCATTER_TICKS / 2) {
-                    alarm = goal;
-                }
-            } else if (isPredator(other.getType())) {
-                double d2 = fish.distanceToSqr(other);
-                if (d2 < predatorD2) {
-                    predatorD2 = d2;
-                    predator = other;
-                }
+            double d2 = fish.distanceToSqr(other);
+            if (d2 < predatorD2) {
+                predatorD2 = d2;
+                predator = other;
             }
         }
         SCRATCH.clear();
-        int n = SchoolLogic.nearest(candD2, count, SchoolLogic.MAX_NEIGHBOURS, pick);
+        int n = scanCount;
         in.count = n;
         for (int i = 0; i < n; i++) {
-            LivingEntity other = cand[pick[i]];
+            LivingEntity other = (LivingEntity) near[i];
             in.nx[i] = other.getX();
             in.ny[i] = other.getY() + other.getBbHeight() * 0.5;
             in.nz[i] = other.getZ();
@@ -279,7 +293,7 @@ final class FishSchoolGoal extends Goal {
                 in.nvz[i] = v.z;
             }
         }
-        for (int i = 0; i < count; i++) cand[i] = null;
+        for (int i = 0; i < n; i++) near[i] = null;
 
         // Vanilla school leader: a weak pull, and its seed gives the whole school the same wander heading.
         long seed = ownSeed;
@@ -427,6 +441,24 @@ final class FishSchoolGoal extends Goal {
         reason = "-";
     }
 
+    // One same-species candidate of the current think's scan: thinned past SCAN_FULL, k nearest kept, alarm noted.
+    private void scan(Entity other) {
+        scanIndex++;
+        double d2 = sq(other.getX() - scanX) + sq(other.getY() + other.getBbHeight() * 0.5 - scanY) + sq(other.getZ() - scanZ);
+        if (!SchoolLogic.scanTakes(d2, species.radius() * species.radius(), other.getId(), scanNow, scanRate)) return;
+        scanCount = SchoolLogic.offerNearest(nearD2, near, scanCount, SchoolLogic.MAX_NEIGHBOURS, d2, other);
+        if (scanAlarm == null && other instanceof AbstractFish f) {
+            FishSchoolGoal goal = find(f);
+            // Only a fish within the social radius passes its alarm on, not one seen by the wider search.
+            if (goal != null && goal.running && goal.mode == Mode.SCATTER
+                    && d2 <= species.radius() * species.radius()
+                    && goal.alarmHop < SchoolLogic.ALARM_HOPS
+                    && goal.scatterUntil - scanNow > SchoolLogic.SCATTER_TICKS / 2) {
+                scanAlarm = goal;
+            }
+        }
+    }
+
     private void steer(int ticks) {
         in.px = fish.getX();
         in.py = fish.getY() + fish.getBbHeight() * 0.5;
@@ -490,8 +522,9 @@ final class FishSchoolGoal extends Goal {
         return new String[] {
                 String.format(Locale.ROOT, "school: species=%s tier=%s%s mode=%s running=%s reason=%s",
                         species, tier, WildlifeRuntime.forcedWaterTier() != null ? "(forced)" : "", mode, running, reason),
-                String.format(Locale.ROOT, "neighbours=%d vanilla=%s inWater=%s surfaceAbove=%s bottomBelow=%s"
-                                + " blockedProbes=%s escape=%d", in.count, leader, fish.isInWater(), surfaceAbove,
+                String.format(Locale.ROOT, "neighbours=%d scanned=%d vanilla=%s inWater=%s surfaceAbove=%s"
+                                + " bottomBelow=%s blockedProbes=%s escape=%d", in.count, lastScanned, leader,
+                        fish.isInWater(), surfaceAbove,
                         bottomBelow, Integer.toBinaryString(blocked), lastEscape),
                 String.format(Locale.ROOT, "velocity=%.3f b/t (cruise %.3f) threat=%s dist=%.1f approach=%.3f"
                                 + " scatterLeft=%dt regroupLeft=%dt hop=%d side=%d scatters=%d", speed, species.cruise(),

@@ -568,6 +568,8 @@ public final class JonaCraftWildlife implements ModInitializer {
             java.util.EnumMap<FishSchoolGoal.Mode, Integer> modes = new java.util.EnumMap<>(FishSchoolGoal.Mode.class);
             double[] xs = new double[n], ys = new double[n], zs = new double[n];
             int minDepth = 4;
+            double biasX = 0, biasZ = 0;
+            int biased = 0;
             for (int i = 0; i < n; i++) {
                 AbstractFish f = fish.get(i);
                 xs[i] = f.getX();
@@ -578,6 +580,13 @@ public final class JonaCraftWildlife implements ModInitializer {
                 if (goal != null) {
                     if (goal.steering()) running++;
                     modes.merge(goal.mode(), 1, Integer::sum);
+                    // Where each fish's chosen neighbours lie relative to it (an unbiased choice averages near 0).
+                    double[] bias = goal.neighbourOffset();
+                    if (bias != null) {
+                        biasX += bias[0];
+                        biasZ += bias[1];
+                        biased++;
+                    }
                 }
                 int depth = 0;
                 net.minecraft.core.BlockPos.MutableBlockPos pos = f.blockPosition().mutable();
@@ -607,8 +616,9 @@ public final class JonaCraftWildlife implements ModInitializer {
             }
             String line = String.format(java.util.Locale.ROOT, "school %s n=%d inWater=%d running=%d modes=%s"
                             + " centroid=%.1f %.1f %.1f spread=%.2f maxSpread=%.2f nearestNeighbour=%.2f minWaterAbove=%d"
-                            + " t=%d", species, n, inWater, running, modes, cx, cy, cz,
+                            + " neighbourBias=%.2f %.2f t=%d", species, n, inWater, running, modes, cx, cy, cz,
                     SchoolLogic.spread(xs, ys, zs, n), max, n > 1 ? nnSum / n : 0.0, minDepth,
+                    biased > 0 ? biasX / biased : 0.0, biased > 0 ? biasZ / biased : 0.0,
                     source.getLevel().getGameTime());
             LOGGER.info(line);
             source.sendSuccess(() -> Component.literal(line), false);
