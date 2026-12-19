@@ -15,5 +15,13 @@
       "jonacraft_industry:grind/2",
       "jonacraft_industry:grind/3"
     ]
+  },
+  "block.screw_press.press": {
+    "subtitle": "subtitles.jonacraft_industry.block.screw_press.press",
+    "sounds": [
+      "jonacraft_industry:press/1",
+      "jonacraft_industry:press/2",
+      "jonacraft_industry:press/3"
+    ]
   }
 }

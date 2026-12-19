@@ -1,0 +1,446 @@
+{
+  "parent": "minecraft:block/block",
+  "ambientocclusion": false,
+  "textures": {
+    "particle": "jonacraft_industry:block/wheel_wood",
+    "wood": "jonacraft_industry:block/wheel_wood",
+    "metal": "jonacraft_industry:block/hand_mill_metal",
+    "collar": "jonacraft_industry:block/shaft_collar",
+    "oil": "jonacraft_industry:block/screw_press_oil",
+    "thread": "jonacraft_industry:block/screw_press_thread"
+  },
+  "elements": [
+    {
+      "name": "screw",
+      "from": [
+        7,
+        6,
+        7
+      ],
+      "to": [
+        9,
+        16.5,
+        9
+      ],
+      "faces": {
+        "down": {
+          "uv": [
+            7,
+            7,
+            9,
+            9
+          ],
+          "texture": "#thread"
+        },
+        "up": {
+          "uv": [
+            7,
+            7,
+            9,
+            9
+          ],
+          "texture": "#thread"
+        },
+        "north": {
+          "uv": [
+            7,
+            0,
+            9,
+            10
+          ],
+          "texture": "#thread"
+        },
+        "south": {
+          "uv": [
+            7,
+            0,
+            9,
+            10
+          ],
+          "texture": "#thread"
+        },
+        "west": {
+          "uv": [
+            7,
+            0,
+            9,
+            10
+          ],
+          "texture": "#thread"
+        },
+        "east": {
+          "uv": [
+            7,
+            0,
+            9,
+            10
+          ],
+          "texture": "#thread"
+        }
+      }
+    },
+    {
+      "name": "plate",
+      "from": [
+        4.5,
+        5,
+        4.5
+      ],
+      "to": [
+        11.5,
+        6,
+        11.5
+      ],
+      "faces": {
+        "down": {
+          "uv": [
+            4.5,
+            4.5,
+            11.5,
+            11.5
+          ],
+          "texture": "#metal"
+        },
+        "up": {
+          "uv": [
+            4.5,
+            4.5,
+            11.5,
+            11.5
+          ],
+          "texture": "#metal"
+        },
+        "north": {
+          "uv": [
+            4.5,
+            10,
+            11.5,
+            11
+          ],
+          "texture": "#metal"
+        },
+        "south": {
+          "uv": [
+            4.5,
+            10,
+            11.5,
+            11
+          ],
+          "texture": "#metal"
+        },
+        "west": {
+          "uv": [
+            4.5,
+            10,
+            11.5,
+            11
+          ],
+          "texture": "#metal"
+        },
+        "east": {
+          "uv": [
+            4.5,
+            10,
+            11.5,
+            11
+          ],
+          "texture": "#metal"
+        }
+      }
+    },
+    {
+      "name": "plate_corners",
+      "from": [
+        4.55,
+        5.05,
+        4.55
+      ],
+      "to": [
+        11.45,
+        5.95,
+        11.45
+      ],
+      "rotation": {
+        "origin": [
+          8,
+          5.5,
+          8
+        ],
+        "axis": "y",
+        "angle": 45
+      },
+      "faces": {
+        "down": {
+          "uv": [
+            4.55,
+            4.55,
+            11.45,
+            11.45
+          ],
+          "texture": "#metal"
+        },
+        "up": {
+          "uv": [
+            4.55,
+            4.55,
+            11.45,
+            11.45
+          ],
+          "texture": "#metal"
+        },
+        "north": {
+          "uv": [
+            4.55,
+            10.05,
+            11.45,
+            10.95
+          ],
+          "texture": "#metal"
+        },
+        "south": {
+          "uv": [
+            4.55,
+            10.05,
+            11.45,
+            10.95
+          ],
+          "texture": "#metal"
+        },
+        "west": {
+          "uv": [
+            4.55,
+            10.05,
+            11.45,
+            10.95
+          ],
+          "texture": "#metal"
+        },
+        "east": {
+          "uv": [
+            4.55,
+            10.05,
+            11.45,
+            10.95
+          ],
+          "texture": "#metal"
+        }
+      }
+    },
+    {
+      "name": "gear",
+      "from": [
+        5,
+        11,
+        5
+      ],
+      "to": [
+        11,
+        12,
+        11
+      ],
+      "faces": {
+        "down": {
+          "uv": [
+            5,
+            5,
+            11,
+            11
+          ],
+          "texture": "#wood"
+        },
+        "up": {
+          "uv": [
+            5,
+            5,
+            11,
+            11
+          ],
+          "texture": "#wood"
+        },
+        "north": {
+          "uv": [
+            5,
+            4,
+            11,
+            5
+          ],
+          "texture": "#wood"
+        },
+        "south": {
+          "uv": [
+            5,
+            4,
+            11,
+            5
+          ],
+          "texture": "#wood"
+        },
+        "west": {
+          "uv": [
+            5,
+            4,
+            11,
+            5
+          ],
+          "texture": "#wood"
+        },
+        "east": {
+          "uv": [
+            5,
+            4,
+            11,
+            5
+          ],
+          "texture": "#wood"
+        }
+      }
+    },
+    {
+      "name": "gear_teeth",
+      "from": [
+        5.05,
+        11.05,
+        5.05
+      ],
+      "to": [
+        10.95,
+        11.95,
+        10.95
+      ],
+      "rotation": {
+        "origin": [
+          8,
+          11.5,
+          8
+        ],
+        "axis": "y",
+        "angle": 45
+      },
+      "faces": {
+        "down": {
+          "uv": [
+            5.05,
+            5.05,
+            10.95,
+            10.95
+          ],
+          "texture": "#wood"
+        },
+        "up": {
+          "uv": [
+            5.05,
+            5.05,
+            10.95,
+            10.95
+          ],
+          "texture": "#wood"
+        },
+        "north": {
+          "uv": [
+            5.05,
+            4.05,
+            10.95,
+            4.95
+          ],
+          "texture": "#wood"
+        },
+        "south": {
+          "uv": [
+            5.05,
+            4.05,
+            10.95,
+            4.95
+          ],
+          "texture": "#wood"
+        },
+        "west": {
+          "uv": [
+            5.05,
+            4.05,
+            10.95,
+            4.95
+          ],
+          "texture": "#wood"
+        },
+        "east": {
+          "uv": [
+            5.05,
+            4.05,
+            10.95,
+            4.95
+          ],
+          "texture": "#wood"
+        }
+      }
+    },
+    {
+      "name": "nut",
+      "from": [
+        6.5,
+        12,
+        6.5
+      ],
+      "to": [
+        9.5,
+        13,
+        9.5
+      ],
+      "faces": {
+        "down": {
+          "uv": [
+            6.5,
+            6.5,
+            9.5,
+            9.5
+          ],
+          "texture": "#metal"
+        },
+        "up": {
+          "uv": [
+            6.5,
+            6.5,
+            9.5,
+            9.5
+          ],
+          "texture": "#metal"
+        },
+        "north": {
+          "uv": [
+            6.5,
+            3,
+            9.5,
+            4
+          ],
+          "texture": "#metal"
+        },
+        "south": {
+          "uv": [
+            6.5,
+            3,
+            9.5,
+            4
+          ],
+          "texture": "#metal"
+        },
+        "west": {
+          "uv": [
+            6.5,
+            3,
+            9.5,
+            4
+          ],
+          "texture": "#metal"
+        },
+        "east": {
+          "uv": [
+            6.5,
+            3,
+            9.5,
+            4
+          ],
+          "texture": "#metal"
+        }
+      }
+    }
+  ]
+}

@@ -2,6 +2,7 @@ package io.github.codingjona.jonacraft.industry;
 
 import io.github.codingjona.jonacraft.core.JonaCraftCore;
 import io.github.codingjona.jonacraft.industry.logic.DebrisRule;
+import io.github.codingjona.jonacraft.industry.logic.MachineStatus;
 import io.github.codingjona.jonacraft.industry.logic.MillMotion;
 import io.github.codingjona.jonacraft.industry.logic.MillRecipes;
 import io.github.codingjona.jonacraft.industry.logic.MillSlots;
@@ -54,10 +55,16 @@ import java.util.Map;
  * slots are a <em>view</em> of the state that stores nothing itself, so the menu, vanilla hoppers and
  * Fabric's {@code ItemStorage.SIDED} (whose fallback wraps any container block entity) all go through the
  * same validated operations. Faces: the bottom gives out the output and by-product slots; every other
- * face takes millable items into the input slot.
+ * face takes millable items into the input slot and vessels (glass bottles for the press) into the vessel slot.
  *
  * <p>Power: cranking and shafts fill the same bounded rotation store. A shaft that delivers more than one
  * rotation unit per tick makes the mill take several work steps per tick, up to {@link MillState#MAX_SPEED}.
+ * A machine with a power minimum ({@link Machine#minPower()}, the screw press) cannot be cranked and takes
+ * nothing from a shaft that delivers less.
+ *
+ * <p>Status: {@link #machineStatus()} says, the same way for every machine, why it is or is not working
+ * ({@link MachineStatus}); it is shown in the action bar and the screen and written as {@code Status} into
+ * the block data for diagnosis.
  *
  * <p>Clients receive the saved values through the block entity update packet, but only when the motion
  * changes meaningfully: a crank, work starting or stopping, the stored rotation running out, a shaft
@@ -65,9 +72,9 @@ import java.util.Map;
  * {@link MillMotion}; nothing is sent per tick.
  */
 public final class ProcessingBlockEntity extends BlockEntity implements MenuProvider, RotationReceiver, WorldlyContainer {
-    private static final String[] STRING_KEYS = {"inputId", "outputId", "extraId"};
-    private static final String[] NUMBER_KEYS = {"schema", "inputCount", "outputCount", "extraCount", "seed", "rolls",
-            "rotation", "progress"};
+    private static final String[] STRING_KEYS = {"inputId", "outputId", "extraId", "vesselId"};
+    private static final String[] NUMBER_KEYS = {"schema", "inputCount", "outputCount", "extraCount", "vesselCount", "seed",
+            "rolls", "rotation", "progress"};
     /** Derived, synced flag: the next tick with rotation will do work. Written for the client; the server recomputes it. */
     private static final String WORKING_KEY = "Working";
     /** Synced flag: a shaft is delivering rotation, so the client must not predict a run-out. */
@@ -77,7 +84,7 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
     /** Items older data held beyond a legal stack, waiting to be dropped at the block. */
     private static final String SPILL_KEY = "Spill";
     private static final int MAX_SPILL = 6;
-    private static final int[] INPUT_SLOTS = {MillSlots.INPUT};
+    private static final int[] INPUT_SLOTS = {MillSlots.INPUT, MillSlots.VESSEL};
     private static final int[] OUTPUT_SLOTS = {MillSlots.OUTPUT, MillSlots.EXTRA};
 
     private final Machine machine;
@@ -100,13 +107,20 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
     /** Client-side particle caches; built lazily, never on the server. */
     private static ParticleOptions sawdustParticle;
     private static ParticleOptions flourParticle;
+    /** Drops of oil running from the press spout. */
+    private static final ParticleOptions OIL_DRIP = ParticleTypes.FALLING_HONEY;
     private String particleInputId = "";
     private ParticleOptions particleInput;
     private final MillContainer container = new MillContainer();
     private final ContainerData menuData = new ContainerData() {
         @Override public int get(int index) {
             if (index == MillSlots.DATA_POWER) return intake.lastRate();
-            if (index == MillSlots.DATA_SPEED) return intake.lastRate() > 0 ? MillState.speedFor(intake.lastRate()) : 0;
+            if (index == MillSlots.DATA_SPEED) {
+                int usable = MillState.acceptedPower(intake.lastRate(), machine.minPower());
+                return usable > 0 ? MillState.speedFor(usable) : 0;
+            }
+            if (index == MillSlots.DATA_STATUS) return machineStatus().ordinal();
+            if (index == MillSlots.DATA_MIN_POWER) return machine.minPower();
             return MillSlots.data(state, index, recipes());
         }
         @Override public void set(int index, int value) { /* read-only: nothing may write mill values */ }
@@ -137,10 +151,24 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
             mill.spill.clear();
             mill.markDirty();
         }
+        if (!mill.machine.enabled()) {
+            // Switched off in the config: keeps its items, does nothing, shows DISABLED, and tells clients
+            // once that it stands still (no turning rotor, no drips).
+            if (mill.driven || mill.turning || mill.working) {
+                mill.driven = false;
+                mill.sentDriven = false;
+                mill.turning = false;
+                mill.working = false;
+                level.sendBlockUpdated(pos, blockState, blockState, Block.UPDATE_CLIENTS);
+            }
+            return;
+        }
         boolean worked = mill.working;
         long gameTime = level.getGameTime();
         int delivered = mill.intake.draw(gameTime);
-        int power = mill.intake.lastRate();
+        // Below the machine's minimum the shaft turns it not at all (the hand mill and saw bench have none).
+        int power = MillState.acceptedPower(mill.intake.lastRate(), mill.machine.minPower());
+        if (power == 0) delivered = 0;
         boolean drivenNow = power > 0;
         if (delivered == 0 && !drivenNow && !mill.turning && !mill.working && !mill.driven && mill.state.rotation() <= 0) {
             return;
@@ -201,6 +229,14 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
     public static void clientTick(Level level, BlockPos pos, BlockState blockState, ProcessingBlockEntity machine) {
         if (!machine.working) return;
         RandomSource random = level.random;
+        if (machine.machine == JonaCraftIndustry.SCREW_PRESS_MACHINE) {
+            // A drop of oil now and then from the spout at the front of the basin.
+            if (random.nextInt(6) != 0 || !blockState.hasProperty(ProcessingBlock.FACING)) return;
+            Direction front = blockState.getValue(ProcessingBlock.FACING);
+            level.addParticle(OIL_DRIP, pos.getX() + 0.5 + front.getStepX() * 0.5, pos.getY() + 0.18,
+                    pos.getZ() + 0.5 + front.getStepZ() * 0.5, 0.0, 0.0, 0.0);
+            return;
+        }
         boolean saw = machine.machine == JonaCraftIndustry.SAW_BENCH_MACHINE;
         if (random.nextInt(saw ? 3 : 4) != 0) return;
         double x = pos.getX() + 0.5;
@@ -270,10 +306,17 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
                 && recipes().find(idOf(stack.getItem())).isPresent();
     }
 
+    private boolean acceptsVessel(ItemStack stack) {
+        return !stack.isEmpty() && stack.getComponentsPatch().isEmpty() && recipes().isVessel(idOf(stack.getItem()));
+    }
+
+    /** Quick-insert of the held stack: into the input, or into the vessel slot for vessels. */
     void insertFrom(Player player, ItemStack held) {
-        if (!accepts(held)) return;
+        boolean vessel = acceptsVessel(held);
+        if (!vessel && !accepts(held)) return;
         container.reconcileAll();
-        int accepted = state.insert(idOf(held.getItem()), held.getCount(), recipes());
+        int accepted = vessel ? state.insertVessel(idOf(held.getItem()), held.getCount(), recipes())
+                : state.insert(idOf(held.getItem()), held.getCount(), recipes());
         if (accepted > 0) {
             held.shrink(accepted);
             markDirty();
@@ -283,15 +326,19 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
         }
     }
 
-    /** Crank by using the block: shows the status and how to open the screen in the action bar. */
+    /**
+     * Crank by using the block: shows the status, why the machine is (not) working and how to open the
+     * screen in the action bar. A machine that cannot be cranked only shows the status.
+     */
     void crank(Player player) {
         crank();
-        player.displayClientMessage(status().append(" - ")
+        player.displayClientMessage(status().append(" - ").append(reason()).append(" - ")
                 .append(Component.translatable(machine.key("message", "open_hint"))), true);
     }
 
-    /** One crank interaction, from the block or from the screen's crank button. */
+    /** One crank interaction, from the block or from the screen's crank button; ignored where not crankable. */
     void crank() {
+        if (!machine.crankable() || !machine.enabled()) return;
         if (state.crank()) {
             markDirty();
             if (level != null) {
@@ -318,6 +365,7 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
         drop(state.takeOutput());
         drop(state.takeExtra(MillState.MAX_STACK));
         drop(state.takeInput());
+        drop(state.takeVessel(MillState.MAX_STACK));
         for (MillState.Stack stack : spill) drop(stack);
         spill.clear();
         markDirty();
@@ -339,6 +387,25 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
         return Component.translatable(machine.key("message", "status"),
                 state.inputCount(), state.outputCount(), state.progressPercent(recipes()),
                 state.rotation(), MillState.MAX_ROTATION);
+    }
+
+    /**
+     * Why the machine is or is not working, decided the same way for every machine. Server side it uses the
+     * shaft power of the last tick.
+     */
+    public MachineStatus machineStatus() {
+        if (!machine.enabled()) return MachineStatus.DISABLED;
+        return state.status(recipes(), intake.lastRate(), machine.minPower());
+    }
+
+    /** {@link #machineStatus()} as text; "too slow" names the power arriving and the power needed. */
+    MutableComponent reason() {
+        return reason(machineStatus(), intake.lastRate(), machine.minPower());
+    }
+
+    public static MutableComponent reason(MachineStatus status, int power, int minPower) {
+        String key = "status." + JonaCraftIndustry.MOD_ID + "." + status.key();
+        return status == MachineStatus.TOO_SLOW ? Component.translatable(key, power, minPower) : Component.translatable(key);
     }
 
     private static String idOf(Item item) { return BuiltInRegistries.ITEM.getKey(item).toString(); }
@@ -392,8 +459,10 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
             tag.put(DUST_KEY, dust);
         }
         tag.putBoolean(DRIVEN_KEY, driven);
-        // Diagnostic only (shown by /data get, like a shaft's Power): the shaft power arriving; never loaded.
+        // Diagnostic only (shown by /data get, like a shaft's Power): the shaft power arriving and the
+        // status it leads to; never loaded.
         tag.putInt("Power", intake.lastRate());
+        if (level != null) tag.putString("Status", machineStatus().key());
         if (!spill.isEmpty()) {
             // Saved before it could be dropped: keep it for the next load.
             ListTag list = new ListTag();
@@ -454,7 +523,7 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
     @Override public int[] getSlotsForFace(Direction side) { return side == Direction.DOWN ? OUTPUT_SLOTS : INPUT_SLOTS; }
 
     @Override public boolean canPlaceItemThroughFace(int slot, ItemStack stack, Direction side) {
-        return MillSlots.canInsert(slot, side == Direction.DOWN) && accepts(stack);
+        return MillSlots.canInsert(slot, side == Direction.DOWN) && canPlaceItem(slot, stack);
     }
 
     @Override public boolean canTakeItemThroughFace(int slot, ItemStack stack, Direction side) {
@@ -470,7 +539,9 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
     /** The container-wide bound; each item is further limited to its own stack size by the state. */
     @Override public int getMaxStackSize() { return MillState.MAX_STACK; }
     @Override public boolean stillValid(Player player) { return Container.stillValidBlockEntity(this, player); }
-    @Override public boolean canPlaceItem(int slot, ItemStack stack) { return slot == MillSlots.INPUT && accepts(stack); }
+    @Override public boolean canPlaceItem(int slot, ItemStack stack) {
+        return slot == MillSlots.INPUT ? accepts(stack) : slot == MillSlots.VESSEL && acceptsVessel(stack);
+    }
     /** Deliberately keeps the contents: this view never deletes items; breaking the block drops them. */
     @Override public void clearContent() { }
 
@@ -517,7 +588,7 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
             int missing = 0;
             boolean grows = !after.isEmpty() && (before.isEmpty() || before.id().equals(after.id()))
                     && after.count() > before.count();
-            if (slot != MillSlots.INPUT && plain && grows) {
+            if (slot != MillSlots.INPUT && slot != MillSlots.VESSEL && plain && grows) {
                 // Something taken from a take-only slot comes back.
                 int returned = after.count() - before.count();
                 rejected = returned - MillSlots.giveBack(state, slot, after.id(), returned, Machine.maxStack(after.id()));
@@ -551,7 +622,9 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
 
         int getContainerSize() { return MillSlots.SIZE; }
 
-        boolean isEmpty() { return state.inputCount() <= 0 && state.outputCount() <= 0 && state.extraCount() <= 0; }
+        boolean isEmpty() {
+            return state.inputCount() <= 0 && state.outputCount() <= 0 && state.extraCount() <= 0 && state.vesselCount() <= 0;
+        }
 
         ItemStack getItem(int slot) {
             if (!valid(slot)) return ItemStack.EMPTY;

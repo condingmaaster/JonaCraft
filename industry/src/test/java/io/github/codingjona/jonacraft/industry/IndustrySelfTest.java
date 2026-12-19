@@ -1,11 +1,15 @@
 package io.github.codingjona.jonacraft.industry;
 
 import io.github.codingjona.jonacraft.industry.logic.DebrisRule;
+import io.github.codingjona.jonacraft.industry.logic.FeatureSwitches;
 import io.github.codingjona.jonacraft.industry.logic.IndustryIds;
+import io.github.codingjona.jonacraft.industry.logic.MachinePower;
+import io.github.codingjona.jonacraft.industry.logic.MachineStatus;
 import io.github.codingjona.jonacraft.industry.logic.MillMotion;
 import io.github.codingjona.jonacraft.industry.logic.MillRecipes;
 import io.github.codingjona.jonacraft.industry.logic.MillSlots;
 import io.github.codingjona.jonacraft.industry.logic.MillState;
+import io.github.codingjona.jonacraft.industry.logic.PowerGauge;
 import io.github.codingjona.jonacraft.industry.logic.RotationIntake;
 import io.github.codingjona.jonacraft.industry.logic.RotationNetwork;
 import io.github.codingjona.jonacraft.industry.logic.SpinMotion;
@@ -15,6 +19,10 @@ import io.github.codingjona.jonacraft.industry.logic.WheelGeometry;
 import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URISyntaxException;
+import java.net.URL;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -82,7 +90,515 @@ public final class IndustrySelfTest {
         flourRecipes();
         debrisRule();
         sawdustPileResources();
+        pressRecipes();
+        pressRecipeFiles();
+        pressVesselConservation();
+        pressThresholdsAndStatus();
+        machineStatusTexts();
+        gaugeMapping();
+        gaugeNeedle();
+        gaugeReading();
+        featureSwitches();
         System.out.println("IndustrySelfTest passed: " + checks + " checks");
+    }
+
+    // ---------------------------------------------------------------- screw press, status, power gauge
+
+    private static final String WHEAT_SEEDS = "minecraft:wheat_seeds";
+    private static final String BOTTLE = "minecraft:glass_bottle";
+    private static final String SEED_OIL = IndustryIds.id(IndustryIds.SEED_OIL);
+    private static final String PRESS_CAKE = IndustryIds.id(IndustryIds.PRESS_CAKE);
+    /** The press's table with real stack sizes: seed oil stacks to 16 like honey, bottles to 64. */
+    private static final MillRecipes PRESS = new MillRecipes(MillRecipes.pressingDefaults().all().stream().toList(),
+            id -> id.equals(SEED_OIL) ? 16 : 64);
+
+    /** The built-in pressing table: four seeds and a bottle make one bottle of oil and one press cake. */
+    private static void pressRecipes() {
+        MillRecipes.Recipe wheat = PRESS.find(WHEAT_SEEDS).orElseThrow();
+        equal(SEED_OIL, wheat.output());
+        equal(1, wheat.outputCount());
+        equal(4, wheat.inputCount());
+        equal(BOTTLE, wheat.vessel());
+        check(wheat.needsVessel());
+        equal(PRESS_CAKE, wheat.extra());
+        equal(MillRecipes.ALWAYS, wheat.extraPermille());
+        check(PRESS.usesVessels());
+        check(PRESS.isVessel(BOTTLE));
+        check(!PRESS.isVessel(WHEAT_SEEDS));
+        check(!PRESS.isVessel(null));
+        check(!RECIPES.usesVessels());
+        check(!RECIPES.isVessel(BOTTLE));
+        // Old recipes keep one input and no vessel.
+        MillRecipes.Recipe iron = RECIPES.find(RAW_IRON).orElseThrow();
+        equal(1, iron.inputCount());
+        equal("", iron.vessel());
+        check(!iron.needsVessel());
+        // Invalid tables are refused: a vessel that is also an input, bad counts, a vessel equal to its input.
+        expectFailure(() -> new MillRecipes(List.of(
+                new MillRecipes.Recipe(WHEAT_SEEDS, SEED_OIL, 1, 10, "", 0, 0, 4, BOTTLE),
+                new MillRecipes.Recipe(BOTTLE, "minecraft:glass", 1, 10))));
+        expectFailure(() -> new MillRecipes.Recipe(WHEAT_SEEDS, SEED_OIL, 1, 10, "", 0, 0, 0, BOTTLE));
+        expectFailure(() -> new MillRecipes.Recipe(WHEAT_SEEDS, SEED_OIL, 1, 10, "", 0, 0, 65, BOTTLE));
+        expectFailure(() -> new MillRecipes.Recipe(WHEAT_SEEDS, SEED_OIL, 1, 10, "", 0, 0, 1, WHEAT_SEEDS));
+        expectFailure(() -> new MillRecipes.Recipe(WHEAT_SEEDS, SEED_OIL, 1, 10, "", 0, 0, 1, "not an id"));
+        // An input that needs more items at once than it stacks to could never run.
+        check(MillRecipes.oversized(new MillRecipes.Recipe("minecraft:egg", SEED_OIL, 1, 10, "", 0, 0, 20, BOTTLE),
+                id -> id.equals("minecraft:egg") ? 16 : 64) != null);
+        check(MillRecipes.oversized(wheat, id -> 64) == null);
+        // A full bottle of oil is a batch that fits its 16-stack.
+        check(MillRecipes.oversized(wheat, id -> id.equals(SEED_OIL) ? 16 : 64) == null);
+    }
+
+    private static void expectFailure(Runnable action) {
+        try {
+            action.run();
+        } catch (IllegalArgumentException expected) {
+            checks++;
+            return;
+        }
+        throw new AssertionError("Expected IllegalArgumentException");
+    }
+
+    /**
+     * The shipped pressing recipes, the oil's crafting use and the press cake's feed tags. The recipe folder is
+     * also walked on disk (when the test runs from a directory), with Windows separators normalised to "/",
+     * so a file added there without being listed here fails the test.
+     */
+    private static void pressRecipeFiles() throws IOException {
+        String[][] expected = {
+                {"wheat_seeds", "4", "1"}, {"beetroot_seeds", "4", "1"}, {"melon_seeds", "3", "1"},
+                {"pumpkin_seeds", "2", "1"}, {"sunflower", "1", "2"}};
+        List<MillRecipes.Recipe> table = new ArrayList<>();
+        Set<String> listed = new java.util.HashSet<>();
+        for (String[] row : expected) {
+            String path = DATA + "recipe/pressing/" + row[0] + ".json";
+            listed.add(path);
+            Map<String, Object> recipe = object(json(path));
+            equal(IndustryIds.id(IndustryIds.PRESSING), recipe.get("type"));
+            equal("minecraft:" + row[0], object(recipe.get("ingredient")).get("item"));
+            equal(Double.parseDouble(row[1]), recipe.get("ingredient_count"));
+            equal(BOTTLE, recipe.get("vessel"));
+            equal(SEED_OIL, object(recipe.get("result")).get("id"));
+            equal(1.0, object(recipe.get("result")).get("count"));
+            equal(PRESS_CAKE, object(recipe.get("secondary")).get("id"));
+            equal(Double.parseDouble(row[2]), object(recipe.get("secondary")).get("count"));
+            equal(1.0, recipe.get("secondary_chance"));
+            int work = ((Number) recipe.get("work")).intValue();
+            equal(120, work);
+            check(!recipe.containsKey("fabric:load_conditions"));   // the press block itself is what the switch hides
+            table.add(new MillRecipes.Recipe("minecraft:" + row[0], SEED_OIL, 1, work, PRESS_CAKE,
+                    Integer.parseInt(row[2]), MillRecipes.ALWAYS, Integer.parseInt(row[1]), BOTTLE));
+        }
+        MillRecipes shipped = new MillRecipes(table, id -> id.equals(SEED_OIL) ? 16 : 64);
+        equal(PRESS.find(WHEAT_SEEDS).orElseThrow(), shipped.find(WHEAT_SEEDS).orElseThrow());
+        check(shipped.isVessel(BOTTLE));
+        // Walk the folder: every file there must be one of the listed recipes.
+        URL folder = IndustrySelfTest.class.getClassLoader().getResource(DATA + "recipe/pressing");
+        check(folder != null);
+        if ("file".equals(folder.getProtocol())) {
+            try {
+                Path root = Path.of(folder.toURI());
+                try (var files = Files.walk(root)) {
+                    for (Path file : files.filter(Files::isRegularFile).toList()) {
+                        String relative = normalisePath(root.relativize(file).toString());
+                        check(listed.contains(DATA + "recipe/pressing/" + relative));
+                    }
+                }
+            } catch (URISyntaxException exception) {
+                throw new AssertionError(exception);
+            }
+        }
+        equal("a/b/c.json", normalisePath("a\\b\\c.json"));
+        equal("a/b.json", normalisePath("a/b.json"));
+
+        // The oil's use: four torches from a bottle of oil on a stick; the bottle comes back (craft remainder).
+        Map<String, Object> torch = object(json(DATA + "recipe/torch_from_seed_oil.json"));
+        equal("minecraft:crafting_shaped", torch.get("type"));
+        equal(SEED_OIL, object(object(torch.get("key")).get("O")).get("item"));
+        equal("minecraft:torch", object(torch.get("result")).get("id"));
+        equal(4.0, object(torch.get("result")).get("count"));
+        featureCondition(torch, IndustryIds.FEATURE_PRESS);
+        featureCondition(object(json(DATA + "recipe/screw_press.json")), IndustryIds.FEATURE_PRESS);
+        featureCondition(object(json(DATA + "recipe/power_gauge.json")), IndustryIds.FEATURE_GAUGE);
+        // Press cake feeds the farm animals that eat seeds or wheat, and composts.
+        for (String tag : new String[]{"cow_food", "sheep_food", "goat_food", "pig_food"}) {
+            Map<String, Object> file = object(json("data/minecraft/tags/item/" + tag + ".json"));
+            equal(false, file.get("replace"));
+            check(list(file.get("values")).contains(PRESS_CAKE));
+        }
+        check(IndustryIds.ITEMS.contains(IndustryIds.SEED_OIL) && IndustryIds.ITEMS.contains(IndustryIds.PRESS_CAKE));
+        for (String item : new String[]{IndustryIds.SEED_OIL, IndustryIds.PRESS_CAKE}) {
+            png(ASSETS + "textures/item/" + item + ".png", 16, 16);
+            equal(IndustryIds.id("item/" + item), object(object(json(ASSETS + "models/item/" + item + ".json")).get("textures")).get("layer0"));
+        }
+    }
+
+    private static String normalisePath(String path) { return path.replace('\\', '/'); }
+
+    private static void featureCondition(Map<String, Object> recipe, String feature) {
+        List<Object> conditions = list(recipe.get("fabric:load_conditions"));
+        equal(1, conditions.size());
+        equal(IndustryIds.id(IndustryIds.CONDITION_FEATURE), object(conditions.get(0)).get("condition"));
+        equal(feature, object(conditions.get(0)).get("feature"));
+        check(IndustryIds.FEATURES.contains(feature));
+    }
+
+    /**
+     * Seeds, bottles and products are conserved through pressing: every completion uses exactly
+     * {@code inputCount} seeds and one bottle and adds one oil and one cake; nothing else changes.
+     */
+    private static void pressVesselConservation() {
+        MillState press = new MillState();
+        equal(0, press.insertVessel(WHEAT_SEEDS, 5, PRESS));          // seeds are no vessel
+        equal(0, press.insertVessel(BOTTLE, 3, RECIPES));             // the mill has no vessels
+        equal(0, press.insert(BOTTLE, 3, PRESS));                     // a bottle is no input
+        equal(0, press.insertVessel(BOTTLE, 0, PRESS));
+        equal(3, press.insertVessel(BOTTLE, 3, PRESS));
+        equal(61, press.insertVessel(BOTTLE, 99, PRESS));             // up to one stack
+        equal(64, press.vesselCount());
+        equal(stack(BOTTLE, 64), MillSlots.view(press, MillSlots.VESSEL));
+        equal(stack(BOTTLE, 60), MillSlots.remove(press, MillSlots.VESSEL, 60));
+        equal(4, press.vesselCount());
+        equal(10, press.insert(WHEAT_SEEDS, 10, PRESS));
+        int ticks = 0;
+        while (press.canWork(PRESS) && ticks < 10_000) {
+            press.addRotation(2);
+            press.advance(PRESS, MillState.speedFor(MachinePower.SCREW_PRESS_MIN));
+            ticks++;
+        }
+        // Ten seeds make two bottles of oil (four seeds each); two seeds wait for more.
+        equal(2, press.outputCount());
+        equal(SEED_OIL, press.outputId());
+        equal(2, press.extraCount());
+        equal(PRESS_CAKE, press.extraId());
+        equal(2, press.inputCount());
+        equal(2, press.vesselCount());
+        equal(2 * 60, ticks);                                         // 120 work at 2 per tick for each bottle
+        equal(MachineStatus.MORE_INPUT, press.status(PRESS, 8, MachinePower.SCREW_PRESS_MIN));
+        // Survives a save/load round trip, also through NBT doubles, and an old save without vessel keys.
+        Map<String, Object> saved = press.save();
+        equal(BOTTLE, saved.get("vesselId"));
+        equal(2, saved.get("vesselCount"));
+        equal(saved, MillState.load(saved, PRESS, ANY).save());
+        Map<String, Object> doubles = new LinkedHashMap<>();
+        for (Map.Entry<String, Object> entry : saved.entrySet()) {
+            doubles.put(entry.getKey(), entry.getValue() instanceof Integer i ? (Object) i.doubleValue() : entry.getValue());
+        }
+        equal(saved, MillState.load(doubles, PRESS, ANY).save());
+        Map<String, Object> unknown = new LinkedHashMap<>(saved);
+        unknown.put("vesselId", "minecraft:not_registered");
+        equal(0, MillState.load(unknown, PRESS, id -> !id.equals("minecraft:not_registered")).vesselCount());
+        // Taking and giving back through the slot view conserves bottles.
+        MillSlots.Result back = MillSlots.replace(press, MillSlots.VESSEL, stack(BOTTLE, 2), stack(BOTTLE, 7), true, PRESS);
+        check(back.clean());
+        equal(7, press.vesselCount());
+        MillSlots.Result wrong = MillSlots.replace(press, MillSlots.VESSEL, stack(BOTTLE, 7), stack(WHEAT_SEEDS, 3), true, PRESS);
+        equal(3, wrong.rejected().count());                         // seeds never land in the vessel slot
+        equal(0, press.vesselCount());                              // the seven bottles went to the caller
+        // Randomised: whatever order of inserts, takes and ticks, seeds, bottles and products add up.
+        for (long seed = 1; seed <= 8; seed++) {
+            Random random = new Random(seed * 104729);
+            MillState mill = new MillState();
+            int seedsIn = 0, bottlesIn = 0, seedsOut = 0, bottlesOut = 0, oilOut = 0, cakeOut = 0;
+            for (int step = 0; step < 4_000; step++) {
+                int action = random.nextInt(100);
+                if (action < 8) seedsIn += mill.insert(WHEAT_SEEDS, random.nextInt(9), PRESS);
+                else if (action < 12) bottlesIn += mill.insertVessel(BOTTLE, random.nextInt(4), PRESS);
+                else if (action < 14) seedsOut += mill.takeInput(random.nextInt(6)).count();
+                else if (action < 16) bottlesOut += mill.takeVessel(random.nextInt(3)).count();
+                else if (action < 20) oilOut += mill.takeOutput(random.nextInt(5)).count();
+                else if (action < 24) cakeOut += mill.takeExtra(random.nextInt(5)).count();
+                else {
+                    mill.addRotation(random.nextInt(5));
+                    mill.advance(PRESS, 1 + random.nextInt(MillState.MAX_SPEED));
+                }
+                int oil = oilOut + mill.outputCount();
+                int cake = cakeOut + mill.extraCount();
+                equal(oil, cake);
+                equal(seedsIn, seedsOut + mill.inputCount() + 4 * oil);
+                equal(bottlesIn, bottlesOut + mill.vesselCount() + oil);
+                check(mill.outputCount() <= 16 && mill.vesselCount() <= 64 && mill.inputCount() <= 64);
+            }
+        }
+    }
+
+    /** Thresholds: the press needs 8 power and cannot be cranked; the reasons follow the fixed order. */
+    private static void pressThresholdsAndStatus() {
+        equal(0, MachinePower.HAND_MILL_MIN);
+        equal(0, MachinePower.SAW_BENCH_MIN);
+        equal(2 * RotationIntake.POWER_PER_ROTATION, MachinePower.SCREW_PRESS_MIN);
+        check(MachinePower.SCREW_PRESS_MIN > MachinePower.HAND_MILL_MIN);
+        int min = MachinePower.SCREW_PRESS_MIN;
+        equal(0, MillState.acceptedPower(0, min));
+        equal(0, MillState.acceptedPower(-3, min));
+        equal(0, MillState.acceptedPower(min - 1, min));
+        equal(min, MillState.acceptedPower(min, min));
+        equal(40, MillState.acceptedPower(40, min));
+        equal(1, MillState.acceptedPower(1, 0));                      // the mill takes any power
+        equal(0, MillState.acceptedPower(0, 0));
+        // Water wheels give 4, 6, 8 or 10. One wheel with three or four flowing positions runs a press alone;
+        // shared through a gearbox with a second machine (half each) it is too slow.
+        int[] wheel = {4, 6, 8, 10};
+        boolean[] alone = {false, false, true, true};
+        for (int i = 0; i < wheel.length; i++) {
+            equal(alone[i], MillState.acceptedPower(wheel[i], min) > 0);
+            check(MillState.acceptedPower(wheel[i] / 2, min) == 0);
+            check(MillState.acceptedPower(wheel[i], MachinePower.HAND_MILL_MIN) > 0);
+        }
+        // Speeds: 8 power presses at 2 steps per tick (60 ticks per bottle), 16 and more at the maximum 4.
+        equal(2, MillState.speedFor(MillState.acceptedPower(8, min)));
+        equal(MillState.MAX_SPEED, MillState.speedFor(MillState.acceptedPower(16, min)));
+
+        MillState press = new MillState();
+        equal(MachineStatus.NO_INPUT, press.status(PRESS, 0, min));
+        press.insert(WHEAT_SEEDS, 3, PRESS);
+        equal(MachineStatus.MORE_INPUT, press.status(PRESS, 20, min));
+        press.insert(WHEAT_SEEDS, 1, PRESS);
+        equal(MachineStatus.NO_VESSEL, press.status(PRESS, 20, min));
+        press.insertVessel(BOTTLE, 5, PRESS);
+        equal(MachineStatus.NO_ROTATION, press.status(PRESS, 0, min));
+        equal(MachineStatus.TOO_SLOW, press.status(PRESS, min - 1, min));
+        equal(MachineStatus.TOO_SLOW, press.status(PRESS, 4, min));
+        equal(MachineStatus.RUNNING, press.status(PRESS, min, min));
+        // Stored rotation counts as running until it is used up.
+        press.addRotation(3);
+        equal(MachineStatus.RUNNING, press.status(PRESS, 4, min));
+        // Output full: 16 bottles of oil wait in the output slot.
+        equal(16, MillSlots.giveBack(press, MillSlots.OUTPUT, SEED_OIL, 16, 16));
+        check(!press.canWork(PRESS));
+        equal(MachineStatus.OUTPUT_FULL, press.status(PRESS, 40, min));
+        // The input has no recipe any more (datapack changed): NO_RECIPE before anything else.
+        MillState stale = MillState.load(Map.of("inputId", WHEAT_SEEDS, "inputCount", 4), null, ANY);
+        equal(MachineStatus.NO_RECIPE, stale.status(RECIPES, 8, 0));
+        // The mill: any power runs it, and a crank alone too.
+        MillState mill = new MillState();
+        mill.insert(RAW_IRON, 1, RECIPES);
+        equal(MachineStatus.NO_ROTATION, mill.status(RECIPES, 0, 0));
+        equal(MachineStatus.RUNNING, mill.status(RECIPES, 1, 0));
+        mill.crank();
+        equal(MachineStatus.RUNNING, mill.status(RECIPES, 0, 0));
+        // A machine that cannot work never reports RUNNING, whatever the power.
+        for (int power = 0; power <= 64; power += 3) {
+            MachineStatus status = press.status(PRESS, power, min);
+            check(status != MachineStatus.RUNNING);
+        }
+    }
+
+    /** Every status has an index that round-trips, a lower-case key and a text in both languages. */
+    private static void machineStatusTexts() throws IOException {
+        Map<String, Object> en = object(json(ASSETS + "lang/en_us.json"));
+        Map<String, Object> de = object(json(ASSETS + "lang/de_de.json"));
+        for (MachineStatus status : MachineStatus.values()) {
+            equal(status, MachineStatus.byIndex(status.ordinal()));
+            equal(status.name().toLowerCase(java.util.Locale.ROOT), status.key());
+            String key = "status." + IndustryIds.MOD_ID + "." + status.key();
+            check(en.containsKey(key) && de.containsKey(key));
+            int expected = status == MachineStatus.TOO_SLOW ? 2 : 0;
+            equal(expected, placeholders((String) en.get(key)));
+            equal(expected, placeholders((String) de.get(key)));
+            equal(status == MachineStatus.NO_ROTATION || status == MachineStatus.TOO_SLOW, status.isRotation());
+        }
+        equal(MachineStatus.NO_INPUT, MachineStatus.byIndex(-1));
+        equal(MachineStatus.NO_INPUT, MachineStatus.byIndex(MachineStatus.values().length));
+        equal(MachineStatus.NO_INPUT, MachineStatus.byIndex(Integer.MAX_VALUE));
+        // Order is append-only: the screen receives ordinals.
+        equal(0, MachineStatus.RUNNING.ordinal());
+        equal(8, MachineStatus.DISABLED.ordinal());
+        for (String gaugeKey : new String[]{"message.%s.power_gauge.reading", "message.%s.power_gauge.disabled",
+                "tooltip.%s.power_gauge.read"}) {
+            String key = String.format(gaugeKey, IndustryIds.MOD_ID);
+            check(en.containsKey(key) && de.containsKey(key));
+        }
+        equal(6, placeholders((String) en.get("message." + IndustryIds.MOD_ID + ".power_gauge.reading")));
+        equal(6, placeholders((String) de.get("message." + IndustryIds.MOD_ID + ".power_gauge.reading")));
+        check(en.containsKey("subtitles." + IndustryIds.MOD_ID + ".block.screw_press.press"));
+    }
+
+    /** The dial: linear from -60 degrees at no power to +60 at full scale, clamped outside. */
+    private static void gaugeMapping() throws IOException {
+        equal(-60.0f, PowerGauge.needleAngle(0), 0.0001f);
+        equal(60.0f, PowerGauge.needleAngle(PowerGauge.FULL_SCALE), 0.0001f);
+        equal(0.0f, PowerGauge.needleAngle(PowerGauge.FULL_SCALE / 2), 0.0001f);
+        equal(-30.0f, PowerGauge.needleAngle(MachinePower.SCREW_PRESS_MIN), 0.0001f);   // the red dial mark
+        equal(-60.0f, PowerGauge.needleAngle(-7), 0.0001f);
+        equal(60.0f, PowerGauge.needleAngle(Integer.MAX_VALUE), 0.0001f);
+        equal(60.0f, PowerGauge.needleAngle(RotationNetwork.MAX_POWER), 0.0001f);
+        float last = PowerGauge.needleAngle(0);
+        for (int power = 1; power <= 40; power++) {
+            float angle = PowerGauge.needleAngle(power);
+            check(angle >= last);
+            check(angle >= PowerGauge.MIN_ANGLE && angle <= PowerGauge.MAX_ANGLE);
+            if (power <= PowerGauge.FULL_SCALE) equal(PowerGauge.SWEEP / PowerGauge.FULL_SCALE, angle - last, 0.0001f);
+            last = angle;
+        }
+        // The dial texture marks every 4 units: 9 ticks over the sweep, the third one (8) red.
+        equal(15.0f, PowerGauge.SWEEP / (PowerGauge.FULL_SCALE / 4), 0.0001f);
+        // Numbers: rotation units and turns per minute of the shaft.
+        equal(0, PowerGauge.rotationUnits(0));
+        equal(0, PowerGauge.rotationUnits(-4));
+        equal(0, PowerGauge.rotationUnits(3));
+        equal(2, PowerGauge.rotationUnits(8));
+        equal(2, PowerGauge.rotationUnits(10));
+        equal(0, PowerGauge.rpm(0));
+        for (int power = 1; power <= RotationNetwork.MAX_POWER; power++) {
+            equal(Math.round(SpinMotion.speedFor(power) * 20.0f * 60.0f / 360.0f), PowerGauge.rpm(power));
+            check(PowerGauge.rpm(power) >= PowerGauge.rpm(power - 1));
+        }
+        check(PowerGauge.rpm(8) > 0);
+        // Model and resources: the needle pivot of the renderer is inside the dial plate and the needle stays on it.
+        Map<String, Object> rotor = object(json(ASSETS + "models/block/power_gauge_rotor.json"));
+        for (Object raw : list(rotor.get("elements"))) {
+            double[] from = numbers(object(raw).get("from"), 3);
+            double[] to = numbers(object(raw).get("to"), 3);
+            // Turned through the full sweep around (8, 7) the needle stays inside the dial square 4..12.
+            double reach = 0;
+            for (double x : new double[]{from[0], to[0]}) {
+                for (double y : new double[]{from[1], to[1]}) reach = Math.max(reach, Math.hypot(x - 8, y - 7));
+            }
+            check(reach <= 4.6);
+            check(from[2] >= 2 && to[2] <= 3);                       // in front of the dial (z 3) only
+        }
+        png(ASSETS + "textures/block/power_gauge_dial.png", 16, 16);
+        png(ASSETS + "textures/block/power_gauge_needle.png", 16, 16);
+    }
+
+    /** Client needle: eases to its target, never overshoots, bounded catch-up, NaN-safe interpolation. */
+    private static void gaugeNeedle() {
+        PowerGauge.Needle needle = new PowerGauge.Needle();
+        equal(PowerGauge.MIN_ANGLE, needle.angle(), 0.0f);
+        needle.setPower(PowerGauge.FULL_SCALE);
+        equal(PowerGauge.MAX_ANGLE, needle.target(), 0.0f);
+        float previous = needle.angle();
+        int steps = 0;
+        while (needle.angle() != needle.target() && steps < 1_000) {
+            needle.step();
+            check(needle.angle() > previous && needle.angle() <= PowerGauge.MAX_ANGLE);
+            check(needle.angle() - previous >= Math.min(PowerGauge.MIN_STEP, needle.target() - previous) - 0.0001f);
+            previous = needle.angle();
+            steps++;
+        }
+        check(steps > 3 && steps < PowerGauge.MAX_CATCH_UP);
+        float settled = needle.angle();
+        needle.step();
+        equal(settled, needle.angle(), 0.0f);
+        equal(settled, needle.angle(0.3f), 0.0f);
+        // Back down, interpolated between ticks.
+        needle.setPower(0);
+        needle.step();
+        float now = needle.angle();
+        check(now < settled);
+        float half = needle.angle(0.5f);
+        check(half < settled && half > now);
+        equal(now, needle.angle(1.0f), 0.0f);
+        equal(now, needle.angle(Float.NaN), 0.0f);
+        equal(now, needle.angle(7.0f), 0.0f);
+        // Game time: the first call records the time, a jump integrates at most MAX_CATCH_UP ticks.
+        PowerGauge.Needle timed = new PowerGauge.Needle();
+        timed.setPower(16);
+        timed.advance(1_000);
+        equal(PowerGauge.MIN_ANGLE, timed.angle(), 0.0f);
+        timed.advance(1_000_000_000L);
+        equal(0.0f, timed.angle(), 0.0001f);
+        timed.advance(5);                                             // time going backwards changes nothing
+        equal(0.0f, timed.angle(), 0.0001f);
+        // Any target in range is reached within the catch-up bound.
+        for (int power = -5; power <= 70; power += 5) {
+            PowerGauge.Needle n = new PowerGauge.Needle();
+            n.setPower(power);
+            n.advance(0);
+            n.advance(PowerGauge.MAX_CATCH_UP);
+            equal(PowerGauge.needleAngle(power), n.angle(), 0.0f);
+        }
+    }
+
+    /** The reading comes from the leases the gauge holds, like a shaft: power, live sources, machines reached. */
+    private static void gaugeReading() {
+        RotationIntake intake = new RotationIntake();
+        equal(new PowerGauge.Reading(0, 0, 0), PowerGauge.Reading.of(intake, 0));
+        check(intake.offer(1L, 10, 100, 30, 2));
+        check(intake.offer(2L, 6, 100, 30, 3));
+        PowerGauge.Reading reading = PowerGauge.Reading.of(intake, 110);
+        equal(16, reading.power());
+        equal(2, reading.sources());
+        equal(3, reading.machines());
+        equal(5, reading.share());
+        equal(4, reading.rotationUnits());
+        equal(PowerGauge.rpm(16), reading.rpm());
+        equal(PowerGauge.needleAngle(16), reading.needleAngle(), 0.0f);
+        // A renewal replaces the old lease of that source, it does not add to it.
+        check(intake.offer(1L, 4, 115, 30, 1));
+        equal(new PowerGauge.Reading(10, 2, 3), PowerGauge.Reading.of(intake, 120));
+        // Leases run out: source 2 at 130, source 1 at 145.
+        equal(new PowerGauge.Reading(4, 1, 1), PowerGauge.Reading.of(intake, 135));
+        equal(new PowerGauge.Reading(0, 0, 0), PowerGauge.Reading.of(intake, 150));
+        // The old offer without information still works and reports no machines.
+        check(intake.offer(9L, 8, 200, 30));
+        equal(new PowerGauge.Reading(8, 1, 0), PowerGauge.Reading.of(intake, 201));
+        equal(0, PowerGauge.Reading.of(intake, 201).share());
+        // Nonsense is clamped.
+        PowerGauge.Reading wild = new PowerGauge.Reading(-5, 99, -1);
+        equal(0, wild.power());
+        equal(RotationIntake.SLOTS, wild.sources());
+        equal(0, wild.machines());
+        PowerGauge.Reading huge = new PowerGauge.Reading(10_000, 1, 10_000);
+        equal(RotationNetwork.MAX_POWER, huge.power());
+        equal(RotationNetwork.MAX_NODES, huge.machines());
+        // Bounded info even from a forged offer.
+        RotationIntake forged = new RotationIntake();
+        forged.offer(3L, 8, 0, 30, 1_000_000);
+        check(forged.info(1) <= RotationNetwork.MAX_NODES);
+        forged.offer(4L, 8, 0, 30, -7);
+        check(forged.info(1) >= 0);
+        // In a real network: a source of 10 over a gauge (a shaft) to two machines: the gauge sees 10 and 2.
+        RotationNetwork.Part[] line = {
+                RotationNetwork.Part.shaft(RotationNetwork.AXIS_X),   // x=1 gauge
+                RotationNetwork.Part.GEARBOX,                         // x=2
+        };
+        RotationNetwork.Result result = RotationNetwork.evaluate((x, y, z) -> {
+            if (y != 0 || z != 0 && x != 2) return RotationNetwork.Part.NONE;
+            if (x == 0 && z == 0) return RotationNetwork.Part.source(RotationNetwork.AXIS_X);
+            if (z == 0 && x >= 1 && x <= 2) return line[x - 1];
+            if (x == 3 && z == 0) return RotationNetwork.Part.consumer(RotationNetwork.AXIS_X);
+            if (x == 2 && (z == 1 || z == -1)) return z == 1 ? RotationNetwork.Part.consumer(RotationNetwork.AXIS_Z)
+                    : RotationNetwork.Part.NONE;
+            return RotationNetwork.Part.NONE;
+        }, 0, 0, 0, 10, 0);
+        equal(2, result.consumers());
+        int gaugeNode = -1;
+        for (int node = 0; node < result.count(); node++) {
+            if (result.x(node) == 1 && result.y(node) == 0 && result.z(node) == 0) gaugeNode = node;
+        }
+        check(gaugeNode > 0);
+        RotationIntake gauge = new RotationIntake();
+        gauge.offer(0L, result.power(gaugeNode), 0, 30, result.consumers());
+        PowerGauge.Reading live = PowerGauge.Reading.of(gauge, 1);
+        equal(10, live.power());
+        equal(2, live.machines());
+        equal(5, live.share());
+        // ... and each machine gets 5: below the press minimum, enough for a mill.
+        for (int node = 0; node < result.count(); node++) {
+            if (result.kind(node) == RotationNetwork.Kind.CONSUMER) equal(5, result.power(node));
+        }
+    }
+
+    /** Config switches: defaults on, only true/false change them, unknown feature names are off. */
+    private static void featureSwitches() {
+        equal(FeatureSwitches.DEFAULTS, FeatureSwitches.from(Map.of()));
+        check(FeatureSwitches.DEFAULTS.press() && FeatureSwitches.DEFAULTS.gauge());
+        FeatureSwitches off = FeatureSwitches.from(Map.of("press.enabled", "false", "gauge.enabled", " FALSE "));
+        check(!off.press() && !off.gauge());
+        FeatureSwitches odd = FeatureSwitches.from(Map.of("press.enabled", "no", "gauge.enabled", ""));
+        equal(FeatureSwitches.DEFAULTS, odd);
+        FeatureSwitches pressOnly = FeatureSwitches.from(Map.of("gauge.enabled", "false"));
+        check(pressOnly.enabled(IndustryIds.FEATURE_PRESS));
+        check(!pressOnly.enabled(IndustryIds.FEATURE_GAUGE));
+        check(!pressOnly.enabled("pres"));
+        check(!pressOnly.enabled(""));
+        check(!pressOnly.enabled(null));
+        equal(List.of(IndustryIds.FEATURE_PRESS, IndustryIds.FEATURE_GAUGE), IndustryIds.FEATURES);
+        check(IndustryIds.BLOCKS.contains(IndustryIds.SCREW_PRESS) && IndustryIds.BLOCKS.contains(IndustryIds.POWER_GAUGE));
+        check(IndustryIds.ROTOR_BLOCKS.contains(IndustryIds.SCREW_PRESS) && IndustryIds.ROTOR_BLOCKS.contains(IndustryIds.POWER_GAUGE));
+        check(IndustryIds.SOUND_EVENTS.contains(IndustryIds.SOUND_PRESS));
     }
 
     // ---------------------------------------------------------------- logic
@@ -98,7 +614,7 @@ public final class IndustrySelfTest {
 
     /** Mills saved before the by-product slot existed (schema 1) keep everything they held. */
     private static void schemaMigration() {
-        equal(2, MillState.SCHEMA_VERSION);
+        equal(3, MillState.SCHEMA_VERSION);
         Map<String, Object> old = new LinkedHashMap<>();
         old.put("schema", 1);
         old.put("inputId", RAW_IRON);
@@ -118,9 +634,11 @@ public final class IndustrySelfTest {
         equal(0, mill.extraCount());
         equal(0, mill.seed());
         equal(0, mill.rolls());
-        // Saved again it is schema 2 and loads to the same state.
+        // Saved again it is the current schema (3: with the vessel slot) and loads to the same state.
         Map<String, Object> saved = mill.save();
-        equal(2, saved.get("schema"));
+        equal(3, saved.get("schema"));
+        equal("", mill.vesselId());
+        equal(0, mill.vesselCount());
         check(saved.keySet().containsAll(old.keySet()));
         MillState again = MillState.load(saved, RECIPES, ANY);
         equal(saved, again.save());
@@ -285,9 +803,9 @@ public final class IndustrySelfTest {
         equal(2, MillSlots.giveBack(mill, MillSlots.EXTRA, FLINT, 2));
         equal(64, mill.outputCount());
 
-        // Faces: the bottom only extracts (output and by-product), every other face only inserts (input).
+        // Faces: the bottom only extracts (output and by-product), every other face only inserts (input, vessel).
         for (int slot = -1; slot <= MillSlots.SIZE; slot++) {
-            equal(slot == MillSlots.INPUT, MillSlots.canInsert(slot, false));
+            equal(slot == MillSlots.INPUT || slot == MillSlots.VESSEL, MillSlots.canInsert(slot, false));
             check(!MillSlots.canInsert(slot, true));
             equal(slot == MillSlots.OUTPUT || slot == MillSlots.EXTRA, MillSlots.canExtract(slot, true));
             check(!MillSlots.canExtract(slot, false));
@@ -503,7 +1021,7 @@ public final class IndustrySelfTest {
     /** Shared machine package: every processing machine has all texts, its screen texture and a rotor. */
     private static void machines() throws IOException {
         Map<String, Object> en = object(json(ASSETS + "lang/en_us.json"));
-        equal(List.of(IndustryIds.HAND_MILL, IndustryIds.SAW_BENCH), IndustryIds.MACHINES);
+        equal(List.of(IndustryIds.HAND_MILL, IndustryIds.SAW_BENCH, IndustryIds.SCREW_PRESS), IndustryIds.MACHINES);
         String[] keys = {"container.%s.%s", "message.%s.%s.status", "message.%s.%s.input_blocked", "message.%s.%s.open_hint",
                 "tooltip.%s.%s.crank", "tooltip.%s.%s.open", "tooltip.%s.%s.shaft", "tooltip.%s.%s.sides",
                 "gui.%s.%s.progress", "gui.%s.%s.rotation", "gui.%s.%s.rotation_hint", "gui.%s.%s.crank",
@@ -2060,7 +2578,11 @@ public final class IndustrySelfTest {
 
     private static void slotMenuData() {
         MillState mill = new MillState();
-        equal(6, MillSlots.DATA_COUNT);
+        equal(8, MillSlots.DATA_COUNT);
+        check(MillSlots.DATA_STATUS < MillSlots.DATA_COUNT && MillSlots.DATA_MIN_POWER < MillSlots.DATA_COUNT);
+        // Status and minimum come from the block entity like power and speed; the pure data says 0.
+        equal(0, MillSlots.data(mill, MillSlots.DATA_STATUS, RECIPES));
+        equal(0, MillSlots.data(mill, MillSlots.DATA_MIN_POWER, RECIPES));
         equal(0, MillSlots.data(mill, MillSlots.DATA_POWER, RECIPES));   // supplied by the block entity
         equal(0, MillSlots.data(mill, MillSlots.DATA_SPEED, RECIPES));
         equal(0, MillSlots.data(mill, MillSlots.DATA_PROGRESS, RECIPES));

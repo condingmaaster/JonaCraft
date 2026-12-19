@@ -7,10 +7,13 @@ import io.github.codingjona.jonacraft.core.JonaCraftCore;
 import io.github.codingjona.jonacraft.industry.logic.MillRecipes;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeHolder;
@@ -35,7 +38,9 @@ import java.util.Set;
  *   "result": { "id": "jonacraft_industry:iron_concentrate", "count": 2 },
  *   "work": 40,                                             // optional, default 40
  *   "secondary": { "id": "minecraft:flint", "count": 1 },   // optional by-product
- *   "secondary_chance": 0.25 }                              // optional, default 1.0
+ *   "secondary_chance": 0.25,                               // optional, default 1.0
+ *   "ingredient_count": 4,                                  // optional, default 1: items used at once
+ *   "vessel": "minecraft:glass_bottle" }                    // optional: one is used up per completion
  * </pre>
  * Being ordinary recipes, they are loaded with the world, replaced by {@code /reload}, synchronised to
  * clients by the game and can carry {@code fabric:load_conditions} to skip entries for absent mods.
@@ -67,17 +72,32 @@ public final class MachineRecipe implements Recipe<SingleRecipeInput> {
                     Codec.intRange(1, 100_000).optionalFieldOf("work", 40).forGetter(recipe -> recipe.work),
                     ItemStack.STRICT_CODEC.optionalFieldOf("secondary").forGetter(recipe ->
                             recipe.secondary.isEmpty() ? Optional.empty() : Optional.of(recipe.secondary)),
-                    Codec.floatRange(0.0f, 1.0f).optionalFieldOf("secondary_chance", 1.0f).forGetter(recipe -> recipe.chance)
-            ).apply(instance, (ingredient, result, work, secondary, chance) ->
-                    new MachineRecipe(this, ingredient, result, work, secondary.orElse(ItemStack.EMPTY), chance)));
-            StreamCodec<RegistryFriendlyByteBuf, MachineRecipe> streamCodec = StreamCodec.composite(
-                    Ingredient.CONTENTS_STREAM_CODEC, recipe -> recipe.ingredient,
-                    ItemStack.STREAM_CODEC, recipe -> recipe.result,
-                    ByteBufCodecs.VAR_INT, recipe -> recipe.work,
-                    ItemStack.OPTIONAL_STREAM_CODEC, recipe -> recipe.secondary,
-                    ByteBufCodecs.FLOAT, recipe -> recipe.chance,
-                    (ingredient, result, work, secondary, chance) ->
-                            new MachineRecipe(this, ingredient, result, work, secondary, chance));
+                    Codec.floatRange(0.0f, 1.0f).optionalFieldOf("secondary_chance", 1.0f).forGetter(recipe -> recipe.chance),
+                    Codec.intRange(1, 64).optionalFieldOf("ingredient_count", 1).forGetter(recipe -> recipe.count),
+                    BuiltInRegistries.ITEM.byNameCodec().optionalFieldOf("vessel").forGetter(recipe ->
+                            recipe.vessel == Items.AIR ? Optional.empty() : Optional.of(recipe.vessel))
+            ).apply(instance, (ingredient, result, work, secondary, chance, count, vessel) ->
+                    new MachineRecipe(this, ingredient, result, work, secondary.orElse(ItemStack.EMPTY), chance,
+                            count, vessel.orElse(Items.AIR))));
+            // Seven fields: written out by hand (the composite helpers stop at six).
+            StreamCodec<RegistryFriendlyByteBuf, MachineRecipe> streamCodec = StreamCodec.of(
+                    (buffer, recipe) -> {
+                        Ingredient.CONTENTS_STREAM_CODEC.encode(buffer, recipe.ingredient);
+                        ItemStack.STREAM_CODEC.encode(buffer, recipe.result);
+                        ByteBufCodecs.VAR_INT.encode(buffer, recipe.work);
+                        ItemStack.OPTIONAL_STREAM_CODEC.encode(buffer, recipe.secondary);
+                        ByteBufCodecs.FLOAT.encode(buffer, recipe.chance);
+                        ByteBufCodecs.VAR_INT.encode(buffer, recipe.count);
+                        ByteBufCodecs.registry(Registries.ITEM).encode(buffer, recipe.vessel);
+                    },
+                    buffer -> new MachineRecipe(this,
+                            Ingredient.CONTENTS_STREAM_CODEC.decode(buffer),
+                            ItemStack.STREAM_CODEC.decode(buffer),
+                            ByteBufCodecs.VAR_INT.decode(buffer),
+                            ItemStack.OPTIONAL_STREAM_CODEC.decode(buffer),
+                            ByteBufCodecs.FLOAT.decode(buffer),
+                            ByteBufCodecs.VAR_INT.decode(buffer),
+                            ByteBufCodecs.registry(Registries.ITEM).decode(buffer)));
             this.serializer = new RecipeSerializer<>() {
                 @Override public MapCodec<MachineRecipe> codec() { return codec; }
                 @Override public StreamCodec<RegistryFriendlyByteBuf, MachineRecipe> streamCodec() { return streamCodec; }
@@ -117,12 +137,14 @@ public final class MachineRecipe implements Recipe<SingleRecipeInput> {
                 String output = BuiltInRegistries.ITEM.getKey(recipe.result.getItem()).toString();
                 String extra = recipe.secondary.isEmpty() ? ""
                         : BuiltInRegistries.ITEM.getKey(recipe.secondary.getItem()).toString();
+                String vessel = recipe.vessel == Items.AIR ? "" : BuiltInRegistries.ITEM.getKey(recipe.vessel).toString();
                 for (ItemStack stack : recipe.ingredient.getItems()) {
                     String input = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
                     if (!inputs.add(input)) continue;
                     try {
                         MillRecipes.Recipe entry = new MillRecipes.Recipe(input, output, recipe.result.getCount(), recipe.work,
-                                extra, recipe.secondary.getCount(), Math.round(recipe.chance * MillRecipes.ALWAYS));
+                                extra, recipe.secondary.getCount(), Math.round(recipe.chance * MillRecipes.ALWAYS),
+                                recipe.count, vessel);
                         // A batch larger than the result's stack size could never be stored legally.
                         String problem = MillRecipes.oversized(entry, Machine::maxStack);
                         if (problem != null) throw new IllegalArgumentException(problem);
@@ -133,7 +155,23 @@ public final class MachineRecipe implements Recipe<SingleRecipeInput> {
                     }
                 }
             }
-            return new MillRecipes(recipes, Machine::maxStack);
+            try {
+                return new MillRecipes(recipes, Machine::maxStack);
+            } catch (IllegalArgumentException exception) {
+                // An item used as both an input and a vessel: drop the recipes that take a vessel item as input
+                // first; only if that is not enough, drop every vessel recipe rather than load none.
+                JonaCraftCore.LOGGER.warn("Ignoring {} recipes whose input is also a vessel: {}", name, exception.getMessage());
+                Set<String> vessels = new HashSet<>();
+                for (MillRecipes.Recipe recipe : recipes) if (recipe.needsVessel()) vessels.add(recipe.vessel());
+                recipes.removeIf(recipe -> vessels.contains(recipe.input()));
+                try {
+                    return new MillRecipes(recipes, Machine::maxStack);
+                } catch (IllegalArgumentException again) {
+                    JonaCraftCore.LOGGER.warn("Ignoring all {} recipes with vessels: {}", name, again.getMessage());
+                    recipes.removeIf(MillRecipes.Recipe::needsVessel);
+                    return new MillRecipes(recipes, Machine::maxStack);
+                }
+            }
         }
     }
 
@@ -143,14 +181,20 @@ public final class MachineRecipe implements Recipe<SingleRecipeInput> {
     private final int work;
     private final ItemStack secondary;
     private final float chance;
+    private final int count;
+    /** {@link Items#AIR} for none. */
+    private final Item vessel;
 
-    private MachineRecipe(Kind kind, Ingredient ingredient, ItemStack result, int work, ItemStack secondary, float chance) {
+    private MachineRecipe(Kind kind, Ingredient ingredient, ItemStack result, int work, ItemStack secondary, float chance,
+                          int count, Item vessel) {
         this.kind = kind;
         this.ingredient = ingredient;
         this.result = result;
         this.work = work;
         this.secondary = secondary;
         this.chance = chance;
+        this.count = count;
+        this.vessel = vessel;
     }
 
     @Override public boolean matches(SingleRecipeInput input, Level level) { return ingredient.test(input.item()); }

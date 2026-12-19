@@ -18,6 +18,9 @@ Style: soft and stylised to sit next to vanilla block sounds, not realistic reco
 | `sounds/grind/1.ogg` | `block.hand_mill.grind` | 1.0 s brown noise through a 380 Hz band-pass, granular "crunch" of random 10-28 ms bursts, 3 Hz swell, faint 68 Hz hum, soft fade in/out so repeats blend like a loop. |
 | `sounds/grind/2.ogg` | `block.hand_mill.grind` | Same method, 1.15 s, 330 Hz band, different seed. |
 | `sounds/grind/3.ogg` | `block.hand_mill.grind` | Same method, 0.9 s, 430 Hz band, different seed. |
+| `sounds/press/1.ogg` | `block.screw_press.press` | 1.0 s creak: a stick-slip train of tiny clicks (rate wandering 38 → 70 per second) through three wooden band-passes (520, 750, 980 Hz), a brown-noise "squelch" band-pass at 240 Hz swelling at 1.6 Hz, a small drip (falling 1300 → 650 Hz sine, 60 ms) at 0.62 s, 4.5 kHz low-pass. |
+| `sounds/press/2.ogg` | `block.screw_press.press` | Same method, 1.15 s, wood bands 460-900 Hz, clicks 32 → 60 per second, squelch 210 Hz, drip at 0.80 s, different seed. |
+| `sounds/press/3.ogg` | `block.screw_press.press` | Same method, 0.9 s, wood bands 600-1100 Hz, clicks 45 → 80 per second, squelch 270 Hz, drip at 0.48 s, different seed. |
 
 The hand mill's crank click still uses the vanilla grindstone sound by reference (it is a stone wheel
 turned by hand); the saw bench's crank plays one of its own saw strokes.

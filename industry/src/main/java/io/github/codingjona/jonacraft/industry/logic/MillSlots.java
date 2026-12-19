@@ -10,7 +10,12 @@ public final class MillSlots {
     public static final int OUTPUT = 1;
     /** By-product slot: take-only like the output. */
     public static final int EXTRA = 2;
-    public static final int SIZE = 3;
+    /**
+     * Vessel slot (glass bottles for the screw press): filled like the input, from the top and the sides,
+     * and emptied by hand. Machines whose recipes use no vessel never accept anything here and do not show it.
+     */
+    public static final int VESSEL = 3;
+    public static final int SIZE = 4;
 
     public static final int DATA_PROGRESS = 0;
     public static final int DATA_WORK = 1;
@@ -20,7 +25,11 @@ public final class MillSlots {
     public static final int DATA_POWER = 4;
     /** Work steps per tick the mill currently runs at; supplied by the block entity. */
     public static final int DATA_SPEED = 5;
-    public static final int DATA_COUNT = 6;
+    /** {@link MachineStatus#ordinal()} of the machine's current status; supplied by the block entity. */
+    public static final int DATA_STATUS = 6;
+    /** Shaft power the machine needs at least (0: any, cranking works); supplied by the block entity. */
+    public static final int DATA_MIN_POWER = 7;
+    public static final int DATA_COUNT = 8;
     /** Synced menu values travel as signed 16-bit numbers. */
     public static final int DATA_LIMIT = Short.MAX_VALUE;
 
@@ -38,14 +47,21 @@ public final class MillSlots {
         if (slot == INPUT && state.inputCount() > 0) return new MillState.Stack(state.inputId(), state.inputCount());
         if (slot == OUTPUT && state.outputCount() > 0) return new MillState.Stack(state.outputId(), state.outputCount());
         if (slot == EXTRA && state.extraCount() > 0) return new MillState.Stack(state.extraId(), state.extraCount());
+        if (slot == VESSEL && state.vesselCount() > 0) return new MillState.Stack(state.vesselId(), state.vesselCount());
         return MillState.Stack.EMPTY;
     }
 
     /**
      * How many items of {@code id} the slot would accept right now. Only the input slot accepts anything, and
-     * only plain items (no custom components) that have a recipe and match what is already inside.
+     * only plain items (no custom components) that have a recipe and match what is already inside; likewise
+     * the vessel slot for items that some recipe uses as its vessel.
      */
     public static int capacity(MillState state, int slot, String id, boolean plain, MillRecipes recipes) {
+        if (slot == VESSEL) {
+            if (!plain || !recipes.isVessel(id)) return 0;
+            if (state.vesselCount() > 0 && !state.vesselId().equals(id)) return 0;
+            return recipes.maxStack(id) - state.vesselCount();
+        }
         if (slot != INPUT || !plain || recipes.find(id).isEmpty()) return 0;
         if (state.inputCount() > 0 && !state.inputId().equals(id)) return 0;
         return recipes.maxStack(id) - state.inputCount();
@@ -56,6 +72,7 @@ public final class MillSlots {
         if (slot == INPUT) return state.takeInput(amount);
         if (slot == OUTPUT) return state.takeOutput(amount);
         if (slot == EXTRA) return state.takeExtra(amount);
+        if (slot == VESSEL) return state.takeVessel(amount);
         return MillState.Stack.EMPTY;
     }
 
@@ -72,7 +89,7 @@ public final class MillSlots {
                                  boolean plain, MillRecipes recipes) {
         MillState.Stack before = normalize(seen);
         MillState.Stack after = normalize(wanted);
-        if (slot != INPUT && slot != OUTPUT && slot != EXTRA) return new Result(after, before.count());
+        if (slot != INPUT && slot != OUTPUT && slot != EXTRA && slot != VESSEL) return new Result(after, before.count());
         boolean same = !before.isEmpty() && !after.isEmpty() && before.id().equals(after.id());
         int toRemove = before.isEmpty() ? 0 : same ? Math.max(0, before.count() - after.count()) : before.count();
         int toInsert = after.isEmpty() ? 0 : same ? Math.max(0, after.count() - before.count()) : after.count();
@@ -83,7 +100,7 @@ public final class MillSlots {
         }
         int accepted = 0;
         if (toInsert > 0 && capacity(state, slot, after.id(), plain, recipes) > 0) {
-            accepted = state.insert(after.id(), toInsert, recipes);
+            accepted = slot == VESSEL ? state.insertVessel(after.id(), toInsert, recipes) : state.insert(after.id(), toInsert, recipes);
         }
         int rejected = toInsert - accepted;
         int missing = toRemove - removed;
@@ -105,8 +122,11 @@ public final class MillSlots {
         return state.giveBack(slot == EXTRA, id, count, limit);
     }
 
-    /** Slots a hopper or pipe may use on a face: everything but the bottom inserts, the bottom extracts. */
-    public static boolean canInsert(int slot, boolean bottomFace) { return slot == INPUT && !bottomFace; }
+    /**
+     * Slots a hopper or pipe may use on a face: everything but the bottom inserts (into the input or, for
+     * vessels, the vessel slot), the bottom extracts. Vessels are never extracted: they are used up.
+     */
+    public static boolean canInsert(int slot, boolean bottomFace) { return (slot == INPUT || slot == VESSEL) && !bottomFace; }
 
     public static boolean canExtract(int slot, boolean bottomFace) {
         return bottomFace && (slot == OUTPUT || slot == EXTRA);

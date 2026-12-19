@@ -41,7 +41,7 @@ public final class RotationGrid {
             BlockEntity entity = level.getBlockEntity(cursor);
             if (entity instanceof RotationReceiver receiver) {
                 RotationIntake intake = receiver.rotationIntake();
-                intake.offer(key, result.power(node), now, LEASE);
+                intake.offer(key, result.power(node), now, LEASE, result.consumers());
             }
         }
         return result;

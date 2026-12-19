@@ -214,6 +214,7 @@ Loudness (ffmpeg `ebur128`, integrated LUFS / sample peak dBFS), vanilla measure
 | ours saw 1-4 (shipped) | -24.2 to -24.4 | -11.9 to -12.6 |
 | ours grind 1-3 (before trim) | -25.0 to -27.7 | -10 |
 | ours grind 1-3 (shipped) | -25.3 to -25.8 | -8.1 to -10.4 |
+| ours press 1-3 (shipped, trimmed -7.1 to -8.1 dB) | -24.6 to -25.1 | -9.2 to -10.2 |
 
 ## Flour and dough
 One wheat mills into one flour. Flour is now a real baking ingredient; every vanilla recipe stays available.
@@ -235,3 +236,79 @@ Sawdust piles: block `jonacraft_industry:sawdust_pile` (snow-layer shapes and su
 Config `config/jonacraft_industry.properties` (written with defaults if missing; nonsense values fall back to defaults or are clamped, never crash): `debris.accumulation=true`, `debris.max_layers=3`, `debris.logs_per_layer=4`. Changes apply on the next start.
 
 Server evidence (flat world, saw bench at 5 -60 5 fed 64 oak logs by `data merge`, rotation refilled every second, hopper placed east, stone north-west, floor removed south, config `logs_per_layer=1`, `max_layers=3`): after 30 sawn logs the five valid neighbours each reported `[Server] pile N/NE/SE/SW/W layers=3` and growth stopped there (15 layers for 30 logs at one layer per log: the cap was reached and the other 15 logs added nothing); `E is still a hopper`, `NW is still stone`, `S (unsupported) is still air`; breaking the west pile dropped `{count: 3, id: "jonacraft_industry:sawdust"}`; a water source next to the north pile gave `N pile washed away by water` and sawdust item drops. With `debris.accumulation=false` 15 logs were sawn and no pile appeared. Particles and sounds need a client check.
+
+## Screw press, power gauge and machine status
+
+### What was built
+- **Screw press** (`jonacraft_industry:screw_press`, wood, axe, drops itself). It is driven by a shaft on its left or right side, like the saw bench. It cannot be cranked by hand: the crank button, tooltip and right-click crank are refused.
+  - Seeds go in the input slot and glass bottles in a fourth slot, the vessel slot. One completed batch uses the recipe's seeds and **one bottle**. It gives one **seed oil** (a bottle item that returns its glass bottle when crafted, stacks to 16) plus **press cake**.
+  - Hoppers: the top and sides insert seeds and bottles into the right slot. The bottom extracts oil and cake. Bottles are never extracted, because they are used up.
+  - Animated rotor: the screw, pressing plate, gear and nut turn about the vertical axis at half the shaft angle.
+  - While pressing, the client drips honey-coloured particles at the spout.
+  - Sound `block.screw_press.press`: 3 synthesized creak variants (see `industry/SOUND_SOURCES.md` and the loudness table above). Volume 0.5, the same 30-tick rate limit as the other machines.
+- **Seed oil has two uses:**
+  - Seed oil over a stick gives 4 torches, like coal. The bottle comes back.
+  - Press cake, the by-product, can be composted (65 %), and cows, sheep, goats and pigs eat it for breeding (it is in the vanilla `*_food` item tags).
+- **Power gauge** (`jonacraft_industry:power_gauge`, wood, axe, drops itself). It sits in a shaft line and passes rotation on like a shaft. The axle runs across its facing.
+  - The dial shows 0..32 power over -60°..+60°, with a red mark at 8 (what a press needs).
+  - The needle eases toward the synced value on the client and never jumps.
+  - Right-click with an empty hand shows the exact numbers in the action bar: power, rotation per tick, rpm, sources, machines and the share per machine.
+  - It only reads the lease the line already grants it: power plus the consumer count that `RotationNetwork.evaluate` produces anyway. It never scans the line itself, and it sends a block update only when the numbers change.
+- **Uniform machine status** (`MachineStatus`), the same for the hand mill, saw bench and press. In order: `NO_INPUT`, `NO_RECIPE`, `MORE_INPUT`, `NO_VESSEL`, `OUTPUT_FULL`, `RUNNING`, `TOO_SLOW`, `NO_ROTATION`, plus `DISABLED`.
+  - The existing screen shows it right-aligned in the title row: green when running, red otherwise.
+  - `TOO_SLOW` shows "Too slow (power/needed)".
+  - It is also part of the right-click status line, and it is saved as the diagnostic `Status` tag.
+- **Config switches** in `config/jonacraft_industry.properties`: `press.enabled=true` and `gauge.enabled=true`.
+  - Switched off, the crafting recipes are not loaded (Fabric load condition `jonacraft_industry:feature_enabled`), and the creative tab hides the block.
+  - Blocks already placed stay: a disabled press keeps its items, does nothing and shows "Switched off". A disabled gauge still passes rotation and only refuses to read.
+  - The blocks stay registered, so worlds never lose blocks when a switch changes.
+- **Recipes:**
+  - Press: `LHL / I I / PPP` (log, shaft, iron ingot, planks).
+  - Gauge: `PGP / HCH / PPP` (planks, glass pane, shaft, copper ingot).
+- **Lang:** en_us and de_de. The self-test (`IndustrySelfTest`) covers the press recipes and recipe files (path checks normalise `\` to `/`), bottle conservation (randomised), thresholds and status, status texts, the gauge mapping, needle and reading (with a real network evaluation), and the feature switches.
+
+### Numbers and why
+| Value | Number | Why |
+|---|---|---|
+| Press minimum power | 8 per tick (2 rotation units) | One water wheel gives 4, 6, 8 or 10 for 1-4 flowing positions. So a press needs a wheel with at least three flowing positions to itself. Two machines on one wheel split it to 4 each, and the press stops. Line layout matters without torque or gear ratios, which this network does not have. |
+| Press speed | 2x at 8-15 power, 4x at 16+ | The same speed rule as the mill: power / 4, capped at 4. |
+| Work per batch | 120 | 60 ticks (3 s) per bottle at the minimum. That is slower than the mill per item, but one bottle replaces several seeds. |
+| Seeds per bottle | wheat 4, beetroot 4, melon 3, pumpkin 2; sunflower 1 (gives 2 cake) | Seeds are cheap and plentiful. Sunflowers are the dedicated oil crop. |
+| Seed oil stack | 16 | Like honey bottles. |
+| Torches per oil | 4 | Equal to coal. Oil costs a bottle cycle, a press and power, so it is a convenience, not a bargain. |
+| Press cake compost chance | 65 % | Between seeds (30 %) and bread (85 %). |
+| Gauge full scale | 32 | Three wheels at full flow fit; the press mark sits a quarter up. |
+| rpm on the gauge | round(degrees per tick × 20 × 60 / 360) | 8 power gives 30 rpm. It is the shafts' drawn speed, not a physical quantity. |
+
+### Server evidence (2026-12-19, headless candidate server, flat world, disposable `candidate/run`, deleted afterwards)
+Line along Z at y = -58:
+- water wheel at 0/0
+- shafts at z 1, 2
+- gauge at z 3 (facing east)
+- shaft at z 4
+- press at z 5 (facing east)
+
+One water source at -3 -60 0 makes the three ring positions under the wheel flow, so the wheel gives 8. The press was filled with 64 wheat seeds and 16 bottles via `item replace`.
+
+1. Running: after 15 s the press held `inputCount: 44, vesselCount: 11, outputCount: 5` seed oil, and `extraCount: 5` press cake: exactly 5 batches of 4 seeds + 1 bottle at 3 s each, status `running`, power 8. The gauge read `Power: 8, Sources: 1, Machines: 1`, matching the wheel's `Power: 8`.
+2. Too slow: a second press placed on the wheel's other side gave both presses `Power: 4` and `Status: "too_slow"`. The gauge read `Power: 8, Machines: 2`. After the second press was removed, the first was back to `running`.
+3. Output full: with the output at 16 seed oil (the stack size), the status was `output_full`, Working 0, still Driven, power 8.
+4. Restart: after `stop` and a new start, the press and gauge reported the same numbers: input 40, vessels 10, oil 16, cake 6, progress 80, `output_full`, gauge 8/1/1.
+5. After the restart: a hopper under the press pulled 15 oil out, and the press ran again on its own (`running`).
+6. No rotation: cutting the shaft between gauge and press gave `no_rotation` and power 0 once the lease ran out. The gauge, still connected to the wheel, read `Machines: 0, Power: 8`.
+7. With the shaft restored, the press resumed. Totals at the end: 44 seeds used, 11 bottles used, 11 cake. Nothing was lost or duplicated by the machine.
+
+Side observation: `/item replace` on the output slot is applied relative to what the slot last handed out (the existing container design for hoppers). Without a prior read it adds instead of replacing, and refused items drop at the block. This was test scaffolding only; hoppers and players read first.
+
+### Not shown
+- Nothing was looked at in a client:
+  - the rendering of the press and gauge models
+  - the rotor animation
+  - the needle direction and easing
+  - the drip particles
+  - the status text in the screen (layout, truncation, colours)
+  - the vessel slot GUI texture
+  - the sounds in game
+- Hopper insertion of bottles into the vessel slot from the sides was not tested on the server (only in the self-test).
+- A config switch actually set to false was not run on a server (only in the self-test and code paths).
+- Textures and models are a first, original pass made with scripts. They are not final art.

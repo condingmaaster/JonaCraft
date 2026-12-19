@@ -1,0 +1,480 @@
+{
+  "parent": "minecraft:block/block",
+  "ambientocclusion": false,
+  "textures": {
+    "particle": "jonacraft_industry:block/wheel_wood",
+    "wood": "jonacraft_industry:block/wheel_wood",
+    "dial": "jonacraft_industry:block/power_gauge_dial",
+    "needle": "jonacraft_industry:block/power_gauge_needle",
+    "collar": "jonacraft_industry:block/shaft_collar"
+  },
+  "elements": [
+    {
+      "name": "housing",
+      "from": [
+        3,
+        3,
+        4
+      ],
+      "to": [
+        13,
+        13,
+        12
+      ],
+      "faces": {
+        "down": {
+          "uv": [
+            3,
+            4,
+            13,
+            12
+          ],
+          "texture": "#wood"
+        },
+        "up": {
+          "uv": [
+            3,
+            4,
+            13,
+            12
+          ],
+          "texture": "#wood"
+        },
+        "north": {
+          "uv": [
+            3,
+            3,
+            13,
+            13
+          ],
+          "texture": "#wood"
+        },
+        "south": {
+          "uv": [
+            3,
+            3,
+            13,
+            13
+          ],
+          "texture": "#wood"
+        },
+        "west": {
+          "uv": [
+            4,
+            3,
+            12,
+            13
+          ],
+          "texture": "#wood"
+        },
+        "east": {
+          "uv": [
+            4,
+            3,
+            12,
+            13
+          ],
+          "texture": "#wood"
+        }
+      }
+    },
+    {
+      "name": "dial",
+      "from": [
+        4,
+        4,
+        3
+      ],
+      "to": [
+        12,
+        12,
+        4
+      ],
+      "faces": {
+        "down": {
+          "uv": [
+            4,
+            12,
+            12,
+            13
+          ],
+          "texture": "#wood"
+        },
+        "up": {
+          "uv": [
+            4,
+            3,
+            12,
+            4
+          ],
+          "texture": "#wood"
+        },
+        "north": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": "#dial"
+        },
+        "south": {
+          "uv": [
+            4,
+            4,
+            12,
+            12
+          ],
+          "texture": "#wood"
+        },
+        "west": {
+          "uv": [
+            3,
+            4,
+            4,
+            12
+          ],
+          "texture": "#wood"
+        },
+        "east": {
+          "uv": [
+            12,
+            4,
+            13,
+            12
+          ],
+          "texture": "#wood"
+        }
+      }
+    },
+    {
+      "name": "collar_west",
+      "from": [
+        2.5,
+        4.5,
+        4.5
+      ],
+      "to": [
+        3,
+        11.5,
+        11.5
+      ],
+      "faces": {
+        "down": {
+          "uv": [
+            2.5,
+            4.5,
+            3,
+            11.5
+          ],
+          "texture": "#collar"
+        },
+        "up": {
+          "uv": [
+            2.5,
+            4.5,
+            3,
+            11.5
+          ],
+          "texture": "#collar"
+        },
+        "north": {
+          "uv": [
+            13,
+            4.5,
+            13.5,
+            11.5
+          ],
+          "texture": "#collar"
+        },
+        "south": {
+          "uv": [
+            2.5,
+            4.5,
+            3,
+            11.5
+          ],
+          "texture": "#collar"
+        },
+        "west": {
+          "uv": [
+            4.5,
+            4.5,
+            11.5,
+            11.5
+          ],
+          "texture": "#collar"
+        },
+        "east": {
+          "uv": [
+            4.5,
+            4.5,
+            11.5,
+            11.5
+          ],
+          "texture": "#collar"
+        }
+      }
+    },
+    {
+      "name": "collar_east",
+      "from": [
+        13,
+        4.5,
+        4.5
+      ],
+      "to": [
+        13.5,
+        11.5,
+        11.5
+      ],
+      "faces": {
+        "down": {
+          "uv": [
+            13,
+            4.5,
+            13.5,
+            11.5
+          ],
+          "texture": "#collar"
+        },
+        "up": {
+          "uv": [
+            13,
+            4.5,
+            13.5,
+            11.5
+          ],
+          "texture": "#collar"
+        },
+        "north": {
+          "uv": [
+            2.5,
+            4.5,
+            3,
+            11.5
+          ],
+          "texture": "#collar"
+        },
+        "south": {
+          "uv": [
+            13,
+            4.5,
+            13.5,
+            11.5
+          ],
+          "texture": "#collar"
+        },
+        "west": {
+          "uv": [
+            4.5,
+            4.5,
+            11.5,
+            11.5
+          ],
+          "texture": "#collar"
+        },
+        "east": {
+          "uv": [
+            4.5,
+            4.5,
+            11.5,
+            11.5
+          ],
+          "texture": "#collar"
+        }
+      }
+    },
+    {
+      "name": "needle",
+      "from": [
+        7.75,
+        6.5,
+        2.5
+      ],
+      "to": [
+        8.25,
+        11.5,
+        3
+      ],
+      "faces": {
+        "down": {
+          "uv": [
+            1,
+            2,
+            2,
+            12
+          ],
+          "texture": "#needle"
+        },
+        "up": {
+          "uv": [
+            1,
+            2,
+            2,
+            12
+          ],
+          "texture": "#needle"
+        },
+        "north": {
+          "uv": [
+            1,
+            2,
+            2,
+            12
+          ],
+          "texture": "#needle"
+        },
+        "south": {
+          "uv": [
+            1,
+            2,
+            2,
+            12
+          ],
+          "texture": "#needle"
+        },
+        "west": {
+          "uv": [
+            1,
+            2,
+            2,
+            12
+          ],
+          "texture": "#needle"
+        },
+        "east": {
+          "uv": [
+            1,
+            2,
+            2,
+            12
+          ],
+          "texture": "#needle"
+        }
+      }
+    },
+    {
+      "name": "hub",
+      "from": [
+        7.25,
+        6.25,
+        2.25
+      ],
+      "to": [
+        8.75,
+        7.75,
+        3
+      ],
+      "faces": {
+        "down": {
+          "uv": [
+            10,
+            10,
+            13,
+            13
+          ],
+          "texture": "#needle"
+        },
+        "up": {
+          "uv": [
+            10,
+            10,
+            13,
+            13
+          ],
+          "texture": "#needle"
+        },
+        "north": {
+          "uv": [
+            10,
+            10,
+            13,
+            13
+          ],
+          "texture": "#needle"
+        },
+        "south": {
+          "uv": [
+            10,
+            10,
+            13,
+            13
+          ],
+          "texture": "#needle"
+        },
+        "west": {
+          "uv": [
+            10,
+            10,
+            13,
+            13
+          ],
+          "texture": "#needle"
+        },
+        "east": {
+          "uv": [
+            10,
+            10,
+            13,
+            13
+          ],
+          "texture": "#needle"
+        }
+      }
+    }
+  ],
+  "display": {
+    "gui": {
+      "rotation": [
+        30,
+        225,
+        0
+      ],
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        0.8,
+        0.8,
+        0.8
+      ]
+    },
+    "ground": {
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "translation": [
+        0,
+        3,
+        0
+      ],
+      "scale": [
+        0.25,
+        0.25,
+        0.25
+      ]
+    },
+    "fixed": {
+      "rotation": [
+        0,
+        180,
+        0
+      ],
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        0.5,
+        0.5,
+        0.5
+      ]
+    }
+  }
+}

@@ -14,7 +14,7 @@ import net.minecraft.world.level.block.entity.BlockEntityType;
 import java.util.function.Supplier;
 
 /**
- * What distinguishes one processing machine (hand mill, saw bench) from another. Everything else — the
+ * What distinguishes one processing machine (hand mill, saw bench, screw press) from another. Everything else — the
  * conserved state, the container view, hopper faces, shaft power, menu, screen and persistence — is shared
  * by {@link ProcessingBlockEntity}, {@link ProcessingMenu} and the client screen. Language keys follow the
  * pattern {@code <category>.jonacraft_industry.<name>.<suffix>}; the screen texture is
@@ -29,11 +29,28 @@ public final class Machine {
     private final SoundEvent workSound;
     private final float workVolume;
     private final float workPitch;
+    private final int minPower;
+    private final String feature;
 
+    /** A machine that takes any power, can be cranked by hand and is always enabled. */
     public Machine(String name, MachineRecipe.Kind recipes, MillRecipes fallback,
                    Supplier<BlockEntityType<ProcessingBlockEntity>> entityType,
                    Supplier<MenuType<ProcessingMenu>> menuType,
                    SoundEvent workSound, float workVolume, float workPitch) {
+        this(name, recipes, fallback, entityType, menuType, workSound, workVolume, workPitch, 0, "");
+    }
+
+    /**
+     * {@code minPower} above zero: the machine cannot be cranked and ignores shaft power below it (see
+     * {@link io.github.codingjona.jonacraft.industry.logic.MachinePower}). {@code feature}: the config switch
+     * ({@code <feature>.enabled}) that turns it off, or "" for none.
+     */
+    public Machine(String name, MachineRecipe.Kind recipes, MillRecipes fallback,
+                   Supplier<BlockEntityType<ProcessingBlockEntity>> entityType,
+                   Supplier<MenuType<ProcessingMenu>> menuType,
+                   SoundEvent workSound, float workVolume, float workPitch, int minPower, String feature) {
+        this.minPower = Math.max(0, minPower);
+        this.feature = feature;
         this.name = name;
         this.recipes = recipes;
         this.fallback = fallback;
@@ -51,6 +68,14 @@ public final class Machine {
     public SoundEvent workSound() { return workSound; }
     public float workVolume() { return workVolume; }
     public float workPitch() { return workPitch; }
+    /** Shaft power needed before the machine turns at all; 0 for machines that take anything. */
+    public int minPower() { return minPower; }
+    /** Hand cranking only fills machines without a power minimum. */
+    public boolean crankable() { return minPower == 0; }
+    /** False while the machine's feature is switched off in the config. */
+    public boolean enabled() { return feature.isEmpty() || IndustryConfig.features().enabled(feature); }
+    /** Machines with recipes that fill vessels show and accept the vessel slot. */
+    public boolean usesVessels() { return fallback.usesVessels(); }
     /**
      * Played once per crank. The mill keeps the vanilla grindstone turn, which is a stone wheel being
      * turned by hand and fits; the saw bench uses one of its own saw strokes instead of a stone sound.
@@ -78,5 +103,11 @@ public final class Machine {
     public boolean accepts(Level level, ItemStack stack) {
         return !stack.isEmpty() && stack.getComponentsPatch().isEmpty()
                 && table(level).find(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString()).isPresent();
+    }
+
+    /** Plain stacks of an item that one of this machine's recipes uses as its vessel. */
+    public boolean acceptsVessel(Level level, ItemStack stack) {
+        return !stack.isEmpty() && stack.getComponentsPatch().isEmpty()
+                && table(level).isVessel(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString());
     }
 }
