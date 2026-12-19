@@ -79,7 +79,12 @@ public final class WaterWheelBlockEntity extends BlockEntity {
         if (!WaterWheelBlock.bodyComplete(level, pos, axis) && !WaterWheelBlock.formBody(level, pos, axis, false)) {
             for (int[] at : WheelGeometry.spots()) {
                 WaterWheelBlock.spot(cursor, pos, axis, at[0], at[1]);
-                if (!level.isLoaded(cursor)) return 0;
+                if (!level.isLoaded(cursor)) {
+                    // Cannot see all positions: no power, and the counts say so instead of a partial tally.
+                    flowing = 0;
+                    still = 0;
+                    return 0;
+                }
                 BlockState there = level.getBlockState(cursor);
                 if (WaterWheelBlock.isPart(there, axis, at[0], at[1])) continue;
                 if (there.blocksMotion()) {

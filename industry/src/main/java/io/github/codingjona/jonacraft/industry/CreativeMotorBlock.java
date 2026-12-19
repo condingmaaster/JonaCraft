@@ -81,11 +81,16 @@ public final class CreativeMotorBlock extends Block implements EntityBlock, Rota
         return (BlockEntityTicker<T>) (BlockEntityTicker<CreativeMotorBlockEntity>) CreativeMotorBlockEntity::serverTick;
     }
 
-    /** Empty main hand: next setting (previous while sneaking), shown in the action bar; sent to the line at once. */
+    /**
+     * Empty main hand: next setting (previous while sneaking), shown in the action bar and sent to the line at
+     * once. Only creative-mode players change it; anyone else just reads the current setting.
+     */
     @Override protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player,
                                                          BlockHitResult hit) {
         if (!player.getMainHandItem().isEmpty()) return InteractionResult.PASS;
-        if (!level.isClientSide) {
+        if (!level.isClientSide && !player.isCreative()) {
+            player.displayClientMessage(settingText(state), true);   // only creative players change it; others read it
+        } else if (!level.isClientSide) {
             BlockState next = state.setValue(SETTING, CreativeMotorRule.cycle(state.getValue(SETTING), player.isShiftKeyDown()));
             level.setBlock(pos, next, Block.UPDATE_ALL);
             if (level.getBlockEntity(pos) instanceof CreativeMotorBlockEntity motor) motor.send(level, pos, next);

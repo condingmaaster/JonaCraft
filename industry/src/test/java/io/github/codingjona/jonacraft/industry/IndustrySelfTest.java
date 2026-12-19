@@ -53,6 +53,14 @@ public final class IndustrySelfTest {
     private static final Predicate<String> ANY = id -> true;
 
     public static void main(String[] args) throws Exception {
+        try {
+            run();
+        } finally {
+            RotationNetwork.setBeltsPerPower(RotationNetwork.DEFAULT_BELTS_PER_POWER);
+        }
+    }
+
+    private static void run() throws Exception {
         recipeTable();
         insertion();
         noProgressWithoutRotation();
@@ -2454,8 +2462,8 @@ public final class IndustrySelfTest {
             equal(0, placeholders((String) de.get(key)));
         }
         String reading = "message." + IndustryIds.MOD_ID + ".water_wheel.reading";
-        equal("Water wheel: power 4, 1 of 4 positions have flowing water", fill(en, reading, 4, 1, 4));
-        equal("Wasserrad: Leistung 4, an 1 von 4 Stellen fließt Wasser", fill(de, reading, 4, 1, 4));
+        equal("Water wheel: power 4, flowing water counted at 1 of at most 4 positions", fill(en, reading, 4, 1, 4));
+        equal("Wasserrad: Leistung 4, fließendes Wasser an 1 von höchstens 4 gezählten Stellen", fill(de, reading, 4, 1, 4));
         equal("Still water does not count: let it flow", en.get("message." + IndustryIds.MOD_ID + ".water_wheel.hint.still_water"));
         equal("Add flowing water under or beside the wheel for more power",
                 en.get("message." + IndustryIds.MOD_ID + ".water_wheel.hint.add_water"));
