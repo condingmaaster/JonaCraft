@@ -14,6 +14,7 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResultHolder;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -24,20 +25,37 @@ import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.HitResult;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 
 /**
  * The oil lamp item. Right-click on a block places it (standing or on a wall, as before). Right-click into the air
  * uses it as a lamp in the hand, see {@link HeldLamp} for the rules; its oil and flame live in the
  * {@code lamp_charge} component. A lit lamp burns from the item's tick, only while it is in the main or off hand of
- * its holder; in any other slot it goes out and keeps its oil. Dropped, in a frame, on an armour stand or in a
- * container nothing ticks it, so it neither burns nor is lit as a model.
+ * its holder; in any other slot it goes out and keeps its oil. A lamp that leaves the hands is always unlit: when it
+ * becomes an item entity (thrown, dropped, death) it is put out at once ({@link #register}); one that sat lit in a
+ * container or on the cursor goes out at its next tick without being charged for the time ({@link HeldLamp#stale}).
+ * In a frame, on an armour stand or in a container nothing ticks it, so it neither burns nor is lit as a model.
  */
 public class OilLampItem extends StandingAndWallBlockItem {
     private static final int BAR_COLOR = 0xE8A21C;
 
     public OilLampItem(Block standing, Block wall, Properties properties) {
         super(standing, wall, properties, Direction.DOWN);
+    }
+
+    /** Item entities: a lamp that enters the world as one (dropped, thrown, death, chunk load) is unlit, oil kept. */
+    static void register() {
+        ServerEntityEvents.ENTITY_LOAD.register((entity, world) -> {
+            if (entity instanceof ItemEntity item && item.getItem().getItem() instanceof OilLampItem
+                    && LampComponents.get(item.getItem()).lit()) {
+                ItemStack out = item.getItem().copy();
+                LampComponents.set(out, LampComponents.get(out).out());
+                item.setItem(out);
+            }
+        });
     }
 
     static boolean enabled() {
@@ -51,6 +69,11 @@ public class OilLampItem extends StandingAndWallBlockItem {
         InteractionHand otherHand = hand == InteractionHand.MAIN_HAND ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
         ItemStack other = player.getItemInHand(otherHand);
         LampCharge charge = LampComponents.get(stack);
+        // The hand rules are for the air only: aiming at a block leaves the click to the other hand's own use (a flint
+        // and steel lights the block, not the lamp). The block hit is the same one the game used for the click.
+        if (getPlayerPOVHitResult(level, player, ClipContext.Fluid.NONE).getType() == HitResult.Type.BLOCK) {
+            return InteractionResultHolder.pass(stack);
+        }
         HeldLamp.Action action = HeldLamp.decide(otherKind(other), charge.fuel(), charge.lit(),
                 player.isEyeInFluid(FluidTags.WATER), enabled());
         if (level.isClientSide) {
@@ -64,7 +87,9 @@ public class OilLampItem extends StandingAndWallBlockItem {
             case FILL -> {
                 next = HeldLamp.fill(charge);
                 Item remainder = other.getItem().getCraftingRemainingItem();
-                if (remainder != null) {
+                if (player.hasInfiniteMaterials()) {
+                    // Creative: the oil is not used up and no bottle is handed out (as at the placed lamp).
+                } else if (remainder != null) {
                     player.setItemInHand(otherHand, ItemUtils.createFilledResult(other, player, new ItemStack(remainder)));
                 } else {
                     other.consume(1, player);

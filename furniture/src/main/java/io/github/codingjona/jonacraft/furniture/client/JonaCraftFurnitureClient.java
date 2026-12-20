@@ -32,14 +32,15 @@ public final class JonaCraftFurnitureClient implements ClientModInitializer {
 
     /**
      * Item model predicates of the oil lamp (used by the overrides in {@code models/item/oil_lamp.json}): {@code oil}
-     * is the visible level 0..3 as thirds; {@code lit} is 1 for a burning lamp held by an entity (and only then, so a
-     * lamp lying around, in a frame or on a stand shows no flame).
+     * is the visible level 0..3 as thirds; {@code lit} is 1 for a burning lamp in a hand of an entity (and only then, so a
+     * lamp lying around, in a frame, on a stand or in an open container shows no flame).
      */
     private static void registerLampProperties() {
         Item lamp = BuiltInRegistries.ITEM.get(JonaCraftFurniture.id(FurnitureIds.OIL_LAMP));
         ItemProperties.register(lamp, JonaCraftFurniture.id("oil"),
                 (stack, level, entity, seed) -> LampFuel.level(LampComponents.get(stack).fuel()) / (float) LampFuel.LEVELS);
         ItemProperties.register(lamp, JonaCraftFurniture.id("lit"),
-                (stack, level, entity, seed) -> entity != null && LampComponents.get(stack).lit() ? 1f : 0f);
+                (stack, level, entity, seed) -> entity != null && LampComponents.get(stack).lit()
+                        && (entity.getMainHandItem() == stack || entity.getOffhandItem() == stack) ? 1f : 0f);
     }
 }

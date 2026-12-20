@@ -7,14 +7,19 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.core.component.DataComponentMap;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientGamePacketListener;
+import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
  * Oil of one lamp, in ticks of light ({@code Fuel}), and the burn accounting: {@code Burning} is true while the lamp is
  * lit and being charged, {@code LastBurn} the game time of the last charge. Nothing ticks here; the lamp block's
- * scheduled check calls {@link #burnTo}. The client never needs the exact amount (the block state shows the level), so
- * nothing is sent.
+ * scheduled check calls {@link #burnTo}. The oil is sent to clients (update tag and packet, on every change, so
+ * about once per check of a burning lamp): the block state shows only the level, but a creative pick block runs on the
+ * client and builds the item from the client's block entity, which would otherwise be an empty lamp.
  */
 public class OilLampBlockEntity extends BlockEntity {
     private int fuel;
@@ -35,7 +40,7 @@ public class OilLampBlockEntity extends BlockEntity {
             return false;
         }
         fuel = LampFuel.fill(fuel);
-        setChanged();
+        changed();
         return true;
     }
 
@@ -53,7 +58,7 @@ public class OilLampBlockEntity extends BlockEntity {
         }
         burning = true;
         lastBurn = now;
-        setChanged();
+        changed();
     }
 
     /** The lamp went out: charges the last partial interval and stops. */
@@ -61,8 +66,25 @@ public class OilLampBlockEntity extends BlockEntity {
         if (burning) {
             fuel = LampFuel.burn(fuel, now, lastBurn);
             burning = false;
-            setChanged();
+            changed();
         }
+    }
+
+    private void changed() {
+        setChanged();
+        if (level != null && !level.isClientSide) {
+            level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
+        }
+    }
+
+    @Override
+    public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
+        return saveWithoutMetadata(registries);
+    }
+
+    @Override
+    public Packet<ClientGamePacketListener> getUpdatePacket() {
+        return ClientboundBlockEntityDataPacket.create(this);
     }
 
     /** Placing a lamp item: takes over its oil (the lit state is in the block state; the first check starts burning). */
@@ -72,6 +94,10 @@ public class OilLampBlockEntity extends BlockEntity {
         LampCharge charge = input.get(LampComponents.LAMP_CHARGE);
         if (charge != null) {
             fuel = LampFuel.clamp(charge.fuel());
+            // A pick-block copy also carries the source's block entity data (Burning, LastBurn): a placed lamp starts
+            // its accounting at its first check, whatever those said.
+            burning = false;
+            lastBurn = 0L;
             setChanged();
         }
     }

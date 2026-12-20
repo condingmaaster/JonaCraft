@@ -10,9 +10,9 @@ public record LampCharge(int fuel, boolean lit, long since) {
 
     public LampCharge {
         fuel = LampFuel.clamp(fuel);
-        if (!lit) {
-            since = 0L;
-        }
+        // A lit lamp's clock is a game time, so never negative: a hand-edited value near Long.MIN_VALUE would make
+        // "now - since" overflow and the lamp would never be charged.
+        since = lit ? Math.max(0L, since) : 0L;
     }
 
     /** True for an unlit lamp without oil: it is stored as a plain lamp (no component), so it stacks. */

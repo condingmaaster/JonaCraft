@@ -45,6 +45,7 @@ public final class FurnitureSelfTest {
         heldLampLogic();
         resources();
         heldLampResources();
+        lampFixSources();
         shelfModels();
         System.out.println("FurnitureSelfTest passed: " + checks + " checks");
     }
@@ -195,8 +196,13 @@ public final class FurnitureSelfTest {
         check(HeldLamp.step(lit, 1200, true, false, true).equals(new LampCharge(800, true, 1200)), "one step of 200");
         check(HeldLamp.step(lit, 900, true, false, true).equals(new LampCharge(1000, true, 900)),
                 "a clock that went backwards is reset, nothing charged");
-        check(HeldLamp.step(lit, 1_000_000, true, false, true).equals(new LampCharge(800, true, 1_000_000)),
-                "a long gap (not ticked, e.g. in a chest) costs one interval at most");
+        check(HeldLamp.step(lit, 1_000_000, true, false, true).equals(new LampCharge(1000, false, 0)),
+                "a long gap (not ticked, e.g. in a chest or on the ground): out, oil kept, nothing charged");
+        check(HeldLamp.step(lit, 1000 + 2 * LampFuel.CHECK_INTERVAL, true, false, true).equals(new LampCharge(800, true, 1400)),
+                "a gap of two intervals is still a normal step");
+        check(HeldLamp.step(lit, 1000 + 2 * LampFuel.CHECK_INTERVAL + 1, true, false, true).equals(new LampCharge(1000, false, 0)),
+                "one tick more than two intervals is stale");
+        check(HeldLamp.stop(lit, 1_000_000).equals(new LampCharge(1000, false, 0)), "putting out a stale lamp charges nothing");
         check(HeldLamp.step(new LampCharge(150, true, 0), 200, true, false, true).equals(new LampCharge(0, false, 0)),
                 "goes out at zero");
         check(HeldLamp.step(new LampCharge(200, true, 0), 200, true, false, true).equals(new LampCharge(0, false, 0)),
@@ -207,7 +213,24 @@ public final class FurnitureSelfTest {
         check(HeldLamp.step(lit, 1050, false, false, true).equals(new LampCharge(950, false, 0)), "other slot: out, 50 charged");
         check(HeldLamp.step(lit, 1050, true, true, true).equals(new LampCharge(950, false, 0)), "water: out");
         check(HeldLamp.step(lit, 1050, true, false, false).equals(new LampCharge(950, false, 0)), "switched off: out");
-        check(HeldLamp.step(lit, 5000, false, false, true).equals(new LampCharge(800, false, 0)), "gap charged one interval");
+        check(HeldLamp.step(lit, 1300, false, false, true).equals(new LampCharge(800, false, 0)), "other slot: a gap of one interval charged");
+        check(HeldLamp.step(lit, 5000, false, false, true).equals(new LampCharge(1000, false, 0)), "other slot, stale: nothing charged");
+        // A hand-edited clock: a lit lamp never carries a negative clock; the overflow cases burn or go out, never freeze.
+        check(new LampCharge(500, true, Long.MIN_VALUE).since() == 0L && new LampCharge(500, true, -1).since() == 0L,
+                "a negative clock is clamped to 0");
+        check(new LampCharge(500, false, 77).since() == 0L, "an unlit lamp has no clock");
+        for (long edited : new long[] {Long.MIN_VALUE, Long.MIN_VALUE + 1, -1L, 0L, Long.MAX_VALUE, Long.MAX_VALUE - 1}) {
+            for (long clock : new long[] {0L, 199L, 200L, 5000L, 1L << 40}) {
+                LampCharge hand = HeldLamp.step(new LampCharge(5000, true, edited), clock, true, false, true);
+                check(hand.fuel() >= 4800 && hand.fuel() <= 5000, "edited clock " + edited + " at " + clock + ": at most one interval");
+                check(!hand.lit() || hand.since() <= clock, "edited clock " + edited + " at " + clock + ": clock repaired or out");
+                check(LampFuel.charge(clock, edited) >= 0 && LampFuel.charge(clock, edited) <= LampFuel.CHECK_INTERVAL,
+                        "charge in range for " + edited + " at " + clock);
+            }
+        }
+        check(LampFuel.charge(5, Long.MIN_VALUE) == LampFuel.CHECK_INTERVAL && LampFuel.charge(Long.MIN_VALUE, 5) == 0,
+                "an overflowing difference reads as a long gap, never a negative charge");
+        check(LampFuel.burn(5000, 1000, Long.MIN_VALUE) == 4800, "the placed lamp with an edited LastBurn burns one interval");
         LampCharge off = new LampCharge(10, false, 0);
         check(HeldLamp.step(off, 9999, true, false, true) == off && HeldLamp.step(off, 9999, false, true, true) == off,
                 "an unlit lamp never changes");
@@ -324,6 +347,39 @@ public final class FurnitureSelfTest {
             check(index >= 0 && index < height / 16, "frame index " + index);
         }
         check(((Number) animation.get("frametime")).intValue() >= 1, "frame time");
+        int maxFrame = 0;
+        for (Object frame : (List<?>) animation.get("frames")) {
+            maxFrame = Math.max(maxFrame, ((Number) frame).intValue());
+        }
+        check(width == 16 && height == 64 && maxFrame == height / 16 - 1,
+                "flame strip " + width + "x" + height + " = 4 frames of 16, the mcmeta uses frames 0.." + maxFrame);
+    }
+
+    /**
+     * The lamp fixes that need a running game are checked by the headless debug commands; here the source and the
+     * design document are checked for the rules so they cannot be dropped silently.
+     */
+    private static void lampFixSources() throws IOException {
+        Path java = Path.of("src/main/java/io/github/codingjona/jonacraft/furniture");
+        String item = Files.readString(java.resolve("OilLampItem.java"));
+        String blockEntity = Files.readString(java.resolve("OilLampBlockEntity.java"));
+        String lamps = Files.readString(java.resolve("OilLamps.java"));
+        String init = Files.readString(java.resolve("JonaCraftFurniture.java"));
+        String client = Files.readString(java.resolve("client/JonaCraftFurnitureClient.java"));
+        check(item.contains("ServerEntityEvents.ENTITY_LOAD") && init.contains("OilLampItem.register()"),
+                "a lamp entering the world as an item entity is put out (event registered)");
+        check(item.contains("getPlayerPOVHitResult") && item.contains("HitResult.Type.BLOCK"),
+                "the hand rules run only when no block is targeted");
+        check(item.contains("hasInfiniteMaterials") && lamps.contains("hasInfiniteMaterials"),
+                "creative filling uses no oil and gives no bottle, in the hand and at the block");
+        check(blockEntity.contains("getUpdateTag") && blockEntity.contains("getUpdatePacket")
+                && blockEntity.contains("sendBlockUpdated"), "the lamp's oil is synced to clients");
+        check(client.contains("getMainHandItem() == stack") && client.contains("getOffhandItem() == stack"),
+                "the lit predicate needs the stack in a hand of the entity");
+        String doc = Files.readString(Path.of("../docs/design/FURNITURE.md"));
+        check(doc.contains("always unlit") && doc.contains("no block is targeted") && doc.contains("synced"),
+                "the design document states the three rules");
+        check(!doc.contains("Fabric's item extension"), "allowComponentsUpdateAnimation is not credited to Fabric");
     }
 
     /** Data and language files of the lamp in the hand. */

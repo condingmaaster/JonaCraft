@@ -37,7 +37,12 @@ public final class LampFuel {
 
     /** Ticks to charge for a check at {@code now} after the last one at {@code last}: 0..{@link #CHECK_INTERVAL}. */
     public static long charge(long now, long last) {
-        return Math.max(0, Math.min(CHECK_INTERVAL, now - last));
+        if (last > now) {
+            return 0;
+        }
+        long elapsed = now - last;
+        // Overflow (a hand-edited clock far below zero) reads as a long gap: one interval, never a frozen lamp.
+        return elapsed < 0 ? CHECK_INTERVAL : Math.min(CHECK_INTERVAL, elapsed);
     }
 
     /** Fuel left after burning from {@code last} to {@code now}; never negative. */

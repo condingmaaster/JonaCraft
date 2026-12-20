@@ -97,6 +97,7 @@ public final class JonaCraftFurniture implements ModInitializer {
         HeldLight.LIGHT = Registry.register(BuiltInRegistries.BLOCK, id(FurnitureIds.HELD_LIGHT),
                 new HeldLampLightBlock(HeldLampLightBlock.lightProperties(config.lightLevel())));
         HeldLight.init();
+        OilLampItem.register();
         if (!new ArrayList<>(BLOCKS.keySet()).equals(FurnitureIds.allBlocks())) {
             throw new IllegalStateException("Registered blocks differ from FurnitureIds.allBlocks()");
         }
