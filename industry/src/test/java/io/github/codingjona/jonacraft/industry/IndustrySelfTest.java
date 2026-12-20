@@ -23,6 +23,7 @@ import io.github.codingjona.jonacraft.industry.logic.RotationNetwork;
 import io.github.codingjona.jonacraft.industry.logic.SpinMotion;
 import io.github.codingjona.jonacraft.industry.logic.StatusFacts;
 import io.github.codingjona.jonacraft.industry.logic.TransportRules;
+import io.github.codingjona.jonacraft.industry.logic.TurntableRule;
 import io.github.codingjona.jonacraft.industry.logic.WaterWheelRule;
 import io.github.codingjona.jonacraft.industry.logic.WheelGeometry;
 import io.github.codingjona.jonacraft.industry.logic.WheelHint;
@@ -100,6 +101,7 @@ public final class IndustrySelfTest {
         splitModels();
         rotorModels();
         gearResources();
+        turntableRules();
         waterWheelRule();
         powerClarity();
         pressFeeding();
@@ -3732,6 +3734,146 @@ public final class IndustrySelfTest {
         equal(new FeatureSwitches(true, true, true, true, true), FeatureSwitches.DEFAULTS);
         check(IndustryIds.BLOCKS.contains(IndustryIds.REDUCTION_GEAR) && IndustryIds.AXE_BLOCKS.contains(IndustryIds.REDUCTION_GEAR)
                 && IndustryIds.ROTOR_BLOCKS.contains(IndustryIds.REDUCTION_GEAR));
+    }
+
+    // ---------------------------------------------------------------- turntable
+
+    /** The carry step of a running hand mill: rates, direction, radius, band, eligibility, determinism. */
+    private static void turntableRules() throws IOException {
+        // Rates: one turn in 4 seconds at step 1, 2 seconds at step 2, no faster above that.
+        equal(0.0f, (float) TurntableRule.degreesPerTick(0), 0.0f);
+        equal(0.0f, (float) TurntableRule.degreesPerTick(-3), 0.0f);
+        equal(4.5f, (float) TurntableRule.degreesPerTick(1), 1.0e-6f);
+        equal(9.0f, (float) TurntableRule.degreesPerTick(2), 1.0e-6f);
+        for (int step = 3; step <= MillState.MAX_SPEED + 5; step++) {
+            equal(TurntableRule.degreesPerTick(2), TurntableRule.degreesPerTick(step));
+        }
+        equal(0, TurntableRule.ticksPerTurn(0));
+        equal(80, TurntableRule.ticksPerTurn(1));
+        equal(40, TurntableRule.ticksPerTurn(2));
+        equal(40, TurntableRule.ticksPerTurn(4));
+        for (int step = 1; step <= MillState.MAX_SPEED; step++) {
+            equal(360.0, TurntableRule.degreesPerTick(step) * TurntableRule.ticksPerTurn(step));
+        }
+        // The turn rate follows the machine's speed step (power / 4, between 1 and 4, behind gears capped).
+        equal(80, TurntableRule.ticksPerTurn(MillState.speedFor(4)));
+        equal(40, TurntableRule.ticksPerTurn(MillState.speedFor(8)));
+        equal(40, TurntableRule.ticksPerTurn(GearStage.speedFor(32, 0)));
+        equal(80, TurntableRule.ticksPerTurn(GearStage.speedFor(16, 2)));
+
+        // Direction and a full turn: east goes to south (clockwise seen from above), yaw grows by the angle.
+        double ax = 10.5, az = -3.5;
+        TurntableRule.Carry quarter = null;
+        double x = ax + 0.25;
+        double z = az;
+        float yaw = 30.0f;
+        for (int tick = 0; tick < 20; tick++) {
+            quarter = TurntableRule.carry(ax, az, x, z, yaw, TurntableRule.degreesPerTick(1));
+            check(quarter != null);
+            x = quarter.x();
+            z = quarter.z();
+            yaw = quarter.yaw();
+        }
+        equal((float) ax, (float) x, 1.0e-5f);
+        equal((float) (az + 0.25), (float) z, 1.0e-5f);                 // east -> south after a quarter turn
+        equal(120.0f, yaw, 1.0e-3f);
+        for (int tick = 20; tick < 80; tick++) {
+            quarter = TurntableRule.carry(ax, az, x, z, yaw, TurntableRule.degreesPerTick(1));
+            x = quarter.x();
+            z = quarter.z();
+            yaw = quarter.yaw();
+        }
+        equal((float) (ax + 0.25), (float) x, 1.0e-5f);                  // back at the start after 80 ticks
+        equal((float) az, (float) z, 1.0e-5f);
+        equal(390.0f, yaw, 1.0e-2f);                                     // one full turn of body yaw
+        x = ax - 0.2;
+        z = az + 0.1;
+        for (int tick = 0; tick < 40; tick++) {
+            TurntableRule.Carry step = TurntableRule.carry(ax, az, x, z, 0.0f, TurntableRule.degreesPerTick(2));
+            x = step.x();
+            z = step.z();
+        }
+        equal((float) (ax - 0.2), (float) x, 1.0e-5f);                   // twice as fast: 40 ticks
+        equal((float) (az + 0.1), (float) z, 1.0e-5f);
+
+        // The axis itself stays; outside the stone's radius nothing is carried; the radius is the stone's half width.
+        TurntableRule.Carry middle = TurntableRule.carry(ax, az, ax, az, 0.0f, 4.5);
+        equal((float) ax, (float) middle.x(), 0.0f);
+        equal((float) az, (float) middle.z(), 0.0f);
+        equal(0.375, TurntableRule.RADIUS);
+        check(TurntableRule.carry(ax, az, ax + TurntableRule.RADIUS, az, 0.0f, 4.5) != null);
+        check(TurntableRule.carry(ax, az, ax + TurntableRule.RADIUS + 1.0e-6, az, 0.0f, 4.5) == null);
+        check(TurntableRule.carry(ax, az, ax, az - 0.5, 0.0f, 4.5) == null);
+        check(TurntableRule.carry(ax, az, ax + 0.3, az + 0.3, 0.0f, 4.5) == null);      // the corner of the block is outside
+        check(TurntableRule.carry(ax, az, ax + 0.2, az + 0.2, 0.0f, 4.5) != null);
+        // No rate, no carry; nonsense in, nothing out.
+        check(TurntableRule.carry(ax, az, ax + 0.1, az, 0.0f, 0.0) == null);
+        check(TurntableRule.carry(ax, az, ax + 0.1, az, 0.0f, -4.5) == null);
+        check(TurntableRule.carry(ax, az, ax + 0.1, az, 0.0f, Double.NaN) == null);
+        check(TurntableRule.carry(ax, az, ax + 0.1, az, 0.0f, Double.POSITIVE_INFINITY) == null);
+        check(TurntableRule.carry(ax, az, Double.NaN, az, 0.0f, 4.5) == null);
+        check(TurntableRule.carry(ax, az, ax + 0.1, az, Float.NaN, 4.5) == null);
+        check(TurntableRule.carry(Double.POSITIVE_INFINITY, az, ax, az, 0.0f, 4.5) == null);
+
+        // Randomised: the distance to the axis never changes, whatever the rate; two steps are one step of the sum.
+        Random random = new Random(7788L);
+        for (int round = 0; round < 20_000; round++) {
+            double dx = (random.nextDouble() * 2 - 1) * TurntableRule.RADIUS;
+            double dz = (random.nextDouble() * 2 - 1) * TurntableRule.RADIUS;
+            if (dx * dx + dz * dz > TurntableRule.RADIUS * TurntableRule.RADIUS) continue;
+            double a = random.nextDouble() * 18.0 + 1.0e-3;
+            double b = random.nextDouble() * 18.0 + 1.0e-3;
+            TurntableRule.Carry one = TurntableRule.carry(0.0, 0.0, dx, dz, 5.0f, a);
+            check(one != null);
+            equal((float) Math.hypot(dx, dz), (float) Math.hypot(one.x(), one.z()), 1.0e-6f);
+            TurntableRule.Carry two = TurntableRule.carry(0.0, 0.0, one.x(), one.z(), one.yaw(), b);
+            TurntableRule.Carry sum = TurntableRule.carry(0.0, 0.0, dx, dz, 5.0f, a + b);
+            equal((float) sum.x(), (float) two.x(), 1.0e-6f);
+            equal((float) sum.z(), (float) two.z(), 1.0e-6f);
+            equal(sum.yaw(), two.yaw(), 1.0e-3f);
+            // Deterministic: the same input gives the same output.
+            equal(one, TurntableRule.carry(0.0, 0.0, dx, dz, 5.0f, a));
+        }
+
+        // The band: on the stone's top and on the hopper's, not on the plinth and not in the air.
+        check(!TurntableRule.onTop(5.0 / 16.0));                                    // the plinth
+        check(!TurntableRule.onTop(0.0));
+        check(TurntableRule.onTop(TurntableRule.STONE_TOP));
+        check(TurntableRule.onTop(TurntableRule.HOPPER_TOP));
+        check(TurntableRule.onTop(TurntableRule.STONE_TOP - TurntableRule.BAND_TOLERANCE));
+        check(TurntableRule.onTop(TurntableRule.HOPPER_TOP + TurntableRule.BAND_TOLERANCE));
+        check(!TurntableRule.onTop(TurntableRule.STONE_TOP - TurntableRule.BAND_TOLERANCE - 1.0e-6));
+        check(!TurntableRule.onTop(TurntableRule.HOPPER_TOP + TurntableRule.BAND_TOLERANCE + 1.0e-6));
+        check(!TurntableRule.onTop(2.0));
+        check(!TurntableRule.onTop(Double.NaN));
+        // Who is carried: only something standing on the ground that is not riding, sneaking, flying or spectating.
+        for (int bits = 0; bits < 32; bits++) {
+            boolean ground = (bits & 1) != 0, riding = (bits & 2) != 0, sneaking = (bits & 4) != 0, flying = (bits & 8) != 0,
+                    spectator = (bits & 16) != 0;
+            equal(ground && !riding && !sneaking && !flying && !spectator,
+                    TurntableRule.eligible(ground, riding, sneaking, flying, spectator));
+        }
+        check(TurntableRule.MAX_CARRIED >= 4 && TurntableRule.MAX_CARRIED <= 64);
+
+        // The switches: the effect is on by default, the camera is left alone by default.
+        check(FeatureSwitches.DEFAULTS.turntable() && !FeatureSwitches.DEFAULTS.turntableView());
+        FeatureSwitches off = FeatureSwitches.from(Map.of("turntable.enabled", "false"));
+        check(!off.turntable() && !off.turntableView() && off.gear() && off.beltCarry());
+        FeatureSwitches view = FeatureSwitches.from(Map.of("turntable.rotate_player_view", "true"));
+        check(view.turntable() && view.turntableView());
+        equal(FeatureSwitches.DEFAULTS, FeatureSwitches.from(Map.of("turntable.enabled", "yes", "turntable.rotate_player_view", "")));
+        equal("turntable", IndustryIds.SWITCH_TURNTABLE);
+        equal("turntable.rotate_player_view", IndustryIds.KEY_TURNTABLE_VIEW);
+        check(!IndustryIds.FEATURES.contains(IndustryIds.SWITCH_TURNTABLE));
+        equal(new FeatureSwitches(true, true, true, true, true, true), new FeatureSwitches(true, true, true, true, true));
+        equal(new FeatureSwitches(true, true, true, true, true, true, true, false), FeatureSwitches.DEFAULTS);
+        // Texts in both languages, no placeholders.
+        Map<String, Object> en = object(json(ASSETS + "lang/en_us.json"));
+        Map<String, Object> de = object(json(ASSETS + "lang/de_de.json"));
+        String key = "tooltip." + IndustryIds.MOD_ID + ".hand_mill.turntable";
+        check(en.containsKey(key) && de.containsKey(key));
+        equal(0, placeholders((String) en.get(key)));
+        equal(0, placeholders((String) de.get(key)));
     }
 
     /** A test world: cells keyed by "x,y,z"; everything else is empty. */

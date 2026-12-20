@@ -555,3 +555,63 @@ Without a gear the old texts are used unchanged (the gauge's reading line and th
 - The cap `4 >> k` means a strong source behind a reduction is slower than without it (16 power: 4 steps without a gear, 2 behind one, 1 behind two); the reduction only helps weak sources.
 - The recipe `PSP / PIP / PSP`.
 - The gauge text names stage and force only behind a gear, not at stage 0.
+
+## Turntable (hand mill)
+In the owner's live test a skeleton that walked onto a running hand mill spun round wildly; a mob spawned on it and the owner himself did not. He liked it. First the cause, then the feature built on purpose.
+
+### Why the skeleton spun (found, reproduced, removed)
+- **Not the mill's motion, not the wildlife module.** Industry has no code that touches an entity on a mill (only the belt and the chute do). The same spin happens with the mill's motor off, and with a vanilla mob that the wildlife module does not touch (a zombified piglin; skeletons and zombies carry a `SmoothMoveControl` on top of the same vanilla steering, which was only read, not changed).
+- **Cause:** vanilla route planning for ground mobs lets a path run through any cell that is not a full block (`isPathfindable(LAND)` is `!full collision`). The hand mill's collision is a stepped stack, not a full block, so a route "through" the mill is planned, with a node at the centre of the mill's own cell at ground level. The mob can climb the mill's three steps (plinth 5/16, stone 11/16, hopper 16/16, each step under the 0.6 a mob steps up), so it reaches the top and stands there, but never the node: its feet stay exactly one block above it, and the path only moves on when that distance is *less than* one block. So the node is never reached and the mob keeps steering at the exact centre of the cell. It overshoots by a few centimetres on every step, the direction to the centre flips, and vanilla's move control (turn at most 90 degrees per tick) turns it a quarter turn every tick. A mob summoned on the mill has no such route; a player has no route at all.
+- **Reproduced** on the headless server (flat world, mill driven by a creative motor, villager target 12 blocks beyond, angry zombified piglin starting 8 blocks before it, yaw sampled every game tick over RCON):
+  | Case | Result |
+  |---|---|
+  | piglin walks to the mill, motor power 4 (mill turning) | climbs the mill, stands at y -59.0 within 0.056 block of the centre, body yaw changes by exactly +90.0 degrees every tick for the 100 sampled ticks, position circles the centre in four ticks |
+  | the same, motor off | the same: +90 degrees per tick (an arrival transient apart) |
+  | piglin summoned on the top of the mill, same anger | walks straight off to the east, yaw constant at 270, no spin |
+  | zombie and skeleton, idle, summoned on top | no spin (no route) |
+- **Removed:** `HandMillBlock.isPathfindable` refuses the LAND route through the mill's cell. Routes over its top (a node in the cell above, one block up) remain possible and then continue as usual. After the change, in a corridor that leaves only the way over the mill, the same piglin climbs on, crosses the top in about 6 ticks (yaw wobbles by at most 9 degrees), drops off the far side and walks on; no whirl. Only the hand mill has this (the saw bench's top is 10/16, below the one-block distance; the press has posts too tall to climb).
+- So after this change there is no accidental spin: a mob that walks over the top and one placed on it are carried by the same rule below.
+
+### Rules
+- **Who:** mobs (every `LivingEntity` but players), armor stands and item entities, standing on the top of a *turning* hand mill: its feet between 0.5875 and 1.1 blocks above the block's floor (the stone's top at 11/16, the hopper's top at 1, a tolerance of 0.1), within 0.375 block (half the 12-pixel stone) of the axis, on the ground, not riding, not sneaking, not flying (gliding, or a player's flight), not a spectator. At most 16 entities per mill and tick.
+- **How:** every tick the entity is moved round the block's axis, clockwise seen from above like the drawn rotor, and its yaw (body, head and look) grows by the same angle. The height does not change, nothing is damaged or pushed, a step that would put the body into a block or another solid entity is not taken (the entity then just stands).
+- **How fast:** the angle follows the mill's current speed step (power / 4, 1..4, behind a reduction gear capped): 4.5 degrees per tick at step 1 (one turn in 4 s = 80 ticks), 9 at step 2 (2 s), and no faster above that (`TurntableRule.MAX_STEP = 2`, so a full turn takes 2 s at most).
+- **When:** while the mill is turning: stored momentum above 0, or a shaft delivering power (the same condition as the drawn rotor turning). A mill that stops, or whose momentum runs out, carries nothing.
+- **Mobs:** position and yaw follow; their AI keeps running and may walk off or turn them back (a hunting mob keeps facing its target, so its yaw follows only partly; its position is carried exactly).
+- **Players** move on their own client, so the server does not carry them: the client applies the same step to the local player (`client/TurntableClient`, start of each client tick, using the mill's synced speed step). Position and body follow; the camera is not forced unless `turntable.rotate_player_view=true` (default false), a switch the server syncs with the mill (like `belt_carry`'s sync: the block entity tag carries `Turntable {On, View, Step}`). The body turns within vanilla's neck limit of 75 degrees against an unforced camera. Sneaking players, flying and gliding players, riders and spectators are not carried.
+- **Items** lying on the stone are carried round with it; they are not picked up, nothing about the chute changes (conservation untouched: a count in is the count out, checked below).
+- **Config:** `turntable.enabled` (default true) for the whole effect; `turntable.rotate_player_view` (default false). No redstone.
+- **Saw bench:** left out on purpose. Its table is a static 10/16-high board; only the blade turns, about a horizontal axis, and no entity can stand on it. Belts and the water wheel carry on their own and are untouched.
+- **Code:** pure `logic/TurntableRule` (rate, band, eligibility, the carry), world side `Turntable` (server query and step, shared with the client), `ProcessingBlockEntity.turntable` (once per tick of a turning hand mill, and the synced values), `HandMillBlock.isPathfindable`.
+
+### Exact new texts
+| Key | English | German |
+|---|---|---|
+| `tooltip...hand_mill.turntable` | A running mill carries what stands on top of it round its axis (mobs, items and you), one turn in 4 seconds; sneak to stay put | Eine laufende Mühle trägt alles, was oben darauf steht, um ihre Achse (Mobs, Gegenstände und dich), eine Umdrehung in 4 Sekunden; schleiche, um stehen zu bleiben |
+Config keys written to the default file: `turntable.enabled=true`, `turntable.rotate_player_view=false`.
+
+### Verification
+- `:industry:industrySelfTest` (2,684,690 checks), new: rates (4.5 / 9 degrees, 80 / 40 ticks, the cap, nonsense steps), direction (east goes to south), a full turn in 80 ticks at step 1 and 40 at step 2 back at the start with the yaw grown by 360, the axis staying put, the radius (inside, on it, just outside, the corner), nonsense inputs (zero, negative, NaN, infinite), 20,000 random carries keeping their distance to the axis with two steps equal to one of the sum, the height band at the plinth, both tops and the tolerance, all 32 combinations of the eligibility flags, the switches and their defaults, the tooltip in both languages.
+- Headless server, flat world, creative motor, mill with 8 raw iron, entities sampled once per tick over RCON:
+  | Entity on the top, at 0.2 block from the axis | Motor power 4 (step 1) | 8 (step 2) | 16 (step 4, capped) |
+  |---|---|---|---|
+  | armor stand | 4.500 degrees per tick (80 ticks per turn), yaw 4.5, radius 0.2000 (spread 0.0000), y -59.0 exactly | 9.000, yaw 9.0 | 9.000, yaw 9.0 |
+  | zombie, AI on (slowed so it cannot walk away) | 4.500, yaw 4.0 (its AI turns it back a little) | stayed in one run (9.0), left the mill in two batch runs (see below) | 9.000, yaw 5.6 and 8.4 (two runs) |
+  | skeleton, AI on (slowed) | 4.500, yaw 4.5 | left the mill in the batch run | 9.000, yaw 1.1 (the bow goal turns it back) |
+  - A zombified piglin that walked onto the mill and was then stopped on top (hunting switched off, slowed): position 4.500 degrees per tick about the axis, so a mob that walks on and one that is placed on are carried the same way.
+  - Raw iron x5 and sticks x3 lying on the top: both orbit at 4.500 degrees per tick, counts 5 and 3 afterwards. An unchanged chute with a chest under it: 5 raw iron dropped into its basin end as 5 in the chest and the entity is gone.
+  - Motor switched off: the stand stood still 2 ticks later (no momentum left to turn it).
+  - No ERROR or Exception lines in either server run.
+- **Honest notes:** at motor power 8 the two AI mobs ended up off the mill in the batch runs (radius about 1 block, y -60) although they were slowed; in a separate single run the same zombie stayed on and was carried at 9.0 degrees per tick. I did not find out what moved them (a jump of the AI is the likely reason). The yaw of an AI mob is not controlled by the mill: only its position is exact.
+
+### Not shown
+- Everything a player would see or feel: the carried player (the client code has not been run at all, no client was started), how the circle and the body turn look, the camera option, the speed of a 2 s turn, whether it makes a player dizzy or the mill's top too small to stand on (the hopper top is 8 pixels wide, a player stands on its edge half the time), step sounds and particles, and how a carried mob looks.
+- The server never carried a player, so a multiplayer server sees the carried player only through that player's own movement packets (the carry is at most 0.1 block per tick).
+- Sneaking, flying and riding were checked as rules (all flag combinations in the self-test), not with a real player.
+
+### Decisions the owner might reverse
+- The rate: 4 s per turn at step 1, capped at 2 s (step 2 and above). A faster cap is one constant.
+- Only the hand mill; the stone radius 0.375 and the height band; entities on the plinth edge are not carried.
+- The mill's cell is no longer walkable in mob route planning (mobs route around it or over its top instead of "through" it).
+- A running AI can turn a mob back, so yaw is only followed while it does not steer; position always follows.
+- Players are carried on their own client only, camera off by default.

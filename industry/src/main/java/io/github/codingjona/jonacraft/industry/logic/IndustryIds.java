@@ -84,6 +84,10 @@ public final class IndustryIds {
     public static final List<String> FEATURES = List.of(FEATURE_PRESS, FEATURE_GAUGE, FEATURE_CHUTE, FEATURE_BELT, FEATURE_GEAR);
     /** Switch (key {@code belt_carry.enabled}) for running belts carrying mobs and players; no recipe uses it. */
     public static final String SWITCH_BELT_CARRY = "belt_carry";
+    /** Switch (key {@code turntable.enabled}) for a running hand mill carrying what stands on it round its axis. */
+    public static final String SWITCH_TURNTABLE = "turntable";
+    /** Key {@code turntable.rotate_player_view}: the turntable also turns the camera of a player standing on it (default off). */
+    public static final String KEY_TURNTABLE_VIEW = "turntable.rotate_player_view";
 
     public static String id(String path) { return MOD_ID + ":" + path; }
 

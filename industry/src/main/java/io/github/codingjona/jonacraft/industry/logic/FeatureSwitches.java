@@ -16,13 +16,20 @@ import java.util.Map;
  * piece: rotation passes unchanged, the stage never changes.
  *
  * <p>{@code beltCarry} ({@code belt_carry.enabled}) is not a feature with recipes: off, running belts no
- * longer carry mobs and players standing on them.
+ * longer carry mobs and players standing on them. Likewise {@code turntable} ({@code turntable.enabled}): off,
+ * a running hand mill no longer carries what stands on it round, and {@code turntableView}
+ * ({@code turntable.rotate_player_view}, off by default): on, it also turns the camera of a player carried.
  */
 public record FeatureSwitches(boolean press, boolean gauge, boolean chute, boolean belt, boolean beltCarry,
-                              boolean gear) {
-    public static final FeatureSwitches DEFAULTS = new FeatureSwitches(true, true, true, true, true, true);
+                              boolean gear, boolean turntable, boolean turntableView) {
+    public static final FeatureSwitches DEFAULTS = new FeatureSwitches(true, true, true, true, true, true, true, false);
 
-    /** The five older switches; the reduction gear is on. */
+    /** The six older switches; the turntable is on and leaves a player's view alone. */
+    public FeatureSwitches(boolean press, boolean gauge, boolean chute, boolean belt, boolean beltCarry, boolean gear) {
+        this(press, gauge, chute, belt, beltCarry, gear, true, false);
+    }
+
+    /** The five oldest switches; the reduction gear is on. */
     public FeatureSwitches(boolean press, boolean gauge, boolean chute, boolean belt, boolean beltCarry) {
         this(press, gauge, chute, belt, beltCarry, true);
     }
@@ -40,7 +47,9 @@ public record FeatureSwitches(boolean press, boolean gauge, boolean chute, boole
                 flag(values.get(IndustryIds.FEATURE_CHUTE + ".enabled"), DEFAULTS.chute),
                 flag(values.get(IndustryIds.FEATURE_BELT + ".enabled"), DEFAULTS.belt),
                 flag(values.get(IndustryIds.SWITCH_BELT_CARRY + ".enabled"), DEFAULTS.beltCarry),
-                flag(values.get(IndustryIds.FEATURE_GEAR + ".enabled"), DEFAULTS.gear));
+                flag(values.get(IndustryIds.FEATURE_GEAR + ".enabled"), DEFAULTS.gear),
+                flag(values.get(IndustryIds.SWITCH_TURNTABLE + ".enabled"), DEFAULTS.turntable),
+                flag(values.get(IndustryIds.KEY_TURNTABLE_VIEW), DEFAULTS.turntableView));
     }
 
     /** Whether the named feature is on; unknown names are off, so a typo in a recipe never enables anything. */

@@ -124,5 +124,6 @@
   "status.jonacraft_industry.too_slow.gear": "Too slow: force %s, needs %s (power %s at gear stage %s; line: %s power, %s, %s)",
   "status.jonacraft_industry.too_slow.gear.short": "Force %s, needs %s",
   "message.jonacraft_industry.power_gauge.reading.gear": "Power %s, force %s at gear stage %s (%s rotation/tick, %s rpm) - %s source(s), %s machine(s) at about %s each, %s belt(s) using %s power in total",
-  "message.jonacraft_industry.power_gauge.unmet.gear": "Not enough: a machine on this line needs force %s but gets force %s (gear stage %s)"
+  "message.jonacraft_industry.power_gauge.unmet.gear": "Not enough: a machine on this line needs force %s but gets force %s (gear stage %s)",
+  "tooltip.jonacraft_industry.hand_mill.turntable": "A running mill carries what stands on top of it round its axis (mobs, items and you), one turn in 4 seconds; sneak to stay put"
 }

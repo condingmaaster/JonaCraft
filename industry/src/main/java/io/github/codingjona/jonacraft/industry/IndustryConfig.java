@@ -74,9 +74,9 @@ public final class IndustryConfig {
         features = FeatureSwitches.from(values);
         RotationNetwork.setBeltsPerPower(wholeNumber(values.get("belt.belts_per_power"), RotationNetwork.DEFAULT_BELTS_PER_POWER));
         JonaCraftCore.LOGGER.info("JonaCraft Industry config: belt.belts_per_power={}, debris.accumulation={}, debris.max_layers={}, debris.logs_per_layer={}, "
-                        + "press.enabled={}, gauge.enabled={}, chute.enabled={}, belt.enabled={}, belt_carry.enabled={}, reduction_gear.enabled={}",
+                        + "press.enabled={}, gauge.enabled={}, chute.enabled={}, belt.enabled={}, belt_carry.enabled={}, reduction_gear.enabled={}, turntable.enabled={}, turntable.rotate_player_view={}",
                 RotationNetwork.beltsPerPower(), debris.accumulation(), debris.maxLayers(), debris.logsPerLayer(), features.press(), features.gauge(),
-                features.chute(), features.belt(), features.beltCarry(), features.gear());
+                features.chute(), features.belt(), features.beltCarry(), features.gear(), features.turntable(), features.turntableView());
     }
 
     /** A whole number from a config value; anything else is the fallback. */
@@ -112,6 +112,10 @@ public final class IndustryConfig {
                         + "belt.belts_per_power=" + RotationNetwork.DEFAULT_BELTS_PER_POWER + "\n"
                         + "# Reduction gear: a 2:1 gear for shaft lines, a weak source can start a press behind it (true/false). Off, a placed gear passes rotation straight through.\n"
                         + "reduction_gear.enabled=" + FeatureSwitches.DEFAULTS.gear() + "\n"
+                        + "# A running hand mill carries mobs, players and items standing on top of it round its axis, one turn in 4 seconds (true/false).\n"
+                        + "turntable.enabled=" + FeatureSwitches.DEFAULTS.turntable() + "\n"
+                        + "# The turntable also turns the camera of a player carried (true/false). Off: only the position and the body follow.\n"
+                        + "turntable.rotate_player_view=" + FeatureSwitches.DEFAULTS.turntableView() + "\n"
                         + "# Running belts carry mobs and players standing on them, slower than walking (true/false).\n"
                         + "belt_carry.enabled=" + FeatureSwitches.DEFAULTS.beltCarry() + "\n"
                         + "# Client draw caps. Unset, they follow the profile in config/jonacraft/core.properties\n"

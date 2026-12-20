@@ -18,6 +18,7 @@ import io.github.codingjona.jonacraft.industry.logic.MillMotion;
 import io.github.codingjona.jonacraft.industry.logic.PowerGauge;
 import io.github.codingjona.jonacraft.industry.logic.SpinMotion;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin;
 import net.minecraft.client.gui.screens.MenuScreens;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderers;
@@ -40,6 +41,8 @@ public final class JonaCraftIndustryClient implements ClientModInitializer {
             net.minecraft.client.Camera camera = net.minecraft.client.Minecraft.getInstance().gameRenderer.getMainCamera();
             return camera.isInitialized() && camera.getPosition().distanceToSqr(x, y, z) <= range * range;
         };
+        // The local player is carried by a running hand mill here, on their own client (see TurntableClient).
+        ClientTickEvents.START_CLIENT_TICK.register(TurntableClient::tick);
         MenuScreens.register(JonaCraftIndustry.HAND_MILL_MENU, ProcessingScreen::new);
         MenuScreens.register(JonaCraftIndustry.SAW_BENCH_MENU, ProcessingScreen::new);
         MenuScreens.register(JonaCraftIndustry.SCREW_PRESS_MENU, ProcessingScreen::new);

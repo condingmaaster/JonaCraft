@@ -10,6 +10,7 @@ import io.github.codingjona.jonacraft.industry.logic.MillSlots;
 import io.github.codingjona.jonacraft.industry.logic.MillState;
 import io.github.codingjona.jonacraft.industry.logic.RotationIntake;
 import io.github.codingjona.jonacraft.industry.logic.StatusFacts;
+import io.github.codingjona.jonacraft.industry.logic.TurntableRule;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
@@ -81,6 +82,8 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
     private static final String WORKING_KEY = "Working";
     /** Synced flag: a shaft is delivering rotation, so the client must not predict a run-out. */
     private static final String DRIVEN_KEY = "Driven";
+    /** Synced turntable values (see {@link Turntable}): the switch, the view switch and the speed step while the mill turns. */
+    private static final String TURNTABLE_KEY = "Turntable";
     /** Shortest pause between two grinding sounds of one mill, in ticks. */
     private static final int GRIND_SOUND_INTERVAL = 30;
     /** Items older data held beyond a legal stack, waiting to be dropped at the block. */
@@ -99,6 +102,10 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
     private boolean working;
     private boolean driven;
     private boolean sentDriven;
+    /** Server: what the turntable does right now; client: what the server sent. Step 0 means it does not turn. */
+    private int turnStep;
+    private boolean turnOn = true;
+    private boolean turnView;
     /** Leases granted by rotation sources; not saved, sources renew them every second. */
     private final RotationIntake intake = new RotationIntake();
     private long lastGrindSound = Long.MIN_VALUE / 2;
@@ -174,6 +181,7 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
                 mill.sentDriven = false;
                 mill.turning = false;
                 mill.working = false;
+                mill.turnStep = 0;
                 level.sendBlockUpdated(pos, blockState, blockState, Block.UPDATE_CLIENTS);
             }
             return;
@@ -207,8 +215,33 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
         }
         if (changed) mill.markDirty();
         mill.driven = drivenNow;
+        mill.turntable(level, pos, drivenNow ? GearStage.speedFor(mill.intake.lastRate(), mill.intake.lastStage()) : 1);
         mill.syncMotion(false);
     }
+
+    /**
+     * The hand mill's turntable: while it turns (momentum, or a shaft delivering) what stands on top is carried
+     * round, at the rate of its speed step ({@link TurntableRule}). The step and the two switches are synced
+     * to clients, which carry the local player themselves (a player moves on the client).
+     */
+    private void turntable(Level level, BlockPos pos, int speedStep) {
+        boolean on = machine == JonaCraftIndustry.HAND_MILL_MACHINE && IndustryConfig.features().turntable();
+        boolean view = on && IndustryConfig.features().turntableView();
+        int step = on && (state.rotation() > 0 || driven) ? speedStep : 0;
+        if (step > 0) Turntable.carryAll(level, pos, step);
+        if (step != turnStep || on != turnOn || view != turnView) {
+            turnStep = step;
+            turnOn = on;
+            turnView = view;
+            level.sendBlockUpdated(pos, getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
+        }
+    }
+
+    /** Speed step of the turntable (0: not turning or switched off); on the client what the server sent. */
+    public int turntableStep() { return turnOn ? turnStep : 0; }
+
+    /** Whether the carried player's camera turns as well ({@code turntable.rotate_player_view}); synced. */
+    public boolean turntableView() { return turnView; }
 
     /**
      * Sawdust piles: every few sawn logs one layer on one of the eight horizontal neighbours (see
@@ -568,6 +601,11 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
             tag.put(DUST_KEY, dust);
         }
         tag.putBoolean(DRIVEN_KEY, driven);
+        CompoundTag turntable = new CompoundTag();
+        turntable.putBoolean("On", turnOn);
+        turntable.putBoolean("View", turnView);
+        turntable.putInt("Step", turnStep);
+        tag.put(TURNTABLE_KEY, turntable);
         // Diagnostic only (shown by /data get, like a shaft's Power): the shaft power arriving and the
         // status it leads to; never loaded.
         tag.putInt("Power", intake.lastRate());
@@ -629,6 +667,11 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
         dustCount = DebrisRule.clamp(dust.getInt("count"), 0, DebrisRule.MAX_LOGS_PER_LAYER);
         dustCursor = Math.floorMod(dust.getInt("cursor"), DebrisRule.NEIGHBOURS);
         container.forget();
+        // Synced values: the server recomputes them on its next tick; a client reads them as sent. Older data has none.
+        CompoundTag turntable = tag.getCompound(TURNTABLE_KEY);
+        turnOn = !turntable.contains("On") || turntable.getBoolean("On");
+        turnView = turntable.getBoolean("View");
+        turnStep = Math.max(0, Math.min(MillState.MAX_SPEED, turntable.getInt("Step")));
         boolean wasDriven = tag.getBoolean(DRIVEN_KEY);
         // The flags are trusted only as far as they are possible; the server corrects them on its next tick.
         turning = state.rotation() > 0 || wasDriven;
