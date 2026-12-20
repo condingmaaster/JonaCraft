@@ -1,6 +1,7 @@
 package io.github.codingjona.jonacraft.wildlife.entity;
 
 import io.github.codingjona.jonacraft.wildlife.AdapterMath;
+import io.github.codingjona.jonacraft.wildlife.GuardLogic;
 import io.github.codingjona.jonacraft.wildlife.MonsterLogic;
 import io.github.codingjona.jonacraft.wildlife.MonsterLogic.BandMove;
 import io.github.codingjona.jonacraft.wildlife.TacticsLogic;
@@ -36,7 +37,16 @@ final class SkeletonGoal extends MonsterGoal {
     private static final int LOOK_BACK_PERIOD_TICKS = 30;
     private static final int LOOK_BACK_TICKS = 6;
 
-    private enum Mode { VANILLA, RETREAT, REPOSITION, SHIFT, HIDE, INVESTIGATE, SEARCH }
+    private enum Mode { VANILLA, RETREAT, REPOSITION, SHIFT, HIDE, HOLD_FIRE, RECOVER, INVESTIGATE, SEARCH }
+
+    // Shield, low health and recover beat (monsters.tactics.skeleton); the budget is the shared fairness cap.
+    private final GuardLogic.Budget budget = new GuardLogic.Budget();
+    private final GuardLogic.Archer archer = new GuardLogic.Archer();
+    private boolean hurt;
+    private boolean hurtRetreat;
+    private long holdStart;
+    private long holdFires, angles, recoverBeats, hurtRetreats;
+    private String lastGuard = "-";
 
     // Combat tactics (monsters.tactics.skeleton).
     private static final int TACTIC_PAUSE_TICKS = 20;
@@ -101,8 +111,18 @@ final class SkeletonGoal extends MonsterGoal {
         boolean seen = skeleton.getSensing().hasLineOfSight(target);
         if (seen || lastSeen == Long.MIN_VALUE) lastSeen = now;
         lastDistance = skeleton.distanceTo(target);
-        band = MonsterLogic.band(band, lastDistance, NEAR_EDGE, FAR_EDGE);
         boolean tactics = WildlifeRuntime.skeletonTactics();
+        // Badly hurt (below 30 %, recovered above 45 %): keep further from the target, towards allies when there are
+        // some, until regrouped (an ally within 5 blocks), recovered, or the avoid budget says fight (GuardLogic).
+        double nearEdge = NEAR_EDGE;
+        hurt = tactics && GuardLogic.lowHealth(GuardLogic.Role.SKELETON, skeleton.getHealth(), skeleton.getMaxHealth(), hurt);
+        hurtRetreat = false;
+        if (hurt && budget.mayAvoid(now) && !allyNear()) {
+            nearEdge = GuardLogic.SKELETON_HURT_NEAR;
+            hurtRetreat = true;
+        }
+        band = MonsterLogic.band(band, lastDistance, nearEdge, FAR_EDGE);
+        if (hurtRetreat && band == BandMove.RETREAT) budget.tick(now, true);
         if (tactics && target != tacticTarget) {
             tacticTarget = target;
             shotsHere = 0;
@@ -117,12 +137,28 @@ final class SkeletonGoal extends MonsterGoal {
                 if (skeleton.getLastHurtByMob() == target) hitSinceMove = true;
             }
         }
+        if (tactics) {
+            // Just got up from a stun, knockdown or hold: step to another firing spot before it shoots again.
+            long beat = takeBeat();
+            if (beat != 0 && now < beat && mode != Mode.INVESTIGATE && mode != Mode.SEARCH) {
+                Vec3 spot = firingSpot(target, now);
+                if (spot == null) spot = DefaultRandomPos.getPosAway(skeleton, 6, 3, target.position());
+                if (spot != null) {
+                    recoverBeats++;
+                    begin(Mode.RECOVER, spot, now);
+                    moveUntil = now + Math.min(GuardLogic.RECOVER_TICKS, beat - now);
+                    return;
+                }
+            }
+        }
         if (mode != Mode.VANILLA) {
-            boolean done = now >= moveUntil || starved()
+            boolean shieldGone = mode == Mode.HOLD_FIRE && !WildlifeRuntime.blocking(target);
+            boolean done = now >= moveUntil || starved() || shieldGone
                     || (mode != Mode.HIDE && pathStarted && skeleton.getNavigation().isDone())
                     || (mode == Mode.RETREAT && band != BandMove.RETREAT) || (mode == Mode.REPOSITION && seen);
             if (done) {
-                pauseUntil = now + (mode == Mode.SHIFT || mode == Mode.HIDE ? TACTIC_PAUSE_TICKS : PAUSE_TICKS);
+                pauseUntil = now + (mode == Mode.SHIFT || mode == Mode.HIDE || mode == Mode.HOLD_FIRE
+                        || mode == Mode.RECOVER ? TACTIC_PAUSE_TICKS : PAUSE_TICKS);
                 mode = Mode.VANILLA;
                 forgive();
             }
@@ -144,6 +180,31 @@ final class SkeletonGoal extends MonsterGoal {
                 return;
             }
         }
+        if (tactics && seen) {
+            // A raised shield in front of the target would only eat the arrow: bow down for a moment, then one try at
+            // another angle, then shoot anyway (and after about 5 s of avoiding altogether, the budget says shoot).
+            double rel = TacticsLogic.relativeBearing(target.getX(), target.getZ(), target.getYHeadRot(),
+                    skeleton.getX(), skeleton.getZ());
+            GuardLogic.ArcherStep step = archer.update(now, budget, WildlifeRuntime.blocking(target), rel, lastDistance);
+            lastGuard = step.name().toLowerCase(Locale.ROOT);
+            if (step == GuardLogic.ArcherStep.HOLD_FIRE && band != BandMove.RETREAT) {
+                holdFires++;
+                begin(Mode.HOLD_FIRE, null, now);
+                holdStart = now;
+                moveUntil = now + GuardLogic.ARCHER_HOLD_TICKS;
+                return;
+            }
+            if (step == GuardLogic.ArcherStep.ANGLE && band != BandMove.RETREAT) {
+                Vec3 spot = angleSpot(target, rel);
+                archer.angleDone();
+                if (spot != null) {
+                    angles++;
+                    begin(Mode.SHIFT, spot, now);
+                    moveUntil = now + TacticsLogic.SHIFT_TICKS;
+                    return;
+                }
+            }
+        }
         if (now < pauseUntil) return;
         if (tactics && seen && band != BandMove.RETREAT
                 && TacticsLogic.shouldShift(shotsHere, hitSinceMove, lowHealth, coverHere)) {
@@ -159,12 +220,75 @@ final class SkeletonGoal extends MonsterGoal {
             // No usable spot (cornered, open field without cover when hurt): just keep shooting.
         }
         if (band == BandMove.RETREAT) {
-            Vec3 away = DefaultRandomPos.getPosAway(skeleton, 10, 5, target.position());
-            if (away != null) begin(Mode.RETREAT, away, now);
+            Vec3 away = hurtRetreat ? retreatTowardAllies(target) : null;
+            if (away == null) away = DefaultRandomPos.getPosAway(skeleton, 10, 5, target.position());
+            if (away != null) {
+                if (hurtRetreat) hurtRetreats++;
+                begin(Mode.RETREAT, away, now);
+            }
         } else if (!seen && now - lastSeen > BLIND_TICKS && lastDistance < 24.0) {
             Vec3 spot = sightSpot(target, now);
             if (spot != null) begin(Mode.REPOSITION, spot, now);
         }
+    }
+
+    /** An ally of any hostile kind within the regroup range (a bounded box query, only asked while badly hurt). */
+    private boolean allyNear() {
+        if (!hurt) return false;
+        return !skeleton.level().getEntitiesOfClass(net.minecraft.world.entity.monster.Monster.class,
+                skeleton.getBoundingBox().inflate(GuardLogic.REGROUPED_RANGE, 2.0, GuardLogic.REGROUPED_RANGE),
+                m -> m != skeleton && m.isAlive()).isEmpty();
+    }
+
+    /** A spot towards the nearest hostile ally within 20 blocks, kept on the far side of it from the target; or null. */
+    private Vec3 retreatTowardAllies(LivingEntity target) {
+        net.minecraft.world.entity.monster.Monster best = null;
+        double bestDistance = Double.MAX_VALUE;
+        for (net.minecraft.world.entity.monster.Monster m : skeleton.level().getEntitiesOfClass(
+                net.minecraft.world.entity.monster.Monster.class, skeleton.getBoundingBox().inflate(20.0, 4.0, 20.0),
+                m -> m != skeleton && m.isAlive() && m.distanceToSqr(target) > skeleton.distanceToSqr(target))) {
+            double d = m.distanceToSqr(skeleton);
+            if (d < bestDistance) {
+                bestDistance = d;
+                best = m;
+            }
+        }
+        return best == null ? null : DefaultRandomPos.getPosTowards(skeleton, 10, 5, best.position(), Math.PI / 3);
+    }
+
+    // Like firingSpot, but only to get round a shield: the candidate must be clearly further round the target's
+    // facing (GuardLogic.angleGain) and have a clear ray to it; the one furthest round wins. Bounded: 8 candidates.
+    private Vec3 angleSpot(LivingEntity target, double currentBearing) {
+        double dx = target.getX() - skeleton.getX(), dz = target.getZ() - skeleton.getZ();
+        double length = Math.sqrt(dx * dx + dz * dz);
+        if (length < 1.0e-6) return null;
+        double ux = dx / length, uz = dz / length;
+        Vec3 best = null;
+        double bestBearing = Math.abs(TacticsLogic.wrap(currentBearing));
+        int start = (int) Math.floorMod(AdapterMath.seed(skeleton.getUUID()) + angles, (long) TacticsLogic.FIRING_CANDIDATES);
+        for (int k = 0; k < TacticsLogic.FIRING_CANDIDATES; k++) {
+            double[] off = TacticsLogic.firingOffset(start + k);
+            double[] w = TacticsLogic.rotate(off[0], off[1] * 2.0, ux, uz);
+            BlockPos cell = stand(BlockPos.containing(skeleton.getX() + w[0], skeleton.getY(), skeleton.getZ() + w[1]));
+            if (cell == null) continue;
+            Vec3 at = Vec3.atBottomCenterOf(cell);
+            if (at.distanceTo(target.position()) < NEAR_EDGE) continue;
+            double rel = TacticsLogic.relativeBearing(target.getX(), target.getZ(), target.getYHeadRot(), at.x, at.z);
+            if (!GuardLogic.angleGain(currentBearing, rel) || Math.abs(TacticsLogic.wrap(rel)) <= bestBearing) continue;
+            if (!clear(at.add(0, skeleton.getEyeHeight(), 0), target)) continue;
+            bestBearing = Math.abs(TacticsLogic.wrap(rel));
+            best = at;
+        }
+        return best;
+    }
+
+    /** A hook pause drops whatever move was half done: nothing fires or resumes the moment the skeleton gets up. */
+    @Override
+    protected void resumed(long now) {
+        if (mode == Mode.INVESTIGATE || mode == Mode.SEARCH) return;
+        mode = Mode.VANILLA;
+        shotFired = false;
+        pauseUntil = now + TACTIC_PAUSE_TICKS;
     }
 
     private void begin(Mode next, Vec3 where, long now) {
@@ -253,8 +377,10 @@ final class SkeletonGoal extends MonsterGoal {
     @Override
     protected String tacticSummary() {
         return !WildlifeRuntime.skeletonTactics() ? "tactics=off" : String.format(Locale.ROOT,
-                "shots=%d shotsHere=%d shifts=%d hides=%d hit=%s lowHealth=%s coverHere=%s pick=%s", shots, shotsHere,
-                shifts, hides, hitSinceMove, lowHealth, coverHere, lastPick);
+                "shots=%d shotsHere=%d shifts=%d hides=%d hit=%s lowHealth=%s coverHere=%s pick=%s shield=%s holdFires=%d"
+                        + " angles=%d hurt=%s hurtRetreats=%d recoverBeats=%d avoided=%d commits=%d", shots, shotsHere,
+                shifts, hides, hitSinceMove, lowHealth, coverHere, lastPick, lastGuard, holdFires, angles, hurt,
+                hurtRetreats, recoverBeats, budget.avoided(), budget.commits());
     }
 
     // A fixed number of sampled standing spots at band distance; the first with a clear ray to the target wins.
@@ -292,6 +418,13 @@ final class SkeletonGoal extends MonsterGoal {
         boolean glance = !turnAway
                 || Math.floorMod(now + skeleton.getId(), (long) LOOK_BACK_PERIOD_TICKS) < LOOK_BACK_TICKS;
         if (target != null && glance) skeleton.getLookControl().setLookAt(target, 30f, 30f);
+        if (mode == Mode.HOLD_FIRE) {
+            skeleton.getNavigation().stop();
+            // End the hold on time (the FAR tier thinks only every 40 ticks) or the moment the shield is lowered.
+            if (target == null || now >= holdStart + GuardLogic.ARCHER_HOLD_TICKS || !WildlifeRuntime.blocking(target)) {
+                thinkNow(now);
+            }
+        }
         if (!pathStarted && destination != null) {
             pathStarted = walkTo(destination, RETREAT_SPEED, turnAway, now);
             if (pathStarted) skeleton.setXxa(0f);

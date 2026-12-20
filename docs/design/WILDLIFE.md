@@ -1063,3 +1063,62 @@ Debug: inspect shows `taken=`, anchor `@stamp` and a `search:` line (reads last/
 - Valley water in the Highlands, and water further than 32 blocks.
 - Calves going hungry while their mother does not graze (they eat only while copying her grazing).
 - A laptop benchmark.
+
+## Tactics check against the owner's wish list (branch `agent/wildlife-tactics-check`)
+The wish: flanking and feints, skeletons taking cover and repositioning, lurking spiders, sneaking creepers, mobs reacting to a raised shield, fleeing at low health, all fair. This section checks every monster goal against it, records what was added (all behind the existing `monsters.tactics.<mob>` switches; no new keys) and what was seen on a headless server.
+
+### Stock-taking (state after this run; "new" = added in this run, everything else was there before)
+"Shown" = seen in a headless server run (logged tactic lines or `inspect` counters), with a golem as stand-in target, never a real player.
+
+| Mob (class) | Approach / flank | Feint / hesitate | Cover / reposition | Lurk / sneak | Raised shield | Low health | After a combat reaction; pack | Hearing |
+|---|---|---|---|---|---|---|---|---|
+| Zombie (`ZombieGoal`) | yes: facing-relative slots, 3.2 ring, step-in order x 15 ticks (`TacticsLogic.assignFlankSlots`). Shown. | no real feint (gap). Waits at its slot, backs off after a hit, hesitates 15 ticks after a parry (hook). | n/a | no | before: one side-step (40 ticks), else hammer it. New: hold within 3.4 blocks until it drops (`GuardLogic.Shield`), commit after 5 s. Shown (side-step, hold, commit). | never flees (mindless; reckless below 30 %: no back-off, no shield rule) | new: recover beat 25 ticks (step back and round, then flank from a shifted slot); hesitates 12 ticks when a pack mate within 6 blocks goes down. Shown. | yes |
+| Skeleton (`SkeletonGoal`) | band keeping (retreat, reposition) | no | yes: shift after 3 shots or a hit, hide behind cover while reloading (hide never shown) | no | new: bow down 30 ticks, one try at another angle, then shoot. Shown. | new: below 30 % retreats while the target is within 10 blocks (instead of 4.5), towards allies if any; ends when an ally is within 5, health above 45 %, or the budget cap. Shown (retreat). | new: recover beat, steps to a firing spot for 25 ticks. Shown. No pack hesitation (the vanilla bow goal cannot be held without interrupting it). | yes |
+| Spider (`SpiderGoal`, not cave spiders) | wall approach | no | n/a | lurk above eye line, pounce unseen. Shown. | no (gap; COMBAT.md wants a jump over it) | no (not asked, it is fast) | new: a pause drops the wall approach, with a cooldown, so it cannot pounce the tick it gets up. Shown (with the wildlife pause aid). | no |
+| Creeper (`CreeperGoal`) | circle to the back | no | n/a | sneak at 0.6 in the target's cone, abort when stared at. Shown. | no (a parry does nothing by design) | never flees (by design) | no | no |
+| Pillager (`PillagerGoal`) | no (crossbow goal vanilla) | no | back off inside 5 blocks, spread from allies. Shown. | no | no | new: below 40 % keeps the far edge of its crossbow range (backs off inside 7 until 7.8). Shown. It cannot walk to allies: stopping the vanilla crossbow goal clears its target and empties the crossbow. | no | no |
+| Vindicator (`VindicatorGoal`) | yes: group flank, slots, 3 ring. Shown. | no | n/a | no | new: side-step else hold, commit after 5 s. Shown (hold, commit; the side-step only for the zombie). | new: alone and below 35 %: walks away 12 blocks or towards a raider within 24, returns when an ally is within 5, after 120 ticks, at the cap or when cornered (2.5 blocks for 1.5 s). Shown (away). Never in a group. | new: recover beat, hesitation. Shown. | no |
+| Witch (`WitchGoal`) | no (vanilla range) | no | back off inside 4.5, reposition after losing sight | no | no | before: RECOVER below 50 %, walks 12 blocks away | no | no |
+| Enderman (`EndermanGoal`) | no (vanilla) | no | no | calm only: drifts to a noise, stops 6 short | no | no | no | yes (calm only) |
+| Drowned (`DrownedGoal`, `DrownedRangeGoal`) | no | no | trident drowned keeps 4 to 6.5 blocks | no | no | no | no | yes (water rules) |
+| Guardian (`GuardianGoal`) | no | no | no | calm only: drifts to a noise, stops 8 short | no | no | no | yes (calm only) |
+
+Gaps left, plainly: feints (no mob starts a blow and holds it back), spider and creeper shield reaction, skeleton pack hesitation, pillager shield (it only shoots), anything for drowned, guardian and enderman in a fight (vanilla there on purpose).
+
+### What was added
+Pure rules are in `GuardLogic` (tested in `WildlifeSelfTest.guardLogic()`, injected perception at 5, 10 and 40 tick decision rates); the goals only walk.
+- **Fairness cap (`GuardLogic.Budget`).** Everything a mob does instead of attacking (holding at a shield, side-stepping, disengaging, the skeleton's hold and hurt retreat) is added up per mob. At 100 ticks it must commit for 80 ticks (no avoiding at all), then the count starts again; 200 ticks without avoiding forget it. Against a shield that never drops that is about 58 % avoiding, in runs of at most about 110 ticks. The player's stamina was only read: a stalemate costs the player nothing and ends by itself.
+- **Shield, melee (zombie, vindicator).** Shield raised in front (within 70 degrees of the target's facing) and the mob within 6 blocks: side-step to 110 degrees at 2 blocks when a complete path exists (40 ticks, retry cooldown 60 counted from the attempt), else HOLD within 3.4 blocks (stands, looks at it, no blow) until the shield drops or turns away, then the vanilla melee goal strikes at once. Reckless zombies (below 30 %) press on. "No frontal blow for the stated time" is the HOLD run in `guardLogic()`.
+- **Shield, skeleton.** HOLD_FIRE for 30 ticks (bow down), then one SHIFT to a spot at least 10 degrees further round the shield, then it shoots; a shield lowered for 10 ticks counts as a new raising. Only inside the distance band (4.5 to 24).
+- **Low health.** Skeleton below 30 %, vindicator alone below 35 %, pillager below 40 % (counts as recovered above +15 %). Zombies never (undead, reckless), creepers never (the explosion is their only attack), spiders not asked, witch already had RECOVER. Each ends at the cap at the latest.
+- **After a reaction.** `WildlifeRuntime.postStagger` now keeps an episode per mob; once it has lasted 15 ticks (stun, knockdown, a grab hold) a beat of 25 ticks opens after it (`recoverWindowEnd`, handed out once through `MonsterGoal.takeBeat`; a decision is forced at that moment because the FAR tier thinks only every 40 ticks). Zombie and vindicator step back and round (2.5 blocks, 25 ticks), then flank from a shifted slot; the skeleton goes to a firing spot. When an episode becomes that long, pack mates of the same type within 6 blocks hesitate 12 ticks (`hesitateUntil`; zombie and vindicator). Pause plus beat is at most 40 + 25 ticks. Spiders: `resumed()` drops a half-done wall approach.
+- **Test aids.** `jonacraft_wildlife shield <true|false>`: non-monster living entities within 32 blocks count as raising a shield for the monsters' reading (a FakePlayer cannot hold one up because it is not ticked; no damage changes, so the golem is still hit). `jonacraft_wildlife debuglog <true|false>`: tactic log lines without name tags (a tagged mob counts as name-tagged and the combat module protects it from its moves).
+
+### Server evidence (flat world, night, forceloaded, 1000-health NoAI golem stand-ins, no player, all mobs FAR tier)
+- Zombie, sealed room (no way round), shield up: `t=328 VANILLA -> HOLD dist=1.4 shield=hold avoided=40`, `t=448 HOLD -> VANILLA shield=commit commitLeft=40`, `t=488 VANILLA -> HOLD`, `t=608 HOLD -> VANILLA commit` (hold about 120 ticks, commit, hold again; `inspect`: `holds=2 commits=1`). Open ground: `t=308 APPROACH -> SIDESTEP dist=1.4 shield=sidestep`, `t=348 SIDESTEP -> VANILLA bearing=111` (it went round).
+- Vindicator, sealed room: `t=314 VANILLA -> HOLD dist=1.6 shield=hold`, `t=434 HOLD -> VANILLA shield=commit`, `t=474 -> HOLD`, `t=594 -> VANILLA commit`; lowering the shield ended the hold (`lastEnd=shield gone`).
+- Skeleton with a bow, golem turned to face it each second, shield up: `t=859 VANILLA -> HOLD_FIRE dist=6.4 holdFires=1`, `t=890 HOLD_FIRE -> VANILLA`, `t=931 VANILLA -> SHIFT shield=angle angles=1 avoided=80`, then shooting (`shots` 10 -> 11).
+- Low health: lone vindicator with 3 of 24 health: `t=269 VANILLA -> DISENGAGE dist=10.0 disengages=1(away)`, `t=389 DISENGAGE -> VANILLA dist=11.7 lastEnd=disengage capped`, back at the golem and disengaging again only after the 300 tick cooldown (`t=789`). Skeleton with 5 of 20: `t=300 VANILLA -> RETREAT dist=5.9 hurt=true hurtRetreats=1`, `t=380 RETREAT -> VANILLA dist=14.0`. Pillager with 8 of 24: `t=274 VANILLA -> BACK_OFF dist=5.5 hurt=true`, released at `dist=8.0`; a healthy pillager: `BACK_OFF` at 4.7, released at 7.4.
+- Thrown zombie (`jonacraft_combat test throw`, real FakePlayer grab and throw): pack mate `t=337 VANILLA -> HESITATE dist=1.1`, `t=349 HESITATE -> VANILLA` (12 ticks); the thrown one `t=350 VANILLA -> STAGGERED`, `t=366 STAGGERED -> RECOVER`, `t=392 RECOVER -> FLANK shift=-60` (26 ticks, then another angle). Vindicator: `t=438 VANILLA -> HESITATE`, `t=449 -> VANILLA`; thrown one `t=467 VANILLA -> RECOVER`, `t=492 RECOVER -> VANILLA lastEnd=recovered`. Skeleton: `VANILLA -> RECOVER` then `RECOVER -> VANILLA` 40 ticks later, `recoverBeats=1`.
+- Spider with a 5-high wall and a golem: `TO_WALL -> CLIMB -> LURK -> VANILLA pounces=1 last=pounce (unseen)`. With `stagger 40` posted during CLIMB: `mode=VANILLA ... last=paused: approach dropped pounces=0 cooldownLeft=81`, a new approach only after the cooldown (`t=1137 VANILLA -> TO_WALL walls=3`). Caveat: that aid posts only the wildlife pause, not the combat module's disabled goal flags, so "a knocked-down spider does nothing" is shown for our goal (no pounce, no new approach), not for the vanilla leap goal; the real `heavy` hit never connected while the spider was on the wall. The earlier engaged-state problem was the golem blocking the spider's path to the wall; the spider now starts north of the wall.
+- No `ERROR`/`Exception` line from JonaCraft in any run; the one `ERROR` per start (`No key layers in MapLike`) is vanilla datapack loading in the main thread.
+
+### AI cost, same scene before and after
+`land100` (100 mixed mobs, no targets) and `fight100` (the same plus five 1000-health NoAI golems as targets); two 30 s windows each, `diagnostics.hooks=true`, no player. Before = this branch's base commit, after = this change.
+
+| Scene | before: wildlife ms/t (goal) | after: wildlife ms/t (goal) |
+|---|---|---|
+| land100, window 1 / 2 | 0.274 (0.192) / 0.184 (0.120) | 0.274 (0.197) / 0.217 (0.146) |
+| fight100, window 1 / 2 | 0.226 (0.151) / 0.151 (0.082) | 0.225 (0.138) / 0.109 (0.055) |
+
+Window 1 includes warm-up; runs on this machine differ by about +-10 %, so a change below that can neither be claimed nor excluded (one run each). New per-tick work: one map lookup for the recover window per monster goal call (skipped while no reaction exists), a hesitation check for zombie and vindicator that returns at once unless a mob went down in the last 12 ticks, an ally box query only while a skeleton or vindicator is badly hurt.
+
+### Not shown
+- Everything a real player feels: whether HOLD and the side-step read as intent, whether 5 s of avoiding feels fair or like a stalemate, the axe of a holding vindicator (the goal keeps it aggressive), skeleton HOLD_FIRE against a real shield, whether the recover beat is long enough to read.
+- A real raised shield: the test aid fakes the flag; blows and arrows were still applied to the golem.
+- Vindicator side-step (only the zombie's), skeleton hide with cover, a "towards ally" disengage, pillager hurt back-off with an ally, hesitation of three or more pack mates.
+- The vanilla leap and melee goals of a spider under the combat module's disabled flags.
+- Laptop frame rate.
+
+### Decisions the owner might reverse
+Zombies hold and never flee; avoid cap 100 ticks then 80 ticks commit (`GuardLogic.AVOID_CAP_TICKS`, `COMMIT_TICKS`); thresholds 30/35/40 %; the pillager only keeps range; no feint; recover beat only after 15 ticks of reaction (stun, knockdown, hold; not a stumble); hesitation 12 ticks.

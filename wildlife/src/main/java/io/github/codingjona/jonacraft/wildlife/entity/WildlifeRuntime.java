@@ -1,6 +1,7 @@
 package io.github.codingjona.jonacraft.wildlife.entity;
 
 import io.github.codingjona.jonacraft.wildlife.ConfigLogic;
+import io.github.codingjona.jonacraft.wildlife.GuardLogic;
 import io.github.codingjona.jonacraft.wildlife.NoiseBuffer;
 import io.github.codingjona.jonacraft.wildlife.PathBudget;
 import io.github.codingjona.jonacraft.wildlife.PerformanceTuning;
@@ -75,6 +76,18 @@ public final class WildlifeRuntime {
     // Server thread only. Weak keys: a removed entity or a logged-out player never stays referenced.
     private static final Map<Entity, Long> STAGGER = new WeakHashMap<>();
     private static final Map<Entity, Long> PARRY = new WeakHashMap<>();
+    // One entry per mob in a combat reaction: {first tick, end tick} of the whole episode (renewals only move the end).
+    private static final Map<Entity, long[]> EPISODE = new WeakHashMap<>();
+    // Test aid: entities that count as holding a raised shield (a headless server has no player to raise one).
+    private static final java.util.Set<Entity> TEST_BLOCKING = java.util.Collections.newSetFromMap(new WeakHashMap<>());
+    // The last few big reactions {tick, x, z}, with the type of the mob that went down; pack mates nearby hesitate.
+    private static final int DOWN_SLOTS = 8;
+    private static final long[][] DOWN = new long[DOWN_SLOTS][3];
+    private static final net.minecraft.world.entity.EntityType<?>[] DOWN_TYPE = new net.minecraft.world.entity.EntityType<?>[DOWN_SLOTS];
+    private static final int[] DOWN_ID = new int[DOWN_SLOTS];
+    private static final ResourceKey<?>[] DOWN_LEVEL = new ResourceKey<?>[DOWN_SLOTS];
+    private static int downNext;
+    private static long lastDown = Long.MIN_VALUE / 2;
     /** Ticks mobs hesitate after the player's successful parry. */
     public static final int PARRY_HESITATION_TICKS = 15;
 
@@ -169,8 +182,83 @@ public final class WildlifeRuntime {
     public static void postStagger(Entity entity, int ticks) {
         if (entity == null || entity.level().isClientSide()) return;
         int pause = TacticsLogic.clampPause(ticks);
-        if (pause > 0) STAGGER.put(entity, entity.level().getGameTime() + pause);
+        if (pause <= 0) return;
+        long now = entity.level().getGameTime();
+        Long previous = STAGGER.get(entity);
+        STAGGER.put(entity, now + pause);
+        long[] episode = EPISODE.get(entity);
+        if (episode == null || previous == null || previous <= now) {
+            // A new reaction (the earlier one, if any, is over).
+            episode = new long[] {now, now + pause, 0};
+            EPISODE.put(entity, episode);
+        } else {
+            episode[1] = now + pause;
+        }
+        // Once the reaction has lasted long enough to count as big (a stun, a knockdown, a hold that goes on: the
+        // thrown mob), pack mates nearby hesitate. Once per reaction.
+        if (episode[2] == 0 && GuardLogic.bigReaction((int) Math.min(Integer.MAX_VALUE, episode[1] - episode[0]))) {
+            episode[2] = 1;
+            noteDown(entity, now);
+        }
     }
+
+    private static void noteDown(Entity entity, long now) {
+        lastDown = now;
+        int slot = downNext;
+        downNext = (downNext + 1) % DOWN_SLOTS;
+        DOWN[slot][0] = now;
+        DOWN[slot][1] = Double.doubleToLongBits(entity.getX());
+        DOWN[slot][2] = Double.doubleToLongBits(entity.getZ());
+        DOWN_TYPE[slot] = entity.getType();
+        DOWN_ID[slot] = entity.getId();
+        DOWN_LEVEL[slot] = entity.level().dimension();
+    }
+
+    /**
+     * End tick of the recover beat of a mob whose combat reaction (stun, knockdown, hold: at least
+     * {@link GuardLogic#RECOVER_MIN_PAUSE_TICKS} long) has just ended, or 0 when it has none. The value identifies the
+     * reaction, so a goal can act on each beat once. Server thread only.
+     */
+    static long recoverWindowEnd(Entity mob, long now) {
+        if (EPISODE.isEmpty()) return 0;
+        long[] episode = EPISODE.get(mob);
+        if (episode == null || now < episode[1]) return 0;
+        if (episode[1] - episode[0] < GuardLogic.RECOVER_MIN_PAUSE_TICKS || now >= episode[1] + GuardLogic.RECOVER_TICKS) {
+            EPISODE.remove(mob);
+            return 0;
+        }
+        return episode[1] + GuardLogic.RECOVER_TICKS;
+    }
+
+    /**
+     * Game time until which {@code mob} hesitates because a mob of its own type within
+     * {@link GuardLogic#HESITATE_RANGE} blocks has just gone down in a big combat reaction (knockdown, stun, hold,
+     * e.g. thrown by the player); 0 for none. Server thread only.
+     */
+    static long hesitateUntil(Entity mob, long now) {
+        if (now - lastDown >= GuardLogic.HESITATE_TICKS) return 0;
+        long until = 0;
+        for (int i = 0; i < DOWN_SLOTS; i++) {
+            if (DOWN_TYPE[i] == null || DOWN_TYPE[i] != mob.getType() || DOWN_ID[i] == mob.getId()
+                    || !mob.level().dimension().equals(DOWN_LEVEL[i])) continue;
+            double dx = mob.getX() - Double.longBitsToDouble(DOWN[i][1]);
+            double dz = mob.getZ() - Double.longBitsToDouble(DOWN[i][2]);
+            if (GuardLogic.hesitates(dx * dx + dz * dz, now - DOWN[i][0])) until = Math.max(until, DOWN[i][0] + GuardLogic.HESITATE_TICKS);
+        }
+        return until;
+    }
+
+    /** Whether the entity holds a raised shield (or counts as doing so through the test aid). */
+    static boolean blocking(net.minecraft.world.entity.LivingEntity entity) {
+        return entity.isBlocking() || (!TEST_BLOCKING.isEmpty() && TEST_BLOCKING.contains(entity));
+    }
+
+    /** Test aid for headless runs: lets the entity count as holding a raised shield (or not). */
+    static void testBlocking(Entity entity, boolean on) {
+        if (on) TEST_BLOCKING.add(entity); else TEST_BLOCKING.remove(entity);
+    }
+
+    static boolean testBlocking(Entity entity) { return TEST_BLOCKING.contains(entity); }
 
     /**
      * Integration hook for a player-combat module: the player just did {@code kind}. After a PARRY the zombies
@@ -214,6 +302,10 @@ public final class WildlifeRuntime {
         NOISE.clear();
         STAGGER.clear();
         PARRY.clear();
+        EPISODE.clear();
+        TEST_BLOCKING.clear();
+        java.util.Arrays.fill(DOWN_TYPE, null);
+        lastDown = Long.MIN_VALUE / 2;
         forcedWaterTier = null;
         budget = new PathBudget(PathBudget.DEFAULT_PER_TICK);
     }

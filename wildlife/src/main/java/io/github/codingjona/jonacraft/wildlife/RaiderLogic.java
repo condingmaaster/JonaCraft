@@ -36,8 +36,24 @@ public final class RaiderLogic {
      * attack radius and has stopped walking). {@code allyDistance}: nearest other raider with any target (NaN: none).
      */
     public static PillagerMove pillagerMove(PillagerMove previous, double distance, double allyDistance, boolean inRange) {
+        return pillagerMove(previous, distance, allyDistance, inRange, false);
+    }
+
+    /** A badly hurt pillager keeps the far edge of its crossbow range. */
+    public static final double KEEP_NEAR_HURT = 7.0;
+    public static final double KEEP_RELEASE_HURT = 7.8;
+
+    /**
+     * Like the four-argument form; {@code hurt} (below {@link GuardLogic#lowHealthBelow}) raises the back-off
+     * distance to the far edge of the crossbow's 8-block range. A pillager cannot walk off to allies without
+     * stopping the vanilla crossbow goal (which would clear its target and empty the crossbow), so keeping that
+     * range with the strafe input is as far as its disengaging goes.
+     */
+    public static PillagerMove pillagerMove(PillagerMove previous, double distance, double allyDistance, boolean inRange,
+                                            boolean hurt) {
         if (!inRange || !(distance >= 0.0)) return PillagerMove.HOLD;
-        double near = previous == PillagerMove.BACK_OFF ? KEEP_RELEASE : KEEP_NEAR;
+        double near = previous == PillagerMove.BACK_OFF ? (hurt ? KEEP_RELEASE_HURT : KEEP_RELEASE)
+                : (hurt ? KEEP_NEAR_HURT : KEEP_NEAR);
         if (distance < near) return PillagerMove.BACK_OFF;
         double spread = previous == PillagerMove.SPREAD ? SPREAD_RELEASE : SPREAD_DISTANCE;
         if (allyDistance >= 0.0 && allyDistance < spread) return PillagerMove.SPREAD;
