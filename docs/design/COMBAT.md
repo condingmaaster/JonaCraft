@@ -95,6 +95,18 @@ Decision: heavy attack uses a dedicated hold key instead of "hold left click", b
 attack key needs invasive client mixins on `Minecraft.startAttack`/`continueAttack` and would break mining feel.
 "Hold attack to charge" stays an *(option for later)*.
 
+### Keys after the owner's second test (2026-12-20): in reach of W A S D, fitted to the owner's layout
+U and I were free of conflicts but out of reach: the owner had to let go of the mouse or of the movement keys to
+press them. Rule from now on: every combat default lies where the left hand reaches it from W A S D
+(`KeyDefaults.inReach`, checked by the self-test), and the defaults follow the owner's own key layout because he
+makes the mod. Read from his `options.txt` (read only): X and the key left of it are hotbar slots 4 and 3, Tab is
+slot 8, the mouse side buttons and the middle button are slots 5 to 7, F swaps hands, and Simple Voice Chat's group
+and menu keys were moved by him to other keys. Current defaults: **kick / tackle V, grab / hip throw C, heavy attack
+R (hold), dodge Left Alt.** Overlaps other players can meet (`KeyDefaults.tolerated`): C is vanilla's "save hotbar"
+activator, which only acts in creative mode with a number key; V is Simple Voice Chat's default menu key, so players
+using that mod with its defaults rebind one of the two. The ids are `key.jonacraft_combat.kick4` and `grab4`, so the
+new defaults apply at once; nothing writes `options.txt`.
+
 ## 3. Move catalogue (default values; data file `jonacraft_combat/moves.properties`)
 
 Ticks are game ticks (20 per second). Phases: **wind-up → active → recovery**. A move can be requested only in

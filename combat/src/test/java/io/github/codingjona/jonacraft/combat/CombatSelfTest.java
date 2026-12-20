@@ -694,9 +694,17 @@ public final class CombatSelfTest {
         String[] names = {"dodge", "kick", "heavy", "grab"};
         var blocked = KeyDefaults.blocked();
         check(blocked.containsKey((int) 'G') && blocked.containsKey((int) 'M') && blocked.containsKey((int) 'N')
-                && blocked.containsKey((int) 'H') && blocked.containsKey((int) 'V') && blocked.containsKey((int) 'B')
+                && blocked.containsKey((int) 'H') && blocked.containsKey((int) 'B')
                 && blocked.containsKey(KeyDefaults.KEY_CAPS_LOCK), "blocked list holds the voice chat keys");
-        check(blocked.containsKey((int) 'X') && blocked.containsKey((int) 'C'), "blocked list holds the vanilla hotbar keys");
+        check(blocked.containsKey((int) 'X') && blocked.containsKey((int) 'F') && blocked.containsKey((int) 'G'),
+                "X (the owner's hotbar slot), F (swap hands) and G (voice chat groups) stay blocked");
+        check(!blocked.containsKey((int) 'C') && !blocked.containsKey((int) 'V')
+                && KeyDefaults.tolerated().containsKey((int) 'C') && KeyDefaults.tolerated().containsKey((int) 'V'),
+                "C and V are tolerated overlaps: listed with their reason, not blocked");
+        for (int i = 0; i < defaults.length; i++) {
+            check(KeyDefaults.inReach(defaults[i]), names[i] + " default " + defaults[i] + " is out of reach of the left hand on W A S D");
+        }
+        check(!KeyDefaults.inReach('U') && !KeyDefaults.inReach('I'), "U and I are out of reach");
         for (int i = 0; i < defaults.length; i++) {
             check(!blocked.containsKey(defaults[i]), names[i] + " default " + defaults[i] + " collides with "
                     + blocked.get(defaults[i]));
@@ -706,11 +714,12 @@ public final class CombatSelfTest {
         }
         check(blocked.containsKey((int) 'Z') && blocked.containsKey((int) 'Y'),
                 "Z and Y are blocked: they swap places on a QWERTZ keyboard, so label and position would disagree");
-        check(KeyDefaults.KICK == 'U' && KeyDefaults.GRAB == 'I' && KeyDefaults.HEAVY == 'R'
+        check(KeyDefaults.KICK == 'V' && KeyDefaults.GRAB == 'C' && KeyDefaults.HEAVY == 'R'
                 && KeyDefaults.DODGE == KeyDefaults.KEY_LEFT_ALT, "documented defaults");
         check(!KeyDefaults.KICK_ID.equals("key.jonacraft_combat.kick") && !KeyDefaults.GRAB_ID.equals("key.jonacraft_combat.grab")
-                && !KeyDefaults.KICK_ID.equals("key.jonacraft_combat.kick2") && !KeyDefaults.GRAB_ID.equals("key.jonacraft_combat.grab2"),
-                "kick and grab ids are renamed (twice) so options.txt cannot keep the old keys");
+                && !KeyDefaults.KICK_ID.equals("key.jonacraft_combat.kick2") && !KeyDefaults.GRAB_ID.equals("key.jonacraft_combat.grab2")
+                && !KeyDefaults.KICK_ID.equals("key.jonacraft_combat.kick3") && !KeyDefaults.GRAB_ID.equals("key.jonacraft_combat.grab3"),
+                "kick and grab ids are renamed again so options.txt cannot keep the old keys");
         Path lang = RES.resolve("assets/jonacraft_combat/lang");
         for (String f : new String[] {"en_us.json", "de_de.json"}) {
             Set<String> k = langKeys(lang.resolve(f));

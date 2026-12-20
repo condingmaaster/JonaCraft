@@ -25,32 +25,39 @@ public final class KeyDefaults {
     public static final int KEY_SLASH = 47;
 
     public static final int DODGE = KEY_LEFT_ALT;
-    /** U and I: free in vanilla and Simple Voice Chat, and the key position and its printed label are the same on QWERTY, QWERTZ and AZERTY. */
-    public static final int KICK = 'U';
+    /**
+     * V and C: under the left hand next to W A S D, so a move never needs the mouse hand or a stretch (the owner's
+     * rule after trying U and I), and position and printed label agree on QWERTY, QWERTZ and AZERTY. The defaults
+     * follow the owner's own key layout (he makes the mod): X, the key left of it, Tab and the mouse side buttons are
+     * his hotbar slots, F swaps hands, and he moved Simple Voice Chat's menu and group keys away from V and G.
+     * Overlaps other players can meet are listed in {@link #tolerated()}; every binding can be changed in Controls.
+     */
+    public static final int KICK = 'V';
     public static final int HEAVY = 'R';
-    public static final int GRAB = 'I';
+    public static final int GRAB = 'C';
 
     public static final String DODGE_ID = "key.jonacraft_combat.dodge";
     /**
      * Renamed from {@code key.jonacraft_combat.kick} (default V, taken by Simple Voice Chat's menu), then from
-     * {@code kick2} (default Z, which reads as Y on a German keyboard).
+     * {@code kick2} (default Z, which reads as Y on a German keyboard), then from {@code kick3} (default U, out of
+     * reach of the left hand).
      */
-    public static final String KICK_ID = "key.jonacraft_combat.kick3";
+    public static final String KICK_ID = "key.jonacraft_combat.kick4";
     public static final String HEAVY_ID = "key.jonacraft_combat.heavy";
     /**
      * Renamed from {@code key.jonacraft_combat.grab} (default G, taken by Simple Voice Chat's group key), then from
-     * {@code grab2} (default Y, which reads as Z on a German keyboard).
+     * {@code grab2} (default Y, which reads as Z on a German keyboard), then from {@code grab3} (default I, out of
+     * reach of the left hand).
      */
-    public static final String GRAB_ID = "key.jonacraft_combat.grab3";
+    public static final String GRAB_ID = "key.jonacraft_combat.grab4";
 
-    /** Simple Voice Chat defaults (from memory): G groups, M mute, N disable, H hide icons, V menu, B (blocked by project rule), Caps Lock push-to-talk. */
+    /** Simple Voice Chat defaults that stay blocked (from memory): G groups, M mute, N disable, H hide icons, B (project rule), Caps Lock push-to-talk. Its menu key V is in {@link #tolerated()}. */
     public static Map<Integer, String> voiceChat() {
         Map<Integer, String> m = new LinkedHashMap<>();
         m.put((int) 'G', "voice chat: groups");
         m.put((int) 'M', "voice chat: mute");
         m.put((int) 'N', "voice chat: disable");
         m.put((int) 'H', "voice chat: hide icons");
-        m.put((int) 'V', "voice chat: menu");
         m.put((int) 'B', "voice chat: blocked by project rule");
         m.put(KEY_CAPS_LOCK, "voice chat: push to talk");
         return m;
@@ -74,8 +81,6 @@ public final class KeyDefaults {
         m.put(KEY_TAB, "player list");
         m.put((int) 'L', "advancements");
         m.put((int) 'P', "social interactions");
-        m.put((int) 'C', "save hotbar");
-        m.put((int) 'X', "load hotbar");
         for (int d = 1; d <= 9; d++) {
             m.put((int) '0' + d, "hotbar " + d);
         }
@@ -83,8 +88,27 @@ public final class KeyDefaults {
         m.put(291, "screenshot (F2)");
         m.put(292, "debug (F3)");
         m.put(294, "perspective (F5)");
+        m.put((int) 'X', "load hotbar activator; the owner's hotbar slot 4");
         m.put(300, "fullscreen (F11)");
         return m;
+    }
+
+    /**
+     * Overlaps a default may have, with the reason. C is vanilla's "save hotbar" activator, which only acts in
+     * creative mode together with a number key. V is Simple Voice Chat's default menu key: players who use that mod
+     * with its defaults rebind one of the two (the owner already has).
+     */
+    public static Map<Integer, String> tolerated() {
+        Map<Integer, String> m = new LinkedHashMap<>();
+        m.put((int) 'C', "vanilla: save hotbar activator (creative, with a number key)");
+        m.put((int) 'V', "voice chat: menu (default of Simple Voice Chat)");
+        return m;
+    }
+
+    /** Keys the left hand reaches from W A S D without leaving them: the rows around them, by US position. */
+    public static boolean inReach(int key) {
+        return "QERFZXCVTG".indexOf(key) >= 0 || key == KEY_TAB || key == KEY_LEFT_SHIFT || key == KEY_LEFT_CONTROL
+                || key == KEY_LEFT_ALT || key == KEY_SPACE || key == KEY_CAPS_LOCK;
     }
 
     /**
