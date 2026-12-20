@@ -7,10 +7,14 @@ import java.util.List;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import net.fabricmc.fabric.api.blockview.v2.FabricBlockView;
+import net.fabricmc.fabric.api.renderer.v1.RendererAccess;
+import net.fabricmc.fabric.api.renderer.v1.material.BlendMode;
+import net.fabricmc.fabric.api.renderer.v1.material.RenderMaterial;
 import net.fabricmc.fabric.api.renderer.v1.mesh.MutableQuadView;
 import net.fabricmc.fabric.api.renderer.v1.model.FabricBakedModel;
 import net.fabricmc.fabric.api.renderer.v1.render.RenderContext;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.ItemBlockRenderTypes;
 import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.client.renderer.block.model.ItemOverrides;
 import net.minecraft.client.renderer.block.model.ItemTransforms;
@@ -76,13 +80,32 @@ final class CoveredModel implements UnbakedModel, BakedModel, FabricBakedModel {
         float h = (float) (1.0 - data.thickness());
         var shaper = Minecraft.getInstance().getBlockRenderer();
 
-        context.pushTransform(quad -> clipOriginal(quad, h));
+        // Indigo/Sodium draw every quad in the render layer of the COVERED block's own state unless the quad's material
+        // says otherwise, so each part carries the layer of the block it really is (glass: translucent, ...).
+        BlendMode originalMode = blendModeOf(data.original());
+        BlendMode coveringMode = blendModeOf(data.covering());
+        context.pushTransform(quad -> clipOriginal(quad, h) && withBlendMode(quad, originalMode));
         context.bakedModelConsumer().accept(shaper.getBlockModel(data.original()), data.original());
         context.popTransform();
 
-        context.pushTransform(quad -> liftCovering(quad, h));
+        context.pushTransform(quad -> liftCovering(quad, h) && withBlendMode(quad, coveringMode));
         context.bakedModelConsumer().accept(shaper.getBlockModel(data.covering()), data.covering());
         context.popTransform();
+    }
+
+    /** Fabric blend mode matching the chunk render layer of a block state (solid, cutout, cutout mipped, translucent). */
+    static BlendMode blendModeOf(BlockState state) {
+        return BlendMode.fromRenderLayer(ItemBlockRenderTypes.getChunkRenderType(state));
+    }
+
+    /** Keeps the quad's material and sets only its blend mode; the quad is kept (returns true). */
+    private static boolean withBlendMode(MutableQuadView quad, BlendMode mode) {
+        RenderMaterial material = quad.material();
+        if (mode != BlendMode.DEFAULT && material.blendMode() != mode) {
+            quad.material(RendererAccess.INSTANCE.getRenderer().materialFinder().copyFrom(material).blendMode(mode)
+                    .find());
+        }
+        return true;
     }
 
     static boolean clipOriginal(MutableQuadView q, float h) {

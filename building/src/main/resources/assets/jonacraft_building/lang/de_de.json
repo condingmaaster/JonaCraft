@@ -1,3 +1,4 @@
 {
-  "block.jonacraft_building.covered_block": "Belegter Bodenblock"
+  "block.jonacraft_building.covered_block": "Belegter Bodenblock",
+  "block.jonacraft_building.covered_block_clear": "Belegter Bodenblock (durchsichtig)"
 }

@@ -252,16 +252,19 @@ any full block.
   is the floor variant `facing=up`, 2 px). Thickness = shape top when the shape is a flat full-footprint layer
   starting at y = 0 and ≤ 1/4 block (`FlushRules.thickness`): carpet 1/16, panel 2/16. Wall-mounted panels are a
   different state and are never placed through this path (only the top face of a block is intercepted).
-* **Eligibility (deny-list, decided and tested in `FlushRules.decide`)**: not air, not already covered, no block
-  entity, full collision cube (`isCollisionShapeFullBlock`), occluding/solid-render, not falling (`FallingBlock`),
-  not randomly ticking (grass/mycelium spreading, ice, copper ageing, budding amethyst ...), not in
-  `#jonacraft_building:never_cover` (bedrock, barrier, reinforced deepslate, GUI blocks without block entity such as
-  crafting/cartography/fletching/smithing table and loom, note block, jukebox, redstone lamp/block, observer, target,
-  TNT, pistons, respawn anchor, slime/honey/magma/soul sand/soul soil/sculk, `#minecraft:ice`, infested blocks,
-  spawners, vault, crafter, dispenser/dropper, beehives, end portal frame, command/structure/jigsaw blocks). Why a
-  deny-list: the physical rules (full, opaque, inert, no block entity) already exclude almost everything risky;
-  stone, planks, bricks, concrete, terracotta, ores, wool etc. all qualify without an endless allow-list. The tag
-  covers blocks whose *behaviour* (interaction, redstone, special physics) would be lost.
+* **Eligibility (`FlushRules.decide`, decided and tested; widened in the "more blocks" round, table below)**: hard
+  physical rules that no tag can waive, soft rules that only the allow tag waives, and a deny tag that beats
+  everything.
+  * Hard: not air, not already covered, no block entity, full collision cube (`isCollisionShapeFullBlock`), not
+    unbreakable, not boss-immune, explosion resistance <= 6 (next paragraph), and not in
+    `#jonacraft_building:never_cover` (bedrock, barrier, reinforced deepslate, GUI blocks without block entity such as
+    crafting/cartography/fletching/smithing table and loom, note block, jukebox, redstone lamp/block, observer, target,
+    TNT, pistons, respawn anchor, slime/honey/magma/soul sand/soul soil/sculk, `#minecraft:ice`, infested blocks,
+    spawners, vault, crafter, dispenser/dropper, beehives, budding amethyst, end portal frame, command/structure/jigsaw
+    blocks). Deny wins over allow, also when a datapack lists a block in both.
+  * Soft (waived only by `#jonacraft_building:always_cover`): occluding (`canOcclude && isSolidRender`), not falling
+    (`FallingBlock`), not randomly ticking. Without the tag these stay refused with `NOT_OCCLUDING`, `FALLING`,
+    `RANDOM_TICKS`. Datapacks add blocks to either tag; the physical rules stay in code.
   **Blast and boss protection** (review fix): also refused are unbreakable originals (destroy speed < 0 →
   `UNBREAKABLE`), originals in `#minecraft:dragon_immune` or `#minecraft:wither_immune` (`BOSS_IMMUNE`: obsidian,
   crying obsidian, end stone, ...) and originals whose `Block.getExplosionResistance()` exceeds
@@ -274,6 +277,39 @@ any full block.
 * **No mob spawns** (review fix): `isValidSpawn` is always false, matching a vanilla carpet (whose collision blocks
   the spawn box). Server evidence: `info` on covered stone `zombieSpawnOnTop=false`, on plain stone next to it
   `zombieSpawnOnTop=true` (natural spawning itself needs a player nearby, so the block property is shown instead).
+* **Eligibility table (what happens with a block class, and what the covered block does about it)**
+
+  | Class of original | Allowed | Consequence while covered / when peeled or broken |
+  |---|---|---|
+  | stone, planks, bricks, concrete, terracotta, ores, wool, coarse dirt, rooted dirt, moss block, glowstone ... (full, opaque, inert) | yes (no tag needed) | as before; lights keep their light level |
+  | grass block, mycelium, podzol, crimson/warped nylium (random tick: spreading, dying) | yes, `always_cover` | stored as the block it was; **does not spread and does not die** while covered; peeled or broken gives the grass block back (silk-touch rules of its own loot table) |
+  | copper family: copper block, exposed/weathered/oxidized, cut copper, chiseled copper (random tick: ageing) | yes, `always_cover` | **stops ageing** while covered (accepted); waxed variants never needed the tag (no tick) |
+  | sand, red sand, gravel, 16 concrete powders (falling) | yes, `always_cover` | **does not fall** while covered, also when the support below is removed; peeling puts the block back and `FlushFloor.uncover` schedules the fall check, so it falls at once when unsupported; concrete powder does not solidify next to water while covered |
+  | glass, 16 stained glasses (full cube, not occluding) | yes, `always_cover` | uses the see-through twin block `covered_block_clear` (see below) |
+  | tinted glass | no (`NOT_OCCLUDING`) | blocks light fully; the twin lets light through, so the original's rule would be broken |
+  | leaves, ice (`#minecraft:ice`), budding amethyst, copper bulb/grate, farmland | no | leaves decay/waterlog, ice melts (deny tag), budding amethyst grows crystals, copper bulb is a redstone component, farmland/dirt path/mud are not full cubes (`NOT_FULL_COLLISION`) |
+  | block entity or GUI (chest, furnace, suspicious sand/gravel, spawners ...) | no (`HAS_BLOCK_ENTITY`) | the covered block already owns the one block entity |
+  | redstone components, pistons, TNT, slime/honey, soul sand/soil, magma, infested blocks, crafting/job blocks | no (`never_cover`) | behaviour or physics would be lost |
+  | bedrock and other unbreakables, boss-immune blocks (obsidian, end stone), explosion resistance > 6 (netherite, ancient debris) | no (`UNBREAKABLE`, `BOSS_IMMUNE`, `TOO_BLAST_RESISTANT`) | documented blast/boss reason below stands |
+  | slabs, stairs, other non-full shapes | no (`NOT_FULL_COLLISION`) | see "Slabs and stairs" below; a **double** slab is a full cube and qualifies |
+
+  * Two tags (datapacks add to either): `#jonacraft_building:always_cover` waives the soft rules (occluding, falling,
+    random tick) for the listed blocks (53 entries: grass block, mycelium, podzol, two nylium, 12 copper blocks, sand,
+    red sand, gravel, 16 concrete powders, glass, 16 stained glasses); `#jonacraft_building:never_cover` is the deny
+    list and **wins** over the allow tag. Neither tag can waive a hard rule (block entity, full cube, unbreakable,
+    boss immunity, blast resistance).
+  * **See-through twin** `jonacraft_building:covered_block_clear` (same class family, `CoveredBlock.Clear`): used when
+    the original does not occlude. Differences: `noOcclusion`, skylight and light pass (`propagatesSkylightDown`,
+    shade brightness 1), not a redstone conductor, does not suffocate, does not block the view. Without it a covered
+    glass would cull its neighbours' faces and block all light, i.e. look like an invisible hole. Both blocks share one
+    block-entity type, one model, one tint provider.
+  * **Slabs and stairs** (investigated, not done): the covered block is by design one full block (full collision,
+    full top face, lowered original + covering = height 1). A bottom slab with a carpet flush in its top face would
+    be half a block high; a stair's flat top covers only half of the footprint. Doing that honestly needs a second
+    block family (`covered_slab`, shape = slab shape, waterlogging, top/bottom types, the model clip height taken from
+    the slab's top instead of 1 - t, and for stairs a per-shape rule and connected/corner handling), not a variation of
+    this block; faking it with the full-block twin would turn a slab into a full block. Not built here. Double slabs
+    already work.
 * **Placement**: Fabric `UseBlockCallback` (fires on client and server). Covering item in hand, click on the **top
   face**, not sneaking, family enabled, `mayUseItemAt`/`mayInteract`, eligible → server replaces the block, stores
   the data, plays the covering's place sound and consumes one item (not in creative). The client computes the same
@@ -291,8 +327,9 @@ any full block.
   state's id, so the client's `ParticleEngine.destroy` uses the original block's sprite (and break sound).
 * **Peeling = sneak + right-click with an empty hand** (`useWithoutItem`, both hands empty so vanilla calls it while
   sneaking): restores the original block and drops the covering on top (no drop in creative).
-* Pistons: not pushable (block entity + `PushReaction.BLOCK`). Light/redstone: default full opaque block (conductor,
-  blocks light). Pick block gives the original's item. Explosion resistance fixed at 6 (stone, see eligibility);
+* Pistons: not pushable (block entity + `PushReaction.BLOCK`). Redstone/light: an opaque original gives the default
+  full opaque block (conductor, blocks light) plus the original's **own light level** (block-state property `light`
+  0-15, set when covering, so a covered glowstone or sea lantern keeps glowing). Pick block gives the original's item. Explosion resistance fixed at 6 (stone, see eligibility);
   hardness fields are unused because destroy progress is delegated.
 * Persistence/sync: NBT `Original` / `Covering` via `NbtUtils.writeBlockState`/`readBlockState`; unknown ids
   (`readBlockState` returns air) fall back to stone / white carpet with a log warning; an original with a block
@@ -319,6 +356,19 @@ Verified from the jars of this Fabric API (renderer-api-v1 3.4.1, block-view-api
 * Covering: its own model through a transform that moves it up by 1 − t, drops its DOWN quads and sets the UP
   face's cull face to UP (culled under a solid block like a normal top face).
 * Tints: `ColorProviderRegistry.BLOCK` delegates the covered block's tint to `BlockColors.getColor(original, ...)`.
+  Checked for the grass block (round "more blocks"): the grass side overlay quad has tint index 0 and Indigo
+  colourises with `BlockColors.getColor(blockState of the COVERED block, ...)`, which is exactly the registered
+  provider; it forwards to the vanilla grass provider of the stored original with the same level and position, so
+  the biome grass colour reaches the lowered overlay. The top quad (the only one tinted in the grass model besides the
+  overlay) is dropped under the covering anyway. Code evidence (source of Indigo 1.7.1: `BlockRenderInfo.blockColor`)
+  and a self-test that the provider is registered for both blocks; the look itself needs a client.
+* **Render layer of the stored blocks** (found in this round): Indigo and Sodium draw a quad in the render layer of the
+  state being meshed (`BlockRenderInfo.defaultLayer`, here the covered block, i.e. solid) unless the quad's material
+  sets a blend mode; the `state` argument of `bakedModelConsumer().accept(model, state)` only selects quads. A glass
+  original would therefore have been drawn solid. `CoveredModel` now gives every quad of the original and of the
+  covering the blend mode of its own block (`ItemBlockRenderTypes.getChunkRenderType` -> `BlendMode.fromRenderLayer`,
+  material copied, only the blend mode changed): glass cutout/translucent, stained glass translucent, grass cutout
+  mipped, carpets solid.
 * Result: part of the static chunk mesh like any block — **no block-entity renderer, no per-frame cost**, AO and
   light as for a full block. Option (i) (block-entity renderer) was not needed.
 
@@ -362,9 +412,49 @@ Older config files without these keys use the defaults (the file is only written
     `INELIGIBLE (BOSS_IMMUNE)`, netherite block `INELIGIBLE (TOO_BLAST_RESISTANT)`; `info` on obsidian shows
     `blastResistance=1200.0`. Covered stone `zombieSpawnOnTop=false`, plain stone `zombieSpawnOnTop=true`; after a
     restart the covered block still reports `original=minecraft:stone covering=minecraft:red_carpet`.
+* **Round "more blocks"** (branch `agent/building-flush-more-blocks`): `BuildingSelfTest passed: 2249 checks`
+  (decision table for ~35 representative blocks incl. deny-beats-allow, the allow tag never waiving a hard rule, tag
+  files valid / duplicate-free / disjoint, key ids present, forbidden ids absent). Headless dedicated server in a
+  disposable run folder, flat world, both tags loaded without a single `ERROR`/`Exception` line (a missing id in a
+  required tag would be logged at world load) in either session:
+  * covered (`COVERED (OK)`): grass block, sand, gravel, glass, lime stained glass, copper block, oxidized cut copper,
+    coarse dirt, mycelium, podzol, crimson nylium, rooted dirt, red sand, lime concrete powder, glowstone.
+    `info`: grass/sand/copper/mycelium/glowstone -> `jonacraft_building:covered_block`; glass and stained glass ->
+    `jonacraft_building:covered_block_clear`; glowstone `light=15`.
+  * grass: `uncover` -> `restored minecraft:grass_block, dropped minecraft:red_carpet`, `execute if block ...
+    grass_block` passes; covered grass broken with `setblock ... air destroy` drops white carpet and dirt (the
+    original's loot table).
+  * sand: covered, then the stone below removed -> after 3 s the covered block is still in place (does not fall);
+    `uncover` over air -> the position is air 12 s later and `execute if block 5 -60 1 minecraft:sand` passes (fell
+    onto the flat ground).
+  * drops on break: gravel -> blue carpet + gravel; copper block -> red carpet + copper block; coarse dirt -> red
+    carpet + coarse dirt; covered glass -> white carpet only (glass drops nothing without silk touch); stained glass
+    -> moss carpet (checked after the restart).
+  * refused: chest `HAS_BLOCK_ENTITY`, suspicious sand `HAS_BLOCK_ENTITY`, obsidian `BOSS_IMMUNE`, smooth stone slab,
+    mud and farmland `NOT_FULL_COLLISION`, tinted glass and oak leaves `NOT_OCCLUDING`, copper bulb `RANDOM_TICKS`
+    (not in the allow tag), ice, budding amethyst, bedrock, TNT, slime block `NEVER_COVER_TAG`.
+  * restart: lime stained glass still `covered_block_clear` with its moss carpet, mycelium, glowstone (`light=15`) and
+    oxidized cut copper keep their data; `data get block` shows `Covering`/`Original`.
 * Languages: `en_us` and `de_de` (`Belegter Bodenblock`); the self-test requires identical key sets.
 
 ### 6f. What only a client can show (not verified here)
+
+**Not shown (no client was started in the round "more blocks"; everything below is code- and source-checked only):**
+
+* How the **lowered grass block** looks: side texture cut at 15/16 or 14/16, the overlay in the biome grass colour
+  (tint path read in Indigo's source, not seen), no grey tint, under a carpet or a laminate panel; how the grass side
+  seam meets the covering's edge.
+* How **lowered sand/gravel/concrete powder** and **copper** look (plain cube models; expected to be the same cut as
+  stone).
+* How **glass and stained glass** look under a carpet: translucent or cutout layer through the material blend mode,
+  see-through side faces next to opaque neighbours, light through the twin, whether the sorting of translucent quads in
+  the chunk mesh is right next to normal glass. If the blend-mode override does not take effect in some renderer
+  (Sodium version), glass would draw solid: then add `always_cover` entries only after a client check, or remove the
+  glass entries from the tag.
+* The **edges between different coverings** (a carpet next to a laminate panel on adjacent covered blocks, or next to a
+  vanilla carpet): no connected textures, each block draws its own covering; the 1/16 vs 2/16 step at a shared edge and
+  the seam where the lowered original of one block meets a different covering are not looked at.
+* Light level change of a covered glowstone in the lighting engine of a client (server `info` shows `light=15`).
 
 * The look: clipped original + covering in the chunk mesh, texture cut at 15/16 resp. 14/16, AO, tint, culling
   under a block placed on top; re-mesh after cover/uncover; Sodium (needs its FRAPI support) and Indigo.
@@ -383,5 +473,11 @@ Older config files without these keys use the defaults (the file is only written
 * Connected textures between neighbouring coverings: none (each block draws the covering's own model).
 * Client and server must agree on `flush_floor.*`; if they differ in multiplayer the client may briefly predict a
   vanilla carpet that the server corrects with its block updates.
-* Only the top face is intercepted; slabs, stairs, non-full blocks keep vanilla carpets.
+* Only the top face is intercepted; bottom/top slabs, stairs and other non-full blocks keep vanilla carpets (see "Slabs and stairs").
+* Falling and spreading originals are only paused: a covered grass block next to bare dirt does not spread, and the
+  neighbour that would have spread onto it simply does not (the covered block is no dirt).
+* Covered glass does not join faces with neighbouring glass (vanilla glass culls faces against the same block only):
+  inner faces between a covered glass and a normal glass of the same kind are drawn.
+* The covered block is not a redstone conductor only in its see-through form; an opaque covered glowstone/sea lantern
+  conducts like a full block although the original does not.
 * Datapack-added interactive full blocks without a block entity should be added to `never_cover`.

@@ -1,3 +1,4 @@
 {
-  "block.jonacraft_building.covered_block": "Covered Floor Block"
+  "block.jonacraft_building.covered_block": "Covered Floor Block",
+  "block.jonacraft_building.covered_block_clear": "Covered Floor Block (see-through)"
 }
