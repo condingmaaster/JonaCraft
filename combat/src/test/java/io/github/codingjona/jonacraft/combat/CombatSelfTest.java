@@ -693,14 +693,19 @@ public final class CombatSelfTest {
         int[] defaults = {KeyDefaults.DODGE, KeyDefaults.KICK, KeyDefaults.HEAVY, KeyDefaults.GRAB};
         String[] names = {"dodge", "kick", "heavy", "grab"};
         var blocked = KeyDefaults.blocked();
-        check(blocked.containsKey((int) 'G') && blocked.containsKey((int) 'M') && blocked.containsKey((int) 'N')
+        check(blocked.containsKey((int) 'M') && blocked.containsKey((int) 'N')
                 && blocked.containsKey((int) 'H') && blocked.containsKey((int) 'B')
                 && blocked.containsKey(KeyDefaults.KEY_CAPS_LOCK), "blocked list holds the voice chat keys");
-        check(blocked.containsKey((int) 'X') && blocked.containsKey((int) 'F') && blocked.containsKey((int) 'G'),
-                "X (the owner's hotbar slot), F (swap hands) and G (voice chat groups) stay blocked");
-        check(!blocked.containsKey((int) 'C') && !blocked.containsKey((int) 'V')
-                && KeyDefaults.tolerated().containsKey((int) 'C') && KeyDefaults.tolerated().containsKey((int) 'V'),
-                "C and V are tolerated overlaps: listed with their reason, not blocked");
+        check(blocked.containsKey((int) 'X') && blocked.containsKey((int) 'C') && blocked.containsKey((int) 'F'),
+                "every vanilla key is blocked, the creative-only activators C and X too: one key press reaches one binding");
+        for (int key : KeyDefaults.vanilla().keySet()) {
+            for (int i = 0; i < defaults.length; i++) {
+                check(defaults[i] != key, names[i] + " default sits on vanilla's " + KeyDefaults.vanilla().get(key));
+            }
+            check(!KeyDefaults.tolerated().containsKey(key), "a vanilla key is never a tolerated overlap");
+        }
+        check(KeyDefaults.tolerated().containsKey((int) 'V') && KeyDefaults.tolerated().containsKey((int) 'G')
+                && KeyDefaults.tolerated().size() == 2, "only Simple Voice Chat's V and G are tolerated overlaps");
         for (int i = 0; i < defaults.length; i++) {
             check(KeyDefaults.inReach(defaults[i]), names[i] + " default " + defaults[i] + " is out of reach of the left hand on W A S D");
         }
@@ -714,11 +719,12 @@ public final class CombatSelfTest {
         }
         check(blocked.containsKey((int) 'Z') && blocked.containsKey((int) 'Y'),
                 "Z and Y are blocked: they swap places on a QWERTZ keyboard, so label and position would disagree");
-        check(KeyDefaults.KICK == 'V' && KeyDefaults.GRAB == 'C' && KeyDefaults.HEAVY == 'R'
+        check(KeyDefaults.KICK == 'V' && KeyDefaults.GRAB == 'G' && KeyDefaults.HEAVY == 'R'
                 && KeyDefaults.DODGE == KeyDefaults.KEY_LEFT_ALT, "documented defaults");
         check(!KeyDefaults.KICK_ID.equals("key.jonacraft_combat.kick") && !KeyDefaults.GRAB_ID.equals("key.jonacraft_combat.grab")
                 && !KeyDefaults.KICK_ID.equals("key.jonacraft_combat.kick2") && !KeyDefaults.GRAB_ID.equals("key.jonacraft_combat.grab2")
-                && !KeyDefaults.KICK_ID.equals("key.jonacraft_combat.kick3") && !KeyDefaults.GRAB_ID.equals("key.jonacraft_combat.grab3"),
+                && !KeyDefaults.KICK_ID.equals("key.jonacraft_combat.kick3") && !KeyDefaults.GRAB_ID.equals("key.jonacraft_combat.grab3")
+                && !KeyDefaults.GRAB_ID.equals("key.jonacraft_combat.grab4"),
                 "kick and grab ids are renamed again so options.txt cannot keep the old keys");
         Path lang = RES.resolve("assets/jonacraft_combat/lang");
         for (String f : new String[] {"en_us.json", "de_de.json"}) {

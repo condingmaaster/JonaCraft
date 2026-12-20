@@ -26,15 +26,19 @@ public final class KeyDefaults {
 
     public static final int DODGE = KEY_LEFT_ALT;
     /**
-     * V and C: under the left hand next to W A S D, so a move never needs the mouse hand or a stretch (the owner's
+     * V and G: under the left hand next to W A S D, so a move never needs the mouse hand or a stretch (the owner's
      * rule after trying U and I), and position and printed label agree on QWERTY, QWERTZ and AZERTY. The defaults
      * follow the owner's own key layout (he makes the mod): X, the key left of it, Tab and the mouse side buttons are
      * his hotbar slots, F swaps hands, and he moved Simple Voice Chat's menu and group keys away from V and G.
-     * Overlaps other players can meet are listed in {@link #tolerated()}; every binding can be changed in Controls.
+     *
+     * <p>Minecraft hands a key press to ONE binding only: two bindings on one key do not both fire. So a default
+     * must never sit on a vanilla key, not even on the creative-only hotbar activators C and X (the owner's grab on
+     * C did nothing for that reason). The only overlaps left are with Simple Voice Chat's defaults
+     * ({@link #tolerated()}): players who use that mod with its default keys rebind one side.
      */
     public static final int KICK = 'V';
     public static final int HEAVY = 'R';
-    public static final int GRAB = 'C';
+    public static final int GRAB = 'G';
 
     public static final String DODGE_ID = "key.jonacraft_combat.dodge";
     /**
@@ -47,14 +51,14 @@ public final class KeyDefaults {
     /**
      * Renamed from {@code key.jonacraft_combat.grab} (default G, taken by Simple Voice Chat's group key), then from
      * {@code grab2} (default Y, which reads as Z on a German keyboard), then from {@code grab3} (default I, out of
-     * reach of the left hand).
+     * reach of the left hand), then from {@code grab4} (default C, which vanilla's
+     * save-hotbar activator takes).
      */
-    public static final String GRAB_ID = "key.jonacraft_combat.grab4";
+    public static final String GRAB_ID = "key.jonacraft_combat.grab5";
 
-    /** Simple Voice Chat defaults that stay blocked (from memory): G groups, M mute, N disable, H hide icons, B (project rule), Caps Lock push-to-talk. Its menu key V is in {@link #tolerated()}. */
+    /** Simple Voice Chat defaults that stay blocked (from memory): M mute, N disable, H hide icons, B (project rule), Caps Lock push-to-talk. Its menu key V and group key G are in {@link #tolerated()}. */
     public static Map<Integer, String> voiceChat() {
         Map<Integer, String> m = new LinkedHashMap<>();
-        m.put((int) 'G', "voice chat: groups");
         m.put((int) 'M', "voice chat: mute");
         m.put((int) 'N', "voice chat: disable");
         m.put((int) 'H', "voice chat: hide icons");
@@ -88,20 +92,20 @@ public final class KeyDefaults {
         m.put(291, "screenshot (F2)");
         m.put(292, "debug (F3)");
         m.put(294, "perspective (F5)");
+        m.put((int) 'C', "save hotbar activator");
         m.put((int) 'X', "load hotbar activator; the owner's hotbar slot 4");
         m.put(300, "fullscreen (F11)");
         return m;
     }
 
     /**
-     * Overlaps a default may have, with the reason. C is vanilla's "save hotbar" activator, which only acts in
-     * creative mode together with a number key. V is Simple Voice Chat's default menu key: players who use that mod
-     * with its defaults rebind one of the two (the owner already has).
+     * Overlaps a default may have: Simple Voice Chat's default menu key V and group key G. That mod is optional;
+     * with it installed and left on its defaults, one side has to be rebound (the owner already moved the voice keys).
      */
     public static Map<Integer, String> tolerated() {
         Map<Integer, String> m = new LinkedHashMap<>();
-        m.put((int) 'C', "vanilla: save hotbar activator (creative, with a number key)");
         m.put((int) 'V', "voice chat: menu (default of Simple Voice Chat)");
+        m.put((int) 'G', "voice chat: groups (default of Simple Voice Chat)");
         return m;
     }
 
