@@ -35,6 +35,11 @@ public final class JonaCraftIndustryClient implements ClientModInitializer {
         return JonaCraftIndustry.id("block/" + block + "_rotor");
     }
 
+    /** The second, larger rotor of a block with two: {@code <block>_rotor_big}, the file name the models use. */
+    public static ResourceLocation bigRotorModel(String block) {
+        return JonaCraftIndustry.id("block/" + block + "_rotor_big");
+    }
+
     @Override public void onInitializeClient() {
         // Belt loops start only within range of the camera (the listener), not of any player.
         io.github.codingjona.jonacraft.industry.BeltBlockEntity.listener = (x, y, z, range) -> {
@@ -62,7 +67,7 @@ public final class JonaCraftIndustryClient implements ClientModInitializer {
                 new RotatingPartRenderer<>(rotorModel(IndustryIds.SAW_BENCH), JonaCraftIndustryClient::aimSaw));
         ModelLoadingPlugin.register(context -> {
             for (String block : IndustryIds.ROTOR_BLOCKS) context.addModels(rotorModel(block));
-            context.addModels(rotorModel(IndustryIds.REDUCTION_GEAR + "_big"));
+            context.addModels(bigRotorModel(IndustryIds.REDUCTION_GEAR));
         });
         BlockEntityRenderers.register(JonaCraftIndustry.HAND_MILL_ENTITY, context ->
                 new RotatingPartRenderer<>(rotorModel(IndustryIds.HAND_MILL), JonaCraftIndustryClient::aimMill));
@@ -80,7 +85,7 @@ public final class JonaCraftIndustryClient implements ClientModInitializer {
         BlockEntityRenderers.register(JonaCraftIndustry.REDUCTION_GEAR_ENTITY, context -> new CompositeRenderer<>(List.of(
                 new RotatingPartRenderer<ShaftBlockEntity>(rotorModel(IndustryIds.REDUCTION_GEAR),
                         (gear, partial, turn) -> aimReduction(gear, partial, turn, 1.0f)),
-                new RotatingPartRenderer<ShaftBlockEntity>(rotorModel(IndustryIds.REDUCTION_GEAR + "_big"),
+                new RotatingPartRenderer<ShaftBlockEntity>(bigRotorModel(IndustryIds.REDUCTION_GEAR),
                         (gear, partial, turn) -> aimReduction(gear, partial, turn, 0.5f)))));
         // The wheel is three blocks across; it stays visible from further away than small parts (128 on balanced).
         BlockEntityRenderers.register(JonaCraftIndustry.WATER_WHEEL_ENTITY, context ->
