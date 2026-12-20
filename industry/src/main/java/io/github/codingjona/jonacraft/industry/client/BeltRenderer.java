@@ -6,6 +6,7 @@ import io.github.codingjona.jonacraft.industry.BeltBlock;
 import io.github.codingjona.jonacraft.industry.BeltBlockEntity;
 import io.github.codingjona.jonacraft.industry.IndustryConfig;
 import io.github.codingjona.jonacraft.industry.BeltSlope;
+import io.github.codingjona.jonacraft.industry.logic.BeltCurve;
 import io.github.codingjona.jonacraft.industry.logic.BeltTrack;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
@@ -55,9 +56,26 @@ public final class BeltRenderer implements BlockEntityRenderer<BeltBlockEntity> 
             float lift = switch (slope) {
                 case UP -> along + 0.5f;
                 case DOWN -> 0.5f - along;
-                case FLAT -> 0.0f;
+                case FLAT, CURVE_LEFT, CURVE_RIGHT -> 0.0f;
             };
             pose.pushPose();
+            Direction feeder = BeltBlock.feederSide(state);
+            if (feeder != null) {
+                // On a curve the item rides the quarter arc and turns with it.
+                double t = BeltCurve.t(Math.round(position));
+                double[] at = BeltCurve.point(t, facing.getStepX(), facing.getStepZ(), feeder.getStepX(), feeder.getStepZ());
+                double[] heading = BeltCurve.heading(t, facing.getStepX(), facing.getStepZ(), feeder.getStepX(), feeder.getStepZ());
+                pose.translate(0.5 + at[0], SURFACE + 0.02 + index * 0.001, 0.5 + at[1]);
+                // Local +Z should point along the heading: a turn about Y by atan2(hx, hz) does that.
+                pose.mulPose(Axis.YP.rotation((float) Math.atan2(heading[0], heading[1])));
+                pose.mulPose(Axis.XP.rotationDegrees(90.0f));
+                pose.scale(SCALE, SCALE, SCALE);
+                items.renderStatic(entry.item(), ItemDisplayContext.FIXED, light, OverlayTexture.NO_OVERLAY, pose, buffers,
+                        belt.getLevel(), (int) belt.getBlockPos().asLong() + index);
+                pose.popPose();
+                index++;
+                continue;
+            }
             pose.translate(0.5 + facing.getStepX() * along, SURFACE + lift + 0.02 + index * 0.001, 0.5 + facing.getStepZ() * along);
             // After this turn local +Z points along the facing for all four directions (south 0, west 90, north 180,
             // east 270 degrees). A turn by a about local X sends +Z to (y = -sin a, z = cos a): the front edge

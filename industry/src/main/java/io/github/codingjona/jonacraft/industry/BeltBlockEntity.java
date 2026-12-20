@@ -156,9 +156,12 @@ public final class BeltBlockEntity extends BlockEntity implements RotationReceiv
         BlockPos target = BeltBlock.frontTarget(level, pos, state);
         ItemStack front = track.front();
         Direction face = facing.getOpposite();
-        if (target != null && ItemTransfer.insert(level, target, face, front, true)
-                && ItemTransfer.insert(level, target, face, front, false)) {
-            track.removeFront();
+        // The front item first; when the target refuses it, the first item behind it that the target takes
+        // (a machine that needs two kinds of items, one of them full). The others keep their order.
+        int index = target == null ? -1 : TransportRules.handOnIndex(track.itemsFrontFirst(),
+                item -> ItemTransfer.insert(level, target, face, item, true));
+        if (index >= 0 && ItemTransfer.insert(level, target, face, track.itemAt(index), false)) {
+            track.removeAt(index);
             blocked = false;
             dirty = true;
             setChanged();
@@ -294,7 +297,8 @@ public final class BeltBlockEntity extends BlockEntity implements RotationReceiv
         if (one.isEmpty() || face == Direction.DOWN || !enabled()) return false;
         Direction facing = getBlockState().getValue(BeltBlock.FACING);
         if (face == facing) return false;
-        int position = face == facing.getOpposite() ? BeltTrack.BACK : BeltTrack.MIDDLE;
+        // A curve's track starts at the edge its feeder is on; everywhere else a side means "fell onto the middle".
+        int position = face == facing.getOpposite() || face == BeltBlock.feederSide(getBlockState()) ? BeltTrack.BACK : BeltTrack.MIDDLE;
         if (!track.canInsert(position)) return false;
         if (simulate) return true;
         track.insert(one.copyWithCount(1), position);

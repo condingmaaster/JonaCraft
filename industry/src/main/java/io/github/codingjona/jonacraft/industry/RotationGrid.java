@@ -42,11 +42,13 @@ public final class RotationGrid {
         for (int node = 1; node < result.count(); node++) {
             if (result.kind(node) != RotationNetwork.Kind.CONSUMER) continue;
             cursor.set(result.x(node), result.y(node), result.z(node));
-            if (level.getBlockEntity(cursor) instanceof ProcessingBlockEntity machine
-                    && result.power(node) < machine.machine().minPower()
-                    && machine.machine().minPower() > unmetNeed) {
-                unmetNeed = machine.machine().minPower();
-                unmetGets = result.power(node);
+            // The block state is enough (the grid walk just read it): no block entity lookup per machine.
+            if (level.getBlockState(cursor).getBlock() instanceof ProcessingBlock block) {
+                int min = block.machine().minPower();
+                if (result.power(node) < min && min > unmetNeed) {
+                    unmetNeed = min;
+                    unmetGets = result.power(node);
+                }
             }
         }
         RotationIntake.Line line = new RotationIntake.Line(result.supply(), result.machines(), result.belts(),

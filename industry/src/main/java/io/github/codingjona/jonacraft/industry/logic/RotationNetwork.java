@@ -62,7 +62,10 @@ public final class RotationNetwork {
      * {@link #SLOPE_POS} and {@link #SLOPE_NEG} are sloped belts: their surface climbs one block towards
      * +axis or -axis over their one block of length (axis X or Z).
      */
-    public enum Kind { NONE, SHAFT, SOURCE, CONSUMER, GEARBOX, BELT, SLOPE_POS, SLOPE_NEG }
+    public enum Kind { NONE, SHAFT, SOURCE, CONSUMER, GEARBOX, BELT, SLOPE_POS, SLOPE_NEG, CURVE }
+
+    /** The four horizontal steps in the order the curve code uses: north, east, south, west as (dx, dz). */
+    private static final int[][] STEPS = {{0, -1}, {1, 0}, {0, 1}, {-1, 0}};
 
     /** How the belts of one evaluation fare; the same for every belt of the line. */
     public enum BeltLine {
@@ -97,7 +100,10 @@ public final class RotationNetwork {
         public static final Part NONE = new Part(Kind.NONE, ANY_AXIS);
 
         public Part {
-            if (kind == null || axis < ANY_AXIS || axis > AXIS_Z) throw new IllegalArgumentException("Invalid part");
+            // A curve's code is its facing index times two plus its turn (0 left, 1 right).
+            if (kind == Kind.CURVE ? (axis < 0 || axis > 7) : (kind == null || axis < ANY_AXIS || axis > AXIS_Z)) {
+                throw new IllegalArgumentException("Invalid part");
+            }
             if ((kind == Kind.SHAFT || kind == Kind.SOURCE) && axis == ANY_AXIS) {
                 throw new IllegalArgumentException("Transmitting parts need an axis");
             }
@@ -116,8 +122,38 @@ public final class RotationNetwork {
             return new Part(dx + dz > 0 ? Kind.SLOPE_POS : Kind.SLOPE_NEG, axis);
         }
 
-        /** A belt of any shape: flat or sloped. */
-        public boolean belt() { return kind == Kind.BELT || kind == Kind.SLOPE_POS || kind == Kind.SLOPE_NEG; }
+        /**
+         * A flat curved belt travelling towards (fx, fz): fed from its left side when {@code left}, else from
+         * its right side. It joins only the two neighbours it visually connects (see {@link #beltsJoin}).
+         */
+        public static Part curve(int fx, int fz, boolean left) {
+            for (int i = 0; i < 4; i++) {
+                if (STEPS[i][0] == fx && STEPS[i][1] == fz) return new Part(Kind.CURVE, i * 2 + (left ? 0 : 1));
+            }
+            throw new IllegalArgumentException("Invalid curve direction");
+        }
+
+        boolean curved() { return kind == Kind.CURVE; }
+
+        /** Step (dx, dz) from a curve to its front cell. */
+        int[] curveFront() { return STEPS[axis / 2]; }
+
+        /** Step (dx, dz) from a curve to the cell on the side that feeds it. */
+        int[] curveFeeder() {
+            int[] f = curveFront();
+            // Left of (fx, fz) is (fz, -fx); right is (-fz, fx).
+            return axis % 2 == 0 ? new int[]{f[1], -f[0]} : new int[]{-f[1], f[0]};
+        }
+
+        /** Whether a curve connects to the neighbour at this step: its front and its feeding side only. */
+        boolean curveTouches(int dx, int dz) {
+            int[] f = curveFront();
+            int[] s = curveFeeder();
+            return (dx == f[0] && dz == f[1]) || (dx == s[0] && dz == s[1]);
+        }
+
+        /** A belt of any shape: flat, curved or sloped. */
+        public boolean belt() { return kind == Kind.BELT || kind == Kind.CURVE || kind == Kind.SLOPE_POS || kind == Kind.SLOPE_NEG; }
 
         boolean sloped() { return kind == Kind.SLOPE_POS || kind == Kind.SLOPE_NEG; }
 
@@ -146,7 +182,7 @@ public final class RotationNetwork {
          */
         boolean transmitsAlong(int along) {
             if (kind == Kind.GEARBOX) return true;
-            if (kind == Kind.BELT) return along == AXIS_X || along == AXIS_Z;
+            if (kind == Kind.BELT || kind == Kind.CURVE) return along == AXIS_X || along == AXIS_Z;
             return transmits() && axis == along;
         }
     }
@@ -159,6 +195,13 @@ public final class RotationNetwork {
      */
     public static boolean beltsJoin(Part a, Part b, int dx, int dy, int dz) {
         if (!a.belt() || !b.belt() || Math.abs(dx) + Math.abs(dz) != 1 || Math.abs(dy) > 1) return false;
+        // A curve is always flat and joins only the two neighbours it connects: its front and its feeding side.
+        if (a.curved() || b.curved()) {
+            if (dy != 0) return false;
+            if (a.curved() && !a.curveTouches(dx, dz)) return false;
+            if (b.curved() && !b.curveTouches(-dx, -dz)) return false;
+            return beltsJoin(a.curved() ? Part.BELT : a, b.curved() ? Part.BELT : b, dx, dy, dz);
+        }
         if (!a.sloped() && !b.sloped()) return dy == 0;
         if (a.sloped() && !b.sloped()) return endOf(a, dx, dy, dz);
         if (!a.sloped()) return endOf(b, -dx, -dy, -dz);

@@ -44,6 +44,36 @@
     "facing=west,slope=down": {
       "model": "jonacraft_industry:block/belt_slope",
       "y": 90
+    },
+    "facing=north,slope=curve_left": {
+      "model": "jonacraft_industry:block/belt_curve_left"
+    },
+    "facing=north,slope=curve_right": {
+      "model": "jonacraft_industry:block/belt_curve_right"
+    },
+    "facing=east,slope=curve_left": {
+      "model": "jonacraft_industry:block/belt_curve_left",
+      "y": 90
+    },
+    "facing=east,slope=curve_right": {
+      "model": "jonacraft_industry:block/belt_curve_right",
+      "y": 90
+    },
+    "facing=south,slope=curve_left": {
+      "model": "jonacraft_industry:block/belt_curve_left",
+      "y": 180
+    },
+    "facing=south,slope=curve_right": {
+      "model": "jonacraft_industry:block/belt_curve_right",
+      "y": 180
+    },
+    "facing=west,slope=curve_left": {
+      "model": "jonacraft_industry:block/belt_curve_left",
+      "y": 270
+    },
+    "facing=west,slope=curve_right": {
+      "model": "jonacraft_industry:block/belt_curve_right",
+      "y": 270
     }
   }
 }

@@ -1,6 +1,7 @@
 package io.github.codingjona.jonacraft.industry;
 
 import com.mojang.serialization.MapCodec;
+import io.github.codingjona.jonacraft.industry.logic.BeltCurve;
 import io.github.codingjona.jonacraft.industry.logic.BeltShape;
 import io.github.codingjona.jonacraft.industry.logic.IndustryIds;
 import io.github.codingjona.jonacraft.industry.logic.RotationNetwork;
@@ -53,6 +54,12 @@ import java.util.List;
  * the level) goes back to flat. Lines stacked one block apart never shape each other. Sneaking places a flat
  * belt and changes nothing around it. Items are handed on exactly where rotation joins
  * ({@link BeltShape#frontTarget}).
+ *
+ * <p>Curves ({@link BeltSlope#CURVE_LEFT}, {@link BeltSlope#CURVE_RIGHT}): a flat belt that exactly one belt
+ * feeds from a side, and none from behind, is a quarter-turn curve ({@link BeltShape#curveFor}); it goes
+ * straight again when the feeder is removed or a belt is placed behind it. A curve is always flat (a belt
+ * that slopes never curves), it joins only its feeder and its front for rotation and item hand-over, and
+ * its items ride a quarter arc ({@link BeltCurve}).
  */
 public final class BeltBlock extends Block implements EntityBlock, RotationPart {
     public static final MapCodec<BeltBlock> CODEC = simpleCodec(BeltBlock::new);
@@ -92,6 +99,10 @@ public final class BeltBlock extends Block implements EntityBlock, RotationPart 
 
     @Override public RotationNetwork.Part rotationPart(BlockState state) {
         if (!IndustryConfig.features().enabled(IndustryIds.FEATURE_BELT)) return RotationNetwork.Part.NONE;
+        if (isCurve(state)) {
+            Direction facing = state.getValue(FACING);
+            return RotationNetwork.Part.curve(facing.getStepX(), facing.getStepZ(), state.getValue(SLOPE) == BeltSlope.CURVE_LEFT);
+        }
         Direction rise = riseDirection(state);
         return rise == null ? RotationNetwork.Part.BELT : RotationNetwork.Part.slope(rise.getStepX(), rise.getStepZ());
     }
@@ -102,7 +113,23 @@ public final class BeltBlock extends Block implements EntityBlock, RotationPart 
         return switch (state.getValue(SLOPE)) {
             case UP -> facing;
             case DOWN -> facing.getOpposite();
-            case FLAT -> null;
+            case FLAT, CURVE_LEFT, CURVE_RIGHT -> null;
+        };
+    }
+
+    /** Whether this belt is a curve. */
+    public static boolean isCurve(BlockState state) {
+        BeltSlope slope = state.getValue(SLOPE);
+        return slope == BeltSlope.CURVE_LEFT || slope == BeltSlope.CURVE_RIGHT;
+    }
+
+    /** The side the items of a curve come in from (the face of this block), or null for any other belt. */
+    public static Direction feederSide(BlockState state) {
+        Direction facing = state.getValue(FACING);
+        return switch (state.getValue(SLOPE)) {
+            case CURVE_LEFT -> facing.getCounterClockWise();
+            case CURVE_RIGHT -> facing.getClockWise();
+            default -> null;
         };
     }
 
@@ -121,6 +148,8 @@ public final class BeltBlock extends Block implements EntityBlock, RotationPart 
             case FLAT -> BeltShape.Shape.FLAT;
             case UP -> BeltShape.Shape.UP;
             case DOWN -> BeltShape.Shape.DOWN;
+            case CURVE_LEFT -> BeltShape.Shape.CURVE_LEFT;
+            case CURVE_RIGHT -> BeltShape.Shape.CURVE_RIGHT;
         };
     }
 
@@ -129,6 +158,8 @@ public final class BeltBlock extends Block implements EntityBlock, RotationPart 
             case FLAT -> BeltSlope.FLAT;
             case UP -> BeltSlope.UP;
             case DOWN -> BeltSlope.DOWN;
+            case CURVE_LEFT -> BeltSlope.CURVE_LEFT;
+            case CURVE_RIGHT -> BeltSlope.CURVE_RIGHT;
         };
     }
 
@@ -178,13 +209,23 @@ public final class BeltBlock extends Block implements EntityBlock, RotationPart 
         Direction facing = state.getValue(FACING);
         double target = TransportRules.carrySpeed(belt.speed());
         net.minecraft.world.phys.Vec3 motion = entity.getDeltaMovement();
-        double along = motion.x * facing.getStepX() + motion.z * facing.getStepZ();
+        // On a curve the push turns along the bend (the tangent of the arc where the entity stands).
+        double dirX = facing.getStepX();
+        double dirZ = facing.getStepZ();
+        Direction feeder = feederSide(state);
+        if (feeder != null) {
+            double[] tangent = BeltCurve.pushDirection(entity.getX() - pos.getX() - 0.5, entity.getZ() - pos.getZ() - 0.5,
+                    facing.getStepX(), facing.getStepZ(), feeder.getStepX(), feeder.getStepZ());
+            dirX = tangent[0];
+            dirZ = tangent[1];
+        }
+        double along = motion.x * dirX + motion.z * dirZ;
         // The ground slows the entity after this push: never push past what settles at the carrying speed, so
         // someone walking along the belt gets no boost.
         double room = target / TransportRules.GROUND_KEEP - along;
         if (room <= 0) return;
         double push = Math.min(TransportRules.carryPush(belt.speed()), room);
-        entity.setDeltaMovement(motion.add(facing.getStepX() * push, 0, facing.getStepZ() * push));
+        entity.setDeltaMovement(motion.add(dirX * push, 0, dirZ * push));
     }
 
     @Override protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {

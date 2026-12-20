@@ -124,6 +124,27 @@ public final class BeltTrack<T> {
         return item;
     }
 
+    /**
+     * Removes and returns the entry at {@code index} (0 is the front item) wherever it is: a belt whose front
+     * item the target refuses may hand on an item behind it that the target takes. The others keep their
+     * order and positions; nothing is created or lost.
+     */
+    public T removeAt(int index) {
+        return index >= 0 && index < entries.size() ? entries.remove(index).item : null;
+    }
+
+    /** The items, front first (a copy). */
+    public List<T> itemsFrontFirst() {
+        List<T> items = new ArrayList<>(entries.size());
+        for (Entry<T> entry : entries) items.add(entry.item);
+        return items;
+    }
+
+    /** The item at {@code index} (front first), or null. */
+    public T itemAt(int index) {
+        return index >= 0 && index < entries.size() ? entries.get(index).item : null;
+    }
+
     /** Removes everything (breaking the belt drops it all); returns the items, front first. */
     public List<T> clear() {
         List<T> items = new ArrayList<>(entries.size());

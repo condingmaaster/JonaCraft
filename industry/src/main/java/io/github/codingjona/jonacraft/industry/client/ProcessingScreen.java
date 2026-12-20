@@ -37,6 +37,8 @@ public final class ProcessingScreen extends AbstractContainerScreen<ProcessingMe
     private static final int GAUGE_U = 176, GAUGE_V = 16;
     private static final int CRANK_X = 43, CRANK_Y = 47, CRANK_SIZE = 18;
     private static final int CRANK_U = 176, CRANK_V = 24;
+    /** Menu slot index of the vessel slot (after input, output, by-product). */
+    private static final int MENU_VESSEL = 3;
     private static final int STATUS_RUNNING = 0x3F7F2A;
     private static final int STATUS_WAITING = 0x9A2A1E;
 
@@ -53,7 +55,12 @@ public final class ProcessingScreen extends AbstractContainerScreen<ProcessingMe
         super.render(graphics, mouseX, mouseY, partialTick);
         renderTooltip(graphics, mouseX, mouseY);
         if (!menu.getCarried().isEmpty()) return;
-        if (hasCrank() && isHovering(CRANK_X, CRANK_Y, CRANK_SIZE, CRANK_SIZE, mouseX, mouseY)) {
+        if (menu.hasVesselSlot() && isHovering(ProcessingMenu.VESSEL_X, ProcessingMenu.VESSEL_Y, 16, 16, mouseX, mouseY)
+                && !menu.getSlot(MENU_VESSEL).hasItem()) {
+            // The empty bottle slot says what it is for and that a bottle is used per bottle of oil.
+            tooltip(graphics, mouseX, mouseY, Component.translatable(machine.key("gui", "bottle")),
+                    Component.translatable(machine.key("gui", "bottle_hint")));
+        } else if (hasCrank() && isHovering(CRANK_X, CRANK_Y, CRANK_SIZE, CRANK_SIZE, mouseX, mouseY)) {
             tooltip(graphics, mouseX, mouseY, Component.translatable(machine.key("gui", "crank")),
                     Component.translatable(machine.key("gui", "crank_hint")));
         } else if (isHovering(statusX(), titleLabelY - 1, statusWidth(), 10, mouseX, mouseY)

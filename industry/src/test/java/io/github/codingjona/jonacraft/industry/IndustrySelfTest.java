@@ -1,5 +1,6 @@
 package io.github.codingjona.jonacraft.industry;
 
+import io.github.codingjona.jonacraft.industry.logic.BeltCurve;
 import io.github.codingjona.jonacraft.industry.logic.BeltShape;
 import io.github.codingjona.jonacraft.industry.logic.BeltTrack;
 import io.github.codingjona.jonacraft.industry.logic.ClientDetail;
@@ -53,6 +54,14 @@ public final class IndustrySelfTest {
     private static final Predicate<String> ANY = id -> true;
 
     public static void main(String[] args) throws Exception {
+        try {
+            run();
+        } finally {
+            RotationNetwork.setBeltsPerPower(RotationNetwork.DEFAULT_BELTS_PER_POWER);
+        }
+    }
+
+    private static void run() throws Exception {
         recipeTable();
         insertion();
         noProgressWithoutRotation();
@@ -86,6 +95,7 @@ public final class IndustrySelfTest {
         rotorModels();
         waterWheelRule();
         powerClarity();
+        pressFeeding();
         wheelHints();
         creativeMotor();
         momentumTexts();
@@ -122,6 +132,7 @@ public final class IndustrySelfTest {
         transportFiles();
         beltSlopes();
         beltShaping();
+        beltCurves();
         clientDetail();
         rendererDistances();
         System.out.println("IndustrySelfTest passed: " + checks + " checks");
@@ -1170,7 +1181,7 @@ public final class IndustrySelfTest {
         // Blockstate: twelve variants; slopes use the tilted model, a descending belt is the climbing model
         // turned round.
         Map<String, Object> variants = object(object(json(ASSETS + "blockstates/belt.json")).get("variants"));
-        equal(12, variants.size());
+        equal(20, variants.size());
         equal(IndustryIds.id("block/belt_slope"), object(variants.get("facing=north,slope=up")).get("model"));
         equal(180.0, object(variants.get("facing=north,slope=down")).get("y"));
         equal(IndustryIds.id("block/belt"), object(variants.get("facing=east,slope=flat")).get("model"));
@@ -2453,8 +2464,8 @@ public final class IndustrySelfTest {
             equal(0, placeholders((String) de.get(key)));
         }
         String reading = "message." + IndustryIds.MOD_ID + ".water_wheel.reading";
-        equal("Water wheel: power 4, 1 of 4 positions have flowing water", fill(en, reading, 4, 1, 4));
-        equal("Wasserrad: Leistung 4, an 1 von 4 Stellen fließt Wasser", fill(de, reading, 4, 1, 4));
+        equal("Water wheel: power 4, flowing water counted at 1 of at most 4 positions", fill(en, reading, 4, 1, 4));
+        equal("Wasserrad: Leistung 4, fließendes Wasser an 1 von höchstens 4 gezählten Stellen", fill(de, reading, 4, 1, 4));
         equal("Still water does not count: let it flow", en.get("message." + IndustryIds.MOD_ID + ".water_wheel.hint.still_water"));
         equal("Add flowing water under or beside the wheel for more power",
                 en.get("message." + IndustryIds.MOD_ID + ".water_wheel.hint.add_water"));
@@ -2595,6 +2606,545 @@ public final class IndustrySelfTest {
         for (int index : new int[]{MillSlots.DATA_SUPPLY, MillSlots.DATA_MACHINES, MillSlots.DATA_BELTS, MillSlots.DATA_HAVE,
                 MillSlots.DATA_NEED_INPUT}) {
             check(index >= MillSlots.DATA_MIN_POWER + 1 && index < MillSlots.DATA_COUNT);
+        }
+    }
+
+    // ---------------------------------------------------------------- feeding the press from belts, chutes, hoppers
+
+    /** A press, a feeding rule and counters: items go in only as the press's slots take them. */
+    private static final class PressRig {
+        final MillState press = new MillState();
+        int batches;
+        int seedsIn;
+        int bottlesIn;
+        int refused;
+
+        /** What the block entity's receive() does: seeds to the input slot, bottles to the vessel slot, by kind. */
+        boolean accepts(String id) {
+            if (PRESS.isVessel(id)) return MillSlots.capacity(press, MillSlots.VESSEL, id, true, PRESS) > 0;
+            return MillSlots.capacity(press, MillSlots.INPUT, id, true, PRESS) > 0;
+        }
+
+        boolean give(String id) {
+            if (!accepts(id)) return false;
+            if (PRESS.isVessel(id)) {
+                press.insertVessel(id, 1, PRESS);
+                bottlesIn++;
+            } else {
+                press.insert(id, 1, PRESS);
+                seedsIn++;
+            }
+            return true;
+        }
+
+        /** One tick of a press on power 8: two steps, momentum topped up by the shaft. */
+        void tick() {
+            int before = press.outputCount();
+            press.addRotation(2);
+            press.advance(PRESS, 2);
+            if (press.outputCount() > before) batches++;
+            // The oil is collected below (a hopper or chute); the cake likewise.
+            press.takeOutput();
+            press.takeExtra(MillState.MAX_STACK);
+        }
+    }
+
+    /** Items on the head segment of a belt (at most four), refilled from the queue behind it. */
+    private static void beltFeed(PressRig rig, List<String> queue, int ticks, boolean bypass) {
+        List<String> segment = new ArrayList<>();
+        for (int tick = 0; tick < ticks; tick++) {
+            while (segment.size() < BeltTrack.MAX_ITEMS && !queue.isEmpty()) segment.add(queue.remove(0));
+            int index = bypass ? TransportRules.handOnIndex(segment, rig::accepts) : (segment.isEmpty() || !rig.accepts(segment.get(0)) ? -1 : 0);
+            if (index >= 0) {
+                check(rig.give(segment.remove(index)));
+            }
+            rig.tick();
+        }
+        // what is left on the belt stays in front of the queue
+        queue.addAll(0, segment);
+    }
+
+    /** A chute under a container: it only takes an item its target would take; one item per 16 ticks. */
+    private static void chuteFeed(PressRig rig, List<String> chest, int ticks, boolean choosy) {
+        String held = null;
+        for (int tick = 0; tick < ticks; tick++) {
+            if (tick % 16 == 0) {
+                if (held != null && rig.give(held)) held = null;
+                if (held == null && !chest.isEmpty()) {
+                    int slot = choosy ? TransportRules.handOnIndex(chest, rig::accepts) : 0;
+                    if (slot >= 0) held = chest.remove(slot);
+                }
+            }
+            rig.tick();
+        }
+        if (held != null) chest.add(0, held);
+    }
+
+    private static List<String> items(Object... runs) {
+        List<String> list = new ArrayList<>();
+        for (int i = 0; i < runs.length; i += 2) for (int n = 0; n < (Integer) runs[i + 1]; n++) list.add((String) runs[i]);
+        return list;
+    }
+
+    private static void pressFeeding() throws IOException {
+        // The hand-on rule: the front item when taken, else the first one behind it that is; nothing: -1.
+        List<String> mixed = List.of("a", "b", "c", "b");
+        equal(0, TransportRules.handOnIndex(mixed, x -> true));
+        equal(1, TransportRules.handOnIndex(mixed, x -> x.equals("b")));
+        equal(2, TransportRules.handOnIndex(mixed, x -> x.equals("c")));
+        equal(-1, TransportRules.handOnIndex(mixed, x -> x.equals("z")));
+        equal(-1, TransportRules.handOnIndex(List.<String>of(), x -> true));
+        // BeltTrack: taking one from the middle keeps the order of the others and loses nothing.
+        BeltTrack<String> track = new BeltTrack<>();
+        for (int i = 0; i < 4; i++) check(track.insert("item" + i, 900 - i * BeltTrack.GAP));
+        equal(List.of("item0", "item1", "item2", "item3"), track.itemsFrontFirst());
+        equal("item2", track.removeAt(2));
+        equal(List.of("item0", "item1", "item3"), track.itemsFrontFirst());
+        equal(null, track.removeAt(9));
+        equal(null, track.removeAt(-1));
+        equal("item1", track.itemAt(1));
+        // Slot choice for a chute: the first slot whose item the target takes, not simply the first with items.
+        TransportRules.SlotView view = new TransportRules.SlotView() {
+            final String[] slots = {"seed", "seed", "bottle"};
+            @Override public int size() { return slots.length; }
+            @Override public boolean allowed(int slot) { return true; }
+            @Override public boolean empty(int slot) { return slots[slot] == null; }
+            @Override public boolean same(int slot) { return false; }
+            @Override public int count(int slot) { return 1; }
+            @Override public int limit(int slot) { return 64; }
+        };
+        equal(0, TransportRules.extractSlot(view));
+        equal(2, TransportRules.extractSlot(view, slot -> slot == 2));
+        equal(-1, TransportRules.extractSlot(view, slot -> false));
+
+        // Routing by kind: seeds into the input slot and bottles into the vessel slot, whatever the order.
+        PressRig rig = new PressRig();
+        check(rig.give(BOTTLE));
+        check(rig.give(WHEAT_SEEDS));
+        equal(1, rig.press.vesselCount());
+        equal(1, rig.press.inputCount());
+        check(!rig.give("minecraft:stone"));
+        // A full slot of one kind refuses only that kind.
+        rig = new PressRig();
+        for (int i = 0; i < 64; i++) check(rig.give(WHEAT_SEEDS));
+        check(!rig.accepts(WHEAT_SEEDS));
+        check(rig.accepts(BOTTLE));
+        rig = new PressRig();
+        for (int i = 0; i < 64; i++) check(rig.give(BOTTLE));
+        check(!rig.accepts(BOTTLE));
+        check(rig.accepts(WHEAT_SEEDS));
+
+        // Two belts at two faces (seeds from one, bottles from the other), 24 seeds and 6 bottles: 6 batches.
+        rig = new PressRig();
+        List<String> seedBelt = items(WHEAT_SEEDS, 24), bottleBelt = items(BOTTLE, 6);
+        for (int tick = 0; tick < 3000; tick++) {
+            if (!seedBelt.isEmpty() && rig.give(seedBelt.get(0))) seedBelt.remove(0);
+            if (!bottleBelt.isEmpty() && rig.give(bottleBelt.get(0))) bottleBelt.remove(0);
+            rig.tick();
+        }
+        equal(6, rig.batches);
+        equal(0, rig.press.inputCount());
+        equal(0, rig.press.vesselCount());
+        // Two feeders, either side first, a full slot in turn: with the seeds belt first and 70 seeds the extra
+        // seeds wait on their own belt while the bottles come from the other: nothing is lost, nothing blocks.
+        rig = new PressRig();
+        seedBelt = items(WHEAT_SEEDS, 70);
+        bottleBelt = items(BOTTLE, 3);
+        for (int tick = 0; tick < 20000; tick++) {
+            if (!seedBelt.isEmpty() && rig.give(seedBelt.get(0))) seedBelt.remove(0);
+            if (tick > 500 && !bottleBelt.isEmpty() && rig.give(bottleBelt.get(0))) bottleBelt.remove(0);
+            rig.tick();
+        }
+        equal(3, rig.batches);
+        equal(70, rig.seedsIn + seedBelt.size());
+        equal(rig.press.inputCount() + 4 * rig.batches, rig.seedsIn);
+
+        // One mixed belt, 24 seeds then 6 bottles, with and without the bypass: both finish.
+        for (boolean bypass : new boolean[]{false, true}) {
+            rig = new PressRig();
+            List<String> queue = items(WHEAT_SEEDS, 24, BOTTLE, 6);
+            beltFeed(rig, queue, 3000, bypass);
+            equal(6, rig.batches);
+            check(queue.isEmpty());
+        }
+        // One mixed belt, 80 seeds then 20 bottles: the first 64 seeds fill the slot, the next four sit on the
+        // belt's head segment and the bottles are further back. The bypass cannot help (the honest limit):
+        // both rules stop with the numbers below, and everything is still accounted for.
+        for (boolean bypass : new boolean[]{false, true}) {
+            rig = new PressRig();
+            List<String> queue = items(WHEAT_SEEDS, 80, BOTTLE, 20);
+            beltFeed(rig, queue, 4000, bypass);
+            equal(0, rig.batches);
+            equal(64, rig.press.inputCount());
+            equal(36, queue.size());                 // 16 seeds and 20 bottles still on the belt
+            equal(100, rig.seedsIn + rig.bottlesIn + queue.size());
+        }
+        // The bypass does help when the other kind is within the head segment: 66 seeds, then 2 bottles.
+        rig = new PressRig();
+        List<String> close = items(WHEAT_SEEDS, 66, BOTTLE, 2);
+        beltFeed(rig, close, 4000, false);
+        equal(0, rig.batches);                        // without it: stuck behind the 65th seed
+        rig = new PressRig();
+        close = items(WHEAT_SEEDS, 66, BOTTLE, 2);
+        beltFeed(rig, close, 4000, true);
+        equal(2, rig.batches);
+        equal(0, close.size() + rig.press.vesselCount());
+        // An interleaved belt (four seeds, then a bottle, repeated) never blocks, with the bypass.
+        rig = new PressRig();
+        List<String> pattern = new ArrayList<>();
+        for (int i = 0; i < 30; i++) {
+            for (int s = 0; s < 4; s++) pattern.add(WHEAT_SEEDS);
+            pattern.add(BOTTLE);
+        }
+        beltFeed(rig, pattern, 30 * 140, true);
+        equal(30, rig.batches);
+        check(pattern.isEmpty());
+
+        // A chute under a container: without choosing it stops holding the 65th seed forever; choosing, it
+        // takes the bottles and the press goes on.
+        rig = new PressRig();
+        List<String> chest = items(WHEAT_SEEDS, 72, BOTTLE, 4);
+        chuteFeed(rig, chest, 20000, false);
+        equal(0, rig.batches);
+        rig = new PressRig();
+        chest = items(WHEAT_SEEDS, 72, BOTTLE, 4);
+        chuteFeed(rig, chest, 20000, true);
+        equal(4, rig.batches);
+        equal(72 - 16, rig.press.inputCount() + chest.stream().filter(WHEAT_SEEDS::equals).mapToInt(x -> 1).sum());
+        // 80 bottles first, then 12 seeds: with choosing, the seeds still get in.
+        rig = new PressRig();
+        chest = items(BOTTLE, 80, WHEAT_SEEDS, 12);
+        chuteFeed(rig, chest, 40000, true);
+        equal(3, rig.batches);
+        equal(0, rig.press.inputCount());
+
+        // Randomised: any mix of seeds, bottles and something the press never takes; every item is accounted for
+        // (in the press, used, still queued) and the press never exceeds its slots.
+        Random random = new Random(7);
+        for (int run = 0; run < 60; run++) {
+            rig = new PressRig();
+            List<String> queue = new ArrayList<>();
+            int total = 20 + random.nextInt(120);
+            for (int i = 0; i < total; i++) {
+                int pick = random.nextInt(10);
+                queue.add(pick < 6 ? WHEAT_SEEDS : pick < 9 ? BOTTLE : "minecraft:stone");
+            }
+            int stones = (int) queue.stream().filter("minecraft:stone"::equals).count();
+            boolean chute = random.nextBoolean();
+            if (chute) chuteFeed(rig, queue, 6000, true);
+            else beltFeed(rig, queue, 6000, true);
+            check(rig.press.inputCount() <= 64 && rig.press.vesselCount() <= 64);
+            equal(rig.press.inputCount() + 4 * rig.batches, rig.seedsIn);
+            equal(rig.press.vesselCount() + rig.batches, rig.bottlesIn);
+            long seedsLeft = queue.stream().filter(WHEAT_SEEDS::equals).count();
+            long bottlesLeft = queue.stream().filter(BOTTLE::equals).count();
+            long stonesLeft = queue.stream().filter("minecraft:stone"::equals).count();
+            equal(total, rig.seedsIn + rig.bottlesIn + (int) seedsLeft + (int) bottlesLeft + (int) stonesLeft);
+            equal(stones, (int) stonesLeft);
+        }
+
+        // Texts: the bottle rule is said in the tooltip and on the screen, in both languages.
+        Map<String, Object> en = object(json(ASSETS + "lang/en_us.json"));
+        Map<String, Object> de = object(json(ASSETS + "lang/de_de.json"));
+        for (Map<String, Object> lang : List.of(en, de)) {
+            for (String key : new String[]{"tooltip.%s.screw_press.bottle", "gui.%s.screw_press.bottle",
+                    "gui.%s.screw_press.bottle_hint"}) {
+                check(lang.containsKey(String.format(key, IndustryIds.MOD_ID)));
+            }
+        }
+        check(((String) en.get("tooltip." + IndustryIds.MOD_ID + ".screw_press.bottle")).contains("1 glass bottle per seed oil"));
+        check(((String) de.get("tooltip." + IndustryIds.MOD_ID + ".screw_press.bottle")).contains("1 Glasflasche pro Saatöl"));
+    }
+
+    // ---------------------------------------------------------------- belt curves
+
+    /** Places belts with any facing; sneaking places a straight belt and changes nothing around it. */
+    private static void placeAt(ShapeGrid g, int x, int z, int fx, int fz) {
+        BeltShape.Shape shape = BeltShape.placed(g, x, 0, z, fx, fz);
+        g.belts.put(ShapeGrid.key(x, 0, z), new BeltShape.Belt(fx, fz, shape));
+        BeltShape.afterPlaced(g, x, 0, z, fx, fz);
+    }
+
+    private static void placeStraight(ShapeGrid g, int x, int z, int fx, int fz) {
+        g.belts.put(ShapeGrid.key(x, 0, z), new BeltShape.Belt(fx, fz, BeltShape.Shape.FLAT));
+    }
+
+    private static void removeAt(ShapeGrid g, int x, int z) {
+        BeltShape.Belt old = g.belts.remove(ShapeGrid.key(x, 0, z));
+        BeltShape.afterRemoved(g, x, 0, z, old.fx(), old.fz());
+    }
+
+    /** Every order of building the given belts {x, z, fx, fz} gives the same shapes. */
+    private static void everyOrder(int[][] belts, Map<String, BeltShape.Shape> expected) {
+        int n = belts.length;
+        int[] order = new int[n];
+        for (int i = 0; i < n; i++) order[i] = i;
+        permute(order, 0, belts, expected);
+    }
+
+    private static void permute(int[] order, int k, int[][] belts, Map<String, BeltShape.Shape> expected) {
+        if (k == order.length) {
+            ShapeGrid g = new ShapeGrid();
+            for (int i : order) placeAt(g, belts[i][0], belts[i][1], belts[i][2], belts[i][3]);
+            equal(expected.size(), g.belts.size());
+            for (Map.Entry<String, BeltShape.Shape> entry : expected.entrySet()) {
+                BeltShape.Belt belt = g.belts.get(entry.getKey());
+                check(belt != null);
+                equal(entry.getValue(), belt.shape());
+            }
+            curveConsistency(g);
+            return;
+        }
+        for (int i = k; i < order.length; i++) {
+            int t = order[k]; order[k] = order[i]; order[i] = t;
+            permute(order, k + 1, belts, expected);
+            t = order[k]; order[k] = order[i]; order[i] = t;
+        }
+    }
+
+    /** In any finished layout the hand-over target of a belt is always a belt that rotation joins with it. */
+    private static void curveConsistency(ShapeGrid g) {
+        for (Map.Entry<String, BeltShape.Belt> entry : g.belts.entrySet()) {
+            String[] c = entry.getKey().split(",");
+            int x = Integer.parseInt(c[0]), y = Integer.parseInt(c[1]), z = Integer.parseInt(c[2]);
+            BeltShape.Belt self = entry.getValue();
+            int[] target = BeltShape.frontTarget(g, x, y, z, self);
+            if (target == null) continue;
+            BeltShape.Belt next = g.belt(target[0], target[1], target[2]);
+            if (next == null) continue;
+            check(RotationNetwork.beltsJoin(BeltShape.part(self.shape(), self.fx(), self.fz()),
+                    BeltShape.part(next.shape(), next.fx(), next.fz()), target[0] - x, target[1] - y, target[2] - z));
+        }
+    }
+
+    private static Map<String, BeltShape.Shape> shapes(Object... pairs) {
+        Map<String, BeltShape.Shape> map = new HashMap<>();
+        for (int i = 0; i < pairs.length; i += 2) map.put((String) pairs[i], (BeltShape.Shape) pairs[i + 1]);
+        return map;
+    }
+
+    private static void beltCurves() throws IOException {
+        BeltShape.Shape flat = BeltShape.Shape.FLAT, left = BeltShape.Shape.CURVE_LEFT, right = BeltShape.Shape.CURVE_RIGHT;
+        // An L: east, east, then south. The corner belt is fed from its west, travels south: right-hand turn.
+        everyOrder(new int[][]{{0, 0, 1, 0}, {1, 0, 1, 0}, {2, 0, 0, 1}, {2, 1, 0, 1}, {2, 2, 0, 1}},
+                shapes("0,0,0", flat, "1,0,0", flat, "2,0,0", right, "2,0,1", flat, "2,0,2", flat));
+        // The same corner turning the other way (east, east, then north): left-hand turn.
+        everyOrder(new int[][]{{0, 0, 1, 0}, {1, 0, 1, 0}, {2, 0, 0, -1}, {2, -1, 0, -1}},
+                shapes("0,0,0", flat, "1,0,0", flat, "2,0,0", left, "2,0,-1", flat));
+        // An S-bend: east, south for one belt, east again: a right turn, then a left turn.
+        everyOrder(new int[][]{{0, 0, 1, 0}, {1, 0, 0, 1}, {1, 1, 1, 0}, {2, 1, 1, 0}},
+                shapes("0,0,0", flat, "1,0,0", right, "1,0,1", left, "2,0,1", flat));
+        // A T: two belts feed one from both sides, it stays straight (and merges, as before).
+        everyOrder(new int[][]{{0, 0, 1, 0}, {2, 0, -1, 0}, {1, 0, 0, 1}, {1, 1, 0, 1}},
+                shapes("0,0,0", flat, "2,0,0", flat, "1,0,0", flat, "1,0,1", flat));
+        // A belt with a feeder behind and one beside stays straight too.
+        everyOrder(new int[][]{{0, 0, 1, 0}, {1, 0, 1, 0}, {1, -1, 0, 1}},
+                shapes("0,0,0", flat, "1,0,0", flat, "1,0,-1", flat));
+        // A loop of four: every belt is a curve, whatever the order.
+        everyOrder(new int[][]{{0, 0, 1, 0}, {1, 0, 0, 1}, {1, 1, -1, 0}, {0, 1, 0, -1}},
+                shapes("0,0,0", right, "1,0,0", right, "1,0,1", right, "0,0,1", right));
+
+        // Removing the feeder straightens the curve; its items stay (the shape changes, the cell does not).
+        ShapeGrid g = new ShapeGrid();
+        placeAt(g, 0, 0, 1, 0);
+        placeAt(g, 1, 0, 0, 1);
+        equal(right, g.at(1, 0, 0));
+        removeAt(g, 0, 0);
+        equal(flat, g.at(1, 0, 0));
+        // A belt placed behind a curve straightens it; the curve comes back when that belt goes.
+        placeAt(g, 0, 0, 1, 0);
+        equal(right, g.at(1, 0, 0));
+        placeAt(g, 1, -1, 0, 1);
+        equal(flat, g.at(1, 0, 0));
+        removeAt(g, 1, -1);
+        equal(right, g.at(1, 0, 0));
+        // Sneaking places a straight belt and changes nothing around: the corner stays flat until something
+        // near it is placed or removed.
+        g = new ShapeGrid();
+        placeAt(g, 0, 0, 1, 0);
+        placeStraight(g, 1, 0, 0, 1);
+        equal(flat, g.at(1, 0, 0));
+        // Slopes have priority: a belt that climbs never curves, whatever feeds it from the side.
+        g = new ShapeGrid();
+        placeAt(g, 1, 0, 1, 0);                                  // a flat belt on level 0 ...
+        g.belts.put(ShapeGrid.key(2, 1, 0), new BeltShape.Belt(1, 0, flat));
+        g.belts.put(ShapeGrid.key(1, 0, 1), new BeltShape.Belt(0, -1, flat));   // ... fed from the south side
+        BeltShape.Shape climbing = BeltShape.placed(g, 1, 0, 0, 1, 0);
+        equal(BeltShape.Shape.UP, climbing);
+        // Items go exactly where rotation joins, for every pair of level shapes, facings and offsets.
+        BeltShape.Shape[] all = BeltShape.Shape.values();
+        int[][] dirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        for (BeltShape.Shape mine : all) {
+            for (int[] f : dirs) {
+                for (BeltShape.Shape theirs : all) {
+                    for (int[] g2 : dirs) {
+                        for (int[] step : dirs) {
+                            for (int dy = -1; dy <= 1; dy++) {
+                                ShapeGrid grid = new ShapeGrid();
+                                BeltShape.Belt self = new BeltShape.Belt(f[0], f[1], mine);
+                                grid.belts.put("0,0,0", self);
+                                grid.belts.put(ShapeGrid.key(step[0], dy, step[1]), new BeltShape.Belt(g2[0], g2[1], theirs));
+                                int[] target = BeltShape.frontTarget(grid, 0, 0, 0, self);
+                                if (target != null && grid.belt(target[0], target[1], target[2]) != null) {
+                                    BeltShape.Belt other = grid.belt(target[0], target[1], target[2]);
+                                    check(RotationNetwork.beltsJoin(BeltShape.part(mine, f[0], f[1]),
+                                            BeltShape.part(theirs, other.fx(), other.fz()), target[0], target[1], target[2]));
+                                }
+                                // The rule is symmetric.
+                                RotationNetwork.Part a = BeltShape.part(mine, f[0], f[1]);
+                                RotationNetwork.Part b = BeltShape.part(theirs, g2[0], g2[1]);
+                                equal(RotationNetwork.beltsJoin(a, b, step[0], dy, step[1]),
+                                        RotationNetwork.beltsJoin(b, a, -step[0], -dy, -step[1]));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // A curve joins exactly its front and its feeding side, level, and nothing else.
+        for (int[] f : dirs) {
+            for (boolean leftTurn : new boolean[]{true, false}) {
+                RotationNetwork.Part curve = RotationNetwork.Part.curve(f[0], f[1], leftTurn);
+                int[] feeder = leftTurn ? new int[]{f[1], -f[0]} : new int[]{-f[1], f[0]};
+                for (int[] step : dirs) {
+                    boolean connects = (step[0] == f[0] && step[1] == f[1]) || (step[0] == feeder[0] && step[1] == feeder[1]);
+                    equal(connects, RotationNetwork.beltsJoin(curve, RotationNetwork.Part.BELT, step[0], 0, step[1]));
+                    equal(false, RotationNetwork.beltsJoin(curve, RotationNetwork.Part.BELT, step[0], 1, step[1]));
+                }
+                check(curve.belt());
+                check(!RotationNetwork.beltsJoin(curve, RotationNetwork.Part.slope(1, 0), 1, 1, 0));
+            }
+        }
+        throwsIae(() -> RotationNetwork.Part.curve(1, 1, true));
+
+        // The rotation line follows the bend: source, shaft, east belts, a curve, south belts, a mill.
+        Map<String, RotationNetwork.Part> cells = new HashMap<>();
+        cells.put("0,0,0", RotationNetwork.Part.source(RotationNetwork.AXIS_X));
+        cells.put("1,0,0", RotationNetwork.Part.shaft(RotationNetwork.AXIS_X));
+        cells.put("2,0,0", RotationNetwork.Part.BELT);
+        cells.put("3,0,0", RotationNetwork.Part.curve(0, 1, false));
+        cells.put("3,0,1", RotationNetwork.Part.BELT);
+        cells.put("3,0,2", RotationNetwork.Part.consumer(RotationNetwork.ANY_AXIS));
+        RotationNetwork.Result result = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 8, 0);
+        equal(3, result.belts());
+        equal(1, result.machines());
+        equal(7, result.power(result.find(3, 0, 2)));
+        // The same line with a belt sitting against the outside of the curve: not joined, not counted.
+        cells.put("4,0,0", RotationNetwork.Part.BELT);
+        result = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 8, 0);
+        equal(3, result.belts());
+
+        // Geometry: the arc starts at the feeding edge heading into the block, ends at the front edge heading
+        // along the belt, and its tangent is continuous with the neighbours.
+        for (int[] f : dirs) {
+            for (int sign = -1; sign <= 1; sign += 2) {
+                int sx = sign * f[1], sz = -sign * f[0];       // a side perpendicular to the facing
+                double[] start = BeltCurve.point(0, f[0], f[1], sx, sz);
+                double[] end = BeltCurve.point(1, f[0], f[1], sx, sz);
+                equal((float) (0.5 * sx), (float) start[0], 1e-6f);
+                equal((float) (0.5 * sz), (float) start[1], 1e-6f);
+                equal((float) (0.5 * f[0]), (float) end[0], 1e-6f);
+                equal((float) (0.5 * f[1]), (float) end[1], 1e-6f);
+                double[] in = BeltCurve.heading(0, f[0], f[1], sx, sz);
+                double[] out = BeltCurve.heading(1, f[0], f[1], sx, sz);
+                equal((float) -sx, (float) in[0], 1e-6f);        // the feeder's direction: away from its side
+                equal((float) -sz, (float) in[1], 1e-6f);
+                equal((float) f[0], (float) out[0], 1e-6f);      // the belt's own direction
+                equal((float) f[1], (float) out[1], 1e-6f);
+                double last = -1;
+                for (int i = 0; i <= 20; i++) {
+                    double t = i / 20.0;
+                    double[] p = BeltCurve.point(t, f[0], f[1], sx, sz);
+                    double[] h = BeltCurve.heading(t, f[0], f[1], sx, sz);
+                    equal(1.0f, (float) Math.hypot(h[0], h[1]), 1e-6f);
+                    // Radius half a block round the corner, inside the block, moving the way it heads.
+                    double cx = 0.5 * (sx + f[0]), cz = 0.5 * (sz + f[1]);
+                    equal(0.5f, (float) Math.hypot(p[0] - cx, p[1] - cz), 1e-6f);
+                    check(Math.abs(p[0]) <= 0.5 + 1e-9 && Math.abs(p[1]) <= 0.5 + 1e-9);
+                    double[] ahead = BeltCurve.point(Math.min(1.0, t + 1e-4), f[0], f[1], sx, sz);
+                    if (t < 1.0) check((ahead[0] - p[0]) * h[0] + (ahead[1] - p[1]) * h[1] > 0);
+                    // The progress along the arc grows with t (distance from the start).
+                    double travelled = Math.hypot(p[0] - start[0], p[1] - start[1]);
+                    check(travelled >= last - 1e-9);
+                    last = travelled;
+                    double[] push = BeltCurve.pushDirection(p[0], p[1], f[0], f[1], sx, sz);
+                    equal((float) h[0], (float) push[0], 1e-4f);
+                    equal((float) h[1], (float) push[1], 1e-4f);
+                }
+            }
+        }
+        equal(0.0f, (float) BeltCurve.t(-5), 0.0f);
+        equal(1.0f, (float) BeltCurve.t(5000), 0.0f);
+        equal(0.5f, (float) BeltCurve.t(BeltTrack.MIDDLE), 0.0f);
+
+        // Conservation along a curved line: 30 items in at the back of an L (east x3, curve, south x3) come out
+        // at the far end exactly once each, in order, using the track rules and the hand-over positions of the
+        // game (back of the belt behind, the feeder's edge on a curve, the middle on a plain side entry).
+        ShapeGrid line = new ShapeGrid();
+        int[][] cellsL = {{0, 0, 1, 0}, {1, 0, 1, 0}, {2, 0, 1, 0}, {3, 0, 0, 1}, {3, 1, 0, 1}, {3, 2, 0, 1}};
+        for (int[] c : cellsL) placeAt(line, c[0], c[1], c[2], c[3]);
+        equal(right, line.at(3, 0, 0));
+        Map<String, BeltTrack<Integer>> tracks = new LinkedHashMap<>();
+        for (int[] c : cellsL) tracks.put(ShapeGrid.key(c[0], 0, c[1]), new BeltTrack<>());
+        int next = 0, out = 0, expectedOut = 0;
+        for (int tick = 0; tick < 6000 && out < 30; tick++) {
+            // From the front backwards, so a belt that hands on frees its place for the one behind it in one tick.
+            List<int[]> reversed = new ArrayList<>(List.of(cellsL));
+            java.util.Collections.reverse(reversed);
+            for (int[] c : reversed) {
+                BeltTrack<Integer> track = tracks.get(ShapeGrid.key(c[0], 0, c[1]));
+                track.step(BeltTrack.SLOW);
+                Integer front = track.front();
+                if (front == null) continue;
+                BeltShape.Belt self = line.belt(c[0], 0, c[1]);
+                int[] target = BeltShape.frontTarget(line, c[0], 0, c[1], self);
+                if (target == null) {
+                    // the end of the line: a chest
+                    track.removeFront();
+                    equal(expectedOut++, front);
+                    out++;
+                    continue;
+                }
+                BeltTrack<Integer> into = tracks.get(ShapeGrid.key(target[0], target[1], target[2]));
+                BeltShape.Belt there = line.belt(target[0], target[1], target[2]);
+                boolean behind = there.fx() == self.fx() && there.fz() == self.fz();
+                boolean feederEdge = there.shape() != BeltShape.Shape.FLAT && !behind;
+                int position = behind || feederEdge ? BeltTrack.BACK : BeltTrack.MIDDLE;
+                if (into.insert(front, position)) track.removeFront();
+            }
+            if (next < 30 && tracks.get("0,0,0").insert(next, BeltTrack.BACK)) next++;
+        }
+        equal(30, out);
+        equal(30, next);
+        for (BeltTrack<Integer> track : tracks.values()) check(track.isEmpty());
+
+        // Blockstate: four facings times flat, up, down and the two curves.
+        Map<String, Object> variants = object(object(json(ASSETS + "blockstates/belt.json")).get("variants"));
+        equal(20, variants.size());
+        String[] facings = {"north", "east", "south", "west"};
+        double[] yaw = {0, 90, 180, 270};
+        for (int i = 0; i < 4; i++) {
+            Map<String, Object> l = object(variants.get("facing=" + facings[i] + ",slope=curve_left"));
+            Map<String, Object> r = object(variants.get("facing=" + facings[i] + ",slope=curve_right"));
+            equal(IndustryIds.id("block/belt_curve_left"), l.get("model"));
+            equal(IndustryIds.id("block/belt_curve_right"), r.get("model"));
+            equal(yaw[i] == 0 ? null : (Object) yaw[i], l.get("y"));
+            equal(yaw[i] == 0 ? null : (Object) yaw[i], r.get("y"));
+        }
+        for (String side : new String[]{"left", "right"}) {
+            Map<String, Object> model = object(json(ASSETS + "models/block/belt_curve_" + side + ".json"));
+            check(object(model.get("textures")).containsKey("particle"));
+            List<Object> elements = list(model.get("elements"));
+            check(elements.size() > 20 && elements.size() < 200);
+            for (Object raw : elements) {
+                Map<String, Object> element = object(raw);
+                List<Object> from = list(element.get("from")), to = list(element.get("to"));
+                for (int axis = 0; axis < 3; axis++) {
+                    double a = ((Number) from.get(axis)).doubleValue(), b = ((Number) to.get(axis)).doubleValue();
+                    check(a >= 0 && b <= 16 && a < b);
+                }
+                check(((Number) to.get(1)).doubleValue() <= 7);              // as high as the flat belt's rails
+            }
         }
     }
 

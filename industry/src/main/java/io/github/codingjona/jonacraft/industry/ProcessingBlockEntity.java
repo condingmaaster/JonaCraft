@@ -123,7 +123,7 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
             if (index == MillSlots.DATA_STATUS) return machineStatus().ordinal();
             if (index == MillSlots.DATA_MIN_POWER) return machine.minPower();
             if (index >= MillSlots.DATA_SUPPLY && index <= MillSlots.DATA_BELT_COST) {
-                StatusFacts facts = facts();
+                StatusFacts facts = menuFacts();
                 return switch (index) {
                     case MillSlots.DATA_SUPPLY -> facts.supply();
                     case MillSlots.DATA_MACHINES -> facts.machines();
@@ -427,6 +427,19 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
                 state.inputCount(), state.outputCount(), state.progressPercent(recipes()), state.rotation());
     }
 
+    private StatusFacts cachedFacts = StatusFacts.NONE;
+    private long cachedFactsAt = Long.MIN_VALUE;
+
+    /** {@link #facts()} for the menu sync: each of its six fields asks, so it is worked out once per game tick. */
+    private StatusFacts menuFacts() {
+        long now = level == null ? Long.MIN_VALUE : level.getGameTime();
+        if (now != cachedFactsAt || level == null) {
+            cachedFacts = facts();
+            cachedFactsAt = now;
+        }
+        return cachedFacts;
+    }
+
     /** The numbers behind the status text; the line values come from the leases the sources granted. */
     StatusFacts facts() {
         if (level == null) return StatusFacts.NONE;
@@ -471,7 +484,7 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
             return Component.translatable(key, facts.got(), facts.needs(), facts.supply(),
                     beltsText(facts), countText("machines", facts.machines()));
         }
-        if (status == MachineStatus.MORE_INPUT && facts.needInput() > 0) {
+        if (status == MachineStatus.MORE_INPUT) {
             if (compact) return Component.translatable(key + ".short", facts.needInput(), facts.have());
             return Component.translatable(key, facts.needInput(), inputName, facts.have());
         }
@@ -545,7 +558,7 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
         tag.putInt("Power", intake.lastRate());
         if (level != null) {
             tag.putString("Status", machineStatus().key());
-            // The numbers the status text names (never loaded): what the line supplies and who shares it.
+            // Diagnostic only, for /data get (never loaded): the numbers the status text names. what the line supplies and who shares it.
             StatusFacts facts = facts();
             tag.putInt("Needs", facts.needs());
             tag.putInt("LineSupply", facts.supply());

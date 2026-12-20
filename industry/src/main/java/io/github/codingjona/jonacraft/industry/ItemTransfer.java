@@ -59,13 +59,22 @@ public final class ItemTransfer {
      * the container is not changed. Blocks of this mod that move items themselves give nothing.
      */
     public static ItemStack extract(Level level, BlockPos source, Direction face, boolean simulate) {
+        return extract(level, source, face, simulate, one -> true);
+    }
+
+    /**
+     * As {@link #extract(Level, BlockPos, Direction, boolean)}, but only an item {@code wanted} says yes to
+     * (asked with one item of the slot): the first such slot, not simply the first one.
+     */
+    public static ItemStack extract(Level level, BlockPos source, Direction face, boolean simulate,
+                                    java.util.function.Predicate<ItemStack> wanted) {
         if (!level.isLoaded(source)) return ItemStack.EMPTY;
         BlockEntity entity = level.getBlockEntity(source);
         if (entity instanceof ChuteBlockEntity || entity instanceof BeltBlockEntity) return ItemStack.EMPTY;
         Container container = containerAt(level, source);
         if (container == null) return ItemStack.EMPTY;
         ContainerView view = new ContainerView(container, face, ItemStack.EMPTY, false);
-        int index = TransportRules.extractSlot(view);
+        int index = TransportRules.extractSlot(view, i -> wanted.test(container.getItem(view.slot(i)).copyWithCount(1)));
         if (index < 0) return ItemStack.EMPTY;
         int slot = view.slot(index);
         if (simulate) return container.getItem(slot).copyWithCount(1);
