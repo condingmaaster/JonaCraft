@@ -106,6 +106,13 @@ public final class CombatServer {
     private static final Map<UUID, Actor> ACTORS = new LinkedHashMap<>();
     private static final Map<UUID, Long> STAGGERED = new HashMap<>();
     private static final List<Thrown> THROWN = new ArrayList<>();
+    /** Thrown mobs that just landed: fall damage on top of the throw's impact is cancelled until this tick. */
+    private static final Map<UUID, Long> NO_FALL = new HashMap<>();
+    /** Projectiles and fangs of a staggered mob that were refused at spawn (debug evidence). */
+    static int refusedLaunches;
+    static String lastRefused = "";
+    /** Fall damage cancelled for thrown mobs (debug evidence). */
+    static int fallCancelled;
     private static final List<Finisher> FINISHERS = new ArrayList<>();
     /** Fake actors registered by the debug command; every other FakePlayer is never kept as an actor. */
     private static final Set<UUID> DEBUG_ACTORS = new HashSet<>();
@@ -165,6 +172,7 @@ public final class CombatServer {
         DEBUG_ACTORS.clear();
         STAGGERED.clear();
         THROWN.clear();
+        NO_FALL.clear();
         FINISHERS.clear();
     }
 
@@ -409,10 +417,13 @@ public final class CombatServer {
             long now = t.level().getGameTime();
             long age = now - th.start;
             if (!t.isAlive() || t.isRemoved() || age > 60) {
+                NO_FALL.put(t.getUUID(), now + 3);
                 it.remove();
                 continue;
             }
-            if (age >= 4 && t.onGround()) {
+            if (age >= 4 && (t.onGround() || t.isInWater())) {
+                NO_FALL.put(t.getUUID(), now + 3); // the impact is the damage: no fall damage on top of it
+                t.resetFallDistance();
                 DamageSource src = t.damageSources().playerAttack(th.thrower);
                 hurtQuiet(t, src, th.damage);
                 if (t.isAlive()) {
@@ -562,7 +573,9 @@ public final class CombatServer {
                 plan.vx(), plan.vy(), plan.vz(), plan.airTicks(), plan.apex(), plan.landX(), plan.landZ());
         t.setDeltaMovement(plan.vx(), plan.vy(), plan.vz());
         t.setOnGround(false);
+        t.resetFallDistance();
         t.hurtMarked = true;
+        Reactions.launched(t, now, plan.airTicks() + 6);
         Reactions.apply(t, Reaction.STUN, plan.airTicks() + 6, now); // no steering in the air
         THROWN.add(new Thrown(t, p, now, damage, spec.stagger()));
         CombatFx.sound(p, CombatSounds.THROW_WHOOSH, 0.9f, 1f);
@@ -614,8 +627,66 @@ public final class CombatServer {
         if (!level.noCollision(t, landBox)) {
             return "landing spot is blocked";
         }
-        if (level.noCollision(t, landBox.expandTowards(0, -GROUND_WITHIN, 0))) {
-            return "no ground within " + (int) GROUND_WITHIN + " blocks below the landing spot";
+        return landingHazard(level, landBox);
+    }
+
+    /**
+     * Null if the landing box has acceptable ground, otherwise why not: lava, fire, magma, a cactus, a campfire,
+     * powder snow, a berry bush or a wither rose in the box or on the first ground below it, or no ground within
+     * {@link #GROUND_WITHIN} blocks (a ledge, the void). Water counts as ground (the mob lands in it).
+     */
+    static String landingHazard(Level level, AABB box) {
+        int minX = Mth.floor(box.minX + 1e-3);
+        int maxX = Mth.floor(box.maxX - 1e-3);
+        int minZ = Mth.floor(box.minZ + 1e-3);
+        int maxZ = Mth.floor(box.maxZ - 1e-3);
+        int feet = Mth.floor(box.minY + 1e-3);
+        int top = Math.max(feet, Mth.floor(box.maxY - 1e-3));
+        int bottom = Math.max(level.getMinBuildHeight(), feet - (int) GROUND_WITHIN);
+        boolean anyGround = false;
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        for (int x = minX; x <= maxX; x++) {
+            for (int z = minZ; z <= maxZ; z++) {
+                for (int y = top; y >= bottom; y--) {
+                    pos.set(x, y, z);
+                    var state = level.getBlockState(pos);
+                    String bad = hazardName(state);
+                    if (bad != null) {
+                        return "landing on " + bad;
+                    }
+                    if (state.getFluidState().is(net.minecraft.tags.FluidTags.WATER)
+                            || !state.getCollisionShape(level, pos).isEmpty()) {
+                        anyGround = true;
+                        break;
+                    }
+                }
+            }
+        }
+        return anyGround ? null : "no ground within " + (int) GROUND_WITHIN + " blocks below the landing spot";
+    }
+
+    private static String hazardName(net.minecraft.world.level.block.state.BlockState state) {
+        if (state.getFluidState().is(net.minecraft.tags.FluidTags.LAVA)) {
+            return "lava";
+        }
+        if (state.is(net.minecraft.tags.BlockTags.FIRE)) {
+            return "fire";
+        }
+        if (state.is(net.minecraft.tags.BlockTags.CAMPFIRES)) {
+            return "a campfire";
+        }
+        if (state.is(net.minecraft.world.level.block.Blocks.MAGMA_BLOCK)) {
+            return "magma";
+        }
+        if (state.is(net.minecraft.world.level.block.Blocks.CACTUS)) {
+            return "a cactus";
+        }
+        if (state.is(net.minecraft.world.level.block.Blocks.POWDER_SNOW)) {
+            return "powder snow";
+        }
+        if (state.is(net.minecraft.world.level.block.Blocks.SWEET_BERRY_BUSH)
+                || state.is(net.minecraft.world.level.block.Blocks.WITHER_ROSE)) {
+            return "a harmful plant";
         }
         return null;
     }
@@ -667,6 +738,7 @@ public final class CombatServer {
         t.setDeltaMovement(dx / len * v, spec.lift() * resist, dz / len * v);
         t.setOnGround(false);
         t.hurtMarked = true;
+        Reactions.launched(t, now, Reactions.LAUNCH_TICKS + 8);
         react(t, spec, now);
         CombatFx.puff(t, 6);
         CombatFx.sound(t, CombatSounds.TACKLE_HIT, 1f, 1f);
@@ -751,6 +823,7 @@ public final class CombatServer {
         // LivingEntity.knockback pushes *away* from (x, z), i.e. it expects attacker minus target
         t.knockback(strength, -dx, -dz);
         t.hurtMarked = true;
+        Reactions.launched(t, t.level().getGameTime(), Reactions.LAUNCH_TICKS);
     }
 
     /** Stagger: slowness (no particles) + the attacks of this mob are cancelled until the time runs out. */
@@ -778,6 +851,42 @@ public final class CombatServer {
         }
     }
 
+    /** Posts a pause to the wildlife module for a mob (not for players). */
+    static void pauseWildlife(LivingEntity t, int ticks) {
+        if (!(t instanceof Player)) {
+            wildlife.stagger(t, ticks);
+        }
+    }
+
+    /** Whether {@code id} is flying in a throw right now (its motion belongs to the arc). */
+    static boolean isThrown(UUID id) {
+        for (Thrown th : THROWN) {
+            if (th.target.getUUID().equals(id)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Called by the {@code ServerLevel.addFreshEntity} mixin: true if {@code e} is a projectile or evoker fang whose
+     * owner is a mob that is staggered, stunned or knocked down right now. The entity is then never added, so a
+     * piglin's crossbow bolt, a breeze's wind charge or a skeleton's arrow simply does not leave the mob.
+     */
+    public static boolean refuseSpawn(Entity e) {
+        if (e.level().isClientSide() || !config.enabled() || STAGGERED.isEmpty()) {
+            return false;
+        }
+        Entity owner = e instanceof net.minecraft.world.entity.projectile.Projectile p ? p.getOwner()
+                : e instanceof net.minecraft.world.entity.projectile.EvokerFangs f ? f.getOwner() : null;
+        if (!(owner instanceof net.minecraft.world.entity.Mob) || !staggered(owner, e.level().getGameTime())) {
+            return false;
+        }
+        refusedLaunches++;
+        lastRefused = e.getType().getDescriptionId() + " of " + owner.getType().getDescriptionId();
+        return true;
+    }
+
     static boolean staggered(Entity e, long now) {
         Long until = STAGGERED.get(e.getUUID());
         return until != null && until > now;
@@ -800,6 +909,13 @@ public final class CombatServer {
         }
         Entity attacker = source.getEntity();
         long now = victim.level().getGameTime();
+        if (source.is(DamageTypeTags.IS_FALL)) {
+            Long until = NO_FALL.get(victim.getUUID());
+            if (isThrown(victim.getUUID()) || (until != null && until >= now)) {
+                fallCancelled++; // a thrown mob takes the impact of the throw, not a fall on top of it
+                return false;
+            }
+        }
         DamageRules.Hit hit = hitOf(source);
         // get, never create: this runs inside the actor loop of tick() (a move's hurt() call)
         Actor a = victim instanceof ServerPlayer p ? ACTORS.get(p.getUUID()) : null;
@@ -888,8 +1004,8 @@ public final class CombatServer {
 
     /**
      * Friendly entities no move may target or react: tamed animals (wolves, cats, parrots, horses, ...), villagers
-     * and wandering traders, leashed mobs and armour stands. Hostile mobs, neutral wild animals and (PvP on) players
-     * are not protected. Switch: {@code targets.protect_friendly}.
+     * and wandering traders, allays, foxes that trust a player, name-tagged mobs, leashed mobs and armour stands.
+     * Other hostile mobs, neutral wild animals and (PvP on) players are not protected. Switch: {@code targets.protect_friendly}.
      */
     static boolean protectedTarget(LivingEntity e) {
         if (!config.protectFriendly()) {
@@ -900,6 +1016,15 @@ public final class CombatServer {
         }
         if (e instanceof net.minecraft.world.entity.animal.horse.AbstractHorse h && h.isTamed()) {
             return true;
+        }
+        if (e instanceof net.minecraft.world.entity.animal.allay.Allay) {
+            return true;
+        }
+        if (e instanceof net.minecraft.world.entity.animal.Fox fox && !fox.getTrustedUUIDs().isEmpty()) {
+            return true; // a fox that trusts a player
+        }
+        if (!(e instanceof Player) && e.hasCustomName()) {
+            return true; // name-tagged: somebody cares about this mob
         }
         return e instanceof net.minecraft.world.entity.npc.AbstractVillager
                 || e instanceof net.minecraft.world.entity.decoration.ArmorStand
@@ -932,8 +1057,23 @@ public final class CombatServer {
                 && p.hasLineOfSight(e);
     }
 
+    /** Flyers and swimmers have no ground to be thrown onto: bees, phantoms, vexes, bats, fish, squids and the like. */
+    static boolean airOrWaterBound(LivingEntity e) {
+        if (e.isNoGravity() || e instanceof net.minecraft.world.entity.FlyingMob
+                || e instanceof net.minecraft.world.entity.animal.FlyingAnimal
+                || e instanceof net.minecraft.world.entity.ambient.Bat
+                || e instanceof net.minecraft.world.entity.animal.WaterAnimal
+                || e instanceof net.minecraft.world.entity.monster.Guardian) {
+            return true;
+        }
+        return e instanceof net.minecraft.world.entity.Mob m
+                && (m.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.FlyingPathNavigation
+                        || m.getMoveControl() instanceof net.minecraft.world.entity.ai.control.FlyingMoveControl);
+    }
+
     static boolean grabbable(ServerPlayer p, LivingEntity e) {
-        return !e.getType().is(GRAB_IMMUNE) && !e.isPassenger() && !e.isVehicle()
+        return !e.getType().is(GRAB_IMMUNE) && !e.isPassenger() && !e.isVehicle() && !airOrWaterBound(e)
+                && !Reactions.immune(e, e.level().getGameTime())
                 && CombatMath.grabbableSize(e.getBbWidth(), e.getBbHeight(), config.grabMaxWidth(), config.grabMaxHeight());
     }
 

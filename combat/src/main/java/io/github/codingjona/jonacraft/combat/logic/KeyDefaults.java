@@ -25,16 +25,23 @@ public final class KeyDefaults {
     public static final int KEY_SLASH = 47;
 
     public static final int DODGE = KEY_LEFT_ALT;
-    public static final int KICK = 'Z';
+    /** U and I: free in vanilla and Simple Voice Chat, and the key position and its printed label are the same on QWERTY, QWERTZ and AZERTY. */
+    public static final int KICK = 'U';
     public static final int HEAVY = 'R';
-    public static final int GRAB = 'Y';
+    public static final int GRAB = 'I';
 
     public static final String DODGE_ID = "key.jonacraft_combat.dodge";
-    /** Renamed from {@code key.jonacraft_combat.kick} (default V, taken by Simple Voice Chat's menu). */
-    public static final String KICK_ID = "key.jonacraft_combat.kick2";
+    /**
+     * Renamed from {@code key.jonacraft_combat.kick} (default V, taken by Simple Voice Chat's menu), then from
+     * {@code kick2} (default Z, which reads as Y on a German keyboard).
+     */
+    public static final String KICK_ID = "key.jonacraft_combat.kick3";
     public static final String HEAVY_ID = "key.jonacraft_combat.heavy";
-    /** Renamed from {@code key.jonacraft_combat.grab} (default G, taken by Simple Voice Chat's group key). */
-    public static final String GRAB_ID = "key.jonacraft_combat.grab2";
+    /**
+     * Renamed from {@code key.jonacraft_combat.grab} (default G, taken by Simple Voice Chat's group key), then from
+     * {@code grab2} (default Y, which reads as Z on a German keyboard).
+     */
+    public static final String GRAB_ID = "key.jonacraft_combat.grab3";
 
     /** Simple Voice Chat defaults (from memory): G groups, M mute, N disable, H hide icons, V menu, B (blocked by project rule), Caps Lock push-to-talk. */
     public static Map<Integer, String> voiceChat() {
@@ -80,10 +87,24 @@ public final class KeyDefaults {
         return m;
     }
 
-    /** Every blocked key with the owner of the key (vanilla or voice chat). */
+    /**
+     * GLFW names a key by its position on a US keyboard, the Controls screen shows the label of the player's own
+     * layout. Z and Y swap places on a German (QWERTZ) keyboard, so a default there would be labelled with the other
+     * letter than the one in the design; the other letter keys that differ (A, Q, W, Z, M on AZERTY) are all taken by
+     * vanilla anyway. Punctuation differs on every layout and is never used as a default.
+     */
+    public static Map<Integer, String> layoutDependent() {
+        Map<Integer, String> m = new LinkedHashMap<>();
+        m.put((int) 'Z', "keyboard layout: reads as Y on QWERTZ");
+        m.put((int) 'Y', "keyboard layout: reads as Z on QWERTZ");
+        return m;
+    }
+
+    /** Every blocked key with the reason: vanilla, voice chat, or a letter whose label depends on the keyboard layout. */
     public static Map<Integer, String> blocked() {
         Map<Integer, String> m = new LinkedHashMap<>(vanilla());
         m.putAll(voiceChat());
+        m.putAll(layoutDependent());
         return m;
     }
 }

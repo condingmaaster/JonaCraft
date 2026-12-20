@@ -156,7 +156,7 @@ final class CombatDebug {
                     CombatServer.debugRemove(fake);
                 });
             }
-            case "throw", "takedown", "throwceiling", "throwpane", "throwledge" -> {
+            case "throw", "takedown", "throwceiling", "throwpane", "throwledge", "throwledge3", "throwlava", "throwwater" -> {
                 List<Runnable> restore = new ArrayList<>();
                 if (move.equals("throwpane")) {
                     // a thin pane wall across the flight path; only 1 of the 6 sample points is used so a sample
@@ -175,9 +175,24 @@ final class CombatDebug {
                     restore.add(() -> CombatServer.configure(CombatServer.config, MoveCatalog.parse(MoveCatalog.bundledDefaults(), null)));
                     say(src, "glass pane wall placed at x=" + bx + ", only 1 arc sample point");
                 }
-                if (move.equals("throwledge")) {
-                    // a platform four blocks high under the actor and the target: behind it the ground is 4 below
-                    int top = target.blockPosition().getY() + 4;
+                if (move.equals("throwlava") || move.equals("throwwater")) {
+                    // the floor behind the actor (where the arc lands, 2 blocks behind it) becomes lava or water
+                    var fluid = move.equals("throwlava") ? net.minecraft.world.level.block.Blocks.LAVA : net.minecraft.world.level.block.Blocks.WATER;
+                    int fy = target.blockPosition().getY() - 1;
+                    for (int x = (int) Math.floor(fake.getX()) - 5; x <= (int) Math.floor(fake.getX()); x++) {
+                        for (int z = target.blockPosition().getZ() - 3; z <= target.blockPosition().getZ() + 3; z++) {
+                            net.minecraft.core.BlockPos bp = new net.minecraft.core.BlockPos(x, fy, z);
+                            var old = level.getBlockState(bp);
+                            level.setBlock(bp, fluid.defaultBlockState(), 3);
+                            restore.add(() -> level.setBlock(bp, old, 3));
+                        }
+                    }
+                    say(src, move + ": the floor at y=" + fy + " from x=" + ((int) Math.floor(fake.getX()) - 5) + " to x="
+                            + (int) Math.floor(fake.getX()) + " is now " + (move.equals("throwlava") ? "lava" : "water"));
+                }
+                if (move.equals("throwledge") || move.equals("throwledge3")) {
+                    // a platform under the actor and the target: behind it the ground is 4 (or 3) blocks lower
+                    int top = target.blockPosition().getY() + (move.equals("throwledge3") ? 3 : 4);
                     for (int x = (int) Math.floor(fake.getX()); x <= target.blockPosition().getX() + 5; x++) {
                         for (int z = target.blockPosition().getZ() - 3; z <= target.blockPosition().getZ() + 3; z++) {
                             for (int y = target.blockPosition().getY(); y < top; y++) {
@@ -190,7 +205,8 @@ final class CombatDebug {
                     }
                     target.teleportTo(target.getX(), top, target.getZ());
                     fake.moveTo(target.getX() - 1.6, top, target.getZ(), -90f, 0f);
-                    say(src, "platform built, actor and target now stand at y=" + top + ", the ground behind is 4 blocks lower");
+                    say(src, "platform built, actor and target now stand at y=" + top + ", the ground behind is "
+                            + (move.equals("throwledge3") ? 3 : 4) + " blocks lower");
                 }
                 if (move.equals("throwceiling")) {
                     // a ceiling two blocks above the floor over the whole area: the arc cannot fly
@@ -229,12 +245,161 @@ final class CombatDebug {
                     say(src, move + " AFTER(+45) " + probe(target));
                     say(src, move + " CHECK " + CombatServer.lastThrow + " | landed at " + fmt(target.position())
                             + " relative to the player " + fmt(rel) + " dot with facing=" + String.format(Locale.ROOT, "%.2f", dot)
-                            + " (negative = behind) arcs=" + CombatServer.arcThrows + " slams=" + CombatServer.slams);
+                            + " (negative = behind) arcs=" + CombatServer.arcThrows + " slams=" + CombatServer.slams
+                            + " fallDamageCancelled=" + CombatServer.fallCancelled);
                 });
                 later(now + 70, () -> {
                     say(src, move + " AFTER(+70) " + probe(target));
                     restore.forEach(Runnable::run);
                     CombatServer.debugRemove(fake);
+                });
+            }
+            case "immunity" -> {
+                // knockdown of 10 ticks, then a new stun / knockdown / stumble inside and after the 40 immunity ticks
+                CombatServer.debugRemove(fake);
+                Reactions.apply(target, Reaction.KNOCKDOWN, 10, now);
+                say(src, "immunity: knockdown applied for 10 ticks " + probe(target));
+                later(now + 12, () -> {
+                    int r0 = Reactions.refusedImmune;
+                    var k = Reactions.apply(target, Reaction.KNOCKDOWN, 10, level.getGameTime());
+                    var u = Reactions.apply(target, Reaction.STUN, 10, level.getGameTime());
+                    say(src, "immunity +12 (knockdown over, " + probe(target) + "): new knockdown -> " + k + ", new stun -> " + u
+                            + ", refused so far=" + (Reactions.refusedImmune - r0));
+                    var st = Reactions.apply(target, Reaction.STUMBLE, 8, level.getGameTime());
+                    say(src, "immunity +12: a stumble -> " + st + " " + probe(target));
+                });
+                later(now + 30, () -> say(src, "immunity +30 (still inside the window) " + probe(target) + " grabbable by actor="
+                        + CombatServer.grabbable(fake, target)));
+                later(now + 10 + 40 + 2, () -> {
+                    var k = Reactions.apply(target, Reaction.KNOCKDOWN, 10, level.getGameTime());
+                    say(src, "immunity +52 (40 ticks after the end): new knockdown -> " + k + " " + probe(target)
+                            + " grabbable now=" + CombatServer.grabbable(fake, target));
+                });
+                later(now + 80, () -> say(src, "immunity +80 " + probe(target) + " refusedImmune=" + Reactions.refusedImmune));
+            }
+            case "airzero" -> {
+                // a stunned mob that sets its own velocity in the air (a goat or breeze jump): horizontal motion is stopped
+                CombatServer.debugRemove(fake);
+                Reactions.apply(target, Reaction.STUN, 40, now);
+                Vec3[] startPos = new Vec3[1];
+                later(now + 6, () -> {
+                    startPos[0] = target.position();
+                    target.setDeltaMovement(0.45, 0.5, 0.0);
+                    target.setOnGround(false);
+                    target.hurtMarked = true;
+                    say(src, "airzero +6: own jump velocity (0.45, 0.5, 0) set; airZeroed so far " + Reactions.airZeroed);
+                });
+                later(now + 8, () -> say(src, "airzero +8 " + probe(target) + " moved " + String.format(Locale.ROOT, "%.2f",
+                        target.position().subtract(startPos[0]).horizontalDistance()) + " blocks, airZeroed=" + Reactions.airZeroed));
+                later(now + 14, () -> say(src, "airzero +14 " + probe(target) + " moved " + String.format(Locale.ROOT, "%.2f",
+                        target.position().subtract(startPos[0]).horizontalDistance()) + " blocks (no stun: it would have flown about 3)"));
+                later(now + 60, () -> say(src, "airzero AFTER " + probe(target)));
+            }
+            case "holdlong" -> {
+                // a grab hold kept for 25 ticks: the wildlife pause must be renewed (calls) and reach the end of the hold
+                CombatServer.debugRemove(fake);
+                int w0 = Reactions.wildlifeCalls();
+                for (int k = 0; k < 25; k++) {
+                    later(now + k, () -> Reactions.hold(target, level.getGameTime()));
+                }
+                for (int k : new int[] {3, 10, 20, 26}) {
+                    later(now + k, () -> say(src, "holdlong +" + k + " wildlife calls=" + (Reactions.wildlifeCalls() - w0) + " "
+                            + probe(target)));
+                }
+            }
+            case "shoot", "shootstun" -> {
+                // a brain mob (piglin with a crossbow, breeze) with a victim to shoot at; "shootstun" knocks it down first
+                CombatServer.debugRemove(fake);
+                boolean stun = move.equals("shootstun");
+                LivingEntity victim = null;
+                for (LivingEntity o : level.getEntitiesOfClass(LivingEntity.class, target.getBoundingBox().inflate(24),
+                        o -> o != target && o.isAlive() && !(o instanceof net.minecraft.world.entity.player.Player))) {
+                    victim = o;
+                    break;
+                }
+                if (victim == null || !(target instanceof net.minecraft.world.entity.Mob mob)) {
+                    say(src, "shoot: needs a mob as target and another living entity within 24 blocks as the victim");
+                    CombatServer.debugRemove(fake);
+                    return 0;
+                }
+                final LivingEntity vic = victim;
+                mob.getBrain().setMemory(net.minecraft.world.entity.ai.memory.MemoryModuleType.ATTACK_TARGET, vic);
+                mob.setTarget(vic);
+                int ref0 = CombatServer.refusedLaunches;
+                java.util.Set<Integer> seen = new java.util.HashSet<>();
+                say(src, move + ": " + target.getType().getDescriptionId() + " holds " + target.getMainHandItem().getItem() + ", victim "
+                        + vic.getType().getDescriptionId() + " at " + String.format(Locale.ROOT, "%.1f", target.distanceTo(vic))
+                        + " blocks" + (stun ? ", knocked down for 120 ticks" : ", control run (no reaction)"));
+                if (stun) {
+                    Reactions.apply(target, Reaction.KNOCKDOWN, 120, now);
+                }
+                for (int k = 1; k <= 120; k++) {
+                    final int kk = k;
+                    later(now + k, () -> {
+                        for (var pr : level.getEntitiesOfClass(net.minecraft.world.entity.projectile.Projectile.class,
+                                target.getBoundingBox().inflate(32))) {
+                            if (pr.getOwner() == target && seen.add(pr.getId()) && seen.size() == 1) {
+                                say(src, move + " +" + kk + " first projectile in the world: " + pr.getType().getDescriptionId());
+                            }
+                        }
+                        if (kk % 40 == 0) {
+                            say(src, move + " +" + kk + " projectiles of this mob in the world so far=" + seen.size()
+                                    + ", spawns refused=" + (CombatServer.refusedLaunches - ref0) + " (" + CombatServer.lastRefused
+                                    + ") brainTarget=" + mob.getBrain().getMemory(
+                                    net.minecraft.world.entity.ai.memory.MemoryModuleType.ATTACK_TARGET).isPresent()
+                                    + " " + probe(target));
+                        }
+                    });
+                }
+            }
+            case "spawnshot" -> {
+                // the spawn hook itself: a projectile / evoker fang owned by the target is added to the level before and
+                // during a knockdown (for brains that cannot be provoked headless: breeze needs a player as victim)
+                CombatServer.debugRemove(fake);
+                if (!(target instanceof net.minecraft.world.entity.Mob owner)) {
+                    say(src, "spawnshot: needs a mob");
+                    return 0;
+                }
+                java.util.function.Supplier<List<Entity>> make = () -> {
+                    List<Entity> out = new ArrayList<>();
+                    var wc = net.minecraft.world.entity.EntityType.BREEZE_WIND_CHARGE.create(level);
+                    if (wc != null) {
+                        wc.setOwner(owner);
+                        wc.moveTo(owner.getX(), owner.getEyeY(), owner.getZ());
+                        out.add(wc);
+                    }
+                    var arrow = new net.minecraft.world.entity.projectile.Arrow(level, owner.getX(), owner.getEyeY(), owner.getZ(),
+                            new ItemStack(Items.ARROW), null);
+                    arrow.setOwner(owner);
+                    out.add(arrow);
+                    out.add(new net.minecraft.world.entity.projectile.EvokerFangs(level, owner.getX(), owner.getY(), owner.getZ(),
+                            0f, 0, owner));
+                    return out;
+                };
+                String before = "";
+                for (Entity ent : make.get()) {
+                    boolean added = level.addFreshEntity(ent);
+                    before += ent.getType().getDescriptionId() + "->" + (added ? "added" : "REFUSED") + " ";
+                    ent.discard();
+                }
+                say(src, "spawnshot control (no reaction): " + before);
+                Reactions.apply(target, Reaction.KNOCKDOWN, 20, now);
+                String during = "";
+                for (Entity ent : make.get()) {
+                    boolean added = level.addFreshEntity(ent);
+                    during += ent.getType().getDescriptionId() + "->" + (added ? "added" : "REFUSED") + " ";
+                    ent.discard();
+                }
+                say(src, "spawnshot during the knockdown: " + during + " refusedLaunches=" + CombatServer.refusedLaunches
+                        + " last=" + CombatServer.lastRefused);
+                later(now + 24, () -> {
+                    String after = "";
+                    for (Entity ent : make.get()) {
+                        boolean added = level.addFreshEntity(ent);
+                        after += ent.getType().getDescriptionId() + "->" + (added ? "added" : "REFUSED") + " ";
+                        ent.discard();
+                    }
+                    say(src, "spawnshot +24 (knockdown over): " + after + probe(target));
                 });
             }
             case "reject" -> {
@@ -399,7 +564,7 @@ final class CombatDebug {
                         + " calls=" + CombatServer.wildlife.calls() + " " + probe(target));
             }
             default -> {
-                say(src, "unknown move '" + move + "' (kick, roundhouse, throw, throwceiling, throwpane, throwledge, takedown, tackle, tacklemiss, lockout, hold6, rehit, reject, dodge, heavy, stagger, stumble, stun, knockdown)");
+                say(src, "unknown move '" + move + "' (kick, roundhouse, throw, throwceiling, throwpane, throwledge, throwledge3, throwlava, throwwater, takedown, tackle, tacklemiss, lockout, hold6, holdlong, rehit, immunity, airzero, shoot, shootstun, spawnshot, reject, dodge, heavy, stagger, stumble, stun, knockdown)");
                 CombatServer.debugRemove(fake);
                 return 0;
             }

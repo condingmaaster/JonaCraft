@@ -26,6 +26,6 @@ abstract class LivingEntityRendererMixin {
     private void jonacraftCombat$reactionRotation(LivingEntity entity, PoseStack poseStack, float ageInTicks,
             float bodyYaw, float partialTick, float scale, CallbackInfo ci) {
         ClientAnim.applyRoot(entity, poseStack, ageInTicks); // the player's own move pose: turn and lean at the hips
-        ClientReactions.applyRotations(entity, poseStack, ageInTicks);
+        ClientReactions.applyRotations(entity, poseStack, partialTick); // own clock: getBob is overridden by chicken, wolf, parrot
     }
 }

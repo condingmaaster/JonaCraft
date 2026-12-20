@@ -668,6 +668,24 @@ public final class CombatSelfTest {
             book.remove(u);
         }
         check(book.size() == 0 && left > 900, "after the end tick nothing stays booked");
+        // target-side immunity after a knockdown: stun and knockdown refused, stumble allowed, then it runs out
+        UUID imm = UUID.randomUUID();
+        check(!book.refuses(imm, Reaction.KNOCKDOWN, 0), "no immunity before a knockdown");
+        book.grantImmunity(imm, 100);
+        check(book.refuses(imm, Reaction.KNOCKDOWN, 99) && book.refuses(imm, Reaction.STUN, 99), "stun and knockdown refused while immune");
+        check(!book.refuses(imm, Reaction.STUMBLE, 99), "a stumble is still allowed while immune");
+        check(book.immune(imm, 50) && !book.immune(imm, 100), "immunity ends at its end tick");
+        check(!book.refuses(imm, Reaction.KNOCKDOWN, 100) && book.immuneCount() == 0, "an expired immunity is swept");
+        book.grantImmunity(imm, 200);
+        book.grantImmunity(imm, 150);
+        check(book.immuneUntil(imm) == 200, "a shorter grant does not shorten the immunity");
+        book.pruneImmunity(300);
+        check(book.immuneCount() == 0, "pruning drops expired immunity");
+        book.grantImmunity(imm, 999);
+        book.forgetImmunity(imm);
+        check(!book.refuses(imm, Reaction.STUN, 0), "forgotten immunity is gone");
+        check(MoveCatalog.parse(MoveCatalog.bundledDefaults(), null).reactionImmunity(Reaction.KNOCKDOWN) == 40,
+                "knockdown immunity is 40 ticks in moves.properties");
     }
 
     /** Default keys: no collision with vanilla or Simple Voice Chat, no two combat bindings on one key, ids renamed. */
@@ -686,10 +704,13 @@ public final class CombatSelfTest {
                 check(defaults[i] != defaults[j], names[i] + " and " + names[j] + " share a default key");
             }
         }
-        check(KeyDefaults.KICK == 'Z' && KeyDefaults.GRAB == 'Y' && KeyDefaults.HEAVY == 'R'
+        check(blocked.containsKey((int) 'Z') && blocked.containsKey((int) 'Y'),
+                "Z and Y are blocked: they swap places on a QWERTZ keyboard, so label and position would disagree");
+        check(KeyDefaults.KICK == 'U' && KeyDefaults.GRAB == 'I' && KeyDefaults.HEAVY == 'R'
                 && KeyDefaults.DODGE == KeyDefaults.KEY_LEFT_ALT, "documented defaults");
-        check(!KeyDefaults.KICK_ID.equals("key.jonacraft_combat.kick") && !KeyDefaults.GRAB_ID.equals("key.jonacraft_combat.grab"),
-                "kick and grab ids are renamed so options.txt cannot keep the old keys");
+        check(!KeyDefaults.KICK_ID.equals("key.jonacraft_combat.kick") && !KeyDefaults.GRAB_ID.equals("key.jonacraft_combat.grab")
+                && !KeyDefaults.KICK_ID.equals("key.jonacraft_combat.kick2") && !KeyDefaults.GRAB_ID.equals("key.jonacraft_combat.grab2"),
+                "kick and grab ids are renamed (twice) so options.txt cannot keep the old keys");
         Path lang = RES.resolve("assets/jonacraft_combat/lang");
         for (String f : new String[] {"en_us.json", "de_de.json"}) {
             Set<String> k = langKeys(lang.resolve(f));
