@@ -3,11 +3,13 @@ package io.github.codingjona.jonacraft.industry;
 import io.github.codingjona.jonacraft.core.CapabilityRegistry;
 import io.github.codingjona.jonacraft.core.JonaCraftCore;
 import io.github.codingjona.jonacraft.industry.logic.IndustryIds;
+import io.github.codingjona.jonacraft.industry.logic.PressCakeUses;
 import io.github.codingjona.jonacraft.industry.logic.MachinePower;
 import io.github.codingjona.jonacraft.industry.logic.MillRecipes;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
 import net.fabricmc.fabric.api.registry.CompostingChanceRegistry;
+import net.fabricmc.fabric.api.registry.FuelRegistry;
 import net.fabricmc.fabric.api.registry.FlammableBlockRegistry;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -173,8 +175,10 @@ public final class JonaCraftIndustry implements ModInitializer {
             (id, inventory) -> new ProcessingMenu(JonaCraftIndustry.SCREW_PRESS_MACHINE, id, inventory), FeatureFlags.VANILLA_SET);
     /** Pressed seed oil in a bottle; the bottle comes back when it is used in crafting, like honey. */
     public static final Item SEED_OIL = new Item(new Item.Properties().craftRemainder(Items.GLASS_BOTTLE).stacksTo(16));
-    /** What is left of the seeds: animal feed (vanilla food tags) and compost. */
-    public static final Item PRESS_CAKE = new Item(new Item.Properties());
+    /** What is left of the seeds: animal feed (vanilla food tags), a weak furnace fuel and compost; not edible. */
+    public static final Item PRESS_CAKE = new TooltipItem(new Item.Properties(), IndustryIds.PRESS_CAKE);
+    /** Press cake and flour: food every farm animal accepts (see {@link PressCakeUses}); not edible. */
+    public static final Item ANIMAL_FEED = new TooltipItem(new Item.Properties(), IndustryIds.ANIMAL_FEED);
     public static final Block POWER_GAUGE = new PowerGaugeBlock(BlockBehaviour.Properties.of()
             .mapColor(MapColor.WOOD)
             .strength(1.5f, 3.0f)
@@ -281,8 +285,11 @@ public final class JonaCraftIndustry implements ModInitializer {
         Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.CREATIVE_MOTOR), CREATIVE_MOTOR);
         Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.CREATIVE_MOTOR), CREATIVE_MOTOR_ITEM);
         Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id(IndustryIds.CREATIVE_MOTOR), CREATIVE_MOTOR_ENTITY);
-        CompostingChanceRegistry.INSTANCE.add(PRESS_CAKE, 0.65f);
+        Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.ANIMAL_FEED), ANIMAL_FEED);
+        CompostingChanceRegistry.INSTANCE.add(PRESS_CAKE, PressCakeUses.CAKE_COMPOST_CHANCE);
+        FuelRegistry.INSTANCE.add(PRESS_CAKE, PressCakeUses.CAKE_FUEL_TICKS);
         FeatureCondition.register();
+        IndustryDebug.register();
 
         ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.FUNCTIONAL_BLOCKS)
                 .register(entries -> {
@@ -309,6 +316,7 @@ public final class JonaCraftIndustry implements ModInitializer {
                     if (SCREW_PRESS_MACHINE.enabled()) {
                         entries.accept(SEED_OIL);
                         entries.accept(PRESS_CAKE);
+                        entries.accept(ANIMAL_FEED);
                     }
                 });
 
