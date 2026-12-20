@@ -43,6 +43,7 @@ public final class JonaCraftSurvival implements ModInitializer {
         SurvivalPayloads.register();
         SurvivalData.register();
         SurvivalConfig cfg = loadConfig();
+        SurvivalSettings.publish();
         SurvivalServer.config = cfg;
         if (cfg.presetWarning() != null) {
             LOG.warn("[jonacraft_survival] {}", cfg.presetWarning());

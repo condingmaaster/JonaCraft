@@ -1,4 +1,8 @@
 {
+  "jonacraft_industry.settings.group": "Industrie",
+  "jonacraft_industry.setting.belt_carry.enabled": "Förderbänder tragen Wesen und Spieler",
+  "jonacraft_industry.setting.turntable.enabled": "Drehscheibe der Handmühle trägt mit",
+  "jonacraft_industry.setting.belt.belts_per_power": "Bänder pro Krafteinheit",
   "block.jonacraft_industry.hand_mill": "Handmühle",
   "item.jonacraft_industry.iron_concentrate": "Eisenkonzentrat",
   "message.jonacraft_industry.hand_mill.status": "%s Eingang, %s Ausgang, %s%% gemahlen, Schwung %s",

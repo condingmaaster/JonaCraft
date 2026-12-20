@@ -66,6 +66,7 @@ public final class JonaCraftFurniture implements ModInitializer {
     @Override
     public void onInitialize() {
         config = loadConfig();
+        FurnitureSettings.publish();
         FeatureCondition.register();
         LampComponents.register();
         block(FurnitureIds.PRESSBOARD, new Block(board(MapColor.WOOD).strength(1.5f, 2.0f)));

@@ -1,4 +1,18 @@
 {
   "block.jonacraft_building.covered_block": "Covered Floor Block",
-  "block.jonacraft_building.covered_block_clear": "Covered Floor Block (see-through)"
+  "block.jonacraft_building.covered_block_clear": "Covered Floor Block (see-through)",
+  "jonacraft_building.settings.group": "Building",
+  "jonacraft_building.setting.flush_floor.enabled": "Flush floor coverings",
+  "jonacraft_building.setting.flush_floor.carpet": "Flush floor: carpet",
+  "jonacraft_building.setting.flush_floor.moss_carpet": "Flush floor: moss carpet",
+  "jonacraft_building.setting.flush_floor.laminate_panel": "Flush floor: laminate panel",
+  "jonacraft_building.setting.low_support.enabled": "Objects on low blocks",
+  "jonacraft_building.setting.low_support.seating": "Seat objects on surfaces",
+  "jonacraft_building.setting.low_support.lantern": "Lanterns",
+  "jonacraft_building.setting.low_support.torch": "Torches",
+  "jonacraft_building.setting.low_support.candle": "Candles",
+  "jonacraft_building.setting.low_support.flower_pot": "Flower pots",
+  "jonacraft_building.setting.low_support.head": "Heads and skulls",
+  "jonacraft_building.setting.low_support.other": "Other objects",
+  "jonacraft_building.setting.low_support.min_top_coverage": "Footprint that must touch"
 }

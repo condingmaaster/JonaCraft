@@ -226,6 +226,35 @@ public final class EmitterConfig {
                 legacyFormat);
     }
 
+    /** Value of one of the five plain switches by its file key, or null for an unknown key. */
+    public Boolean flag(String key) {
+        return switch (key) {
+            case KEY_MASTER -> master;
+            case KEY_PARTICLES -> particles;
+            case KEY_STREAMS -> streams;
+            case KEY_MOUNTAIN_WIND -> mountainWind;
+            case KEY_MEADOW_LIFE -> meadowLife;
+            default -> null;
+        };
+    }
+
+    /** Copy with one of the five plain switches changed (settings screen); unknown key: this configuration. */
+    public EmitterConfig withFlag(String key, boolean value) {
+        return switch (key) {
+            case KEY_MASTER -> new EmitterConfig(value, particles, streams, mountainWind, meadowLife, explicit, volumes,
+                    wildlifePresent, legacyFormat);
+            case KEY_PARTICLES -> new EmitterConfig(master, value, streams, mountainWind, meadowLife, explicit, volumes,
+                    wildlifePresent, legacyFormat);
+            case KEY_STREAMS -> new EmitterConfig(master, particles, value, mountainWind, meadowLife, explicit, volumes,
+                    wildlifePresent, legacyFormat);
+            case KEY_MOUNTAIN_WIND -> new EmitterConfig(master, particles, streams, value, meadowLife, explicit, volumes,
+                    wildlifePresent, legacyFormat);
+            case KEY_MEADOW_LIFE -> new EmitterConfig(master, particles, streams, mountainWind, value, explicit, volumes,
+                    wildlifePresent, legacyFormat);
+            default -> this;
+        };
+    }
+
     /** Copy with every slider back at its default; switches are kept. */
     public EmitterConfig withDefaultVolumes() {
         return new EmitterConfig(master, particles, streams, mountainWind, meadowLife, explicit, defaultVolumes(),

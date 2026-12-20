@@ -19,6 +19,7 @@ public final class JonaCraftVisualsClient implements ClientModInitializer {
                     VisualsConfig.FORMAT);
         }
         VisualsHooks.configure(config);
+        VisualsSettings.publish();
         LOGGER.info("JonaCraft Visuals: enabled={}, held items active={} (scale {}, offset {}, ids {}), fire overlay active={} (height {}, opacity {}), pass-through plants active={}",
                 config.enabled(), config.heldItemsActive(), config.heldItemsScale(), config.heldItemsOffsetY(), config.heldItemIds(),
                 config.fireOverlayActive(), config.fireOverlayHeight(), config.fireOverlayOpacity(), config.passThroughPlantsActive());

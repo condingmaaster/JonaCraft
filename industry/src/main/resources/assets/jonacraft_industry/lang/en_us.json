@@ -1,4 +1,8 @@
 {
+  "jonacraft_industry.settings.group": "Industry",
+  "jonacraft_industry.setting.belt_carry.enabled": "Belts carry mobs and players",
+  "jonacraft_industry.setting.turntable.enabled": "Hand mill turntable carries things",
+  "jonacraft_industry.setting.belt.belts_per_power": "Belts per power unit",
   "block.jonacraft_industry.hand_mill": "Hand Mill",
   "item.jonacraft_industry.iron_concentrate": "Iron Concentrate",
   "message.jonacraft_industry.hand_mill.status": "%s in, %s out, %s%% ground, momentum %s",

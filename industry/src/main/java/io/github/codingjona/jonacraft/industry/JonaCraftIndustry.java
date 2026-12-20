@@ -238,6 +238,7 @@ public final class JonaCraftIndustry implements ModInitializer {
         Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.SAWDUST_PILE), SAWDUST_PILE);
         FlammableBlockRegistry.getDefaultInstance().add(SAWDUST_PILE, 60, 100);
         IndustryConfig.load();
+        IndustrySettings.publish();
         Registry.register(BuiltInRegistries.RECIPE_TYPE, id(IndustryIds.SAWING), SAWING.type());
         Registry.register(BuiltInRegistries.RECIPE_SERIALIZER, id(IndustryIds.SAWING), SAWING.serializer());
         Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id(IndustryIds.SAW_BENCH), SAW_BENCH_ENTITY);

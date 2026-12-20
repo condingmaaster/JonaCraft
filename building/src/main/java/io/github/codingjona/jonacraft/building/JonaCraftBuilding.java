@@ -24,6 +24,7 @@ public final class JonaCraftBuilding implements ModInitializer {
         Properties p = load(FabricLoader.getInstance().getConfigDir().resolve(MOD_ID + ".properties"));
         LowSupport.config = BuildingConfig.parse(p);
         LowSupport.clearCache();
+        BuildingSettings.publish();
         FlushFloor.config = FlushRules.Config.parse(p);
         // Seat offsets depend on the object/never-support tags: drop them whenever tags are (re)loaded or synced.
         CommonLifecycleEvents.TAGS_LOADED.register((registries, client) -> LowSupport.clearCache());

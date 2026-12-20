@@ -1,4 +1,10 @@
 {
+  "jonacraft_furniture.settings.group": "Möbel",
+  "jonacraft_furniture.setting.handheld.server_light": "Licht der getragenen Lampe",
+  "jonacraft_furniture.setting.handheld.server_light.value.auto": "Automatisch",
+  "jonacraft_furniture.setting.handheld.server_light.value.on": "An",
+  "jonacraft_furniture.setting.handheld.server_light.value.off": "Aus",
+  "jonacraft_furniture.setting.render.shelf_item_distance": "Regalinhalt bis (Blöcke)",
   "block.jonacraft_furniture.pressboard": "Pressspanplatte",
   "block.jonacraft_furniture.white_laminated_pressboard": "Beschichtete Pressspanplatte (Weiß)",
   "block.jonacraft_furniture.white_laminated_pressboard_stairs": "Beschichtete Pressspantreppe (Weiß)",

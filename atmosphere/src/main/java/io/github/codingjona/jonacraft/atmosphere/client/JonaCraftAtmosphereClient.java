@@ -101,6 +101,7 @@ public final class JonaCraftAtmosphereClient implements ClientModInitializer {
     public void onInitializeClient() {
         configFile = FabricLoader.getInstance().getConfigDir().resolve(EmitterConfig.FILE_NAME);
         config = loadConfig(configFile, FabricLoader.getInstance().isModLoaded(EmitterConfig.WILDLIFE_MOD_ID));
+        AtmosphereSettings.publish();
         openKey = KeyBindingHelper.registerKeyBinding(new KeyMapping("key.jonacraft_atmosphere.sounds",
                 InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), "key.categories.jonacraft"));
         ClientTickEvents.END_CLIENT_TICK.register(this::tick);

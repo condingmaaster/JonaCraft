@@ -1,4 +1,10 @@
 {
+  "jonacraft_furniture.settings.group": "Furniture",
+  "jonacraft_furniture.setting.handheld.server_light": "Light of the carried lamp",
+  "jonacraft_furniture.setting.handheld.server_light.value.auto": "Automatic",
+  "jonacraft_furniture.setting.handheld.server_light.value.on": "On",
+  "jonacraft_furniture.setting.handheld.server_light.value.off": "Off",
+  "jonacraft_furniture.setting.render.shelf_item_distance": "Shelf item distance (blocks)",
   "block.jonacraft_furniture.pressboard": "Pressboard",
   "block.jonacraft_furniture.white_laminated_pressboard": "White Laminated Pressboard",
   "block.jonacraft_furniture.white_laminated_pressboard_stairs": "White Laminated Pressboard Stairs",
