@@ -7,7 +7,9 @@
   "plugin": "io.github.codingjona.jonacraft.terra.fabric.TerraMixinPlugin",
   "mixins": [
     "ChunkStatusTasksMixin",
-    "TreeFeatureMixin"
+    "TreeFeatureMixin",
+    "NoiseBasedAquiferMixin",
+    "FluidStatusAccessor"
   ],
   "injectors": {
     "defaultRequire": 1

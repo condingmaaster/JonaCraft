@@ -456,8 +456,13 @@ public final class StreamCache {
         return found;
     }
 
-    /** Helper threads asked to share one chunk's cold cells, and the cells one helper must be worth. */
-    private static final int HELPERS = Math.max(1, Math.min(5, Runtime.getRuntime().availableProcessors() / 2 - 1));
+    /**
+     * Helper threads asked to share one chunk's cold cells (at most five, at most half the processors; 0 with
+     * {@code -Djonacraft.terra.streamHelpers=0}, which plans every cell on the asking thread as before), and the
+     * cells one helper must be worth.
+     */
+    private static final int HELPERS = Math.max(0, Math.min(8, Integer.getInteger("jonacraft.terra.streamHelpers",
+            Math.max(1, Math.min(5, Runtime.getRuntime().availableProcessors() / 2 - 1)))));
     private static final int HELP_CELLS_EACH = 12;
     private static volatile java.util.concurrent.ExecutorService helperPool;
 
@@ -469,7 +474,7 @@ public final class StreamCache {
                 pool = helperPool;
                 if (pool == null) {
                     java.util.concurrent.atomic.AtomicInteger number = new java.util.concurrent.atomic.AtomicInteger();
-                    var executor = new java.util.concurrent.ThreadPoolExecutor(HELPERS, HELPERS, 20,
+                    var executor = new java.util.concurrent.ThreadPoolExecutor(Math.max(1, HELPERS), Math.max(1, HELPERS), 20,
                             java.util.concurrent.TimeUnit.SECONDS, new java.util.concurrent.LinkedBlockingQueue<>(),
                             task -> {
                                 Thread thread = new Thread(task, "JonaCraft-StreamPlanner-" + number.incrementAndGet());
