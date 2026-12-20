@@ -2360,6 +2360,7 @@ public final class IndustrySelfTest {
             if (compact) return fill(lang, base + "more_input.short", facts.needInput(), facts.have());
             return fill(lang, base + "more_input", facts.needInput(), inputName, facts.have());
         }
+        if (status == MachineStatus.GEAR_CONFLICT && !compact) return fill(lang, base + "gear_conflict.hint");
         return fill(lang, base + status.key());
     }
 
@@ -3904,6 +3905,14 @@ public final class IndustrySelfTest {
             equal(counts[i][0], placeholders((String) de.get(keys[i])));
         }
         equal("Gear conflict", en.get("status." + p + ".gear_conflict"));
+        for (Map<String, Object> lang : List.of(en, de)) {
+            String hint = (String) lang.get("status." + p + ".gear_conflict.hint");
+            check(hint != null && placeholders(hint) == 0);
+        }
+        check(((String) en.get("status." + p + ".gear_conflict.hint")).contains("different gear stages")
+                && ((String) en.get("status." + p + ".gear_conflict.hint")).contains("separate the lines"));
+        check(((String) de.get("status." + p + ".gear_conflict.hint")).contains("Getriebestufen")
+                && ((String) de.get("status." + p + ".gear_conflict.hint")).contains("Linien trennen"));
         equal("Gear limit", en.get("status." + p + ".gear_limit"));
         for (String key : new String[]{"block." + p + ".reduction_gear", "tooltip." + p + ".reduction_gear",
                 "tooltip." + p + ".reduction_gear.flip", "message." + p + ".reduction_gear.flipped",

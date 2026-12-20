@@ -125,6 +125,7 @@
   "message.jonacraft_industry.reduction_gear.flipped": "Untersetzungsgetriebe umgedreht: Das große Rad liegt jetzt auf der anderen Seite",
   "message.jonacraft_industry.reduction_gear.info": "Untersetzung 2:1: Auf der Seite des großen Rades ist es langsamer und stärker. Schleichen + Rechtsklick dreht es um",
   "status.jonacraft_industry.gear_conflict": "Getriebekonflikt",
+  "status.jonacraft_industry.gear_conflict.hint": "Getriebekonflikt - zwei Antriebe kommen hier mit unterschiedlichen Getriebestufen an: gleiche Zahnräder auf beide Wege setzen oder die Linien trennen",
   "status.jonacraft_industry.gear_limit": "Getriebegrenze",
   "status.jonacraft_industry.too_slow.gear": "Zu langsam: Kraft %s, braucht %s (Leistung %s bei Getriebestufe %s; Strecke: %s Leistung, %s, %s)",
   "status.jonacraft_industry.too_slow.gear.short": "Kraft %s, braucht %s",

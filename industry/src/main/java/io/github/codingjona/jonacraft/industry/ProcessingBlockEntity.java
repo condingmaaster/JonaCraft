@@ -549,6 +549,8 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
             if (compact) return Component.translatable(key + ".short", facts.needInput(), facts.have());
             return Component.translatable(key, facts.needInput(), inputName, facts.have());
         }
+        // The full text says why and what to do; the short label ("Gear conflict") stays for the cramped title row.
+        if (status == MachineStatus.GEAR_CONFLICT && !compact) return Component.translatable(key + ".hint");
         // "Needs more input" without a number to name (a stale facts record): the plain "no input" text.
         if (status == MachineStatus.MORE_INPUT) return Component.translatable("status." + JonaCraftIndustry.MOD_ID + "." + MachineStatus.NO_INPUT.key());
         return Component.translatable(key);

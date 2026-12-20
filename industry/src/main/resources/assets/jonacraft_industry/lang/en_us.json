@@ -125,6 +125,7 @@
   "message.jonacraft_industry.reduction_gear.flipped": "Reduction gear flipped: the big wheel is on the other side now",
   "message.jonacraft_industry.reduction_gear.info": "Reduction gear 2:1: the big wheel side is slower and stronger. Sneak + right-click flips it",
   "status.jonacraft_industry.gear_conflict": "Gear conflict",
+  "status.jonacraft_industry.gear_conflict.hint": "Gear conflict - two drives arrive here at different gear stages: put the same gears on both paths or separate the lines",
   "status.jonacraft_industry.gear_limit": "Gear limit",
   "status.jonacraft_industry.too_slow.gear": "Too slow: force %s, needs %s (power %s at gear stage %s; line: %s power, %s, %s)",
   "status.jonacraft_industry.too_slow.gear.short": "Force %s, needs %s",
