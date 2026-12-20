@@ -763,7 +763,9 @@ public final class CombatSelfTest {
         Path lang = RES.resolve("assets/jonacraft_combat/lang");
         Set<String> en = langKeys(lang.resolve("en_us.json"));
         Set<String> de = langKeys(lang.resolve("de_de.json"));
-        check(en.size() == 5 + 6, "en_us has the five key texts and six subtitles: " + en);
+        // plus the settings screen: group name, master switch and one label per switchable move (CombatSettings)
+        int settingsLabels = 2 + CombatConfig.SWITCHABLE.size();
+        check(en.size() == 5 + 6 + settingsLabels, "en_us has the five key texts, six subtitles and the settings labels: " + en);
         check(en.equals(de), "en_us and de_de have identical keys: " + en + " vs " + de);
         sounds();
         String common = Files.readString(RES.resolve("jonacraft_combat.mixins.json"), StandardCharsets.UTF_8);

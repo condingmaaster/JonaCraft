@@ -41,6 +41,7 @@ public final class JonaCraftCombat implements ModInitializer {
         Path file = FabricLoader.getInstance().getConfigDir().resolve(MOD_ID + ".properties");
         Properties raw = readOrCreate(file);
         config = CombatConfig.parse(raw);
+        CombatSettings.publish();
         MoveCatalog catalog = MoveCatalog.parse(MoveCatalog.bundledDefaults(), raw);
         CombatServer.configure(config, catalog);
         CombatPayloads.register();
