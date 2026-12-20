@@ -44,6 +44,28 @@ public final class TurntableRule {
         return speedStep <= 0 ? 0 : TURN_TICKS / Math.min(speedStep, MAX_STEP);
     }
 
+    /** Fewest ticks between two block updates for a change between the two turning speeds (1 and 2). */
+    public static final int SYNC_INTERVAL = 10;
+
+    /**
+     * The speed step clients are told: the raw step capped at {@link #MAX_STEP}, because nothing turns faster
+     * than that, so a shaft whose power wobbles between 4 and 8 sends nothing.
+     */
+    public static int shownStep(int rawStep) {
+        return Math.max(0, Math.min(MAX_STEP, rawStep));
+    }
+
+    /**
+     * Whether a change of the shown step is sent now: starting or stopping at once, a change between the
+     * turning speeds at most once per {@link #SYNC_INTERVAL} ticks (power that fluctuates every tick sends at
+     * most one block update per interval); an unchanged step never.
+     */
+    public static boolean syncNow(int shown, int sent, long ticksSinceLastSync) {
+        if (shown == sent) return false;
+        if (shown == 0 || sent == 0) return true;
+        return ticksSinceLastSync >= SYNC_INTERVAL;
+    }
+
     /** Whether feet at this height above the block's floor stand on the stone or the hopper. */
     public static boolean onTop(double feetAboveFloor) {
         return feetAboveFloor >= STONE_TOP - BAND_TOLERANCE && feetAboveFloor <= HOPPER_TOP + BAND_TOLERANCE;

@@ -106,6 +106,10 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
     private int turnStep;
     private boolean turnOn = true;
     private boolean turnView;
+    /** Game time of the last turntable block update; not saved. */
+    private long lastTurnSync = Long.MIN_VALUE / 2;
+    /** Turntable block updates sent since the block entity was created (diagnosis only; not saved). */
+    private int turnSyncs;
     /** Leases granted by rotation sources; not saved, sources renew them every second. */
     private final RotationIntake intake = new RotationIntake();
     private long lastGrindSound = Long.MIN_VALUE / 2;
@@ -229,16 +233,25 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
         boolean view = on && IndustryConfig.features().turntableView();
         int step = on && (state.rotation() > 0 || driven) ? speedStep : 0;
         if (step > 0) Turntable.carryAll(level, pos, step);
-        if (step != turnStep || on != turnOn || view != turnView) {
-            turnStep = step;
+        // Clients only need the step that changes the turning speed (capped), and a fluctuating power must not
+        // cost a block update per tick: changes between the two speeds are sent at most once per interval.
+        int shown = TurntableRule.shownStep(step);
+        long now = level.getGameTime();
+        if (on != turnOn || view != turnView || TurntableRule.syncNow(shown, turnStep, now - lastTurnSync)) {
+            turnStep = shown;
             turnOn = on;
             turnView = view;
+            lastTurnSync = now;
+            turnSyncs++;
             level.sendBlockUpdated(pos, getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
         }
     }
 
     /** Speed step of the turntable (0: not turning or switched off); on the client what the server sent. */
     public int turntableStep() { return turnOn ? turnStep : 0; }
+
+    /** How many turntable block updates this mill sent since it was loaded (diagnosis for the debug command). */
+    int turntableSyncs() { return turnSyncs; }
 
     /** Whether the carried player's camera turns as well ({@code turntable.rotate_player_view}); synced. */
     public boolean turntableView() { return turnView; }
@@ -532,10 +545,12 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
             return Component.translatable(key, facts.got(), facts.needs(), facts.supply(),
                     beltsText(facts), countText("machines", facts.machines()));
         }
-        if (status == MachineStatus.MORE_INPUT) {
+        if (status == MachineStatus.MORE_INPUT && facts.needInput() > 0) {
             if (compact) return Component.translatable(key + ".short", facts.needInput(), facts.have());
             return Component.translatable(key, facts.needInput(), inputName, facts.have());
         }
+        // "Needs more input" without a number to name (a stale facts record): the plain "no input" text.
+        if (status == MachineStatus.MORE_INPUT) return Component.translatable("status." + JonaCraftIndustry.MOD_ID + "." + MachineStatus.NO_INPUT.key());
         return Component.translatable(key);
     }
 

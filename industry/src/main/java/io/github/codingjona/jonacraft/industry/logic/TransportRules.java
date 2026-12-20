@@ -121,7 +121,16 @@ public final class TransportRules {
      * behind it that is, otherwise -1. The items behind keep their order.
      */
     public static <T> int handOnIndex(java.util.List<T> frontFirst, java.util.function.Predicate<T> taken) {
-        for (int i = 0; i < frontFirst.size(); i++) {
+        return handOnIndex(frontFirst, taken, frontFirst.size());
+    }
+
+    /**
+     * Like {@link #handOnIndex(java.util.List, java.util.function.Predicate)}, but only among the first
+     * {@code head} items (the ones that reached the head of the segment, {@link BeltTrack#headCount}): an item
+     * far back never leaves before the one in front of it.
+     */
+    public static <T> int handOnIndex(java.util.List<T> frontFirst, java.util.function.Predicate<T> taken, int head) {
+        for (int i = 0; i < Math.min(head, frontFirst.size()); i++) {
             if (taken.test(frontFirst.get(i))) return i;
         }
         return -1;

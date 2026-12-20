@@ -38,9 +38,13 @@ public final class Turntable {
                 pos.getX() + 1.0, pos.getY() + TurntableRule.HOPPER_TOP + 2.0, pos.getZ() + 1.0);
         List<Entity> found = level.getEntities((Entity) null, zone, Turntable::carriable);
         int carried = 0;
+        boolean itemTick = (level.getGameTime() & 1L) == 0;
         for (Entity entity : found) {
             if (carried >= TurntableRule.MAX_CARRIED) break;
-            if (carryOne(entity, pos, degrees, false)) carried++;
+            // Dropped items move every second tick by twice the angle: the same speed with half the position updates.
+            boolean item = entity instanceof ItemEntity;
+            if (item && !itemTick) continue;
+            if (carryOne(entity, pos, item ? degrees * 2.0 : degrees, false)) carried++;
         }
         return carried;
     }
@@ -52,6 +56,9 @@ public final class Turntable {
     public static boolean carryOne(Entity entity, BlockPos pos, double degrees, boolean view) {
         boolean flying = (entity instanceof LivingEntity living && living.isFallFlying())
                 || (entity instanceof Player player && player.getAbilities().flying);
+        // A leashed or sleeping mob stays where it is: the leash would drag the holder or snap, a sleeper is not standing.
+        if (entity instanceof net.minecraft.world.entity.Mob mob && mob.isLeashed()) return false;
+        if (entity instanceof LivingEntity sleeper && sleeper.isSleeping()) return false;
         if (!TurntableRule.eligible(entity.onGround(), entity.isPassenger(), entity.isShiftKeyDown(), flying,
                 entity.isSpectator())) {
             return false;

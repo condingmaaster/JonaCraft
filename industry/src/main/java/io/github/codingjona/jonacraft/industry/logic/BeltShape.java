@@ -133,39 +133,68 @@ public final class BeltShape {
         }
     }
 
+    /**
+     * The level belts whose {@link #curveFor} reads the cell (x, y, z) travelling towards (fx, fz): the cell in
+     * front of it on its own level (it may feed that one from behind or from a side) and the one in front one
+     * up (a climbing slope ends there). Nothing else looks at this cell, so after a belt appeared, vanished or
+     * changed between level and sloping, these are the only curves that can be out of date.
+     */
+    private static void reshapeAhead(Grid grid, int x, int y, int z, int fx, int fz) {
+        for (int up = 0; up <= 1; up++) {
+            int nx = x + fx, ny = y + up, nz = z + fz;
+            Belt other = grid.belt(nx, ny, nz);
+            if (other == null || !level(other.shape())) continue;
+            Shape shape = curveFor(grid, nx, ny, nz, other.fx(), other.fz());
+            if (shape != other.shape()) grid.shape(nx, ny, nz, shape);
+        }
+    }
+
     /** Same-direction neighbours a placed or removed belt can affect: behind and ahead, on its level and one down. */
     private static final int[][] NEIGHBOURS = {{-1, -1}, {1, -1}, {-1, 0}, {1, 0}};
 
     /**
-     * After a belt was placed (not sneaking) at (x, y, z): the same-direction flat belt one down behind or
-     * ahead takes the slope it now has the reason for, and a neighbouring slope that lost its reason (a belt
-     * now lies in front of a climbing one, or behind a descending one) goes back to flat. One pass, no chain.
+     * Reshapes the same-direction neighbours around a belt that was placed or removed at (x, y, z): a flat belt
+     * one down behind or ahead takes the slope it now has the reason for ({@code placing} only), and a slope
+     * that lost its reason goes back to a level shape. One pass over the slopes, no chain. Then every cell
+     * whose shape moved between level and sloping, and the changed cell itself, reshape the curves that read
+     * them ({@link #reshapeAhead}), and the four sides of the changed cell are reshaped as well, so a straight
+     * belt that should have been a curve (or the other way round) is fixed whatever the order was.
      */
-    public static void afterPlaced(Grid grid, int x, int y, int z, int fx, int fz) {
+    private static void settle(Grid grid, int x, int y, int z, int fx, int fz, boolean placing) {
+        java.util.List<int[]> moved = new java.util.ArrayList<>(4);
         for (int[] n : NEIGHBOURS) {
             int nx = x + fx * n[0], ny = y + n[1], nz = z + fz * n[0];
             Belt other = grid.belt(nx, ny, nz);
             if (other == null || !other.faces(fx, fz)) continue;
             if (level(other.shape())) {
-                if (n[1] != -1 || other.shape() != Shape.FLAT) continue;
+                if (!placing || n[1] != -1 || other.shape() != Shape.FLAT) continue;
                 Shape shape = placed(grid, nx, ny, nz, fx, fz);
-                if (shape != Shape.FLAT) grid.shape(nx, ny, nz, shape);
+                if (shape == Shape.FLAT) continue;
+                grid.shape(nx, ny, nz, shape);
+                moved.add(new int[]{nx, ny, nz});
             } else if (!keeps(grid, nx, ny, nz, other)) {
                 grid.shape(nx, ny, nz, curveFor(grid, nx, ny, nz, fx, fz));
+                moved.add(new int[]{nx, ny, nz});
             }
         }
         reshapeCurves(grid, x, y, z);
+        reshapeAhead(grid, x, y, z, fx, fz);
+        for (int[] cell : moved) reshapeAhead(grid, cell[0], cell[1], cell[2], fx, fz);
+    }
+
+    /**
+     * After a belt was placed (not sneaking) at (x, y, z): the same-direction flat belt one down behind or
+     * ahead takes the slope it now has the reason for, and a neighbouring slope that lost its reason (a belt
+     * now lies in front of a climbing one, or behind a descending one) goes back to flat. Curves that read
+     * the placed or a reshaped belt are reshaped too ({@link #settle}). One pass, no chain.
+     */
+    public static void afterPlaced(Grid grid, int x, int y, int z, int fx, int fz) {
+        settle(grid, x, y, z, fx, fz, true);
     }
 
     /** After a belt travelling towards (fx, fz) was removed from (x, y, z): slopes that lost their reason go flat. */
     public static void afterRemoved(Grid grid, int x, int y, int z, int fx, int fz) {
-        for (int[] n : NEIGHBOURS) {
-            int nx = x + fx * n[0], ny = y + n[1], nz = z + fz * n[0];
-            Belt other = grid.belt(nx, ny, nz);
-            if (other == null || !other.faces(fx, fz) || level(other.shape())) continue;
-            if (!keeps(grid, nx, ny, nz, other)) grid.shape(nx, ny, nz, curveFor(grid, nx, ny, nz, fx, fz));
-        }
-        reshapeCurves(grid, x, y, z);
+        settle(grid, x, y, z, fx, fz, false);
     }
 
     /**
