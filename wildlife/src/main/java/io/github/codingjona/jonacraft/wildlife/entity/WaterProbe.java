@@ -28,6 +28,8 @@ final class WaterProbe implements WaterSearch.Probe {
 
     @Override
     public int surface(int x, int z) {
+        // The Probe contract: nothing outside loaded chunks is read. An unloaded column answers "no ground".
+        if (!loaded(x, z)) return level.getMinBuildHeight();
         reads++;
         return level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
     }

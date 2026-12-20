@@ -83,6 +83,7 @@ public final class JonaCraftWildlife implements ModInitializer {
         WildlifeEntities.register();
         WildlifeRuntime.loadConfig();
         WildWolfGoal.registerState();
+        FarmAnimalGoal.registerState();
         RaidDebug.register();
         ServerEntityEvents.ENTITY_LOAD.register((entity, level) -> {
             if (entity instanceof Wolf wolf) {
@@ -504,12 +505,13 @@ public final class JonaCraftWildlife implements ModInitializer {
                 probes += g.probes();
                 thirst += n.thirst();
                 lines.add(String.format(root, " deer %s%s %s/%s pos=%.1f,%.1f,%.1f h=%.2f t=%.3f f=%.2f fear=%.2f%s%s"
-                                + " home=%.1f water=%d drinks=%d paths=%d/%d wakes=%d",
+                                + " home=%.1f water=%d drinks=%d paths=%d/%d wakes=%d grp=%d/%d reads=%d",
                         d.getUUID().toString().substring(0, 8), d.isBaby() ? "(calf)" : "", g.action(), d.posture(),
                         d.getX(), d.getY(), d.getZ(), n.hunger(), n.thirst(), n.fatigue(), n.fear(),
                         g.asleep() ? " ASLEEP" : "", g.sentinel() ? " SENTINEL" : "",
                         home == null ? -1.0 : home.distanceTo(d.getX(), d.getZ()), d.mind().waterMemories(now),
-                        g.drinks(), g.waterUnreachable(), g.waterPaths(), g.wakes()));
+                        g.drinks(), g.waterUnreachable(), g.waterPaths(), g.wakes(), g.watchGroup() + 1, g.watchGroups(),
+                        g.peakReads()));
             } else if (entity instanceof Wolf wolf && find(wolf) != null && find(wolf).wild()) {
                 WildWolfGoal g = find(wolf);
                 io.github.codingjona.jonacraft.wildlife.Needs n = g.mind().needs();

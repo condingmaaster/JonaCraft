@@ -25,6 +25,12 @@ public final class UtilitySelector {
     public static final float THREAT_COST = 0.8f;
     public static final float REST_MAX_THREAT = 0.2f;
     public static final float FLEE_MIN_DANGER = 0.2f;
+    /**
+     * While any threat is perceived at or above this level (fear or a seen threat, well below the flee threshold)
+     * DRINK, REST/sleep and the walk to water are not chosen and are interrupted. The animal may stand alert
+     * instead of fleeing when the danger is below its flee threshold.
+     */
+    public static final float NEEDS_THREAT_FLOOR = 0.2f;
     public static final float EMERGENCY_BASE = 0.6f;
     public static final float EMERGENCY_COURAGE = 0.3f;
     /** A herd member drinking nearby makes even slight thirst worth a drink (the herd drinks together). */
@@ -139,6 +145,7 @@ public final class UtilitySelector {
                         needs.hunger(), MIN_NEED, seen.food(), pinned, MemoryStore.Type.FOOD_LOCATION,
                         now, seen, memory);
             case DRINK:
+                if (Math.max(needs.fear(), seen.threatLevel()) >= NEEDS_THREAT_FLOOR) return null;
                 float thirst = needs.thirst();
                 float gate = held ? QUENCHED : seen.socialDrink() ? SOCIAL_DRINK_GATE : MIN_NEED;
                 float drink = thirst * species.waterPreference() + THIRST_URGENCY * Math.max(0f, thirst - THIRST_URGENT)
@@ -146,7 +153,10 @@ public final class UtilitySelector {
                 return targeted(action, drink, thirst, gate, seen.water(), pinned, MemoryStore.Type.WATER_LOCATION,
                         now, seen, memory);
             case REST:
-                if (seen.sentinel() || !seen.safeRestSpot() || seen.threatLevel() >= REST_MAX_THREAT) return null;
+                if (seen.sentinel() || !seen.safeRestSpot() || seen.threatLevel() >= REST_MAX_THREAT
+                        || needs.fear() >= NEEDS_THREAT_FLOOR) {
+                    return null;
+                }
                 float drive = seen.sleepDrive();
                 if (needs.fatigue() < MIN_NEED && drive < RhythmLogic.SLEEP_DRIVE) return null;
                 return new Option(action, null,

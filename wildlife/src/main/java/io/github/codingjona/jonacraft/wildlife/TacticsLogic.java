@@ -343,4 +343,17 @@ public final class TacticsLogic {
     public static int clampPause(int ticks) {
         return Math.max(0, Math.min(MAX_HOOK_PAUSE_TICKS, ticks));
     }
+
+    /** A hook pause is active while {@code now < until} ({@code until} 0 = none). */
+    public static boolean pauseActive(long now, long until) {
+        return until > 0 && now < until;
+    }
+
+    /**
+     * Whether a goal may start or keep running at {@code now}. A goal that deliberately holds its flags during a
+     * pause (the zombie's STAGGERED mode keeps the vanilla melee goal out) passes {@code holdsOnPause}.
+     */
+    public static boolean mayAct(boolean holdsOnPause, long now, long pausedUntil) {
+        return holdsOnPause || !pauseActive(now, pausedUntil);
+    }
 }

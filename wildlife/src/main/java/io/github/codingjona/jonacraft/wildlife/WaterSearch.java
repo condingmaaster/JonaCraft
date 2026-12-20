@@ -26,6 +26,25 @@ public final class WaterSearch {
     public static final int MIN_RING_PROBES = 8;
     /** Probe columns per decision; the whole sweep (radius 32) is about 450 columns. */
     public static final int DEFAULT_PROBES = 24;
+    /**
+     * Block reads one decision may spend in total: a heightmap read (1), a fluid read (1) and a standability test
+     * (3 block reads) are counted wherever they happen, the neighbour tests of {@link #drinkSpotNear} included. The
+     * sweep stops before a column that could exceed it, so the bound is hard.
+     */
+    public static final int MAX_READS = 160;
+    public static final int READ_SURFACE = 1, READ_WATER = 1, READ_STANDABLE = 3;
+    /** Most reads one water hit costs: surface + fluid for the column, then four neighbours (5 each). */
+    public static final int COLUMN_READS = READ_SURFACE + READ_WATER + 4 * (READ_SURFACE + READ_WATER + READ_STANDABLE);
+    /** Walkable bank cells of the same water tried after a failed path (per water). */
+    public static final int MAX_ALT_TRIES = 3;
+    /** Columns around the failed water block that are looked at for other bank cells (Chebyshev radius). */
+    public static final int ALT_RADIUS = 3;
+    /** Downhill legs: length, least drop worth walking for, legs per episode. */
+    public static final int DOWNHILL_LEG = 14;
+    public static final int DOWNHILL_MIN_DROP = 2;
+    public static final int DOWNHILL_MAX_LEGS = 4;
+    /** After a leg the sweep looks only this far around the new place. */
+    public static final int RELOCATED_RADIUS = 16;
     /** Water columns further above or below the feet than this are ignored (cliff bottoms, lakes far below). */
     public static final int MAX_VERTICAL = 8;
     /** A sweep restarts from a new origin once the animal is this far from where it began. */
@@ -167,6 +186,93 @@ public final class WaterSearch {
         return spot != null && (home == null || desperate || home.distanceTo(spot.x() + 0.5, spot.z() + 0.5) <= reach);
     }
 
+    /** Counts the block reads of a probe by the unit costs above; loaded-chunk tests are free (no block read). */
+    private static final class Meter implements Probe {
+        private final Probe inner;
+        int reads;
+
+        Meter(Probe inner) { this.inner = inner; }
+
+        @Override public boolean loaded(int x, int z) { return inner.loaded(x, z); }
+        @Override public int surface(int x, int z) { reads += READ_SURFACE; return inner.surface(x, z); }
+        @Override public boolean water(int x, int y, int z) { reads += READ_WATER; return inner.water(x, y, z); }
+        @Override public boolean standable(int x, int y, int z) { reads += READ_STANDABLE; return inner.standable(x, y, z); }
+    }
+
+    /**
+     * Other walkable bank cells around the water block (wx, wy, wz), for when the path to the first one failed:
+     * columns within {@link #ALT_RADIUS} (nearest first) whose top is water at about the same level, with their
+     * walkable neighbours. Cells in {@code tried} are skipped; up to {@code want} are returned, nearest to (px, pz)
+     * first. Reads are capped at {@link #MAX_READS} like a sweep decision.
+     */
+    public static List<Spot> bankAlternatives(Probe probe, int wx, int wy, int wz, int px, int pz, List<Spot> tried,
+                                              int want) {
+        List<Spot> out = new ArrayList<>();
+        Meter m = new Meter(probe);
+        for (int ring = 0; ring <= ALT_RADIUS && out.size() < want; ring++) {
+            for (int dx = -ring; dx <= ring && out.size() < want; dx++) {
+                for (int dz = -ring; dz <= ring && out.size() < want; dz++) {
+                    if (Math.max(Math.abs(dx), Math.abs(dz)) != ring) continue;
+                    if (m.reads + COLUMN_READS > MAX_READS) return sortedBy(out, px, pz);
+                    int x = wx + dx, z = wz + dz;
+                    if (!m.loaded(x, z)) continue;
+                    int y = m.surface(x, z) - 1;
+                    if (Math.abs(y - wy) > 1 || !m.water(x, y, z)) continue;
+                    for (int[] n : NEIGHBOURS) {
+                        int nx = x + n[0], nz = z + n[1];
+                        if (!m.loaded(nx, nz)) continue;
+                        int feet = m.surface(nx, nz);
+                        if (m.water(nx, feet - 1, nz)) continue;
+                        if (!drinkable(feet, y) || !m.standable(nx, feet, nz)) continue;
+                        Spot spot = new Spot(nx, feet, nz);
+                        if (!out.contains(spot) && (tried == null || !tried.contains(spot)) && out.size() < want) {
+                            out.add(spot);
+                        }
+                    }
+                }
+            }
+        }
+        return sortedBy(out, px, pz);
+    }
+
+    private static List<Spot> sortedBy(List<Spot> spots, int px, int pz) {
+        spots.sort((a, b) -> Double.compare(Math.hypot(a.x() - px, a.z() - pz), Math.hypot(b.x() - px, b.z() - pz)));
+        return spots;
+    }
+
+    /** The eight compass directions of a downhill leg (dx, dz of unit steps). */
+    private static final int[][] COMPASS = {{1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1}, {0, -1}, {1, -1}};
+
+    /** Horizontal target of a downhill leg in direction {@code dir} (0..7) from (x, z). */
+    public static int[] downhillTarget(int x, int z, int dir) {
+        double f = COMPASS[dir][0] != 0 && COMPASS[dir][1] != 0 ? 0.7071 : 1.0;
+        return new int[] {x + (int) Math.round(COMPASS[dir][0] * DOWNHILL_LEG * f),
+                z + (int) Math.round(COMPASS[dir][1] * DOWNHILL_LEG * f)};
+    }
+
+    /**
+     * Streams run downhill: of the eight compass directions the one whose ground {@link #DOWNHILL_LEG} blocks away
+     * lies lowest (at least {@link #DOWNHILL_MIN_DROP} below {@code y}), inside the home range when there is one,
+     * or -1 when no direction goes down. Eight surface reads; unloaded columns are skipped. Ties go to the first
+     * direction after rotating by {@code phase}.
+     */
+    public static int downhillDirection(Probe probe, int x, int y, int z, HomeRange home, double radius, long phase) {
+        int best = -1, bestY = y - DOWNHILL_MIN_DROP + 1;
+        int rot = (int) Math.floorMod(phase >>> 5, 8L);
+        for (int k = 0; k < 8; k++) {
+            int d = (k + rot) & 7;
+            int[] t = downhillTarget(x, z, d);
+            if (home != null && home.distanceTo(t[0] + 0.5, t[1] + 0.5) > radius) continue;
+            if (!probe.loaded(t[0], t[1])) continue;
+            int ty = probe.surface(t[0], t[1]);
+            if (ty < bestY) {
+                bestY = ty;
+                best = d;
+            }
+        }
+        return best;
+    }
+
     /** Per-animal sweep state: transient, cheap, bounded. */
     public static final class Sweep {
         private final int maxRadius;
@@ -181,12 +287,17 @@ public final class WaterSearch {
         private long probes;
         private long found;
         private long sweeps;
+        private int activeLimit;
+        private boolean exhausted;
+        private int lastReads, peakReads;
+        private long readsTotal;
 
         public Sweep() { this(MAX_RADIUS); }
 
         public Sweep(int maxRadius) {
             this.maxRadius = Math.max(1, Math.min(MAX_RADIUS, maxRadius));
             this.limit = totalProbes(this.maxRadius);
+            this.activeLimit = this.limit;
         }
 
         /** True while a back-off (after failures or an empty sweep) is running. */
@@ -198,6 +309,7 @@ public final class WaterSearch {
          */
         public Spot step(Probe probe, int x, int y, int z, long phase, int budget, long now, HomeRange home,
                          double reach, boolean desperate) {
+            lastReads = 0;
             if (waiting(now)) return null;
             if (!active || Math.hypot(x - originX, z - originZ) > RESET_DISTANCE) {
                 active = true;
@@ -205,27 +317,57 @@ public final class WaterSearch {
                 originZ = z;
                 cursor = 0;
                 sweeps++;
+                exhausted = false;
             }
-            for (int n = 0; n < Math.max(0, budget); n++) {
-                if (cursor >= limit) {
-                    // Nothing within reach: rest the search for a while, then begin again from wherever it stands.
-                    active = false;
-                    retryAt = now + EXHAUSTED_WAIT_TICKS;
-                    return null;
+            Meter m = new Meter(probe);
+            try {
+                for (int n = 0; n < Math.max(0, budget); n++) {
+                    if (cursor >= activeLimit) {
+                        // Nothing within reach: rest the search for a while, then begin again from wherever it stands.
+                        active = false;
+                        exhausted = true;
+                        activeLimit = limit;
+                        retryAt = now + EXHAUSTED_WAIT_TICKS;
+                        return null;
+                    }
+                    // Hard read bound: stop before a column that could push this decision over the cap.
+                    if (m.reads + COLUMN_READS > MAX_READS) return null;
+                    int[] d = offset(cursor++, phase);
+                    int cx = originX + d[0], cz = originZ + d[1];
+                    probes++;
+                    if (!m.loaded(cx, cz)) continue;
+                    int wy = m.surface(cx, cz) - 1;
+                    if (Math.abs(wy - y) > MAX_VERTICAL || !m.water(cx, wy, cz)) continue;
+                    Spot spot = drinkSpotNear(m, cx, wy, cz);
+                    if (spot == null || isFailed(spot) || !accept(spot, home, reach, desperate)) continue;
+                    found++;
+                    return spot;
                 }
-                int[] d = offset(cursor++, phase);
-                int cx = originX + d[0], cz = originZ + d[1];
-                probes++;
-                if (!probe.loaded(cx, cz)) continue;
-                int wy = probe.surface(cx, cz) - 1;
-                if (Math.abs(wy - y) > MAX_VERTICAL || !probe.water(cx, wy, cz)) continue;
-                Spot spot = drinkSpotNear(probe, cx, wy, cz);
-                if (spot == null || isFailed(spot) || !accept(spot, home, reach, desperate)) continue;
-                found++;
-                return spot;
+                return null;
+            } finally {
+                lastReads = m.reads;
+                readsTotal += m.reads;
+                if (m.reads > peakReads) peakReads = m.reads;
             }
-            return null;
         }
+
+        /** The last sweep ended without water and the next one has not started: the area around is dry. */
+        public boolean dry() { return exhausted; }
+
+        /**
+         * The animal moved on (a downhill leg): drop the wait and the dry state and sweep only
+         * {@link #RELOCATED_RADIUS} around the new place. Failed spots stay listed.
+         */
+        public void relocated() {
+            exhausted = false;
+            active = false;
+            activeLimit = Math.min(limit, totalProbes(RELOCATED_RADIUS));
+            retryAt = Long.MIN_VALUE;
+        }
+
+        public int lastReads() { return lastReads; }
+        public int peakReads() { return peakReads; }
+        public long readsTotal() { return readsTotal; }
 
         /** The spot could not be reached: never offer it again in this sweep and back off further attempts. */
         public void failed(Spot spot, long now) {
@@ -241,6 +383,8 @@ public final class WaterSearch {
         public void succeeded() {
             failures = 0;
             retryAt = Long.MIN_VALUE;
+            exhausted = false;
+            activeLimit = limit;
             java.util.Arrays.fill(failed, null);
         }
 

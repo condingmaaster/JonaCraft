@@ -80,6 +80,58 @@ public final class RhythmLogic {
         return best;
     }
 
+    /** Largest candidate set one sentinel choice looks at (sorted by id; the herd box rarely holds that many). */
+    public static final int MAX_WATCH_CANDIDATES = 64;
+
+    /** Number of watch groups for {@code n} adult candidates: one up to 8, else {@code ceil(n / 8)}. */
+    public static int watchGroups(int n) {
+        return n <= MAX_WATCH_MEMBERS ? 1 : (n + MAX_WATCH_MEMBERS - 1) / MAX_WATCH_MEMBERS;
+    }
+
+    /** Group of the candidate at {@code rank} (0-based, ids sorted): contiguous, sizes differ by at most one. */
+    public static int watchGroup(int rank, int n) {
+        if (n <= 0 || rank < 0) return 0;
+        return (int) ((long) Math.min(rank, n - 1) * watchGroups(n) / n);
+    }
+
+    /**
+     * Whether the candidate at {@code rank} keeps watch. Every member of a herd calls this with the same
+     * id-sorted seeds, so all agree: the candidates are split into groups of at most {@link #MAX_WATCH_MEMBERS}
+     * (by sorted order), and each group of two or more has exactly one sentinel ({@link #sentinel}).
+     */
+    public static boolean keepsWatch(long[] sortedSeeds, int n, int rank, long gameTime) {
+        int count = Math.max(0, Math.min(Math.min(n, MAX_WATCH_CANDIDATES), sortedSeeds == null ? 0 : sortedSeeds.length));
+        if (rank < 0 || rank >= count) return false;
+        int group = watchGroup(rank, count);
+        int start = rank;
+        while (start > 0 && watchGroup(start - 1, count) == group) start--;
+        int end = rank;
+        while (end + 1 < count && watchGroup(end + 1, count) == group) end++;
+        long[] members = java.util.Arrays.copyOfRange(sortedSeeds, start, end + 1);
+        return sentinel(members, members.length, gameTime) == rank - start;
+    }
+
+    /** Longest extra lie after the end of the sleep window, individual per animal (15 s). */
+    public static final long WAKE_MARGIN_MAX_TICKS = 300;
+    /** At or above this fatigue an animal keeps lying after its window has ended. */
+    public static final float EXHAUSTED_FATIGUE = 0.5f;
+
+    /** Individual wake margin 0..{@link #WAKE_MARGIN_MAX_TICKS}, so a herd does not spring up in the same tick. */
+    public static long wakeMargin(long seed) {
+        return Math.floorMod(seed >>> 7, WAKE_MARGIN_MAX_TICKS + 1);
+    }
+
+    /**
+     * Whether a sleeper that lay down inside its window rises now: the window (sleep drive at or above
+     * {@link #SLEEP_DRIVE}) ended at least {@code margin} ticks ago, and it is not exhausted. For deer that is
+     * after 22200 (night) or 7900 (midday doze) plus the margin, i.e. by 22500 and 8200 at the latest.
+     */
+    public static boolean wakesAtWindowEnd(Pattern pattern, long dayTime, long margin, float fatigue) {
+        long m = Math.max(0L, Math.min(margin, WAKE_MARGIN_MAX_TICKS));
+        boolean over = sleepDrive(pattern, dayTime) < SLEEP_DRIVE && sleepDrive(pattern, dayTime - m) < SLEEP_DRIVE;
+        return over && !(fatigue >= EXHAUSTED_FATIGUE);
+    }
+
     public static float wakeLoudness(boolean sentinel) {
         return sentinel ? SENTINEL_WAKE_LOUDNESS : WAKE_LOUDNESS;
     }

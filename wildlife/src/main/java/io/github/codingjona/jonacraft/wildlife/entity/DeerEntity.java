@@ -196,6 +196,9 @@ public class DeerEntity extends Animal {
 
     void setHome(io.github.codingjona.jonacraft.wildlife.HomeRange anchor) { home = anchor; }
 
+    /** Id of the dimension this deer is in, as saved next to its anchor and water. */
+    String dimensionId() { return level().dimension().location().toString(); }
+
     /** Debug/test hook: makes this deer perceive a full threat at a position for a few seconds. */
     void startle(Vec3 where, long now) {
         startlePos = where;
@@ -363,6 +366,8 @@ public class DeerEntity extends Animal {
                 : savedWater;
         if (water != null && water.length > 0) tag.putIntArray("Water", water);
         if (home != null) tag.putIntArray("Home", home.encode());
+        // The anchor and the water spots belong to this dimension; a deer that arrives elsewhere drops them.
+        if (home != null || (water != null && water.length > 0)) tag.putString("Dim", dimensionId());
         if (motherId != null) tag.putUUID("Mother", motherId);
         if (motherDead) tag.putBoolean("MotherDead", true);
         if (birthMotherId != null) tag.putUUID("BirthMother", birthMotherId);
@@ -376,12 +381,16 @@ public class DeerEntity extends Animal {
             savedNeeds = new Needs(tag.getFloat("Hunger"), tag.getFloat("Thirst"), tag.getFloat("Fatigue"), 0f);
             mind = null;
         }
-        if (tag.contains("Water", net.minecraft.nbt.Tag.TAG_INT_ARRAY)) {
+        // Data written in another dimension (through a portal or /execute in) is ignored: a new anchor is set where
+        // the deer stands at its next decision. Saves without the key count as this dimension.
+        boolean sameDimension = io.github.codingjona.jonacraft.wildlife.HomeRange.sameDimension(
+                tag.contains("Dim", net.minecraft.nbt.Tag.TAG_STRING) ? tag.getString("Dim") : null, dimensionId());
+        if (sameDimension && tag.contains("Water", net.minecraft.nbt.Tag.TAG_INT_ARRAY)) {
             savedWater = tag.getIntArray("Water");
             mind = null;
         }
         // Sanitised: a malformed or out-of-world anchor is dropped and set anew at the next decision.
-        home = tag.contains("Home", net.minecraft.nbt.Tag.TAG_INT_ARRAY)
+        home = sameDimension && tag.contains("Home", net.minecraft.nbt.Tag.TAG_INT_ARRAY)
                 ? io.github.codingjona.jonacraft.wildlife.HomeRange.decode(tag.getIntArray("Home"),
                         level().getMinBuildHeight(), level().getMaxBuildHeight())
                 : null;

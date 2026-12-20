@@ -3063,6 +3063,7 @@ public final class WildlifeSelfTest {
         homeRange();
         drinkPastureOscillation();
         needsPersistence();
+        needsFixes();
     }
 
     // A herd startled all at once (a noise woke everyone) must calm down: alarm spreads only from fresh first-hand
@@ -3604,6 +3605,490 @@ public final class WildlifeSelfTest {
         check(ConfigLogic.animal(none, ConfigLogic.ANIMAL_DRINK) && ConfigLogic.animal(none, ConfigLogic.ANIMAL_SLEEP));
         none.setProperty(ConfigLogic.ANIMALS, "false");
         check(!ConfigLogic.animal(none, ConfigLogic.ANIMAL_DRINK));
+    }
+
+    // ---- Fixes after the needs scan: fear gate, dawn, sentinel groups, read budget, banks, downhill, legs --------------
+
+    /** Terrain over functions: feet height per column, water on top of a column, walkability, loaded chunks. Counts reads. */
+    private static final class Terrain implements WaterSearch.Probe {
+        java.util.function.IntBinaryOperator height = (x, z) -> 64;
+        java.util.function.BiPredicate<Integer, Integer> water = (x, z) -> false;
+        java.util.function.BiPredicate<Integer, Integer> walk = (x, z) -> true;
+        java.util.function.BiPredicate<Integer, Integer> loadedAt = (x, z) -> true;
+        long reads, unloadedReads;
+
+        private void touch(int x, int z) { if (!loadedAt.test(x, z)) unloadedReads++; }
+        @Override public boolean loaded(int x, int z) { return loadedAt.test(x, z); }
+        @Override public int surface(int x, int z) {
+            touch(x, z);
+            reads += WaterSearch.READ_SURFACE;
+            return height.applyAsInt(x, z);
+        }
+        @Override public boolean water(int x, int y, int z) {
+            touch(x, z);
+            reads += WaterSearch.READ_WATER;
+            return water.test(x, z) && y == height.applyAsInt(x, z) - 1;
+        }
+        @Override public boolean standable(int x, int y, int z) {
+            touch(x, z);
+            reads += WaterSearch.READ_STANDABLE;
+            return walk.test(x, z) && !water.test(x, z) && y == height.applyAsInt(x, z);
+        }
+    }
+
+    private static void needsFixes() {
+        stuckLegsCountOnlyStartedLegs();
+        dimensionAndAnchorStamp();
+        fearBeatsThirst();
+        dawnWakes();
+        sentinelGroups();
+        readBudget();
+        bankAlternatives();
+        downhillLegs();
+        sweepDetails();
+        permanentThirstIsNotALoop();
+        combatPause();
+    }
+
+    // Finding 1: idle ticks without a started leg (path budget refused, moveTo failed) must not count as stuck legs.
+    private static void stuckLegsCountOnlyStartedLegs() {
+        HomeRange.LegCounter c = new HomeRange.LegCounter();
+        for (int i = 0; i < 1000; i++) check(!c.exhausted(60.0)); // refused ticks start nothing and commit nothing
+        check(c.stuck() == 0);
+        int started = 0;
+        while (!c.exhausted(60.0) && started < 50) {
+            c.started(60.0);
+            started++;
+        }
+        check(started == HomeRange.MAX_STUCK_LEGS);
+        // Progress resets the count; refusals in between change nothing.
+        c.reset();
+        for (int i = 0; i < 5; i++) c.started(60.0);
+        check(c.stuck() == 4 && !c.exhausted(60.0));
+        c.started(40.0);
+        check(c.stuck() == 0);
+        for (int i = 0; i < 100; i++) check(!c.exhausted(40.0));
+        // A walk of 40 refused ticks followed by real legs: the anchor moves only after six real ones.
+        HomeRange.LegCounter d = new HomeRange.LegCounter();
+        int refused = 0, real = 0;
+        for (int tick = 0; tick < 200 && !d.exhausted(55.0); tick++) {
+            if (tick % 3 != 0) {
+                refused++;
+                continue;
+            }
+            d.started(55.0);
+            real++;
+        }
+        check(real == HomeRange.MAX_STUCK_LEGS && refused > real);
+    }
+
+    // Finding 2 and 12: dimension key, anchor stamp, newest anchor wins.
+    private static void dimensionAndAnchorStamp() {
+        check(HomeRange.sameDimension(null, "minecraft:overworld") && HomeRange.sameDimension("", "minecraft:the_nether"));
+        check(HomeRange.sameDimension("minecraft:overworld", "minecraft:overworld"));
+        check(!HomeRange.sameDimension("minecraft:overworld", "minecraft:the_nether"));
+        check(!HomeRange.sameDimension("minecraft:the_nether", "minecraft:overworld"));
+        // An overworld anchor at 100 stays 100 blocks away in the nether: the stale test alone would keep it.
+        HomeRange overworld = new HomeRange(100, 64, 100, 5L);
+        check(!HomeRange.stale(overworld, 110, 100));
+        check(!HomeRange.sameDimension("minecraft:overworld", "minecraft:the_nether"));
+        HomeRange stamped = new HomeRange(1, 2, 3, (1L << 40) + 7);
+        check(stamped.encode().length == 5 && stamped.equals(HomeRange.decode(stamped.encode(), -64, 320)));
+        check(HomeRange.decode(new int[] {1, 2, 3}, -64, 320).stamp() == 0L);
+        check(new HomeRange(1, 2, 3, -5L).stamp() == 0L);
+        check(HomeRange.decode(new int[] {1, 2, 3, 4}, -64, 320) == null
+                && HomeRange.decode(new int[] {1, 2, 3, 4, 5, 6}, -64, 320) == null);
+        HomeRange old = new HomeRange(0, 64, 0, 100L), moved = new HomeRange(20, 64, 0, 900L);
+        check(moved.newerThan(old) && !old.newerThan(moved) && !old.newerThan(old) && old.newerThan(null));
+        check(!new HomeRange(5, 5, 5).newerThan(new HomeRange(6, 6, 6))); // two legacy anchors: nobody switches
+        // A herd of 8 around a stuck member whose anchor moved: after one pass everybody within range has the newest.
+        HomeRange[] anchors = new HomeRange[8];
+        java.util.Arrays.fill(anchors, old);
+        anchors[3] = moved;
+        for (int pass = 0; pass < 2; pass++) {
+            for (int i = 0; i < anchors.length; i++) {
+                HomeRange newest = anchors[i];
+                for (HomeRange other : anchors) {
+                    if (other.newerThan(newest) && other.distanceTo(18, 0) <= HomeRange.DEER_RADIUS) newest = other;
+                }
+                anchors[i] = newest;
+            }
+        }
+        for (HomeRange a : anchors) check(a.equals(moved));
+    }
+
+    // Finding 6: fear beats thirst and sleep while a threat is perceived.
+    private static void fearBeatsThirst() {
+        SpeciesProfile deer = SpeciesProfile.deer();
+        Spot water = new Spot(0, 64, 12);
+        for (float courage : new float[] {0f, 0.25f, 0.5f, 0.75f, 1f}) {
+            Personality p = new Personality(0.5f, courage, 0.5f, 0.5f);
+            Decision d = new UtilitySelector(deer, p).decide(0, new Needs(0f, 0.9f, 0f, 0.4f),
+                    new PerceptionSnapshot(0, 64, 0, 0f, null, water, true), new MemoryStore(), Status.RUNNING);
+            check(d.action() != WildlifeAction.DRINK); // thirst 0.9, fear 0.4
+            d = new UtilitySelector(deer, p).decide(0, new Needs(0f, 0.9f, 0f, 0f),
+                    new PerceptionSnapshot(0, 64, 0, 0.4f, null, water, true), new MemoryStore(), Status.RUNNING);
+            check(d.action() != WildlifeAction.DRINK); // a seen threat of 0.4 alone
+            d = new UtilitySelector(deer, p).decide(0, new Needs(0f, 0.9f, 0f, 0.1f),
+                    new PerceptionSnapshot(0, 64, 0, 0.1f, null, water, true), new MemoryStore(), Status.RUNNING);
+            check(d.action() == WildlifeAction.DRINK); // only a faint worry: still drinks
+            d = new UtilitySelector(deer, p).decide(0, new Needs(0f, 0.2f, 0.5f, 0.4f),
+                    new PerceptionSnapshot(0, 64, 0, 0f, null, null, true, false, 1f, false), new MemoryStore(), Status.RUNNING);
+            check(d.action() != WildlifeAction.REST); // no lying down while afraid
+        }
+        // A drink in progress is interrupted by a threat that is still far below the flee threshold.
+        AnimalMind mind = new AnimalMind(deer, Personality.NEUTRAL, new Needs(0f, 0.8f, 0f, 0f));
+        PerceptionSnapshot calm = new PerceptionSnapshot(0, 64, 0, 0f, null, water, true);
+        check(mind.think(0, Activity.IDLE, calm, Status.RUNNING).action() == WildlifeAction.DRINK);
+        check(mind.think(40, Activity.MOVING, calm, Status.RUNNING).action() == WildlifeAction.DRINK);
+        Decision interrupted = mind.think(80, Activity.MOVING, new PerceptionSnapshot(0, 64, 0, 0.4f, null, water, true),
+                Status.RUNNING);
+        check(interrupted.action() != WildlifeAction.DRINK);
+        // After the threat is gone (fear decays) the deer drinks again.
+        WildlifeAction last = interrupted.action();
+        long t = 120;
+        for (; t < 4000 && last != WildlifeAction.DRINK; t += 40) {
+            last = mind.think(t, Activity.IDLE, calm, Status.RUNNING).action();
+        }
+        check(last == WildlifeAction.DRINK && t < 4000);
+    }
+
+    // Finding 7: a sleeper whose window ended rises (with a short individual margin) unless exhausted.
+    private static void dawnWakes() {
+        RhythmLogic.Pattern p = RhythmLogic.Pattern.CREPUSCULAR;
+        check(!RhythmLogic.wakesAtWindowEnd(p, 18000, 0, 0f));
+        check(!RhythmLogic.wakesAtWindowEnd(p, 22150, 0, 0f) && RhythmLogic.wakesAtWindowEnd(p, 22300, 0, 0f));
+        check(!RhythmLogic.wakesAtWindowEnd(p, 22300, 300, 0f) && RhythmLogic.wakesAtWindowEnd(p, 22550, 300, 0f));
+        check(!RhythmLogic.wakesAtWindowEnd(p, 7800, 0, 0f) && RhythmLogic.wakesAtWindowEnd(p, 8000, 0, 0f));
+        check(!RhythmLogic.wakesAtWindowEnd(p, 23000, 0, 0.9f) && RhythmLogic.wakesAtWindowEnd(p, 23000, 0, 0.49f));
+        check(RhythmLogic.wakesAtWindowEnd(p, 23000, 0, Float.NaN));
+        Random random = new Random(3);
+        for (int i = 0; i < 300; i++) {
+            long margin = RhythmLogic.wakeMargin(random.nextLong());
+            check(margin >= 0 && margin <= RhythmLogic.WAKE_MARGIN_MAX_TICKS);
+            // Night: lying from 14500, checked every 10 ticks: wakes in [22200 + margin, +10].
+            long night = -1, doze = -1;
+            for (long tick = 14500; tick < 24000 && night < 0; tick += 10) {
+                if (RhythmLogic.wakesAtWindowEnd(p, tick, margin, 0f)) night = tick;
+            }
+            for (long tick = 4500; tick < 12000 && doze < 0; tick += 10) {
+                if (RhythmLogic.wakesAtWindowEnd(p, tick, margin, 0f)) doze = tick;
+            }
+            check(night >= 22200 + margin && night <= 22200 + margin + 20 && night <= 22520);
+            check(doze >= 7900 + margin && doze <= 7900 + margin + 20 && doze <= 8220);
+            // Inside the window nobody wakes, whatever the margin.
+            for (long tick = 13800; tick <= 22190; tick += 97) check(!RhythmLogic.wakesAtWindowEnd(p, tick, margin, 0f));
+        }
+        // An exhausted deer keeps lying; as fatigue falls (resting) it rises: bounded.
+        float fatigue = 0.9f;
+        long tick = 22600;
+        while (!RhythmLogic.wakesAtWindowEnd(p, tick, 0, fatigue) && tick < 23400) {
+            tick += 10;
+            fatigue -= 0.03f; // resting recovers about 0.4 per 1200 ticks
+        }
+        check(fatigue < RhythmLogic.EXHAUSTED_FATIGUE && tick < 23400);
+    }
+
+    // Finding 11: every member computes the same answer; groups of at most eight each have exactly one sentinel.
+    private static void sentinelGroups() {
+        Random random = new Random(11);
+        for (int n = 0; n <= 70; n++) {
+            long[] seeds = new long[n];
+            for (int i = 0; i < n; i++) seeds[i] = random.nextLong();
+            int used = Math.min(n, RhythmLogic.MAX_WATCH_CANDIDATES);
+            int groups = RhythmLogic.watchGroups(used);
+            check(groups == Math.max(1, (used + 7) / 8));
+            for (long time = 0; time < 24000; time += 777) {
+                int[] keepers = new int[groups], sizes = new int[groups];
+                for (int rank = 0; rank < used; rank++) {
+                    int g = RhythmLogic.watchGroup(rank, used);
+                    check(g >= 0 && g < groups && (rank == 0 || g >= RhythmLogic.watchGroup(rank - 1, used)));
+                    sizes[g]++;
+                    boolean keeps = RhythmLogic.keepsWatch(seeds, n, rank, time);
+                    check(keeps == RhythmLogic.keepsWatch(seeds.clone(), n, rank, time));
+                    if (keeps) keepers[g]++;
+                }
+                for (int g = 0; g < groups && used >= 2; g++) {
+                    check(sizes[g] <= RhythmLogic.MAX_WATCH_MEMBERS && sizes[g] >= 2);
+                    check(keepers[g] == 1);
+                    check(Math.abs(sizes[g] - sizes[0]) <= 1);
+                }
+                if (used < 2) for (int k : keepers) check(k == 0); // a lone deer keeps no watch
+            }
+        }
+        // The same herd seen from every member, in any order, sorted by UUID: the same single keeper per group.
+        for (int herd : new int[] {2, 8, 9, 12, 16, 17, 30}) {
+            java.util.List<java.util.UUID> ids = new ArrayList<>();
+            for (int i = 0; i < herd; i++) ids.add(new java.util.UUID(random.nextLong(), random.nextLong()));
+            int groups = RhythmLogic.watchGroups(herd);
+            for (long time : new long[] {0L, 2400L, 5000L, 99999L}) {
+                int[] keepers = new int[groups];
+                for (java.util.UUID self : ids) {
+                    java.util.List<java.util.UUID> view = new ArrayList<>(ids);
+                    java.util.Collections.shuffle(view, random);
+                    view.sort(java.util.UUID::compareTo);
+                    long[] seeds = new long[herd];
+                    int rank = -1;
+                    for (int i = 0; i < herd; i++) {
+                        seeds[i] = AdapterMath.seed(view.get(i));
+                        if (view.get(i).equals(self)) rank = i;
+                    }
+                    if (RhythmLogic.keepsWatch(seeds, herd, rank, time)) keepers[RhythmLogic.watchGroup(rank, herd)]++;
+                }
+                for (int k : keepers) check(k == 1);
+            }
+        }
+        check(!RhythmLogic.keepsWatch(null, 5, 0, 0) && !RhythmLogic.keepsWatch(new long[] {1, 2}, 2, 5, 0)
+                && !RhythmLogic.keepsWatch(new long[] {1, 2}, 2, -1, 0));
+    }
+
+    // Finding 10 and 13: every block read of a decision is counted and capped; nothing is read in an unloaded chunk.
+    private static void readBudget() {
+        check(WaterSearch.MAX_READS == 160 && WaterSearch.COLUMN_READS == 22);
+        check(WaterSearch.DEFAULT_PROBES * WaterSearch.COLUMN_READS > WaterSearch.MAX_READS); // the old worst case
+        // Worst case: water in every other column, every neighbour a shore that is not walkable (each hit costs 22).
+        Terrain dense = new Terrain();
+        dense.water = (x, z) -> Math.floorMod(x + z, 2) == 0;
+        dense.walk = (x, z) -> false;
+        WaterSearch.Sweep sweep = new WaterSearch.Sweep();
+        int decisions = 0;
+        while (!sweep.dry() && decisions < 400) {
+            dense.reads = 0;
+            check(sweep.step(dense, 0, 64, 0, 9L, WaterSearch.DEFAULT_PROBES, decisions * 40L, null, 56, false) == null);
+            check(dense.reads <= WaterSearch.MAX_READS && sweep.lastReads() == dense.reads);
+            decisions++;
+        }
+        check(sweep.dry() && sweep.peakReads() <= WaterSearch.MAX_READS && sweep.peakReads() > 100);
+        check(sweep.readsTotal() > 0);
+        // The same sweep over empty ground costs few reads and still covers 24 columns per decision.
+        Terrain dry = new Terrain();
+        WaterSearch.Sweep calm = new WaterSearch.Sweep();
+        calm.step(dry, 0, 64, 0, 9L, WaterSearch.DEFAULT_PROBES, 0, null, 56, false);
+        check(calm.lastReads() <= 2 * WaterSearch.DEFAULT_PROBES && calm.probes() == WaterSearch.DEFAULT_PROBES);
+        // Unloaded chunks: no read at all, in sweeps, shores, banks, and downhill samples.
+        Terrain edge = new Terrain();
+        edge.loadedAt = (x, z) -> (x >> 4) == 0 && (z >> 4) == 0;
+        edge.water = (x, z) -> x == 9;
+        WaterSearch.Sweep s2 = new WaterSearch.Sweep();
+        for (int i = 0; i < 60; i++) s2.step(edge, 8, 64, 8, 0L, WaterSearch.DEFAULT_PROBES, i * 40L, null, 56, false);
+        WaterSearch.drinkSpotNear(edge, 15, 63, 8);
+        WaterSearch.waterBeside(edge, 15, 64, 8);
+        WaterSearch.bankAlternatives(edge, 15, 63, 8, 8, 8, null, 3);
+        WaterSearch.downhillDirection(edge, 8, 64, 8, null, 64, 0L);
+        check(edge.unloadedReads == 0);
+    }
+
+    // Highlands finding (a): another walkable bank cell of the same water after the path to the first failed.
+    private static void bankAlternatives() {
+        Terrain lake = new Terrain();
+        lake.water = (x, z) -> x >= 0 && x <= 6 && z >= 0 && z <= 6;
+        Spot first = new Spot(-1, 64, 3);
+        java.util.List<Spot> tried = new ArrayList<>(java.util.List.of(first));
+        lake.reads = 0;
+        java.util.List<Spot> alts = WaterSearch.bankAlternatives(lake, 0, 63, 3, -10, 3, tried, WaterSearch.MAX_ALT_TRIES);
+        check(alts.size() == WaterSearch.MAX_ALT_TRIES && lake.reads <= WaterSearch.MAX_READS);
+        for (Spot s : alts) {
+            check(!s.equals(first) && WaterSearch.waterBeside(lake, s.x(), s.y(), s.z()) != null && s.y() == 64);
+            check(!lake.water.test(s.x(), s.z()));
+        }
+        for (int i = 1; i < alts.size(); i++) {
+            check(Math.hypot(alts.get(i - 1).x() + 10, alts.get(i - 1).z() - 3)
+                    <= Math.hypot(alts.get(i).x() + 10, alts.get(i).z() - 3) + 1e-9);
+        }
+        check(new java.util.HashSet<>(alts).size() == alts.size());
+        // Only one walkable bank cell and it was already tried: nothing to offer.
+        Terrain narrow = new Terrain();
+        narrow.water = lake.water;
+        narrow.walk = (x, z) -> x == -1 && z == 3;
+        check(WaterSearch.bankAlternatives(narrow, 0, 63, 3, -10, 3, tried, 3).isEmpty());
+        check(WaterSearch.bankAlternatives(narrow, 0, 63, 3, -10, 3, null, 3).size() == 1);
+        // A cliff: the near bank is two blocks too deep to drink from, the far bank qualifies.
+        Terrain cliff = new Terrain();
+        cliff.water = lake.water;
+        cliff.height = (x, z) -> x < 0 ? 70 : 64;
+        java.util.List<Spot> far = WaterSearch.bankAlternatives(cliff, 3, 63, 0, -10, 0, new ArrayList<>(), 3);
+        for (Spot s : far) check(s.x() >= 0 && s.y() == 64);
+        // Reads stay bounded on a huge shore too.
+        Terrain big = new Terrain();
+        big.water = (x, z) -> true;
+        big.walk = (x, z) -> false;
+        big.reads = 0;
+        WaterSearch.bankAlternatives(big, 0, 63, 0, 5, 5, null, 3);
+        check(big.reads <= WaterSearch.MAX_READS);
+    }
+
+    // Highlands finding (b): downhill legs in a dry area.
+    private static void downhillLegs() {
+        Terrain slope = new Terrain();
+        slope.height = (x, z) -> 100 - x;
+        int dir = WaterSearch.downhillDirection(slope, 0, 100, 0, null, 64, 0L);
+        check(dir == 0);
+        int[] t = WaterSearch.downhillTarget(0, 0, dir);
+        check(t[0] == WaterSearch.DOWNHILL_LEG && t[1] == 0);
+        for (long phase : new long[] {0L, 33L, 1L << 40, -7L}) {
+            check(WaterSearch.downhillDirection(slope, 0, 100, 0, null, 64, phase) == 0);
+        }
+        check(slope.reads == 5L * 8 * WaterSearch.READ_SURFACE);
+        Terrain flat = new Terrain();
+        check(WaterSearch.downhillDirection(flat, 0, 64, 0, null, 64, 0L) == -1);
+        Terrain gentle = new Terrain();
+        gentle.height = (x, z) -> 64 - x / 10;
+        check(WaterSearch.downhillDirection(gentle, 0, 64, 0, null, 64, 0L) == -1); // a drop of 1 is not worth a leg
+        // Inside the home range only.
+        HomeRange home = new HomeRange(0, 100, 0);
+        check(WaterSearch.downhillDirection(slope, 0, 100, 0, home, 10.0, 0L) == -1);
+        check(WaterSearch.downhillDirection(slope, 0, 100, 0, home, 15.0, 0L) == 0);
+        // An unloaded target column is skipped (the next best direction is taken).
+        Terrain edge = new Terrain();
+        edge.height = (x, z) -> 100 - x;
+        edge.loadedAt = (x, z) -> x < 14;
+        int other = WaterSearch.downhillDirection(edge, 0, 100, 0, null, 64, 0L);
+        check(other == 1 || other == 7); // the diagonals reach x=10, still downhill
+        check(edge.unloadedReads == 0);
+        // Walking legs from the top of a bowl ends in the bowl: bounded legs, each strictly lower, never leaving range.
+        Terrain bowl = new Terrain();
+        bowl.height = (x, z) -> 40 + (int) Math.round(Math.hypot(x, z) / 2.0);
+        HomeRange centre = new HomeRange(0, 40, 0);
+        int x = 30, z = 10, legs = 0;
+        double lowest = Math.hypot(x, z);
+        while (legs < WaterSearch.DOWNHILL_MAX_LEGS) {
+            int d = WaterSearch.downhillDirection(bowl, x, bowl.height.applyAsInt(x, z), z, centre, HomeRange.DEER_RADIUS, 5L);
+            if (d < 0) break;
+            int[] next = WaterSearch.downhillTarget(x, z, d);
+            check(bowl.height.applyAsInt(next[0], next[1]) <= bowl.height.applyAsInt(x, z) - WaterSearch.DOWNHILL_MIN_DROP);
+            check(centre.distanceTo(next[0] + 0.5, next[1] + 0.5) <= HomeRange.DEER_RADIUS);
+            x = next[0];
+            z = next[1];
+            legs++;
+            check(Math.hypot(x, z) < lowest);
+            lowest = Math.hypot(x, z);
+        }
+        check(legs >= 1 && legs <= WaterSearch.DOWNHILL_MAX_LEGS);
+    }
+
+    // Finding 14: the sweep's own rules (success, failed list cap, restart distance, vertical limit) and validXZ.
+    private static void sweepDetails() {
+        WaterSearch.Sweep sweep = new WaterSearch.Sweep();
+        for (int i = 0; i < 6; i++) sweep.failed(new Spot(i, 64, 0), 100L);
+        check(sweep.failures() == 6);
+        check(!sweep.isFailed(new Spot(0, 64, 0)) && !sweep.isFailed(new Spot(1, 64, 0))); // evicted: only 4 are kept
+        for (int i = 2; i < 6; i++) check(sweep.isFailed(new Spot(i, 64, 0)));
+        check(sweep.waiting(100) && sweep.backoffLeft(100) == WaterSearch.backoff(6));
+        sweep.succeeded();
+        check(sweep.failures() == 0 && !sweep.waiting(101) && sweep.retryAt() == Long.MIN_VALUE);
+        for (int i = 0; i < 6; i++) check(!sweep.isFailed(new Spot(i, 64, 0)));
+        check(WaterSearch.FAILED_CAP == 4);
+        // The same spot failing twice takes one slot only.
+        sweep.failed(new Spot(1, 64, 1), 0);
+        sweep.failed(new Spot(1, 64, 1), 0);
+        sweep.failed(new Spot(2, 64, 1), 0);
+        sweep.failed(new Spot(3, 64, 1), 0);
+        sweep.failed(new Spot(4, 64, 1), 0);
+        check(sweep.isFailed(new Spot(1, 64, 1)));
+        // RESET_DISTANCE: moving that far restarts the sweep; less continues it.
+        Terrain dry = new Terrain();
+        WaterSearch.Sweep walker = new WaterSearch.Sweep();
+        walker.step(dry, 0, 64, 0, 1L, 5, 0, null, 56, false);
+        check(walker.cursor() == 5 && walker.sweeps() == 1);
+        walker.step(dry, (int) WaterSearch.RESET_DISTANCE, 64, 0, 1L, 5, 0, null, 56, false);
+        check(walker.cursor() == 10 && walker.sweeps() == 1);
+        walker.step(dry, (int) WaterSearch.RESET_DISTANCE + 1, 64, 0, 1L, 5, 0, null, 56, false);
+        check(walker.cursor() == 5 && walker.sweeps() == 2);
+        // MAX_VERTICAL: a stream 9 below the feet is ignored, 8 below is found.
+        for (int drop : new int[] {WaterSearch.MAX_VERTICAL + 1, WaterSearch.MAX_VERTICAL}) {
+            Terrain stream = new Terrain();
+            stream.water = (x, z) -> x == 4;
+            stream.height = (x, z) -> x == 4 ? 64 : 65;
+            // feet at 64 + drop - 1 ... the water block y is 63; animal feet y chosen so that |63 - y| == drop
+            WaterSearch.Sweep s = new WaterSearch.Sweep();
+            Spot found = null;
+            for (int i = 0; i < 40 && found == null; i++) {
+                found = s.step(stream, 0, 63 + drop, 0, 0L, WaterSearch.DEFAULT_PROBES, i * 40L, null, 56, false);
+            }
+            // drinkable() also needs the bank cell within two blocks of the water: the bank (feet 65) is 2 above it
+            check((found != null) == (drop <= WaterSearch.MAX_VERTICAL));
+        }
+        // relocated(): the dry state and the wait are dropped and the next sweep is the short one.
+        WaterSearch.Sweep dryOne = new WaterSearch.Sweep();
+        long now = 0;
+        for (int i = 0; i < 40 && !dryOne.dry(); i++) {
+            dryOne.step(dry, 0, 64, 0, 2L, WaterSearch.DEFAULT_PROBES, now, null, 56, false);
+            now += 40;
+        }
+        check(dryOne.dry() && dryOne.waiting(now));
+        dryOne.relocated();
+        check(!dryOne.dry() && !dryOne.waiting(now));
+        long probes = dryOne.probes();
+        int calls = 0;
+        while (!dryOne.dry() && calls < 100) {
+            dryOne.step(dry, 40, 64, 40, 2L, WaterSearch.DEFAULT_PROBES, now, null, 56, false);
+            now += 40;
+            calls++;
+        }
+        check(dryOne.dry() && dryOne.probes() - probes <= WaterSearch.totalProbes(WaterSearch.RELOCATED_RADIUS) + 1);
+        check(dryOne.probes() - probes < WaterSearch.totalProbes() / 2);
+        // validXZ: world limits, the extremes of int.
+        check(HomeRange.validXZ(0, 0) && HomeRange.validXZ(HomeRange.WORLD_LIMIT, -HomeRange.WORLD_LIMIT));
+        check(!HomeRange.validXZ(HomeRange.WORLD_LIMIT + 1, 0) && !HomeRange.validXZ(0, -HomeRange.WORLD_LIMIT - 1));
+        check(!HomeRange.validXZ(Integer.MIN_VALUE, 0) && !HomeRange.validXZ(0, Integer.MAX_VALUE));
+    }
+
+    // Highlands finding (c): an animal that can never reach water keeps living: it grazes and idles between tries.
+    private static void permanentThirstIsNotALoop() {
+        SpeciesProfile deer = SpeciesProfile.deer();
+        Terrain lake = new Terrain();
+        lake.water = (x, z) -> x >= 14 && x <= 24 && z >= -5 && z <= 5;
+        WaterSearch.Sweep sweep = new WaterSearch.Sweep();
+        AnimalMind mind = new AnimalMind(deer, Personality.NEUTRAL, new Needs(0.3f, 1f, 0.1f, 0f));
+        Spot grass = new Spot(2, 64, 2);
+        int decisions = 0, drinkDecisions = 0, calmDecisions = 0, attempts = 0, longestDrinkRun = 0, run = 0;
+        Status status = Status.RUNNING;
+        Activity activity = Activity.IDLE;
+        for (long now = 0; now <= 48000; now += 40) {
+            Spot seen = null;
+            if (!sweep.waiting(now) && mind.bestWater(now) == null) {
+                seen = sweep.step(lake, 0, 64, 0, 5L, WaterSearch.DEFAULT_PROBES, now, null, 56, true);
+                if (seen != null) mind.rememberWater(seen, now);
+            }
+            Decision d = mind.think(now, activity, new PerceptionSnapshot(0, 64, 0, 0f, grass, seen, true), status);
+            status = Status.RUNNING;
+            activity = Activity.IDLE;
+            decisions++;
+            if (d.action() == WildlifeAction.DRINK && d.target() != null) {
+                drinkDecisions++;
+                run++;
+                longestDrinkRun = Math.max(longestDrinkRun, run);
+                attempts++;
+                // The path never reaches (a cliff): the adapter reports it unreachable.
+                sweep.failed(d.target(), now);
+                mind.forgetWater(d.target());
+                status = Status.BLOCKED;
+            } else {
+                run = 0;
+                if (d.action() != WildlifeAction.DRINK && d.action() != WildlifeAction.FLEE) calmDecisions++; // grazing, idling, resting
+                if (d.action() == WildlifeAction.FORAGE) {
+                    activity = Activity.EATING;
+                    if (mind.needs().hunger() <= 0.05f) status = Status.COMPLETED;
+                }
+            }
+        }
+        check(attempts >= 2 && attempts <= 30);
+        check(longestDrinkRun <= 1);
+        check(calmDecisions >= decisions * 9 / 10);
+        check(mind.needs().thirst() >= 0.9f); // it stays thirsty ...
+        check(mind.needs().hunger() < 0.8f); // ... and still lives its life
+    }
+
+    // Combat hook pauses: a goal may act unless a pause is active, except one that holds its flags on purpose.
+    private static void combatPause() {
+        check(!TacticsLogic.pauseActive(100, 0) && TacticsLogic.pauseActive(100, 101) && !TacticsLogic.pauseActive(100, 100));
+        check(TacticsLogic.mayAct(false, 100, 0) && !TacticsLogic.mayAct(false, 100, 140));
+        check(TacticsLogic.mayAct(false, 140, 140) && TacticsLogic.mayAct(false, 500, 140));
+        check(TacticsLogic.mayAct(true, 100, 140)); // the zombie handles its pause itself
+        int active = 0;
+        for (long now = 0; now < 200; now++) if (!TacticsLogic.mayAct(false, now, 40 + 20)) active++;
+        check(active == 60);
+        for (int ticks = -5; ticks < 100; ticks++) check(TacticsLogic.clampPause(ticks) <= TacticsLogic.MAX_HOOK_PAUSE_TICKS);
     }
 
     private static void check(boolean value) {

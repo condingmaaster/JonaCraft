@@ -6,6 +6,7 @@ import io.github.codingjona.jonacraft.wildlife.FarmLogic.Act;
 import io.github.codingjona.jonacraft.wildlife.FarmLogic.Plan;
 import io.github.codingjona.jonacraft.wildlife.FarmLogic.Species;
 import io.github.codingjona.jonacraft.wildlife.HerdLogic;
+import io.github.codingjona.jonacraft.wildlife.HomeRange;
 import io.github.codingjona.jonacraft.wildlife.Locomotion;
 import io.github.codingjona.jonacraft.wildlife.NoiseBuffer;
 import io.github.codingjona.jonacraft.wildlife.RhythmLogic;
@@ -14,9 +15,15 @@ import io.github.codingjona.jonacraft.wildlife.WaterSearch;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.UUID;
+import net.fabricmc.fabric.api.attachment.v1.AttachmentRegistry;
+import net.fabricmc.fabric.api.attachment.v1.AttachmentType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.goal.Goal;
@@ -49,6 +56,12 @@ public final class FarmAnimalGoal extends Goal {
     private static final int MOVE_TIMEOUT_TICKS = 100;
     private static final int PENDING_TICKS = 10;
     private static final double WAKE_PLAYER_RANGE = 6.0;
+    /** Saved soft home point (x, y, z, stamp) and the dimension it belongs to; a plain compound like the wolf's. */
+    static final AttachmentType<CompoundTag> HOME_STATE = AttachmentRegistry.createPersistent(
+            ResourceLocation.fromNamespaceAndPath(JonaCraftWildlife.MOD_ID, "farm_home"), CompoundTag.CODEC);
+    /** Legs of a walk home are this long; a few rejected paths in a row move the point instead. */
+    private static final double HOME_LEG = 8.0;
+    private static final int MAX_HOME_REJECTS = 3;
 
     private final Animal animal;
     private final Species species;
@@ -89,6 +102,15 @@ public final class FarmAnimalGoal extends Goal {
     private long sleepSince;
     private long wakeHoldUntil = Long.MIN_VALUE;
     private long drinks, waterTrips, waterRejected, sleeps, wakes;
+    // Soft home point: where the animal was first seen (saved). No pen detection: it only keeps the water search and
+    // the daily drift around one place. A player leading the animal elsewhere (tempting, lead) moves it.
+    private HomeRange home;
+    private boolean homeLoaded;
+    private boolean carried;
+    private boolean returningHome;
+    private int homeRejects;
+    private final HomeRange.LegCounter homeCounter = new HomeRange.LegCounter();
+    private long homeLegs, homeMoves;
 
     public FarmAnimalGoal(Animal animal, Species species, SmoothMoveControl control) {
         this.animal = animal;
@@ -97,6 +119,11 @@ public final class FarmAnimalGoal extends Goal {
         this.seed = AdapterMath.seed(animal.getUUID());
         this.probe = new WaterProbe(animal.level());
         setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK));
+    }
+
+    /** Forces the attachment type to register during mod initialisation. */
+    static void registerState() {
+        Objects.requireNonNull(HOME_STATE);
     }
 
     /** Species handled for exactly these vanilla types (mooshroom inherits the cow's goals and is a cow here). */
@@ -141,6 +168,7 @@ public final class FarmAnimalGoal extends Goal {
         if (animal.isInLove()) return "inLove";
         if (animal.getLastHurtByMob() != null || animal.isOnFire() || animal.isFreezing()) return "panic";
         if (animal.isInWater()) return "inWater";
+        if (WildlifeRuntime.paused(animal)) return "paused";
         if (tempted(now)) return "tempted";
         return null;
     }
@@ -160,7 +188,13 @@ public final class FarmAnimalGoal extends Goal {
 
     private boolean eligible(long now) {
         String reason = yieldReason(now);
-        if (reason != null) lastYield = reason;
+        if (reason != null) {
+            lastYield = reason;
+            // Led, tempted, ridden or carried away: wherever it ends up is home afterwards (if that is far).
+            if (reason.equals("tempted") || reason.equals("leashed") || reason.equals("passenger") || reason.equals("ridden")) {
+                carried = true;
+            }
+        }
         return reason == null;
     }
 
@@ -258,9 +292,16 @@ public final class FarmAnimalGoal extends Goal {
             act = FarmLogic.Act.PAUSE;
             return;
         }
-        if (WildlifeRuntime.animalWater() && thirst >= FarmLogic.THIRSTY && slot >= retryAfterSlot && seekWater(now)) {
+        HomeRange h = WildlifeRuntime.animalWater() ? homePoint(now) : null;
+        if (h != null && carried) {
+            carried = false;
+            if (h.distanceTo(animal.getX(), animal.getZ()) > HomeRange.FARM_RADIUS) moveHomeHere(now);
+            h = home;
+        }
+        if (WildlifeRuntime.animalWater() && thirst >= FarmLogic.THIRSTY && slot >= retryAfterSlot && seekWater(now, h)) {
             return;
         }
+        if (h != null && slot >= retryAfterSlot && walkHome(now, h)) return;
         List<Animal> herd = animal.level().getEntitiesOfClass(Animal.class,
                 animal.getBoundingBox().inflate(species.herdRange(), 3.0, species.herdRange()),
                 other -> other != animal && other.isAlive() && other.getType() == animal.getType());
@@ -293,6 +334,63 @@ public final class FarmAnimalGoal extends Goal {
         idleActs++;
     }
 
+    private String dimensionId() { return animal.level().dimension().location().toString(); }
+
+    // The saved point when it is plausible (same dimension, not far away), else a new one where the animal stands.
+    private HomeRange homePoint(long now) {
+        if (!homeLoaded) {
+            homeLoaded = true;
+            CompoundTag saved = animal.getAttached(HOME_STATE);
+            if (saved != null && saved.contains("Home", Tag.TAG_INT_ARRAY)
+                    && HomeRange.sameDimension(saved.contains("Dim", Tag.TAG_STRING) ? saved.getString("Dim") : null,
+                    dimensionId())) {
+                home = HomeRange.decode(saved.getIntArray("Home"), animal.level().getMinBuildHeight(),
+                        animal.level().getMaxBuildHeight());
+            }
+        }
+        if (HomeRange.stale(home, animal.getX(), animal.getZ())) moveHomeHere(now);
+        return home;
+    }
+
+    private void moveHomeHere(long now) {
+        home = new HomeRange(animal.getBlockX(), animal.getBlockY(), animal.getBlockZ(), now);
+        homeMoves++;
+        returningHome = false;
+        homeRejects = 0;
+        homeCounter.reset();
+        CompoundTag tag = new CompoundTag();
+        tag.putIntArray("Home", home.encode());
+        tag.putString("Dim", dimensionId());
+        animal.setAttached(HOME_STATE, tag);
+    }
+
+    // Beyond the radius: short legs back, one budgeted path per slot. A leg counts only when a path really started;
+    // a few rejected paths or six legs without progress (a fence in the way) move the point here instead.
+    private boolean walkHome(long now, HomeRange h) {
+        double distance = h.distanceTo(animal.getX(), animal.getZ());
+        returningHome = HomeRange.returning(returningHome, distance, HomeRange.FARM_RADIUS);
+        if (!returningHome) {
+            homeCounter.reset();
+            homeRejects = 0;
+            return false;
+        }
+        if (homeCounter.exhausted(distance) || homeRejects >= MAX_HOME_REJECTS) {
+            moveHomeHere(now);
+            return false;
+        }
+        double[] leg = h.legToward(animal.getX(), animal.getZ(), HOME_LEG);
+        long rejectedBefore = pathsRejected;
+        tryMove(now, leg[0], leg[1], Plan.SHIFT, true);
+        if (plan == Plan.SHIFT) {
+            homeCounter.started(distance);
+            homeLegs++;
+            homeRejects = 0;
+            return true;
+        }
+        if (pathsRejected > rejectedBefore) homeRejects++;
+        return pending != null;
+    }
+
     private void updateThirst(long now, boolean drinking) {
         long elapsed = thirstAt == Long.MIN_VALUE ? 0L : AdapterMath.elapsedTicks(now, thirstAt);
         if (thirstAt == Long.MIN_VALUE) thirst = (seed >>> 40) / (float) (1L << 24) * 0.2f;
@@ -301,12 +399,13 @@ public final class FarmAnimalGoal extends Goal {
     }
 
     // Remembered spot first, else a capped sweep step around the pen; then one short complete path or nothing.
-    private boolean seekWater(long now) {
+    private boolean seekWater(long now, HomeRange h) {
         if (water == null) {
             if (sweep.waiting(now)) return false;
             BlockPos feet = animal.blockPosition();
-            water = sweep.step(probe, feet.getX(), feet.getY(), feet.getZ(), seed, WaterSearch.DEFAULT_PROBES, now, null,
-                    FarmLogic.WATER_RADIUS, false);
+            // Only water within the soft home's radius counts, so the search does not follow the herd's drift away.
+            water = sweep.step(probe, feet.getX(), feet.getY(), feet.getZ(), seed, WaterSearch.DEFAULT_PROBES, now, h,
+                    HomeRange.FARM_RADIUS, false);
             if (water == null) return false;
         }
         long rejectedBefore = pathsRejected;
@@ -548,7 +647,11 @@ public final class FarmAnimalGoal extends Goal {
                                 + " sweep(probes=%d failures=%d backoff=%dt) | sleep: asleep=%s sleeps=%d wakes=%d",
                         thirst, water == null ? "-" : water.x() + "," + water.y() + "," + water.z(),
                         drinkUntil != Long.MIN_VALUE, drinks, waterTrips, waterRejected, sweep.probes(), sweep.failures(),
-                        sweep.backoffLeft(now), asleep, sleeps, wakes),
+                        sweep.backoffLeft(now), asleep, sleeps, wakes)
+                        + String.format(Locale.ROOT, " | home: %s dist=%.1f returning=%s legs=%d moves=%d reads peak=%d",
+                        home == null ? "-" : home.x() + "," + home.y() + "," + home.z(),
+                        home == null ? 0.0 : home.distanceTo(animal.getX(), animal.getZ()), returningHome, homeLegs,
+                        homeMoves, sweep.peakReads()),
                 control == null ? "movement: vanilla control (not replaced)" : control.describe()
         };
     }

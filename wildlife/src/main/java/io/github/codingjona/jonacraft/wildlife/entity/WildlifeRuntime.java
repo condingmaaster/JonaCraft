@@ -163,7 +163,8 @@ public final class WildlifeRuntime {
     /**
      * Integration hook for a player-combat module (no compile dependency in either direction): the given mob was
      * staggered, e.g. by a heavy player blow, and pauses its tactics and its attack for {@code ticks} (clamped to
-     * two seconds). Today zombies honour it; other monsters ignore it. Server thread only.
+     * two seconds). Every monster goal, and the deer, wild wolf and farm animal goals, switch off while it lasts and
+     * resume afterwards (the zombie keeps its own STAGGERED mode). Server thread only.
      */
     public static void postStagger(Entity entity, int ticks) {
         if (entity == null || entity.level().isClientSide()) return;
@@ -188,6 +189,12 @@ public final class WildlifeRuntime {
         Long parry = target == null ? null : PARRY.get(target);
         if (parry != null) until = Math.max(until, parry);
         return until;
+    }
+
+    /** True while a combat hook pause holds this mob (stumbling, stunned, knocked down). */
+    static boolean paused(Entity mob) {
+        return io.github.codingjona.jonacraft.wildlife.TacticsLogic.pauseActive(mob.level().getGameTime(),
+                pausedUntil(mob, null));
     }
 
     /**
