@@ -66,6 +66,10 @@ Kept here so nothing gets lost between shifts. "Built" means merged into the int
 | Survival basics (thirst, temperature, food variety, rest) | built, default preset Gentle; polish list open (mixins must not block startup, doc mismatches, cauldron) |
 | Animal needs visible (drinking at streams, sleeping, home range) | in work |
 | Press cake with more uses (deer and chickens, weak fuel, animal feed bread) | proposed to the owner, not started |
-| Flat floor coverings flush with the floor | built on 2026-12-18 (BUILDING.md section 6); the owner reports it does not happen for him: waiting for which covering and which block |
+| Flat floor coverings flush with the floor | built on 2026-12-18 (BUILDING.md section 6); confirmed by the owner for laminate on stone |
+| Flush coverings on many more blocks (grass, dirt variants, sand, gravel, clay, glass, netherrack; slabs and stairs if feasible), allowed blocks as a data pack tag | queued, next free worker |
+| Running hand mill as a turntable that carries and turns mobs and players (the owner liked the accidental skeleton spin) | queued for the industry worker after the corner piece and the gear |
+| Customisable inventory: slots from bags, belt and clothing instead of a fixed 36, free quick bar, sorting; more real-life features and character freedom | design draft `docs/design/INVENTORY.md` first, not started |
+| Animals in combat must not get voices they do not have (a skeleton was heard growling) | being checked by the combat worker |
 | Interface replacing vanilla completely | by the owner's order nearly the last step |
 | Voice chat module buildable in the cloud | blocked: upstream API is All Rights Reserved; stubs kept local, not published |
