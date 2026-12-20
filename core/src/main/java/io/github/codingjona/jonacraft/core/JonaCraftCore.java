@@ -51,6 +51,7 @@ public final class JonaCraftCore implements ModInitializer {
         // Modules without a compile dependency on Core read the profile from Fabric's object share.
         FabricLoader.getInstance().getObjectShare().put(PerformanceProfile.SHARE_KEY, profile.id());
         LOGGER.info("JonaCraft performance profile: {}", profile.id());
+        CoreSettings.publish();
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {
             CAPABILITIES.freeze();
             scheduler = new TickScheduler(selected, e -> LOGGER.error("JonaCraft scheduled task failed", e));

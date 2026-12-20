@@ -1,3 +1,15 @@
 {
-  "itemGroup.jonacraft_core.jonacraft": "JonaCraft"
+  "itemGroup.jonacraft_core.jonacraft": "JonaCraft",
+  "jonacraft_core.settings.title": "JonaCraft-Einstellungen",
+  "jonacraft_core.settings.none": "Kein JonaCraft-Modul hat Einstellungen gemeldet",
+  "jonacraft_core.settings.reset": "Standardwerte",
+  "jonacraft_core.settings.auto": "automatisch",
+  "jonacraft_core.settings.restart_mark": " (Neustart)",
+  "jonacraft_core.settings.restart_needed": "Spiel neu starten, damit die markierten Einstellungen wirken",
+  "jonacraft_core.settings.save_failed": "Speichern fehlgeschlagen: %s (nochmal Fertig zum Verlassen)",
+  "jonacraft_core.settings.group": "JonaCraft Core",
+  "jonacraft_core.setting.profile": "Leistungsprofil",
+  "jonacraft_core.setting.profile.value.performance": "Leistung",
+  "jonacraft_core.setting.profile.value.balanced": "Ausgewogen",
+  "jonacraft_core.setting.profile.value.ultra": "Ultra"
 }
