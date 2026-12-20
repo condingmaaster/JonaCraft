@@ -40,12 +40,31 @@ F5, F11 and the mouse buttons; Simple Voice Chat (shipped next to this module) u
 H (hide icons), V (menu) and Caps Lock (push to talk); B is kept free as well. Our defaults avoid all of them. Every
 binding is a normal `KeyMapping` in category "JonaCraft Combat" and can be rebound or unbound in Controls.
 
+**Keyboard layout (acceptance fix).** GLFW (and so `KeyMapping`) binds a key by its *position* on a US keyboard, while
+the Controls screen shows the *label of the player's own layout*. On a German QWERTZ keyboard the keys at the US
+positions Z and Y carry swapped labels: a default "Z" is the key printed Y (bottom row, far left) and a default "Y" is
+the key printed Z (top row). The first rework therefore showed the kick as "Y" and the grab as "Z" in the owner's
+Controls screen, the opposite of this document. The defaults are now letters whose position and printed label agree
+on QWERTY, QWERTZ and AZERTY and that nothing in vanilla 1.21.1 or Simple Voice Chat uses: **U** and **I**. Z and Y are
+on the blocked list of the self-test for exactly this reason (a default there fails the build), next to the vanilla
+and voice chat keys.
+
+Why U and I and not something closer to WASD: every free key near the left hand is either vanilla (Q E R F T X C V B G
+and the number row), Simple Voice Chat (G M N H V B, Caps Lock) or one of the two layout-dependent letters. What
+remains that is free *and* layout-proof is on the right half of the keyboard: J K U I O (and the F-keys). J is
+JourneyMap's map and K is Iris' shader menu, both very common, so they were not chosen; U and I are used by hardly
+any mod, sit next to each other (kick and grab are pressed one after the other) and are reached by moving the right
+hand off the mouse for a moment. That is a compromise; the best place for these two actions is a mouse side button
+(button 4 for kick, button 5 for grab), but a laptop without a mouse and Android have none, so a side button cannot be
+the default. The binding is a normal `KeyMapping`: set it to a side button in Controls if the mouse has them.
+On Android there is no Alt key at all: the dodge needs a touch or Bluetooth-keyboard mapping (see the owner checklist).
+
 | Action | Default | Input rule |
 |---|---|---|
 | Dodge / side step | **Left Alt** | press while holding a movement key -> dodge that way relative to the view; no movement key -> back-step |
-| Kick / tackle | **Z** | press; with a weapon in hand a quick snap kick, unarmed a roundhouse, **while sprinting (run-up of 10 ticks) a tackle**; while holding a grabbed mob -> takedown |
+| Kick / tackle | **U** | press; with a weapon in hand a quick snap kick, unarmed a roundhouse, **while sprinting (run-up of 10 ticks) a tackle**; while holding a grabbed mob -> takedown |
 | Heavy attack | **R** (hold) | hold to charge, release to strike; weapon in main hand selects the variant |
-| Grab / hip throw (unarmed) | **Y** | first press grabs, second press (or the hold timeout after 6 ticks) throws the mob over the hip behind you |
+| Grab / hip throw (unarmed) | **I** | first press grabs, second press (or the hold timeout after 6 ticks) throws the mob over the hip behind you |
 | Light combo | vanilla attack (left click) | consecutive full-strength hits within the combo window |
 | Parry | vanilla use with shield (right click) | raise the shield shortly before a melee hit lands |
 
@@ -57,16 +76,19 @@ memory and not verified against the mods' current versions; they only concern pl
 | G, M, N, H, V, Caps Lock | Simple Voice Chat (default Controls entries) | no (the old grab G and kick V were moved away) |
 | B | reserved next to the voice chat keys | no |
 | X, C | vanilla: load / save hotbar activator | no (X was proposed for grab and rejected for this reason) |
+| Z, Y | keyboard layout: the two keys swap labels on QWERTZ (and Z/W/A/Q/M move on AZERTY) | no (they were the defaults of the first rework and read as Y and Z on the owner's German keyboard) |
 | W A S D Space Shift Ctrl E Q F T / Tab L P 1-9 F1 F2 F3 F5 F11 | vanilla | no |
-| Z | not used by vanilla; zoom mods (e.g. WI Zoom) and minimap zoom (Xaero) may use it | **kick / tackle** |
-| Y | not used by vanilla; Xaero's minimap settings may use it | **grab / hip throw** |
+| U | not used by vanilla; hardly used by common mods | **kick / tackle** |
+| I | not used by vanilla; hardly used by common mods | **grab / hip throw** |
 | R | not used by vanilla in-game; JEI/REI use it only inside inventory screens, Iris may use it to reload shaders | **heavy (unchanged)** |
 | Left Alt | not used by vanilla; free-look camera mods and some Linux window managers use it | **dodge (unchanged)** |
-| J, K, U, I, O | JourneyMap, Iris, JEI/Xaero | not used by us |
+| J, K | JourneyMap (map), Iris (shader menu) | no, too common among mods |
+| O | free in vanilla; some minimap and replay mods | not used by us |
 
 Migration: `options.txt` stores the key of every binding once the game has run, so changed defaults would be
-ignored by existing players. The kick and grab bindings therefore got new ids (`key.jonacraft_combat.kick2`,
-`key.jonacraft_combat.grab2`); the old entries stay in `options.txt` unread. Nothing writes to `options.txt`. Dodge
+ignored by existing players. The kick and grab bindings therefore got new ids once more (`key.jonacraft_combat.kick3`,
+`key.jonacraft_combat.grab3`; before: `kick`/`grab`, then `kick2`/`grab2`), so the new defaults apply for the owner;
+the old entries stay in `options.txt` unread. Nothing writes to `options.txt`. Dodge
 and heavy keep their ids and therefore any rebinding the owner already made.
 
 Decision: heavy attack uses a dedicated hold key instead of "hold left click", because re-interpreting the vanilla
@@ -182,6 +204,35 @@ frozen for good):
 - Config: `reactions.stumble|stun|knockdown=false` makes a move use the plain stagger instead; `animation.reactions`
   (client) switches the lying-down render off.
 
+**Brain-based mobs (acceptance fix) and what a reaction cannot stop.** Piglins, hoglins, goats, breezes, allays, frogs,
+camels and the like run on a `Brain` and ignore the goal control flags. They are held by the other measures (navigation
+stopped every tick, speed -90 %, melee cancelled, horizontal velocity zeroed). What was still firing, and what is done:
+- **Projectiles and fangs**: every shot a mob fires (crossbow bolt, arrow, wind charge, potion, trident, fireball,
+  evoker fangs) reaches the world through `ServerLevel.addFreshEntity`. A small mixin (`ProjectileSpawnMixin`,
+  `require = 0`) asks `CombatServer.refuseSpawn`: if the owner is a mob that is staggered, stunned or knocked down right
+  now, the spawn is refused and the entity never exists (no packet, no flicker). The shot is simply lost, the mob's
+  brain thinks it fired.
+- **Own velocity** (goat and breeze long jumps, anything that calls `setDeltaMovement`): from 3 ticks after the hit the
+  horizontal velocity of a stunned or knocked-down mob is zeroed **in the air as well as on the ground**; the vertical
+  part is left alone so it falls normally. Exempt: the mob that is held in a grab, the mob in a throw's arc, and for 12
+  ticks the push a move itself gave it (so a heavy hit's knockback and the tackle's flight still play out).
+- **Goat ram** is not velocity at all (verified in `RamTarget`): it sets a walk target with a speed multiplier and then
+  damages whatever is next to it with a direct mob attack. The walk target is crawled at -90 % speed and the damage is a
+  cancelled melee blow; the knockback call that follows the damage in `RamTarget` is not cancelled (not provoked, not tested).
+- **Still gets through**: the vex summon of an evoker (the vexes are new mobs owned by it, not projectiles), the
+  illusioner's blindness and invisibility spells, a creeper's explosion, a guardian's beam and anything that happens
+  as a pure side effect (sounds, particles). The spell cast animation also still plays.
+- **Not reproduced headless**: a breeze shooting at a player (it only targets players, none can connect to the test
+  server), so its wind charge was tested through the same spawn hook with the breeze as owner; a piglin shooting at a
+  wither skeleton was shown for real.
+
+**Immunity after a knockdown (acceptance fix).** When a knockdown ends the same mob refuses a new stun or knockdown for
+`reaction.knockdown.immunity` (40) ticks; a stumble is still allowed and the damage of the move still lands. It cannot
+be grabbed inside the window either (grab would need the stun). A knockdown that is hit again while it still runs is
+extended as before (that is not a new knockdown). The window ends with the mob (death, unload) and with the server.
+The wildlife pause is renewed whenever a reaction is extended (re-hit: with the remaining time; grab hold: ahead of the
+end, about every 8 ticks instead of every tick, with a 6-tick overhang after the hold).
+
 **What the wildlife goals declare (read-only look at `wildlife/`).** `MonsterGoal` (zombie, skeleton, … subclasses
 such as `ZombieGoal`) declares MOVE and LOOK but, by design, holds them only while it runs and is flagless while
 idle (see its `setFlags`/`canUse`). The goal selector's stop pass therefore does stop a running one when MOVE/LOOK
@@ -211,10 +262,13 @@ Karate-style (strikes) — empty main hand:
 
 Judo-style (grapples) — empty main hand, only on mobs with bounding box width ≤ 1.0 and height ≤ 2.0, not in
 tag `jonacraft_combat:grab_immune` (bosses, golems, ravager, warden, ghast, slimes > size 1, etc.), not riding,
-not a player unless `unarmed.grab_players=true` **and** `pvp.enabled=true`:
-- Grab (Y): pins the target 1.2 blocks in front of the player, stunned (no moving, looking or attacking) while held;
+not a player unless `unarmed.grab_players=true` **and** `pvp.enabled=true`, **not flying or swimming-only**
+(`isNoGravity`, flying navigation or move control, `FlyingMob`, `FlyingAnimal`, bats, water animals, guardians: bees,
+phantoms, vexes, allays, fish, squids; they have no ground to be thrown onto, but they can still be kicked), and not
+inside the post-knockdown immunity of section 3a:
+- Grab (I): pins the target 1.2 blocks in front of the player, stunned (no moving, looking or attacking) while held;
   the hold lasts 6 ticks, then the throw happens by itself.
-- **Hip throw** (Y again, or the end of the hold): during the 4 wind-up ticks the target is hoisted up beside the
+- **Hip throw** (I again, or the end of the hold): during the 4 wind-up ticks the target is hoisted up beside the
   shoulder (velocity only: no teleport, no passenger), then launched in an arc over the hip. The pure `ThrowArc`
   derives the launch from vanilla's air rules (per tick: move, then horizontal ×0.91, vertical `(v − 0.08) × 0.98`):
   vertical speed 0.55 (apex about 2 blocks, 14–16 ticks in the air), horizontal speed from the air time so that the
@@ -254,7 +308,7 @@ pvp.enabled=false             # moves never hit players unless true
 unarmed.grab_players=false    # needs pvp.enabled too
 unarmed.grab_max_width=1.0
 unarmed.grab_max_height=2.0
-targets.protect_friendly=true # own tamed animals, villagers, traders, leashed mobs, armour stands are never targets
+targets.protect_friendly=true # tamed animals, villagers, traders, allays, trusting foxes, name-tagged mobs, leashed mobs, armour stands are never targets
 hud.stamina_bar=true          # client
 animation.third_person=true   # client
 animation.first_person=true   # client
@@ -263,8 +317,9 @@ move.<id>.<field>=<value>     # optional overrides of moves.properties (windup, 
 ```
 
 Friendly targets (`targets.protect_friendly`, default on): kick, heavy (also its sweep), tackle, grab and every
-reaction skip tamed animals (wolves, cats, parrots, tamed horses), villagers and wandering traders, leashed mobs and
-armour stands. Hostile mobs, neutral wild animals and (PvP on) players are targets as before.
+reaction skip tamed animals (wolves, cats, parrots, tamed horses), villagers and wandering traders, allays, foxes that
+trust a player, **name-tagged mobs** (any mob with a custom name, hostile ones included: a named zombie is somebody's
+pet project), leashed mobs and armour stands. Other hostile mobs, wild animals and (PvP on) players are targets as before.
 
 Fairness rules
 1. Every move costs stamina and has recovery; recovery blocks every other move.
@@ -378,7 +433,7 @@ works against players, **any** heavy hit disables a raised shield (`disableShiel
   modifier removed at end of tick, perfect parry and dodge i-frames in `ServerLivingEntityEvents.ALLOW_DAMAGE`,
   stagger (slowness + attacks of the staggered mob cancelled in `ALLOW_DAMAGE`), grab hold / throw with landing impact
   / takedown, reset on respawn and dimension change, stamina sync.
-- Client: 4 key mappings (Left Alt dodge, Z kick/tackle, R heavy hold, Y grab/throw; first prototype: V and G), request sending, stamina bar under the
+- Client: 4 key mappings (Left Alt dodge, U kick/tackle, R heavy hold, I grab/throw; first prototype: V and G, first rework: Z and Y), request sending, stamina bar under the
   crosshair (only when not full or after a refusal), move playback for every tracked player.
 - Mixins (client only, `jonacraft_combat.client.mixins.json`, refmap generated and validated by the Mixin AP):
   - `HumanoidModel.setupAnim(Lnet/minecraft/world/entity/LivingEntity;FFFFF)V` @ `TAIL`
@@ -461,7 +516,7 @@ Evidence (`:candidate:runServer`, all modules, flat world, port 25590, FakePlaye
 - `./gradlew --no-daemon :combat:check :combat:build`: BUILD SUCCESSFUL, `CombatSelfTest passed: 138144 checks`.
 
 ### Owner test checklist (needs a real client, priority order)
-*(Written for the first prototype: the kick key is now Z and the grab key Y, see §2; the rework checklist is in §15.)*
+*(Written for the first prototype: the kick key is now U and the grab key I, see §2; the rework checklist is in §15 and the acceptance checklist in §16.)*
 1. Keys appear under Controls → "JonaCraft Combat"; Left Alt is not grabbed by your desktop.
 2. Kick (V) a zombie with a sword in hand: knockback distance feels fair (~4 blocks), zombie cannot hit you for 1 s.
 3. Dodge (Left Alt + A/D/S): moves ~2–3 blocks, a zombie/skeleton hit during the dodge does nothing; 4 dodges from
@@ -484,13 +539,13 @@ wind-up / active / recovery (the active tick is when the hit lands).
 
 | Move | Input | Timing | Damage | Knockback | Reaction on the mob | What the mob visibly does | What the player visibly does | Sound |
 |---|---|---|---|---|---|---|---|---|
-| Kick (weapon in hand) | Z | 2 / 2 / 2, cooldown 10 (own group), shared 12-tick lockout with roundhouse and tackle | 2.0 | 0.1 (the 0.4 of `hurt()` is cancelled) | stumble 12 | is turned 140° away (body, head, yaw), sways, hardly moves (0.2 blocks) | snap kick: knee chamber, lean back at the hips, leg whips out and back; first person: short dip | swing + knock, sweep arc |
-| Roundhouse (empty hand) | Z | 4 / 2 / 6, cooldown 20 | 3.0 | 0.15 | stumble 15 | turned 155° away, sways | torso winds, leg swings out and around | same, lower pitch |
+| Kick (weapon in hand) | U | 2 / 2 / 2, cooldown 10 (own group), shared 12-tick lockout with roundhouse and tackle | 2.0 | 0.1 (the 0.4 of `hurt()` is cancelled) | stumble 12 | is turned 140° away (body, head, yaw), sways, hardly moves (0.2 blocks) | snap kick: knee chamber, lean back at the hips, leg whips out and back; first person: short dip | swing + knock, sweep arc |
+| Roundhouse (empty hand) | U | 4 / 2 / 6, cooldown 20 | 3.0 | 0.15 | stumble 15 | turned 155° away, sways | torso winds, leg swings out and around | same, lower pitch |
 | Heavy | R hold, release | charge 10-30, 0 / 3 / 14, cooldown 10 | AD × 1.0-1.75 (unarmed ×2.0) | 0.5 total | stun 15 at full charge (unarmed hook 20 always); armour -50 % for 100 ticks, armour pieces take 2.4-6 extra durability damage | stands dazed and sways; armour value halves for 5 s | body wound up while charging, unwinds through the hit (hips turn, lean in) | heavy hit (boom, crack, clank), crit sparks scaled with the charge |
-| Tackle | Z while sprinting for 10 ticks | 0 / 2 / 14, cooldown 40, 12-tick lockout shared with the kicks; a tackle that hits nothing keeps only a third of its stamina cost and has no self-slow | 1.0 | 0.5 forward + 0.25 up | knockdown 30 | is thrown about 3 blocks, lies on its back for 1.5 s, dust when it lands | leans in at the hips with both arms forward, loses sprint, 50 % slower for the 14 recovery ticks | tackle hit, landing thud |
-| Grab | Y (empty hand) | 2 / 6 / 4, cooldown 30 | - | pulls the mob in front | stun while held | pinned in front of the player | arms forward, torso leaning in | vanilla weak hit |
-| Hip throw | Y again or hold timeout | 4 / 2 / 10 | 4.0 on landing | arc: up 0.55, lands 2 blocks behind the player | stun in the air, knockdown 30 on landing | hoisted beside the shoulder, flies over the hip, lands behind and lies there; blocked arc: slammed down in place | hips pivot towards the opponent, deep bend at the launch tick, pulling arms; first person: pull across and down | throw whoosh, landing thud |
-| Takedown | Z while holding | 3 / 2 / 12 | 3.0 | slammed down in place | knockdown 30 | goes down where it stands | bends forward over the opponent | slam, landing thud |
+| Tackle | U while sprinting for 10 ticks | 0 / 2 / 14, cooldown 40, 12-tick lockout shared with the kicks; a tackle that hits nothing keeps only a third of its stamina cost and has no self-slow | 1.0 | 0.5 forward + 0.25 up | knockdown 30 | is thrown about 3 blocks, lies on its back for 1.5 s, dust when it lands | leans in at the hips with both arms forward, loses sprint, 50 % slower for the 14 recovery ticks | tackle hit, landing thud |
+| Grab | I (empty hand) | 2 / 6 / 4, cooldown 30 | - | pulls the mob in front | stun while held | pinned in front of the player | arms forward, torso leaning in | vanilla weak hit |
+| Hip throw | I again or hold timeout | 4 / 2 / 10 | 4.0 on landing | arc: up 0.55, lands 2 blocks behind the player | stun in the air, knockdown 30 on landing | hoisted beside the shoulder, flies over the hip, lands behind and lies there; blocked arc: slammed down in place | hips pivot towards the opponent, deep bend at the launch tick, pulling arms; first person: pull across and down | throw whoosh, landing thud |
+| Takedown | U while holding | 3 / 2 / 12 | 3.0 | slammed down in place | knockdown 30 | goes down where it stands | bends forward over the opponent | slam, landing thud |
 
 ## 15. Evidence of the rework (headless, not a client)
 
@@ -521,12 +576,12 @@ direction, the mixin injection at runtime (compiled and mapped only), all sounds
 Controls screen, whether the zombie reads the turn-away as intended in real fights, first-person motions, balance.
 
 ### Owner test checklist for the rework (priority order)
-1. Controls: kick Z, grab Y, heavy R, dodge Left Alt; no red conflicts; the old V/G entries are gone from the combat
+1. Controls kick U, grab I (first rework: Z and Y, see §2), heavy R, dodge Left Alt; no red conflicts; the old V/G entries are gone from the combat
    category (they stay in `options.txt` unread).
 2. Kick a zombie with a stick: it spins away over its shoulder and stumbles, barely moves; you can follow up.
-3. Sprint at a zombie and press Z: tackle, the zombie flies a few blocks and lies on its back for 1.5 s, you slow down.
+3. Sprint at a zombie and press U: tackle, the zombie flies a few blocks and lies on its back for 1.5 s, you slow down.
 4. Hold R for 1.5 s on an armoured zombie: it is dazed, the armour bar drops for 5 s, armour pieces lose durability.
-5. Empty hand, Y next to a pig/zombie, Y again: it is lifted, flies over your hip and lands behind you, lying down;
+5. Empty hand, I next to a pig/zombie, I again: it is lifted, flies over your hip and lands behind you, lying down;
    under a low ceiling it is slammed down in front of you instead.
 6. F5: look at the hip pivot and the tackle lean; check legs and arms do not snap; second player on LAN if possible.
 7. Sounds: kick, heavy, tackle and thud fit next to vanilla loudness (or say which to rework).
@@ -563,3 +618,70 @@ Headless evidence of the follow-up (flat world, FakePlayer actor, zombie unless 
   +18 tackle -> OK.
 - Not shown: the packet on start-tracking (needs a connected player), the client side of the extended curve (pure
   test only), static lists after a real world switch.
+
+
+## 16. Acceptance fixes (branch `agent/combat-acceptance-fixes`)
+
+The acceptance review of the rework said "accept after fixes". Each finding was checked against the code first.
+
+| # | Finding | Verdict | Change |
+|---|---|---|---|
+| 2 | `Reactions.apply` EXTENDED/quiet: wildlife pause not renewed | **right for the grab hold, half wrong for the re-hit.** The re-hit branch already called `cancelAttacks` (which posts the pause), but with the *requested* ticks, so a short re-hit could shorten the pause. The hold branch posted one 4-tick pause and never renewed it, so a long grab ran out. | Both branches post the *remaining* time; the hold renews ahead of its end (`wildlifePauseLeft` in the debug output). |
+| 3 | `ClientReactions` used `ageInTicks`, chickens/wolves never lie down | **right** (`ChickenRenderer`, `WolfRenderer`, `ParrotRenderer` override `getBob`, checked with javap) | Uses `entity.tickCount + partialTick`, the clock the playback starts with. |
+| 4 | Keys read differently on QWERTZ | **right in effect, wrong in cause**: the key is not mislabelled, it is a different letter than the document says (the kick at GLFW Z is the key printed Y). | Kick U, grab I, ids `kick3` / `grab3`, Z and Y blocked, see §2. |
+| brain | Piglin crossbow, breeze, goat ram, evoker spells still fire | **right for shots and fangs and long jumps, wrong for the goat ram** (a walk target, not velocity) | See §3a: spawn refusal and airborne velocity zeroing; limits listed. |
+| later | immunity, fluids, flyers, fall damage, protection, upside-down | all right | Done, below. |
+
+Changes beyond the table:
+- **Post-knockdown immunity**, 40 ticks, in `moves.properties` (`reaction.knockdown.immunity`), §3a.
+- **Throw landing**: the landing box and the first ground below it (every column of the mob's footprint, down to
+  3 blocks) are scanned. Lava, fire, a campfire, magma, cactus, powder snow, sweet berry bush, wither rose or no ground at
+  all (the void, a high ledge) turn the throw into a slam in place (`SLAM (landing on lava)`). Water counts as ground, also
+  deep water; a thrown mob that enters water lands there (impact and knockdown as on land).
+- **Flying and swimming-only mobs cannot be grabbed**; kicks, heavy and tackle still work on them.
+- **Fall damage of a thrown mob is cancelled** from the launch until 3 ticks after the landing (`ALLOW_DAMAGE`, fall
+  damage tag); the impact damage of the throw is the damage. Other fall damage is untouched.
+- **Protection** now also covers allays, foxes that trust a player, and any name-tagged mob (same switch).
+- **Upside-down names** ("Dinnerbone"): the knockdown tilt is skipped for entities the renderer draws upside down (the
+  sway stays); not seen on a client.
+
+### Evidence (headless dedicated server, `:candidate:runServer`, flat world, FakePlayer actor, zero `ERROR`/`Exception` lines)
+- Grab hold of 25 ticks on a zombie: wildlife calls 2 at +3, 2 at +10, 3 at +20, 4 at +26 (before: one per hold, never
+  renewed); `wildlifePauseLeft` stays 2-10 ticks ahead of the hold. Re-hit of a knockdown at +10: `wildlifePauseLeft`
+  is 30 right after the re-hit (it would have been 20), i.e. the pause end moved to +40.
+- Immunity: knockdown 10 ticks, at +12 (over): new knockdown IGNORED, new stun IGNORED (`refused so far=2`), a stumble
+  STARTED, `immuneLeft=38`; at +30 `immuneLeft=20`, `grabbable by actor=false`; at +52 a new knockdown STARTED,
+  `grabbable now=true`.
+- Piglin with a crossbow shooting at a wither skeleton: control run fires (first arrow at +35, two by +120). Knocked down
+  for 120 ticks: no new arrow, `spawns refused=2 (arrow of piglin)`; the arrow already in flight when the knockdown began is
+  the one projectile counted. Spawn hook with the breeze and the evoker as owners (wind charge, arrow, evoker fangs):
+  added in the control, REFUSED during the knockdown, added again 24 ticks later.
+- Stunned zombie that sets its own velocity (0.45, 0.5, 0) in the air at +6: moved 0.45 blocks (the first tick), then 0.00
+  more; it falls straight. The tackle still throws as before (exempt).
+- Throw toward lava (floor behind the actor replaced): `SLAM (landing on lava)`, pig stays in place, 3.0 damage.
+  Throw toward water: `ARC`, lands 2.00 blocks behind in the water, 4.0 damage, knockdown. Throw off a 3-block ledge: ARC, lands
+  3 blocks lower, health 10.0 -> 6.0 (only the 4.0 impact), `fallDamageCancelled=1`.
+- Bee and phantom (no AI): grab -> `NO_TARGET`; kick on the bee -> stumble. Allay: `protectedTarget=true`, kick accepted
+  but no reaction; zombie named "Bob": protected, reaction NONE; zombie without a name: stumble; fox with a trusted
+  UUID: protected, grab -> `NO_TARGET`.
+- `./gradlew --no-daemon check build`: green, `CombatSelfTest passed` (immunity bookkeeping, keys, ids, catalogue).
+
+**Not shown**: any client behaviour (chicken and wolf lying down, the tilt skip for upside-down names, key labels,
+Controls conflicts), a breeze shooting at a player, a goat ram or long jump (no goat provoked), an illusioner or vex
+summon, the allay and fox cases in a real fight, Android.
+
+### Owner checklist (client needed)
+1. Controls: kick U, grab I, heavy R, dodge Left Alt; the labels on a German keyboard read U and I; no red conflicts;
+   try a mouse side button on kick or grab if the mouse has them.
+2. Chicken and wolf (a wild one): kick or tackle them; they must lie down and sway, not stand stiff.
+3. Spider, skeleton and piglin (with a crossbow, nether): tackle or heavy-hit each; they lie on their back / sway, the
+   skeleton and the piglin do not shoot while down, the spider does not climb off.
+4. Knock a zombie down, wait for it to stand, hit it again at once: it only stumbles (about 2 seconds of immunity), and
+   cannot be grabbed in that time.
+5. Throw something with its back to a lake and to a lava pool (creative, a safe test world): water is a landing, lava
+   turns the throw into a slam in front of you; a throw off a 3-block ledge costs only the impact.
+6. Try to grab a bee and a bat: refused. Kick one: works.
+7. An allay, a fox that trusts you, and a mob with a name tag: no move touches them.
+8. A mob named "Dinnerbone": a knockdown must not sink it into the floor.
+9. Android: there is no Alt key, so the dodge needs a touch button or a keyboard; the kick and grab need two touch buttons
+   mapped to U and I (or any other keys) until a touch layout exists.
