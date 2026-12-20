@@ -82,6 +82,7 @@ public final class JonaCraftWildlife implements ModInitializer {
         WildlifeSounds.register();
         WildlifeEntities.register();
         WildlifeRuntime.loadConfig();
+        WildlifeSettings.publish();
         WildWolfGoal.registerState();
         RaidDebug.register();
         ServerEntityEvents.ENTITY_LOAD.register((entity, level) -> {
