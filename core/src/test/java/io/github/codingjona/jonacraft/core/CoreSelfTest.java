@@ -385,7 +385,7 @@ public final class CoreSelfTest {
         // Per-feature lines: costliest first, bounded.
         Object featureA = new Object(), featureB = new Object();
         PerfLedger perFeature = new PerfLedger(1);
-        for (int i = 0; i < PerfLedger.TOP_FEATURES + 5; i++) {
+        for (int filler = 0; filler < PerfLedger.TOP_FEATURES + 5; filler++) {
             perFeature.recordFeatureStat(new Object(), () -> "minecraft:filler", 10);
         }
         perFeature.recordFeatureStat(featureA, () -> "minecraft:small", 1_000);

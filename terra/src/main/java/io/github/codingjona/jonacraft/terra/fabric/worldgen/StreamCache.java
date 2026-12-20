@@ -1,5 +1,6 @@
 package io.github.codingjona.jonacraft.terra.fabric.worldgen;
 
+import io.github.codingjona.jonacraft.terra.CooperativeCells;
 import io.github.codingjona.jonacraft.terra.StreamPlanner;
 import java.util.ArrayList;
 import java.util.List;
@@ -354,11 +355,24 @@ public final class StreamCache {
                 notches, cells, nanos / 1e6, samples.get() - samplesBefore, lakeMouths);
     }
 
-    /** The stream of one spring cell (planned on first use). */
+    /**
+     * The spring cells: planned once however many worker threads ask at the same time (every chunk of a fresh area
+     * needs the same few hundred cells), and split between the threads that wait for them.
+     */
+    private final CooperativeCells<Optional<StreamPlanner.Stream>> cells = new CooperativeCells<>(streams::get,
+            key -> plan(StreamPlanner.keyX(key), StreamPlanner.keyZ(key), key));
+
+    /** The stream of one spring cell (planned on first use; waits for another thread that is planning it). */
     public Optional<StreamPlanner.Stream> stream(int cellX, int cellZ) {
-        long key = StreamPlanner.key(cellX, cellZ);
-        Optional<StreamPlanner.Stream> known = streams.get(key);
-        if (known != null) return known;
+        return cells.get(StreamPlanner.key(cellX, cellZ));
+    }
+
+    /** Cells that another thread was planning when this one asked (debug statistics). */
+    long sharedCells() {
+        return cells.shared();
+    }
+
+    private Optional<StreamPlanner.Stream> plan(int cellX, int cellZ, long key) {
         long start = System.nanoTime();
         int[] points = {0};
         StreamPlanner.Terrain counted = new StreamPlanner.Terrain() {
@@ -425,7 +439,49 @@ public final class StreamCache {
 
     /** Every stream with a column in the block rectangle (inclusive), in a fixed cell order. */
     public List<StreamPlanner.Stream> streamsIn(int x0, int z0, int x1, int z1) {
-        return streamsIn(x0, z0, x1, z1, Long.MAX_VALUE).streams();
+        int reach = params.reach();
+        int cx0 = StreamPlanner.cell(x0 - reach, params), cx1 = StreamPlanner.cell(x1 + reach, params);
+        int cz0 = StreamPlanner.cell(z0 - reach, params), cz1 = StreamPlanner.cell(z1 + reach, params);
+        long[] keys = new long[(cx1 - cx0 + 1) * (cz1 - cz0 + 1)];
+        int n = 0;
+        for (int cx = cx0; cx <= cx1; cx++) {
+            for (int cz = cz0; cz <= cz1; cz++) keys[n++] = StreamPlanner.key(cx, cz);
+        }
+        // A fresh area has hundreds of cold cells (the first chunk of a world, or a chunk at the edge of the
+        // explored area), which one thread plans in about half a second: helper threads share them.
+        List<StreamPlanner.Stream> found = new ArrayList<>();
+        for (Optional<StreamPlanner.Stream> cell : cells.getAll(keys, StreamCache::helperPool, HELPERS, HELP_CELLS_EACH)) {
+            cell.filter(s -> s.overlaps(x0, z0, x1, z1)).ifPresent(found::add);
+        }
+        return found;
+    }
+
+    /** Helper threads asked to share one chunk's cold cells, and the cells one helper must be worth. */
+    private static final int HELPERS = Math.max(1, Math.min(5, Runtime.getRuntime().availableProcessors() / 2 - 1));
+    private static final int HELP_CELLS_EACH = 12;
+    private static volatile java.util.concurrent.ExecutorService helperPool;
+
+    /** Daemon threads that exist only while a chunk waits for cold cells (they time out when idle). */
+    private static java.util.concurrent.ExecutorService helperPool() {
+        java.util.concurrent.ExecutorService pool = helperPool;
+        if (pool == null) {
+            synchronized (StreamCache.class) {
+                pool = helperPool;
+                if (pool == null) {
+                    java.util.concurrent.atomic.AtomicInteger number = new java.util.concurrent.atomic.AtomicInteger();
+                    var executor = new java.util.concurrent.ThreadPoolExecutor(HELPERS, HELPERS, 20,
+                            java.util.concurrent.TimeUnit.SECONDS, new java.util.concurrent.LinkedBlockingQueue<>(),
+                            task -> {
+                                Thread thread = new Thread(task, "JonaCraft-StreamPlanner-" + number.incrementAndGet());
+                                thread.setDaemon(true);
+                                return thread;
+                            });
+                    executor.allowCoreThreadTimeOut(true);
+                    helperPool = pool = executor;
+                }
+            }
+        }
+        return pool;
     }
 
     /** Streams found before a deadline ({@link System#nanoTime}); {@code complete} is false if it ran out. */

@@ -448,9 +448,9 @@ public final class TerraDebugCommand {
                 + " largest drop %s", ends, tarns, notches, describe(longest), describe(deepest)));
         long plans = cache.plans.get(), chunks = cache.chunks.get(), streamPlans = cache.streamPlans.get();
         say(context, String.format("streams cost: %d spring cells planned, %.3f ms each; %d chunks written,"
-                        + " %.3f ms per chunk (planning included)", plans,
+                        + " %.3f ms per chunk (planning included); %d cells found being planned by another thread", plans,
                 plans == 0 ? 0.0 : cache.planNanos.get() / 1e6 / plans, chunks,
-                chunks == 0 ? 0.0 : cache.chunkNanos.get() / 1e6 / chunks));
+                chunks == 0 ? 0.0 : cache.chunkNanos.get() / 1e6 / chunks, cache.sharedCells()));
         say(context, String.format("streams profile: %d plans gave a stream (%.0f lattice points each), %d did not"
                         + " (%.1f points each); %d noise samples for %d lattice lookups (%.0f %% computed),"
                         + " %.1f density evaluations per sample", streamPlans,
