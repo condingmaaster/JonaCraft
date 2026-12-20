@@ -282,9 +282,12 @@ public final class IndustrySelfTest {
         String[] deerTag = PressCakeUses.DEER_FOOD_TAG.split(":");
         Map<String, Object> deerFile = object(json("data/" + deerTag[0] + "/tags/item/" + deerTag[1] + ".json"));
         equal(false, deerFile.get("replace"));
-        Map<String, Object> deerEntry = object(list(deerFile.get("values")).get(0));
-        equal(PRESS_CAKE, deerEntry.get("id"));
-        equal(false, deerEntry.get("required"));
+        equal(2, list(deerFile.get("values")).size());
+        for (int i = 0; i < 2; i++) {
+            Map<String, Object> deerEntry = object(list(deerFile.get("values")).get(i));
+            equal(i == 0 ? PRESS_CAKE : ANIMAL_FEED, deerEntry.get("id"));
+            equal(false, deerEntry.get("required"));
+        }
         // Fuel: a stick burns 100 ticks, press cake 150; composting stays at 65 percent.
         equal(100, PressCakeUses.STICK_FUEL_TICKS);
         equal(150, PressCakeUses.CAKE_FUEL_TICKS);
@@ -2700,12 +2703,17 @@ public final class IndustrySelfTest {
         }
     }
 
-    /** Items on the head segment of a belt (at most four), refilled from the queue behind it. */
     private static void beltFeed(PressRig rig, List<String> queue, int ticks, boolean bypass) {
+        beltFeed(rig, queue, ticks, bypass ? TransportRules.BYPASS_DEFAULT : 1);
+    }
+
+    /** Items on the head segment of a belt (at most four), refilled from the queue behind it; {@code reach} as belt.bypass_items. */
+    private static void beltFeed(PressRig rig, List<String> queue, int ticks, int reach) {
+        boolean bypass = reach > 1;
         List<String> segment = new ArrayList<>();
         for (int tick = 0; tick < ticks; tick++) {
             while (segment.size() < BeltTrack.MAX_ITEMS && !queue.isEmpty()) segment.add(queue.remove(0));
-            int index = bypass ? TransportRules.handOnIndex(segment, rig::accepts, 2) : (segment.isEmpty() || !rig.accepts(segment.get(0)) ? -1 : 0);
+            int index = bypass ? TransportRules.handOnIndex(segment, rig::accepts, reach) : (segment.isEmpty() || !rig.accepts(segment.get(0)) ? -1 : 0);
             if (index >= 0) {
                 check(rig.give(segment.remove(index)));
             }
@@ -2722,7 +2730,7 @@ public final class IndustrySelfTest {
             if (tick % 16 == 0) {
                 if (held != null && rig.give(held)) held = null;
                 if (held == null && !chest.isEmpty()) {
-                    int slot = choosy ? TransportRules.handOnIndex(chest, rig::accepts) : 0;
+                    int slot = choosy ? TransportRules.handOnIndex(chest, rig::accepts, chest.size()) : 0;
                     if (slot >= 0) held = chest.remove(slot);
                 }
             }
@@ -2745,28 +2753,22 @@ public final class IndustrySelfTest {
         equal(2, TransportRules.handOnIndex(mixed, x -> x.equals("c")));
         equal(-1, TransportRules.handOnIndex(mixed, x -> x.equals("z")));
         equal(-1, TransportRules.handOnIndex(List.<String>of(), x -> true));
-        // Only the head of the segment may be handed on out of order: the first `head` items.
+        // The reach (belt.bypass_items): the first `reach` items may be handed on, the front-most accepted goes first.
         equal(1, TransportRules.handOnIndex(mixed, x -> x.equals("b"), 2));
         equal(-1, TransportRules.handOnIndex(mixed, x -> x.equals("c"), 2));
+        equal(2, TransportRules.handOnIndex(mixed, x -> x.equals("c"), 4));
+        equal(1, TransportRules.handOnIndex(mixed, x -> !x.equals("a"), 4));      // front-most of several accepted
+        equal(-1, TransportRules.handOnIndex(mixed, x -> x.equals("b"), 1));      // reach 1: strict order
+        equal(0, TransportRules.handOnIndex(mixed, x -> true, 1));
         equal(-1, TransportRules.handOnIndex(mixed, x -> true, 0));
-        equal(0, TransportRules.handOnIndex(mixed, x -> true, 99));
-        // The head of a real segment: items within one gap of the front edge; far back never counts.
-        BeltTrack<String> head = new BeltTrack<>();
-        equal(0, head.headCount());
-        check(head.insert("far", 400));
-        equal(0, head.headCount());                     // nothing near the front edge yet
-        check(head.insert("closeUp", 750));             // one gap from the edge: head
-        equal(1, head.headCount());
-        check(head.insert("front", 1000));
-        equal(2, head.headCount());
-        check(head.insert("third", 150));
-        equal(2, head.headCount());                     // the item at 400 is not head, nor the one at 150
-        equal("front", head.entries().get(0).item());
-        // A closed-up queue moves to 1000, 750, 500, 250: two items are the head, whatever the belt carries.
-        BeltTrack<String> closed = new BeltTrack<>();
-        for (int i = 0; i < 4; i++) check(closed.insert("q" + i, 250 * (i + 1)));
-        for (int i = 0; i < 100; i++) closed.step(BeltTrack.FAST);
-        equal(2, closed.headCount());
+        equal(2, TransportRules.handOnIndex(mixed, x -> x.equals("c")));          // default: every item of a segment
+        equal(4, TransportRules.BYPASS_DEFAULT);
+        equal(4, TransportRules.bypassReach(null));
+        equal(4, TransportRules.bypassReach("x"));
+        equal(1, TransportRules.bypassReach("0"));
+        equal(1, TransportRules.bypassReach("-7"));
+        equal(3, TransportRules.bypassReach(" 3 "));
+        equal(4, TransportRules.bypassReach("99"));
         // BeltTrack: taking one from the middle keeps the order of the others and loses nothing.
         BeltTrack<String> track = new BeltTrack<>();
         for (int i = 0; i < 4; i++) check(track.insert("item" + i, 900 - i * BeltTrack.GAP));
@@ -2852,22 +2854,34 @@ public final class IndustrySelfTest {
             equal(36, queue.size());                 // 16 seeds and 20 bottles still on the belt
             equal(100, rig.seedsIn + rig.bottlesIn + queue.size());
         }
-        // The bypass does help when the other kind is within the head (the first two items): 65 seeds, then 2 bottles.
+        // The bypass does help when the other kind is within its reach: 65 seeds, then 2 bottles (reach 2 is enough).
         rig = new PressRig();
         List<String> close = items(WHEAT_SEEDS, 65, BOTTLE, 2);
-        beltFeed(rig, close, 4000, false);
-        equal(0, rig.batches);                        // without it: stuck behind the 65th seed
-        rig = new PressRig();
-        close = items(WHEAT_SEEDS, 65, BOTTLE, 2);
-        beltFeed(rig, close, 4000, true);
-        equal(2, rig.batches);
-        equal(0, close.size() + rig.press.vesselCount());
-        // An item further back never overtakes: 66 seeds, then 2 bottles; the bottles are behind the head.
+        beltFeed(rig, close, 4000, 1);
+        equal(0, rig.batches);                        // strict order: stuck behind the 65th seed
+        for (int reach : new int[]{2, 4}) {
+            rig = new PressRig();
+            close = items(WHEAT_SEEDS, 65, BOTTLE, 2);
+            beltFeed(rig, close, 4000, reach);
+            equal(2, rig.batches);
+            equal(0, close.size() + rig.press.vesselCount());
+        }
+        // 66 seeds, then 2 bottles: the bottles sit third and fourth on the segment: reach 4 gets them, reach 2 not.
         rig = new PressRig();
         close = items(WHEAT_SEEDS, 66, BOTTLE, 2);
-        beltFeed(rig, close, 4000, true);
+        beltFeed(rig, close, 4000, 2);
         equal(0, rig.batches);
         equal(68, rig.seedsIn + rig.bottlesIn + close.size());      // nothing lost, nothing overtook
+        rig = new PressRig();
+        close = items(WHEAT_SEEDS, 66, BOTTLE, 2);
+        beltFeed(rig, close, 4000, 4);
+        equal(2, rig.batches);
+        // 68 seeds, then bottles: four seeds fill the segment, nothing reaches the bottles even with reach 4.
+        rig = new PressRig();
+        close = items(WHEAT_SEEDS, 68, BOTTLE, 2);
+        beltFeed(rig, close, 4000, 4);
+        equal(0, rig.batches);
+        equal(70, rig.seedsIn + rig.bottlesIn + close.size());
         // An interleaved belt (four seeds, then a bottle, repeated) never blocks, with the bypass.
         rig = new PressRig();
         List<String> pattern = new ArrayList<>();
