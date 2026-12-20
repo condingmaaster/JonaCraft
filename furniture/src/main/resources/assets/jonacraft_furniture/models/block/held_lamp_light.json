@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "jonacraft_furniture:block/oil_lamp_iron"
+  }
+}

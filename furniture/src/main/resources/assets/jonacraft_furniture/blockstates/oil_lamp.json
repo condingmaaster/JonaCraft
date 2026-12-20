@@ -1,0 +1,41 @@
+{
+  "multipart": [
+    {
+      "apply": {
+        "model": "jonacraft_furniture:block/oil_lamp"
+      }
+    },
+    {
+      "when": {
+        "oil": "1"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/oil_lamp_oil_1"
+      }
+    },
+    {
+      "when": {
+        "oil": "2"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/oil_lamp_oil_2"
+      }
+    },
+    {
+      "when": {
+        "oil": "3"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/oil_lamp_oil_3"
+      }
+    },
+    {
+      "when": {
+        "lit": "true"
+      },
+      "apply": {
+        "model": "jonacraft_furniture:block/oil_lamp_flame"
+      }
+    }
+  ]
+}

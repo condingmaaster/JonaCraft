@@ -1,0 +1,11 @@
+{
+  "type": "minecraft:flat_cache",
+  "argument": {
+    "type": "minecraft:cache_2d",
+    "argument": {
+      "type": "minecraft:mul",
+      "argument1": 1.6,
+      "argument2": "jonacraft_terra:highlands/jaggedness_vanilla"
+    }
+  }
+}

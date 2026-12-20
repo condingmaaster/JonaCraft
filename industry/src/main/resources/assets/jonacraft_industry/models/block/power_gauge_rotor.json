@@ -1,0 +1,67 @@
+{
+  "parent": "minecraft:block/block",
+  "ambientocclusion": false,
+  "textures": {
+    "particle": "jonacraft_industry:block/wheel_wood",
+    "wood": "jonacraft_industry:block/wheel_wood",
+    "dial": "jonacraft_industry:block/power_gauge_dial",
+    "needle": "jonacraft_industry:block/power_gauge_needle",
+    "collar": "jonacraft_industry:block/shaft_collar"
+  },
+  "elements": [
+    {
+      "name": "needle",
+      "from": [7.75, 6.5, 2.5],
+      "to": [8.25, 11.5, 3],
+      "faces": {
+        "north": {
+          "uv": [1, 2, 1.5, 7],
+          "texture": "#needle"
+        },
+        "east": {
+          "uv": [1, 2, 1.5, 7],
+          "texture": "#needle"
+        },
+        "west": {
+          "uv": [1, 2, 1.5, 7],
+          "texture": "#needle"
+        },
+        "up": {
+          "uv": [1, 2, 1.5, 2.5],
+          "texture": "#needle"
+        },
+        "down": {
+          "uv": [1, 6.5, 1.5, 7],
+          "texture": "#needle"
+        }
+      }
+    },
+    {
+      "name": "hub",
+      "from": [7.25, 6.25, 2.25],
+      "to": [8.75, 7.75, 3],
+      "faces": {
+        "north": {
+          "uv": [10, 10, 11.5, 11.5],
+          "texture": "#needle"
+        },
+        "east": {
+          "uv": [10.75, 10, 11.5, 11.5],
+          "texture": "#needle"
+        },
+        "west": {
+          "uv": [10, 10, 10.75, 11.5],
+          "texture": "#needle"
+        },
+        "up": {
+          "uv": [10, 10, 11.5, 10.75],
+          "texture": "#needle"
+        },
+        "down": {
+          "uv": [10, 10.75, 11.5, 11.5],
+          "texture": "#needle"
+        }
+      }
+    }
+  ]
+}

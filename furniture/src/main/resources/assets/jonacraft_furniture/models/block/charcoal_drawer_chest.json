@@ -1,0 +1,9 @@
+{
+  "parent": "jonacraft_furniture:block/template_drawer_chest",
+  "textures": {
+    "surface": "jonacraft_furniture:block/charcoal_laminate",
+    "edge": "jonacraft_furniture:block/charcoal_laminate_edge",
+    "leg": "jonacraft_furniture:block/beech_leg",
+    "metal": "jonacraft_furniture:block/steel_fitting"
+  }
+}

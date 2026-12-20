@@ -8,8 +8,11 @@
   "license": "MIT",
   "environment": "*",
   "entrypoints": {
-    "main": ["io.github.codingjona.jonacraft.core.JonaCraftCore"]
+    "main": ["io.github.codingjona.jonacraft.core.JonaCraftCore"],
+    "client": ["io.github.codingjona.jonacraft.core.client.JonaCraftCoreClient"],
+    "modmenu": ["io.github.codingjona.jonacraft.core.client.ModMenuEntry"]
   },
+  "mixins": ["jonacraft_core.mixins.json"],
   "depends": {
     "fabricloader": ">=0.16.14",
     "minecraft": "1.21.1",

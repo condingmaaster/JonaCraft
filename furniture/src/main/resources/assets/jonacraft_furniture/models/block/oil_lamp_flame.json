@@ -1,0 +1,78 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "jonacraft_furniture:block/oil_lamp_iron",
+    "flame": "jonacraft_furniture:block/oil_lamp_flame"
+  },
+  "elements": [
+    {
+      "from": [
+        7.45,
+        8.75,
+        7.45
+      ],
+      "to": [
+        8.55,
+        9.3,
+        8.55
+      ],
+      "shade": false,
+      "faces": {
+        "down": {
+          "uv": [
+            12,
+            2,
+            13,
+            3
+          ],
+          "texture": "#flame"
+        },
+        "up": {
+          "uv": [
+            12,
+            2,
+            13,
+            3
+          ],
+          "texture": "#flame"
+        },
+        "north": {
+          "uv": [
+            12,
+            2,
+            13,
+            2.5
+          ],
+          "texture": "#flame"
+        },
+        "south": {
+          "uv": [
+            12,
+            2,
+            13,
+            2.5
+          ],
+          "texture": "#flame"
+        },
+        "west": {
+          "uv": [
+            12,
+            2,
+            13,
+            2.5
+          ],
+          "texture": "#flame"
+        },
+        "east": {
+          "uv": [
+            12,
+            2,
+            13,
+            2.5
+          ],
+          "texture": "#flame"
+        }
+      }
+    }
+  ]
+}

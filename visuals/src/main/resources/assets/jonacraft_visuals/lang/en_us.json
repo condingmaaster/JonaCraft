@@ -1,0 +1,7 @@
+{
+  "jonacraft_visuals.settings.group": "Visuals",
+  "jonacraft_visuals.setting.enabled": "Visual tweaks (master switch)",
+  "jonacraft_visuals.setting.held_items.enabled": "Smaller, lower held items",
+  "jonacraft_visuals.setting.fire_overlay.enabled": "Lower on-fire overlay",
+  "jonacraft_visuals.setting.pass_through_plants.enabled": "Attack through tall plants"
+}

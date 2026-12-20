@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "key": {
+    "#": {
+      "item": "jonacraft_terra:crystal_shard"
+    },
+    "G": {
+      "item": "jonacraft_terra:glowcap_mushroom"
+    }
+  },
+  "pattern": [
+    " # ",
+    "#G#",
+    " # "
+  ],
+  "result": {
+    "count": 1,
+    "id": "jonacraft_terra:crystal_lamp"
+  }
+}

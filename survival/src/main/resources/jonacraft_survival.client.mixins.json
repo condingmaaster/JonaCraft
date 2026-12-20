@@ -1,0 +1,17 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "io.github.codingjona.jonacraft.survival.client.mixin",
+  "plugin": "io.github.codingjona.jonacraft.survival.SurvivalMixinPlugin",
+  "compatibilityLevel": "JAVA_21",
+  "refmap": "jonacraft_survival.refmap.json",
+  "mixins": [],
+  "server": [],
+  "client": [
+    "LocalPlayerMixin",
+    "MinecraftMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}

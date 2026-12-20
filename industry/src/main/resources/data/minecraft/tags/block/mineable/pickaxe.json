@@ -1,6 +1,7 @@
 {
   "replace": false,
   "values": [
-    "jonacraft_industry:hand_mill"
+    "jonacraft_industry:hand_mill",
+    "jonacraft_industry:creative_motor"
   ]
 }

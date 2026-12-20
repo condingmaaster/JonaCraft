@@ -1,0 +1,22 @@
+{
+  "fabric:load_conditions": [
+    {
+      "condition": "jonacraft_industry:feature_enabled",
+      "feature": "press"
+    }
+  ],
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "jonacraft_industry:press_cake"
+    },
+    {
+      "item": "jonacraft_industry:flour"
+    }
+  ],
+  "result": {
+    "id": "jonacraft_industry:animal_feed",
+    "count": 2
+  }
+}

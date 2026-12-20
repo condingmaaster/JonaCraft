@@ -3,9 +3,9 @@
 plugins {
     id("fabric-loom")
 }
-version = "0.1.0-dev.2"
+version = "0.1.0-dev.5"
 base.archivesName.set("jonacraft-dev-candidate")
-val jonaCraftModules = listOf(":core", ":terra", ":industry", ":wildlife")
+val jonaCraftModules = listOf(":core", ":terra", ":industry", ":wildlife", ":atmosphere", ":voicechat", ":visuals", ":furniture", ":building", ":combat", ":survival")
 dependencies {
     minecraft("com.mojang:minecraft:${property("minecraft_version")}")
     mappings(loom.officialMojangMappings())

@@ -1,0 +1,165 @@
+{
+  "parent": "jonacraft_furniture:block/oil_lamp",
+  "display": {
+    "gui": {
+      "rotation": [
+        30,
+        225,
+        0
+      ],
+      "translation": [
+        0,
+        1.2,
+        0
+      ],
+      "scale": [
+        0.95,
+        0.95,
+        0.95
+      ]
+    },
+    "ground": {
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "translation": [
+        0,
+        4.2,
+        0
+      ],
+      "scale": [
+        0.4,
+        0.4,
+        0.4
+      ]
+    },
+    "fixed": {
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "translation": [
+        0,
+        1.0,
+        0
+      ],
+      "scale": [
+        0.7,
+        0.7,
+        0.7
+      ]
+    },
+    "thirdperson_righthand": {
+      "rotation": [
+        75,
+        45,
+        0
+      ],
+      "translation": [
+        0,
+        2.5,
+        0
+      ],
+      "scale": [
+        0.55,
+        0.55,
+        0.55
+      ]
+    },
+    "thirdperson_lefthand": {
+      "rotation": [
+        75,
+        45,
+        0
+      ],
+      "translation": [
+        0,
+        2.5,
+        0
+      ],
+      "scale": [
+        0.55,
+        0.55,
+        0.55
+      ]
+    },
+    "firstperson_righthand": {
+      "rotation": [
+        0,
+        45,
+        0
+      ],
+      "translation": [
+        0,
+        1.0,
+        0
+      ],
+      "scale": [
+        0.65,
+        0.65,
+        0.65
+      ]
+    },
+    "firstperson_lefthand": {
+      "rotation": [
+        0,
+        225,
+        0
+      ],
+      "translation": [
+        0,
+        1.0,
+        0
+      ],
+      "scale": [
+        0.65,
+        0.65,
+        0.65
+      ]
+    }
+  },
+  "overrides": [
+    {
+      "predicate": {
+        "jonacraft_furniture:oil": 0.3
+      },
+      "model": "jonacraft_furniture:item/oil_lamp_oil_1"
+    },
+    {
+      "predicate": {
+        "jonacraft_furniture:oil": 0.6
+      },
+      "model": "jonacraft_furniture:item/oil_lamp_oil_2"
+    },
+    {
+      "predicate": {
+        "jonacraft_furniture:oil": 0.95
+      },
+      "model": "jonacraft_furniture:item/oil_lamp_oil_3"
+    },
+    {
+      "predicate": {
+        "jonacraft_furniture:lit": 1,
+        "jonacraft_furniture:oil": 0.3
+      },
+      "model": "jonacraft_furniture:item/oil_lamp_lit_1"
+    },
+    {
+      "predicate": {
+        "jonacraft_furniture:lit": 1,
+        "jonacraft_furniture:oil": 0.6
+      },
+      "model": "jonacraft_furniture:item/oil_lamp_lit_2"
+    },
+    {
+      "predicate": {
+        "jonacraft_furniture:lit": 1,
+        "jonacraft_furniture:oil": 0.95
+      },
+      "model": "jonacraft_furniture:item/oil_lamp_lit_3"
+    }
+  ]
+}

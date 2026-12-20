@@ -25,8 +25,25 @@ public final class UtilitySelector {
     public static final float THREAT_COST = 0.8f;
     public static final float REST_MAX_THREAT = 0.2f;
     public static final float FLEE_MIN_DANGER = 0.2f;
+    /**
+     * While any threat is perceived at or above this level (fear or a seen threat, well below the flee threshold)
+     * DRINK, REST/sleep and the walk to water are not chosen and are interrupted. The animal may stand alert
+     * instead of fleeing when the danger is below its flee threshold.
+     */
+    public static final float NEEDS_THREAT_FLOOR = 0.2f;
     public static final float EMERGENCY_BASE = 0.6f;
     public static final float EMERGENCY_COURAGE = 0.3f;
+    /** A herd member drinking nearby makes even slight thirst worth a drink (the herd drinks together). */
+    public static final float SOCIAL_DRINK_GATE = 0.08f;
+    public static final float SOCIAL_DRINK_BONUS = 0.25f;
+    /** Thirst grows more urgent than hunger once it passes this level. */
+    public static final float THIRST_URGENT = 0.4f;
+    public static final float THIRST_URGENCY = 0.3f;
+    /** A drink in progress keeps going until thirst is at this level (no flicker between water and pasture). */
+    public static final float QUENCHED = 0.05f;
+    public static final float DRINK_COMMIT = 0.15f;
+    /** Weight of the daily rhythm's sleep drive in the rest utility. */
+    public static final float SLEEP_DRIVE_WEIGHT = 0.5f;
 
     private static final WildlifeAction[] ACTIONS = WildlifeAction.values();
     private final SpeciesProfile species;
@@ -66,11 +83,14 @@ public final class UtilitySelector {
             if (!held || current != WildlifeAction.FLEE) adopt(WildlifeAction.FLEE, null, now);
             return new Decision(current, null, danger, Reason.EMERGENCY);
         }
-        Option kept = held ? evaluate(current, target, now, needs, seen, memory) : null;
+        Option kept = held ? evaluate(current, target, true, now, needs, seen, memory) : null;
+        if (kept != null && current == WildlifeAction.DRINK) {
+            kept = new Option(kept.action(), kept.target(), kept.score() + DRINK_COMMIT);
+        }
         Option best = null;
         float bestScore = 0f;
         for (WildlifeAction action : ACTIONS) {
-            Option option = evaluate(action, null, now, needs, seen, memory);
+            Option option = evaluate(action, null, false, now, needs, seen, memory);
             if (option == null) continue;
             float score = option.score() - (kept != null && action != current ? SWITCH_PENALTY : 0f);
             if (best == null || score > bestScore) {
@@ -114,21 +134,33 @@ public final class UtilitySelector {
     }
 
     // Null when the action fails a feasibility gate. A pinned spot scores the held target instead of the cheapest.
-    private Option evaluate(WildlifeAction action, Spot pinned, long now, Needs needs, PerceptionSnapshot seen,
-                            MemoryStore memory) {
+    private Option evaluate(WildlifeAction action, Spot pinned, boolean held, long now, Needs needs,
+                            PerceptionSnapshot seen, MemoryStore memory) {
         if (onCooldown(action, now)) return null;
         float threatCost = Math.max(needs.fear(), seen.threatLevel()) * (THREAT_COST - 0.4f * personality.courage());
         switch (action) {
             case FORAGE:
                 return targeted(action, needs.hunger() * species.foodPreference()
                         * (1f + 0.2f * (personality.curiosity() - 0.5f)) - threatCost,
-                        needs.hunger(), seen.food(), pinned, MemoryStore.Type.FOOD_LOCATION, now, seen, memory);
+                        needs.hunger(), MIN_NEED, seen.food(), pinned, MemoryStore.Type.FOOD_LOCATION,
+                        now, seen, memory);
             case DRINK:
-                return targeted(action, needs.thirst() * species.waterPreference() - threatCost,
-                        needs.thirst(), seen.water(), pinned, MemoryStore.Type.WATER_LOCATION, now, seen, memory);
+                if (Math.max(needs.fear(), seen.threatLevel()) >= NEEDS_THREAT_FLOOR) return null;
+                float thirst = needs.thirst();
+                float gate = held ? QUENCHED : seen.socialDrink() ? SOCIAL_DRINK_GATE : MIN_NEED;
+                float drink = thirst * species.waterPreference() + THIRST_URGENCY * Math.max(0f, thirst - THIRST_URGENT)
+                        + (seen.socialDrink() ? SOCIAL_DRINK_BONUS : 0f) - threatCost;
+                return targeted(action, drink, thirst, gate, seen.water(), pinned, MemoryStore.Type.WATER_LOCATION,
+                        now, seen, memory);
             case REST:
-                if (!seen.safeRestSpot() || seen.threatLevel() >= REST_MAX_THREAT || needs.fatigue() < MIN_NEED) return null;
-                return new Option(action, null, needs.fatigue() * species.restPreference() - threatCost);
+                if (seen.sentinel() || !seen.safeRestSpot() || seen.threatLevel() >= REST_MAX_THREAT
+                        || needs.fear() >= NEEDS_THREAT_FLOOR) {
+                    return null;
+                }
+                float drive = seen.sleepDrive();
+                if (needs.fatigue() < MIN_NEED && drive < RhythmLogic.SLEEP_DRIVE) return null;
+                return new Option(action, null,
+                        (needs.fatigue() + SLEEP_DRIVE_WEIGHT * drive) * species.restPreference() - threatCost);
             case FLEE:
                 float danger = Math.max(needs.fear(), seen.threatLevel());
                 if (danger < FLEE_MIN_DANGER) return null;
@@ -139,9 +171,9 @@ public final class UtilitySelector {
     }
 
     // Cheapest candidate among the visible spot and sufficiently confident memories; first wins on ties.
-    private Option targeted(WildlifeAction action, float benefit, float need, Spot visible, Spot pinned,
+    private Option targeted(WildlifeAction action, float benefit, float need, float gate, Spot visible, Spot pinned,
                             MemoryStore.Type type, long now, PerceptionSnapshot seen, MemoryStore memory) {
-        if (need < MIN_NEED) return null;
+        if (need < gate) return null;
         if (pinned != null) {
             float confidence = pinned.equals(visible) ? 1f
                     : memory.confidenceAt(type, pinned.x(), pinned.y(), pinned.z(), now);

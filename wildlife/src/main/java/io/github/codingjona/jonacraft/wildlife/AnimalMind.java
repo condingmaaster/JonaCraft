@@ -58,6 +58,59 @@ public final class AnimalMind {
                 spot.x(), spot.y(), spot.z(), true), now);
     }
 
+    /** Replaces the needs (restored from a save or set by a debug command); values are sanitised by {@link Needs}. */
+    public void override(Needs value) {
+        if (value != null) needs = value;
+    }
+
+    /** Raises fear to at least {@code level} (woken by a loud noise, hurt while asleep). */
+    public void startle(float level) {
+        needs = needs.observeThreat(level);
+    }
+
+    /** Restores saved water records (already sanitised by {@link WaterSearch#decode}). */
+    public void restoreWater(java.util.List<WaterSearch.Known> known, long now) {
+        if (known == null) return;
+        for (WaterSearch.Known k : known) {
+            memory.remember(new MemoryStore.Entry(MemoryStore.Type.WATER_LOCATION, Math.min(k.tick(), now),
+                    k.confidence(), WATER_MEMORY_IMPORTANCE, k.x(), k.y(), k.z(), true), now);
+        }
+    }
+
+    /** Up to {@link WaterSearch#SAVED_CAP} water records, most confident first, for saving with the entity. */
+    public java.util.List<WaterSearch.Known> knownWater(long now) {
+        java.util.List<MemoryStore.Entry> all = memory.recall(MemoryStore.Type.WATER_LOCATION, now);
+        all.sort((a, b) -> Float.compare(b.confidenceAt(now), a.confidenceAt(now)));
+        java.util.List<WaterSearch.Known> out = new java.util.ArrayList<>();
+        for (MemoryStore.Entry e : all) {
+            if (out.size() >= WaterSearch.SAVED_CAP) break;
+            out.add(new WaterSearch.Known(e.x(), e.y(), e.z(), e.tick(), e.confidence()));
+        }
+        return out;
+    }
+
+    /** The most confident remembered water spot the selector would still act on, or null. */
+    public Spot bestWater(long now) {
+        Spot best = null;
+        float conf = 0f;
+        for (MemoryStore.Entry e : memory.recall(MemoryStore.Type.WATER_LOCATION, now)) {
+            float c = e.confidenceAt(now);
+            // Same floor as the selector: a memory too faint to be chosen must not stop a fresh search either.
+            if (c >= UtilitySelector.MIN_RECALL_CONFIDENCE && c > conf) {
+                conf = c;
+                best = e.spot();
+            }
+        }
+        return best;
+    }
+
+    public int waterMemories(long now) { return memory.recall(MemoryStore.Type.WATER_LOCATION, now).size(); }
+
+    /** Drops a water memory that turned out unreachable or dry. */
+    public void forgetWater(Spot spot) {
+        if (spot != null) memory.forget(MemoryStore.Type.WATER_LOCATION, spot.x(), spot.y(), spot.z());
+    }
+
     public Needs needs() { return needs; }
     public Personality personality() { return personality; }
     public MemoryStore memory() { return memory; }

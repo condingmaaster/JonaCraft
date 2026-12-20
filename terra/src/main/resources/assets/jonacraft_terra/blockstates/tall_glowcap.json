@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "half=lower": {
+      "model": "jonacraft_terra:block/tall_glowcap_bottom"
+    },
+    "half=upper": {
+      "model": "jonacraft_terra:block/tall_glowcap_top"
+    }
+  }
+}

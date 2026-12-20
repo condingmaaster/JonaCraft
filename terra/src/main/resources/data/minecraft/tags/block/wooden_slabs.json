@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    "jonacraft_terra:maple_slab",
+    "jonacraft_terra:redwood_slab",
+    "jonacraft_terra:larch_slab",
+    "jonacraft_terra:alder_slab"
+  ]
+}

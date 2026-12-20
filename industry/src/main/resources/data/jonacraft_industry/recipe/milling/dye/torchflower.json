@@ -1,0 +1,11 @@
+{
+  "type": "jonacraft_industry:milling",
+  "ingredient": {
+    "item": "minecraft:torchflower"
+  },
+  "result": {
+    "id": "minecraft:orange_dye",
+    "count": 2
+  },
+  "work": 15
+}

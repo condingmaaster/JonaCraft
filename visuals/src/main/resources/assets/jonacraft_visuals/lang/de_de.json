@@ -1,0 +1,7 @@
+{
+  "jonacraft_visuals.settings.group": "Optik",
+  "jonacraft_visuals.setting.enabled": "Optische Anpassungen (Hauptschalter)",
+  "jonacraft_visuals.setting.held_items.enabled": "Kleinere, tiefere Gegenstände in der Hand",
+  "jonacraft_visuals.setting.fire_overlay.enabled": "Niedrigere Feuer-Überblendung",
+  "jonacraft_visuals.setting.pass_through_plants.enabled": "Durch hohe Pflanzen angreifen"
+}

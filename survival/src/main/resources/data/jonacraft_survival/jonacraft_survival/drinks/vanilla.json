@@ -1,0 +1,42 @@
+{
+  "drinks": {
+    "minecraft:milk_bucket": {
+      "thirst": 6,
+      "quality": "fresh"
+    },
+    "minecraft:honey_bottle": {
+      "thirst": 2,
+      "quality": "fresh"
+    },
+    "minecraft:beetroot_soup": {
+      "thirst": 3,
+      "quality": "fresh"
+    },
+    "minecraft:mushroom_stew": {
+      "thirst": 3,
+      "quality": "fresh"
+    },
+    "minecraft:rabbit_stew": {
+      "thirst": 3,
+      "quality": "fresh"
+    },
+    "minecraft:suspicious_stew": {
+      "thirst": 3,
+      "quality": "fresh",
+      "harmless_only": true
+    },
+    "minecraft:melon_slice": {
+      "thirst": 1,
+      "quality": "fresh"
+    },
+    "minecraft:potion": {
+      "thirst": 2,
+      "quality": "fresh",
+      "harmless_only": true
+    },
+    "jonacraft_terra:glowcap_stew": {
+      "thirst": 3,
+      "quality": "fresh"
+    }
+  }
+}

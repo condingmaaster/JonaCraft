@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    "jonacraft_terra:maple_wall_sign",
+    "jonacraft_terra:redwood_wall_sign",
+    "jonacraft_terra:larch_wall_sign",
+    "jonacraft_terra:alder_wall_sign"
+  ]
+}

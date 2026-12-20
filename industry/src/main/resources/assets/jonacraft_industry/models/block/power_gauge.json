@@ -1,0 +1,121 @@
+{
+  "parent": "minecraft:block/block",
+  "ambientocclusion": false,
+  "textures": {
+    "particle": "jonacraft_industry:block/wheel_wood",
+    "wood": "jonacraft_industry:block/wheel_wood",
+    "dial": "jonacraft_industry:block/power_gauge_dial",
+    "needle": "jonacraft_industry:block/power_gauge_needle",
+    "collar": "jonacraft_industry:block/shaft_collar"
+  },
+  "elements": [
+    {
+      "name": "housing",
+      "from": [3, 3, 4],
+      "to": [13, 13, 12],
+      "faces": {
+        "east": {
+          "uv": [4, 3, 12, 13],
+          "texture": "#wood"
+        },
+        "south": {
+          "uv": [3, 3, 13, 13],
+          "texture": "#wood"
+        },
+        "west": {
+          "uv": [4, 3, 12, 13],
+          "texture": "#wood"
+        },
+        "up": {
+          "uv": [3, 4, 13, 12],
+          "texture": "#wood"
+        },
+        "down": {
+          "uv": [3, 4, 13, 12],
+          "texture": "#wood"
+        }
+      }
+    },
+    {
+      "name": "dial",
+      "from": [3, 3, 3],
+      "to": [13, 13, 4],
+      "faces": {
+        "north": {
+          "uv": [3, 3, 13, 13],
+          "texture": "#dial"
+        },
+        "east": {
+          "uv": [3, 3, 4, 13],
+          "texture": "#dial"
+        },
+        "west": {
+          "uv": [12, 3, 13, 13],
+          "texture": "#dial"
+        },
+        "up": {
+          "uv": [3, 3, 13, 4],
+          "texture": "#dial"
+        },
+        "down": {
+          "uv": [3, 12, 13, 13],
+          "texture": "#dial"
+        }
+      }
+    },
+    {
+      "name": "collar_west",
+      "from": [2.5, 4.5, 4.5],
+      "to": [3, 11.5, 11.5],
+      "faces": {
+        "north": {
+          "uv": [13, 4.5, 13.5, 11.5],
+          "texture": "#collar"
+        },
+        "south": {
+          "uv": [2.5, 4.5, 3, 11.5],
+          "texture": "#collar"
+        },
+        "west": {
+          "uv": [4.5, 4.5, 11.5, 11.5],
+          "texture": "#collar"
+        },
+        "up": {
+          "uv": [2.5, 4.5, 3, 11.5],
+          "texture": "#collar"
+        },
+        "down": {
+          "uv": [2.5, 4.5, 3, 11.5],
+          "texture": "#collar"
+        }
+      }
+    },
+    {
+      "name": "collar_east",
+      "from": [13, 4.5, 4.5],
+      "to": [13.5, 11.5, 11.5],
+      "faces": {
+        "north": {
+          "uv": [2.5, 4.5, 3, 11.5],
+          "texture": "#collar"
+        },
+        "east": {
+          "uv": [4.5, 4.5, 11.5, 11.5],
+          "texture": "#collar"
+        },
+        "south": {
+          "uv": [13, 4.5, 13.5, 11.5],
+          "texture": "#collar"
+        },
+        "up": {
+          "uv": [13, 4.5, 13.5, 11.5],
+          "texture": "#collar"
+        },
+        "down": {
+          "uv": [13, 4.5, 13.5, 11.5],
+          "texture": "#collar"
+        }
+      }
+    }
+  ]
+}

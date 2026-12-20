@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "jonacraft_furniture:block/birch_chair"
+    },
+    "facing=east": {
+      "model": "jonacraft_furniture:block/birch_chair",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "jonacraft_furniture:block/birch_chair",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "jonacraft_furniture:block/birch_chair",
+      "y": 270
+    }
+  }
+}

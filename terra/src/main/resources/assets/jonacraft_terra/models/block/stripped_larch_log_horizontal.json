@@ -1,0 +1,7 @@
+{
+  "parent": "minecraft:block/cube_column_horizontal",
+  "textures": {
+    "end": "jonacraft_terra:block/stripped_larch_log_top",
+    "side": "jonacraft_terra:block/stripped_larch_log"
+  }
+}

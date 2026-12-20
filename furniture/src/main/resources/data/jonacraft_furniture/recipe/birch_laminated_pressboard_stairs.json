@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "#  ",
+    "## ",
+    "###"
+  ],
+  "key": {
+    "#": {
+      "item": "jonacraft_furniture:birch_laminated_pressboard"
+    }
+  },
+  "result": {
+    "id": "jonacraft_furniture:birch_laminated_pressboard_stairs",
+    "count": 4
+  }
+}

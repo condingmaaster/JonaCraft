@@ -1,0 +1,11 @@
+{
+  "type": "jonacraft_industry:milling",
+  "ingredient": {
+    "item": "minecraft:raw_iron"
+  },
+  "result": {
+    "id": "jonacraft_industry:iron_concentrate",
+    "count": 2
+  },
+  "work": 40
+}

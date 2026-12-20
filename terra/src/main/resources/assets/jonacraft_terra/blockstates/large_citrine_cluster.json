@@ -1,0 +1,30 @@
+{
+  "variants": {
+    "facing=down": {
+      "model": "jonacraft_terra:block/large_citrine_cluster",
+      "x": 180
+    },
+    "facing=east": {
+      "model": "jonacraft_terra:block/large_citrine_cluster",
+      "x": 90,
+      "y": 90
+    },
+    "facing=north": {
+      "model": "jonacraft_terra:block/large_citrine_cluster",
+      "x": 90
+    },
+    "facing=south": {
+      "model": "jonacraft_terra:block/large_citrine_cluster",
+      "x": 90,
+      "y": 180
+    },
+    "facing=up": {
+      "model": "jonacraft_terra:block/large_citrine_cluster"
+    },
+    "facing=west": {
+      "model": "jonacraft_terra:block/large_citrine_cluster",
+      "x": 90,
+      "y": 270
+    }
+  }
+}

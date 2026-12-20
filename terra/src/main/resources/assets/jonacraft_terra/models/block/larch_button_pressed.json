@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:block/button_pressed",
+  "textures": {
+    "texture": "jonacraft_terra:block/larch_planks"
+  }
+}

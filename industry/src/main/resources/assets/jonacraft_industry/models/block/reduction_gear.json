@@ -1,0 +1,473 @@
+{
+  "parent": "minecraft:block/block",
+  "ambientocclusion": false,
+  "textures": {
+    "particle": "jonacraft_industry:block/gearbox_frame",
+    "frame": "jonacraft_industry:block/gearbox_frame",
+    "wood": "jonacraft_industry:block/wheel_wood",
+    "side": "jonacraft_industry:block/shaft_side",
+    "end": "jonacraft_industry:block/shaft_end",
+    "collar": "jonacraft_industry:block/shaft_collar",
+    "wheel": "jonacraft_industry:block/reduction_gear_wheel",
+    "pinion": "jonacraft_industry:block/reduction_gear_pinion"
+  },
+  "elements": [
+    {
+      "name": "beam_x_0_0",
+      "from": [0, 0, 0],
+      "to": [16, 2, 2],
+      "faces": {
+        "down": {
+          "uv": [0, 0, 16, 2],
+          "texture": "#frame"
+        },
+        "up": {
+          "uv": [0, 0, 16, 2],
+          "texture": "#frame"
+        },
+        "north": {
+          "uv": [0, 14, 16, 16],
+          "texture": "#frame"
+        },
+        "south": {
+          "uv": [0, 14, 16, 16],
+          "texture": "#frame"
+        },
+        "west": {
+          "uv": [0, 14, 2, 16],
+          "texture": "#frame"
+        },
+        "east": {
+          "uv": [0, 14, 2, 16],
+          "texture": "#frame"
+        }
+      }
+    },
+    {
+      "name": "beam_y_0_0",
+      "from": [0, 2, 0],
+      "to": [2, 14, 2],
+      "faces": {
+        "down": {
+          "uv": [0, 0, 2, 2],
+          "texture": "#frame"
+        },
+        "up": {
+          "uv": [0, 0, 2, 2],
+          "texture": "#frame"
+        },
+        "north": {
+          "uv": [0, 2, 2, 14],
+          "texture": "#frame"
+        },
+        "south": {
+          "uv": [0, 2, 2, 14],
+          "texture": "#frame"
+        },
+        "west": {
+          "uv": [0, 2, 2, 14],
+          "texture": "#frame"
+        },
+        "east": {
+          "uv": [0, 2, 2, 14],
+          "texture": "#frame"
+        }
+      }
+    },
+    {
+      "name": "beam_z_0_0",
+      "from": [0, 0, 2],
+      "to": [2, 2, 14],
+      "faces": {
+        "down": {
+          "uv": [0, 2, 2, 14],
+          "texture": "#frame"
+        },
+        "up": {
+          "uv": [0, 2, 2, 14],
+          "texture": "#frame"
+        },
+        "north": {
+          "uv": [0, 14, 2, 16],
+          "texture": "#frame"
+        },
+        "south": {
+          "uv": [0, 14, 2, 16],
+          "texture": "#frame"
+        },
+        "west": {
+          "uv": [2, 14, 14, 16],
+          "texture": "#frame"
+        },
+        "east": {
+          "uv": [2, 14, 14, 16],
+          "texture": "#frame"
+        }
+      }
+    },
+    {
+      "name": "beam_x_0_14",
+      "from": [0, 0, 14],
+      "to": [16, 2, 16],
+      "faces": {
+        "down": {
+          "uv": [0, 14, 16, 16],
+          "texture": "#frame"
+        },
+        "up": {
+          "uv": [0, 14, 16, 16],
+          "texture": "#frame"
+        },
+        "north": {
+          "uv": [0, 14, 16, 16],
+          "texture": "#frame"
+        },
+        "south": {
+          "uv": [0, 14, 16, 16],
+          "texture": "#frame"
+        },
+        "west": {
+          "uv": [14, 14, 16, 16],
+          "texture": "#frame"
+        },
+        "east": {
+          "uv": [14, 14, 16, 16],
+          "texture": "#frame"
+        }
+      }
+    },
+    {
+      "name": "beam_y_0_14",
+      "from": [0, 2, 14],
+      "to": [2, 14, 16],
+      "faces": {
+        "down": {
+          "uv": [0, 14, 2, 16],
+          "texture": "#frame"
+        },
+        "up": {
+          "uv": [0, 14, 2, 16],
+          "texture": "#frame"
+        },
+        "north": {
+          "uv": [0, 2, 2, 14],
+          "texture": "#frame"
+        },
+        "south": {
+          "uv": [0, 2, 2, 14],
+          "texture": "#frame"
+        },
+        "west": {
+          "uv": [14, 2, 16, 14],
+          "texture": "#frame"
+        },
+        "east": {
+          "uv": [14, 2, 16, 14],
+          "texture": "#frame"
+        }
+      }
+    },
+    {
+      "name": "beam_z_0_14",
+      "from": [0, 14, 2],
+      "to": [2, 16, 14],
+      "faces": {
+        "down": {
+          "uv": [0, 2, 2, 14],
+          "texture": "#frame"
+        },
+        "up": {
+          "uv": [0, 2, 2, 14],
+          "texture": "#frame"
+        },
+        "north": {
+          "uv": [0, 0, 2, 2],
+          "texture": "#frame"
+        },
+        "south": {
+          "uv": [0, 0, 2, 2],
+          "texture": "#frame"
+        },
+        "west": {
+          "uv": [2, 0, 14, 2],
+          "texture": "#frame"
+        },
+        "east": {
+          "uv": [2, 0, 14, 2],
+          "texture": "#frame"
+        }
+      }
+    },
+    {
+      "name": "beam_x_14_0",
+      "from": [0, 14, 0],
+      "to": [16, 16, 2],
+      "faces": {
+        "down": {
+          "uv": [0, 0, 16, 2],
+          "texture": "#frame"
+        },
+        "up": {
+          "uv": [0, 0, 16, 2],
+          "texture": "#frame"
+        },
+        "north": {
+          "uv": [0, 0, 16, 2],
+          "texture": "#frame"
+        },
+        "south": {
+          "uv": [0, 0, 16, 2],
+          "texture": "#frame"
+        },
+        "west": {
+          "uv": [0, 0, 2, 2],
+          "texture": "#frame"
+        },
+        "east": {
+          "uv": [0, 0, 2, 2],
+          "texture": "#frame"
+        }
+      }
+    },
+    {
+      "name": "beam_y_14_0",
+      "from": [14, 2, 0],
+      "to": [16, 14, 2],
+      "faces": {
+        "down": {
+          "uv": [14, 0, 16, 2],
+          "texture": "#frame"
+        },
+        "up": {
+          "uv": [14, 0, 16, 2],
+          "texture": "#frame"
+        },
+        "north": {
+          "uv": [14, 2, 16, 14],
+          "texture": "#frame"
+        },
+        "south": {
+          "uv": [14, 2, 16, 14],
+          "texture": "#frame"
+        },
+        "west": {
+          "uv": [0, 2, 2, 14],
+          "texture": "#frame"
+        },
+        "east": {
+          "uv": [0, 2, 2, 14],
+          "texture": "#frame"
+        }
+      }
+    },
+    {
+      "name": "beam_z_14_0",
+      "from": [14, 0, 2],
+      "to": [16, 2, 14],
+      "faces": {
+        "down": {
+          "uv": [14, 2, 16, 14],
+          "texture": "#frame"
+        },
+        "up": {
+          "uv": [14, 2, 16, 14],
+          "texture": "#frame"
+        },
+        "north": {
+          "uv": [14, 14, 16, 16],
+          "texture": "#frame"
+        },
+        "south": {
+          "uv": [14, 14, 16, 16],
+          "texture": "#frame"
+        },
+        "west": {
+          "uv": [2, 14, 14, 16],
+          "texture": "#frame"
+        },
+        "east": {
+          "uv": [2, 14, 14, 16],
+          "texture": "#frame"
+        }
+      }
+    },
+    {
+      "name": "beam_x_14_14",
+      "from": [0, 14, 14],
+      "to": [16, 16, 16],
+      "faces": {
+        "down": {
+          "uv": [0, 14, 16, 16],
+          "texture": "#frame"
+        },
+        "up": {
+          "uv": [0, 14, 16, 16],
+          "texture": "#frame"
+        },
+        "north": {
+          "uv": [0, 0, 16, 2],
+          "texture": "#frame"
+        },
+        "south": {
+          "uv": [0, 0, 16, 2],
+          "texture": "#frame"
+        },
+        "west": {
+          "uv": [14, 0, 16, 2],
+          "texture": "#frame"
+        },
+        "east": {
+          "uv": [14, 0, 16, 2],
+          "texture": "#frame"
+        }
+      }
+    },
+    {
+      "name": "beam_y_14_14",
+      "from": [14, 2, 14],
+      "to": [16, 14, 16],
+      "faces": {
+        "down": {
+          "uv": [14, 14, 16, 16],
+          "texture": "#frame"
+        },
+        "up": {
+          "uv": [14, 14, 16, 16],
+          "texture": "#frame"
+        },
+        "north": {
+          "uv": [14, 2, 16, 14],
+          "texture": "#frame"
+        },
+        "south": {
+          "uv": [14, 2, 16, 14],
+          "texture": "#frame"
+        },
+        "west": {
+          "uv": [14, 2, 16, 14],
+          "texture": "#frame"
+        },
+        "east": {
+          "uv": [14, 2, 16, 14],
+          "texture": "#frame"
+        }
+      }
+    },
+    {
+      "name": "beam_z_14_14",
+      "from": [14, 14, 2],
+      "to": [16, 16, 14],
+      "faces": {
+        "down": {
+          "uv": [14, 2, 16, 14],
+          "texture": "#frame"
+        },
+        "up": {
+          "uv": [14, 2, 16, 14],
+          "texture": "#frame"
+        },
+        "north": {
+          "uv": [14, 0, 16, 2],
+          "texture": "#frame"
+        },
+        "south": {
+          "uv": [14, 0, 16, 2],
+          "texture": "#frame"
+        },
+        "west": {
+          "uv": [2, 0, 14, 2],
+          "texture": "#frame"
+        },
+        "east": {
+          "uv": [2, 0, 14, 2],
+          "texture": "#frame"
+        }
+      }
+    },
+    {
+      "name": "bulkhead_middle",
+      "from": [4, 7.25, 3],
+      "to": [12, 8.75, 13],
+      "faces": {
+        "north": {
+          "uv": [4, 7.25, 12, 8.75],
+          "texture": "#wood"
+        },
+        "east": {
+          "uv": [3, 7.25, 13, 8.75],
+          "texture": "#wood"
+        },
+        "south": {
+          "uv": [4, 7.25, 12, 8.75],
+          "texture": "#wood"
+        },
+        "west": {
+          "uv": [3, 7.25, 13, 8.75],
+          "texture": "#wood"
+        },
+        "up": {
+          "uv": [4, 3, 12, 13],
+          "texture": "#wood"
+        },
+        "down": {
+          "uv": [4, 3, 12, 13],
+          "texture": "#wood"
+        }
+      }
+    },
+    {
+      "name": "bulkhead_west",
+      "from": [3, 7.25, 4],
+      "to": [4, 8.75, 12],
+      "faces": {
+        "north": {
+          "uv": [12, 7.25, 13, 8.75],
+          "texture": "#wood"
+        },
+        "south": {
+          "uv": [3, 7.25, 4, 8.75],
+          "texture": "#wood"
+        },
+        "west": {
+          "uv": [4, 7.25, 12, 8.75],
+          "texture": "#wood"
+        },
+        "up": {
+          "uv": [3, 4, 4, 12],
+          "texture": "#wood"
+        },
+        "down": {
+          "uv": [3, 4, 4, 12],
+          "texture": "#wood"
+        }
+      }
+    },
+    {
+      "name": "bulkhead_east",
+      "from": [12, 7.25, 4],
+      "to": [13, 8.75, 12],
+      "faces": {
+        "north": {
+          "uv": [3, 7.25, 4, 8.75],
+          "texture": "#wood"
+        },
+        "east": {
+          "uv": [4, 7.25, 12, 8.75],
+          "texture": "#wood"
+        },
+        "south": {
+          "uv": [12, 7.25, 13, 8.75],
+          "texture": "#wood"
+        },
+        "up": {
+          "uv": [12, 4, 13, 12],
+          "texture": "#wood"
+        },
+        "down": {
+          "uv": [12, 4, 13, 12],
+          "texture": "#wood"
+        }
+      }
+    }
+  ]
+}

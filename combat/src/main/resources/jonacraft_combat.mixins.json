@@ -1,0 +1,14 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "io.github.codingjona.jonacraft.combat.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "refmap": "jonacraft_combat.refmap.json",
+  "mixins": [
+    "PlayerAttackMixin",
+    "ProjectileSpawnMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

@@ -38,6 +38,16 @@ public record SpeciesProfile(
                 2, 100, 1200);
     }
 
+    /** Grazing herd animal: eats often and briefly, tires quickly when fleeing, flees readily. */
+    public static SpeciesProfile deer() {
+        return new SpeciesProfile("jonacraft:deer",
+                1f / 12000, 1f / 18000,
+                1f / 8000, 1f / 2500, 1f / 40000, 1f / 1800,
+                1f / 300, 1f / 200, 1f / 80,
+                1.1f, 1.0f, 0.8f, 1.5f,
+                2, 100, 600);
+    }
+
     private static float preference(float value) {
         return value != value ? 1f : Math.max(0f, Math.min(2f, value));
     }

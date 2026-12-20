@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    "jonacraft_terra:alder_log",
+    "jonacraft_terra:alder_wood",
+    "jonacraft_terra:stripped_alder_log",
+    "jonacraft_terra:stripped_alder_wood"
+  ]
+}

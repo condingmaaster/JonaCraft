@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    "jonacraft_terra:maple_button",
+    "jonacraft_terra:redwood_button",
+    "jonacraft_terra:larch_button",
+    "jonacraft_terra:alder_button"
+  ]
+}

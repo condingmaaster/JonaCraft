@@ -1,0 +1,16 @@
+{
+  "type": "jonacraft_industry:sawing",
+  "ingredient": {
+    "item": "minecraft:bamboo_block"
+  },
+  "result": {
+    "id": "minecraft:bamboo_planks",
+    "count": 3
+  },
+  "work": 30,
+  "secondary": {
+    "id": "jonacraft_industry:sawdust",
+    "count": 1
+  },
+  "secondary_chance": 0.5
+}

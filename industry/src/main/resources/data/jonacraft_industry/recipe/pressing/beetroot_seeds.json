@@ -1,0 +1,24 @@
+{
+  "fabric:load_conditions": [
+    {
+      "condition": "jonacraft_industry:feature_enabled",
+      "feature": "press"
+    }
+  ],
+  "type": "jonacraft_industry:pressing",
+  "ingredient": {
+    "item": "minecraft:beetroot_seeds"
+  },
+  "ingredient_count": 4,
+  "vessel": "minecraft:glass_bottle",
+  "result": {
+    "id": "jonacraft_industry:seed_oil",
+    "count": 1
+  },
+  "work": 120,
+  "secondary": {
+    "id": "jonacraft_industry:press_cake",
+    "count": 1
+  },
+  "secondary_chance": 1.0
+}

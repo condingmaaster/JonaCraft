@@ -1,6 +1,10 @@
 {
   "replace": false,
   "values": [
-    "jonacraft_terra:maple_wood_preview"
+    "jonacraft_terra:maple_wood_preview",
+    "jonacraft_terra:old_growth_redwood_preview",
+    "jonacraft_terra:alpine_meadow_preview",
+    "jonacraft_terra:terra_preview",
+    "jonacraft_terra:highlands"
   ]
 }

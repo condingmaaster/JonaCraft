@@ -1,0 +1,16 @@
+{
+  "type": "jonacraft_industry:milling",
+  "ingredient": {
+    "item": "minecraft:gravel"
+  },
+  "result": {
+    "id": "minecraft:sand",
+    "count": 1
+  },
+  "work": 30,
+  "secondary": {
+    "id": "minecraft:flint",
+    "count": 1
+  },
+  "secondary_chance": 0.25
+}

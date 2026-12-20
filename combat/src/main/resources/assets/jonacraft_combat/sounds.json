@@ -1,0 +1,41 @@
+{
+  "move.kick_swing": {
+    "subtitle": "subtitles.jonacraft_combat.move.kick_swing",
+    "sounds": [
+      "jonacraft_combat:move/kick_swing"
+    ]
+  },
+  "move.kick_hit": {
+    "subtitle": "subtitles.jonacraft_combat.move.kick_hit",
+    "sounds": [
+      "jonacraft_combat:move/kick_hit1",
+      "jonacraft_combat:move/kick_hit2"
+    ]
+  },
+  "move.heavy_hit": {
+    "subtitle": "subtitles.jonacraft_combat.move.heavy_hit",
+    "sounds": [
+      "jonacraft_combat:move/heavy_hit1",
+      "jonacraft_combat:move/heavy_hit2"
+    ]
+  },
+  "move.tackle_hit": {
+    "subtitle": "subtitles.jonacraft_combat.move.tackle_hit",
+    "sounds": [
+      "jonacraft_combat:move/tackle_hit"
+    ]
+  },
+  "move.throw_whoosh": {
+    "subtitle": "subtitles.jonacraft_combat.move.throw_whoosh",
+    "sounds": [
+      "jonacraft_combat:move/throw_whoosh"
+    ]
+  },
+  "move.land": {
+    "subtitle": "subtitles.jonacraft_combat.move.land",
+    "sounds": [
+      "jonacraft_combat:move/land1",
+      "jonacraft_combat:move/land2"
+    ]
+  }
+}

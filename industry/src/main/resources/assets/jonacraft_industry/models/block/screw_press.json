@@ -1,0 +1,315 @@
+{
+  "parent": "minecraft:block/block",
+  "ambientocclusion": false,
+  "textures": {
+    "particle": "jonacraft_industry:block/screw_press_frame",
+    "frame": "jonacraft_industry:block/screw_press_frame",
+    "basin": "jonacraft_industry:block/screw_press_basin",
+    "metal": "jonacraft_industry:block/hand_mill_metal",
+    "collar": "jonacraft_industry:block/shaft_collar",
+    "oil": "jonacraft_industry:block/screw_press_oil",
+    "thread": "jonacraft_industry:block/screw_press_thread",
+    "gear": "jonacraft_industry:block/screw_press_gear",
+    "plate": "jonacraft_industry:block/screw_press_plate"
+  },
+  "elements": [
+    {
+      "name": "basin_floor",
+      "from": [1, 0, 1],
+      "to": [15, 2, 15],
+      "faces": {
+        "north": {
+          "uv": [1, 14, 15, 16],
+          "texture": "#basin"
+        },
+        "east": {
+          "uv": [1, 14, 15, 16],
+          "texture": "#basin"
+        },
+        "south": {
+          "uv": [1, 14, 15, 16],
+          "texture": "#basin"
+        },
+        "west": {
+          "uv": [1, 14, 15, 16],
+          "texture": "#basin"
+        },
+        "down": {
+          "uv": [1, 1, 15, 15],
+          "texture": "#basin",
+          "cullface": "down"
+        }
+      }
+    },
+    {
+      "name": "basin_wall_north",
+      "from": [1, 2, 1],
+      "to": [15, 5, 2],
+      "faces": {
+        "north": {
+          "uv": [1, 11, 15, 14],
+          "texture": "#basin"
+        },
+        "east": {
+          "uv": [14, 11, 15, 14],
+          "texture": "#basin"
+        },
+        "south": {
+          "uv": [1, 11, 15, 14],
+          "texture": "#basin"
+        },
+        "west": {
+          "uv": [1, 11, 2, 14],
+          "texture": "#basin"
+        },
+        "up": {
+          "uv": [1, 0, 15, 1],
+          "texture": "#basin"
+        }
+      }
+    },
+    {
+      "name": "basin_wall_south",
+      "from": [1, 2, 14],
+      "to": [15, 5, 15],
+      "faces": {
+        "north": {
+          "uv": [1, 11, 15, 14],
+          "texture": "#basin"
+        },
+        "east": {
+          "uv": [1, 11, 2, 14],
+          "texture": "#basin"
+        },
+        "south": {
+          "uv": [1, 11, 15, 14],
+          "texture": "#basin"
+        },
+        "west": {
+          "uv": [14, 11, 15, 14],
+          "texture": "#basin"
+        },
+        "up": {
+          "uv": [1, 0, 15, 1],
+          "texture": "#basin"
+        }
+      }
+    },
+    {
+      "name": "basin_wall_west",
+      "from": [1, 2, 2],
+      "to": [2, 5, 14],
+      "faces": {
+        "east": {
+          "uv": [2, 11, 14, 14],
+          "texture": "#basin"
+        },
+        "west": {
+          "uv": [2, 11, 14, 14],
+          "texture": "#basin"
+        },
+        "up": {
+          "uv": [2, 0, 14, 1],
+          "texture": "#basin",
+          "rotation": 90
+        }
+      }
+    },
+    {
+      "name": "basin_wall_east",
+      "from": [14, 2, 2],
+      "to": [15, 5, 14],
+      "faces": {
+        "east": {
+          "uv": [2, 11, 14, 14],
+          "texture": "#basin"
+        },
+        "west": {
+          "uv": [2, 11, 14, 14],
+          "texture": "#basin"
+        },
+        "up": {
+          "uv": [2, 0, 14, 1],
+          "texture": "#basin",
+          "rotation": 90
+        }
+      }
+    },
+    {
+      "name": "oil",
+      "from": [2, 2, 2],
+      "to": [14, 3.5, 14],
+      "faces": {
+        "up": {
+          "uv": [2, 2, 14, 14],
+          "texture": "#oil"
+        }
+      }
+    },
+    {
+      "name": "spout",
+      "from": [7, 3, 0],
+      "to": [9, 4, 1],
+      "faces": {
+        "north": {
+          "uv": [7, 12, 9, 13],
+          "texture": "#metal",
+          "cullface": "north"
+        },
+        "east": {
+          "uv": [15, 12, 16, 13],
+          "texture": "#metal"
+        },
+        "west": {
+          "uv": [0, 12, 1, 13],
+          "texture": "#metal"
+        },
+        "up": {
+          "uv": [7, 0, 9, 1],
+          "texture": "#metal"
+        },
+        "down": {
+          "uv": [7, 15, 9, 16],
+          "texture": "#metal"
+        }
+      }
+    },
+    {
+      "name": "post_west",
+      "from": [1, 5, 6],
+      "to": [3, 16, 10],
+      "faces": {
+        "north": {
+          "uv": [13, 0, 15, 11],
+          "texture": "#frame"
+        },
+        "east": {
+          "uv": [6, 0, 10, 11],
+          "texture": "#frame"
+        },
+        "south": {
+          "uv": [1, 0, 3, 11],
+          "texture": "#frame"
+        },
+        "west": {
+          "uv": [6, 0, 10, 11],
+          "texture": "#frame"
+        },
+        "up": {
+          "uv": [1, 6, 3, 10],
+          "texture": "#frame",
+          "cullface": "up"
+        }
+      }
+    },
+    {
+      "name": "post_east",
+      "from": [13, 5, 6],
+      "to": [15, 16, 10],
+      "faces": {
+        "north": {
+          "uv": [1, 0, 3, 11],
+          "texture": "#frame"
+        },
+        "east": {
+          "uv": [6, 0, 10, 11],
+          "texture": "#frame"
+        },
+        "south": {
+          "uv": [13, 0, 15, 11],
+          "texture": "#frame"
+        },
+        "west": {
+          "uv": [6, 0, 10, 11],
+          "texture": "#frame"
+        },
+        "up": {
+          "uv": [13, 6, 15, 10],
+          "texture": "#frame",
+          "cullface": "up"
+        }
+      }
+    },
+    {
+      "name": "crossbeam",
+      "from": [3, 13, 6],
+      "to": [13, 16, 10],
+      "faces": {
+        "north": {
+          "uv": [3, 0, 13, 3],
+          "texture": "#frame",
+          "rotation": 0
+        },
+        "south": {
+          "uv": [3, 0, 13, 3],
+          "texture": "#frame"
+        },
+        "up": {
+          "uv": [3, 6, 13, 10],
+          "texture": "#frame",
+          "cullface": "up"
+        },
+        "down": {
+          "uv": [3, 6, 13, 10],
+          "texture": "#frame"
+        }
+      }
+    },
+    {
+      "name": "collar_west",
+      "from": [0, 6, 6],
+      "to": [1, 10, 10],
+      "faces": {
+        "north": {
+          "uv": [15, 6, 16, 10],
+          "texture": "#collar"
+        },
+        "south": {
+          "uv": [0, 6, 1, 10],
+          "texture": "#collar"
+        },
+        "west": {
+          "uv": [6, 6, 10, 10],
+          "texture": "#collar",
+          "cullface": "west"
+        },
+        "up": {
+          "uv": [0, 6, 1, 10],
+          "texture": "#collar"
+        },
+        "down": {
+          "uv": [0, 6, 1, 10],
+          "texture": "#collar"
+        }
+      }
+    },
+    {
+      "name": "collar_east",
+      "from": [15, 6, 6],
+      "to": [16, 10, 10],
+      "faces": {
+        "north": {
+          "uv": [0, 6, 1, 10],
+          "texture": "#collar"
+        },
+        "east": {
+          "uv": [6, 6, 10, 10],
+          "texture": "#collar",
+          "cullface": "east"
+        },
+        "south": {
+          "uv": [15, 6, 16, 10],
+          "texture": "#collar"
+        },
+        "up": {
+          "uv": [15, 6, 16, 10],
+          "texture": "#collar"
+        },
+        "down": {
+          "uv": [15, 6, 16, 10],
+          "texture": "#collar"
+        }
+      }
+    }
+  ]
+}

@@ -73,7 +73,11 @@
       "minecraft:disk_clay",
       "minecraft:disk_gravel"
     ],
-    [],
+    [
+      "jonacraft_terra:glowcap_patch",
+      "jonacraft_terra:crystal_patch_floor",
+      "jonacraft_terra:crystal_patch_ceiling"
+    ],
     [
       "minecraft:spring_water",
       "minecraft:spring_lava"

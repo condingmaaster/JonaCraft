@@ -1,0 +1,106 @@
+{
+  "variants": {
+    "pebbles=1,waterlogged=false": [
+      {
+        "model": "jonacraft_terra:block/river_pebbles_1"
+      },
+      {
+        "model": "jonacraft_terra:block/river_pebbles_1",
+        "y": 90
+      },
+      {
+        "model": "jonacraft_terra:block/river_pebbles_1",
+        "y": 180
+      },
+      {
+        "model": "jonacraft_terra:block/river_pebbles_1",
+        "y": 270
+      }
+    ],
+    "pebbles=1,waterlogged=true": [
+      {
+        "model": "jonacraft_terra:block/river_pebbles_1"
+      },
+      {
+        "model": "jonacraft_terra:block/river_pebbles_1",
+        "y": 90
+      },
+      {
+        "model": "jonacraft_terra:block/river_pebbles_1",
+        "y": 180
+      },
+      {
+        "model": "jonacraft_terra:block/river_pebbles_1",
+        "y": 270
+      }
+    ],
+    "pebbles=2,waterlogged=false": [
+      {
+        "model": "jonacraft_terra:block/river_pebbles_2"
+      },
+      {
+        "model": "jonacraft_terra:block/river_pebbles_2",
+        "y": 90
+      },
+      {
+        "model": "jonacraft_terra:block/river_pebbles_2",
+        "y": 180
+      },
+      {
+        "model": "jonacraft_terra:block/river_pebbles_2",
+        "y": 270
+      }
+    ],
+    "pebbles=2,waterlogged=true": [
+      {
+        "model": "jonacraft_terra:block/river_pebbles_2"
+      },
+      {
+        "model": "jonacraft_terra:block/river_pebbles_2",
+        "y": 90
+      },
+      {
+        "model": "jonacraft_terra:block/river_pebbles_2",
+        "y": 180
+      },
+      {
+        "model": "jonacraft_terra:block/river_pebbles_2",
+        "y": 270
+      }
+    ],
+    "pebbles=3,waterlogged=false": [
+      {
+        "model": "jonacraft_terra:block/river_pebbles_3"
+      },
+      {
+        "model": "jonacraft_terra:block/river_pebbles_3",
+        "y": 90
+      },
+      {
+        "model": "jonacraft_terra:block/river_pebbles_3",
+        "y": 180
+      },
+      {
+        "model": "jonacraft_terra:block/river_pebbles_3",
+        "y": 270
+      }
+    ],
+    "pebbles=3,waterlogged=true": [
+      {
+        "model": "jonacraft_terra:block/river_pebbles_3"
+      },
+      {
+        "model": "jonacraft_terra:block/river_pebbles_3",
+        "y": 90
+      },
+      {
+        "model": "jonacraft_terra:block/river_pebbles_3",
+        "y": 180
+      },
+      {
+        "model": "jonacraft_terra:block/river_pebbles_3",
+        "y": 270
+      }
+    ]
+  }
+}

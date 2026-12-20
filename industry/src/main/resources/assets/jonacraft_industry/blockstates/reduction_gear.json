@@ -1,0 +1,30 @@
+{
+  "variants": {
+    "facing=up": {
+      "model": "jonacraft_industry:block/reduction_gear"
+    },
+    "facing=down": {
+      "model": "jonacraft_industry:block/reduction_gear",
+      "x": 180
+    },
+    "facing=north": {
+      "model": "jonacraft_industry:block/reduction_gear",
+      "x": 90
+    },
+    "facing=east": {
+      "model": "jonacraft_industry:block/reduction_gear",
+      "x": 90,
+      "y": 90
+    },
+    "facing=south": {
+      "model": "jonacraft_industry:block/reduction_gear",
+      "x": 90,
+      "y": 180
+    },
+    "facing=west": {
+      "model": "jonacraft_industry:block/reduction_gear",
+      "x": 90,
+      "y": 270
+    }
+  }
+}

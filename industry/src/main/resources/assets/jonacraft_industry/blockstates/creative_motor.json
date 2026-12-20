@@ -1,0 +1,64 @@
+{
+  "variants": {
+    "axis=y,setting=0": {
+      "model": "jonacraft_industry:block/creative_motor"
+    },
+    "axis=y,setting=1": {
+      "model": "jonacraft_industry:block/creative_motor"
+    },
+    "axis=y,setting=2": {
+      "model": "jonacraft_industry:block/creative_motor"
+    },
+    "axis=y,setting=3": {
+      "model": "jonacraft_industry:block/creative_motor"
+    },
+    "axis=y,setting=4": {
+      "model": "jonacraft_industry:block/creative_motor"
+    },
+    "axis=z,setting=0": {
+      "model": "jonacraft_industry:block/creative_motor",
+      "x": 90
+    },
+    "axis=z,setting=1": {
+      "model": "jonacraft_industry:block/creative_motor",
+      "x": 90
+    },
+    "axis=z,setting=2": {
+      "model": "jonacraft_industry:block/creative_motor",
+      "x": 90
+    },
+    "axis=z,setting=3": {
+      "model": "jonacraft_industry:block/creative_motor",
+      "x": 90
+    },
+    "axis=z,setting=4": {
+      "model": "jonacraft_industry:block/creative_motor",
+      "x": 90
+    },
+    "axis=x,setting=0": {
+      "model": "jonacraft_industry:block/creative_motor",
+      "x": 90,
+      "y": 90
+    },
+    "axis=x,setting=1": {
+      "model": "jonacraft_industry:block/creative_motor",
+      "x": 90,
+      "y": 90
+    },
+    "axis=x,setting=2": {
+      "model": "jonacraft_industry:block/creative_motor",
+      "x": 90,
+      "y": 90
+    },
+    "axis=x,setting=3": {
+      "model": "jonacraft_industry:block/creative_motor",
+      "x": 90,
+      "y": 90
+    },
+    "axis=x,setting=4": {
+      "model": "jonacraft_industry:block/creative_motor",
+      "x": 90,
+      "y": 90
+    }
+  }
+}

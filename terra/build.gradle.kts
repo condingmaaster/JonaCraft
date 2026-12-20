@@ -3,6 +3,13 @@ plugins {
 }
 version = "0.1.0-alpha.1"
 base.archivesName.set("jonacraft-terra")
+loom {
+    mixin {
+        // Loom adds the Mixin annotation processor; it validates the injection target against the mapped
+        // Minecraft jar at compile time and writes this refmap into the jar.
+        defaultRefmapName.set("jonacraft_terra.refmap.json")
+    }
+}
 dependencies {
     implementation(project(path = ":core", configuration = "namedElements"))
     minecraft("com.mojang:minecraft:${property("minecraft_version")}")
@@ -41,4 +48,8 @@ val biomeSelfTest = selfTest("biomeSelfTest", "BiomeSelfTest",
     "Runs deterministic biome selection tests (not Minecraft biome registration).")
 val worldgenDataSelfTest = selfTest("worldgenDataSelfTest", "WorldgenDataSelfTest",
     "Parses the bundled worldgen and lang JSON and checks its structure (the game is not launched).")
-tasks.check { dependsOn(terrainSelfTest, biomeSelfTest, worldgenDataSelfTest) }
+val streamSelfTest = selfTest("streamSelfTest", "StreamSelfTest",
+    "Runs the mountain stream planner on synthetic terrain (not Minecraft world generation).")
+val crystalGrottoSelfTest = selfTest("crystalGrottoSelfTest", "CrystalGrottoSelfTest",
+    "Checks that the citrine grotto rule reads and writes only its own chunk (not Minecraft world generation).")
+tasks.check { dependsOn(terrainSelfTest, biomeSelfTest, worldgenDataSelfTest, streamSelfTest, crystalGrottoSelfTest) }

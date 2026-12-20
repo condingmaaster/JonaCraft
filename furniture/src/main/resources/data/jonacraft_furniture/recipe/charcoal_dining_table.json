@@ -1,0 +1,22 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "PPP",
+    "S S",
+    "S S"
+  ],
+  "key": {
+    "P": {
+      "item": "jonacraft_furniture:charcoal_laminated_pressboard_panel"
+    },
+    "S": {
+      "item": "minecraft:stick"
+    }
+  },
+  "result": {
+    "id": "jonacraft_furniture:charcoal_dining_table",
+    "count": 1
+  },
+  "group": "dining_table"
+}
