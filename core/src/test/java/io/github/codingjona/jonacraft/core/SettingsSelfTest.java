@@ -11,7 +11,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -327,45 +326,53 @@ public final class SettingsSelfTest {
         try {
             Path real = dir.resolve("real.properties");
             Files.writeString(real, "# c\nswitch=true\n");
-            Files.setPosixFilePermissions(real, PosixFilePermissions.fromString("rw-r-----"));
+            setMode(real, "rw-r-----");
             Path link = dir.resolve("link.properties");
-            Files.createSymbolicLink(link, Path.of("real.properties"));
-            PropertiesEditor.edit(link, Map.of("switch", "false"));
-            check(Files.isSymbolicLink(link));                                  // still a link, not replaced by a copy
-            eq("real.properties", Files.readSymbolicLink(link).toString());
-            eq("# c\nswitch=false\n", Files.readString(real));
-            eq("rw-r-----", PosixFilePermissions.toString(Files.getPosixFilePermissions(real)));
-            Path mid = dir.resolve("mid.properties");                           // link to a link
-            Files.createSymbolicLink(mid, Path.of("link.properties"));
-            PropertiesEditor.edit(mid, Map.of("switch", "true"));
-            check(Files.isSymbolicLink(mid) && Files.isSymbolicLink(link));
-            eq("# c\nswitch=true\n", Files.readString(real));
-            eq(List.of("link.properties", "mid.properties", "real.properties"), listNames(dir));
+            if (symlink(link, "real.properties")) {
+                PropertiesEditor.edit(link, Map.of("switch", "false"));
+                check(Files.isSymbolicLink(link));                              // still a link, not replaced by a copy
+                eq("real.properties", Files.readSymbolicLink(link).toString());
+                eq("# c\nswitch=false\n", Files.readString(real));
+                eqMode("rw-r-----", real);
+                Path mid = dir.resolve("mid.properties");                       // link to a link
+                check(symlink(mid, "link.properties"));
+                PropertiesEditor.edit(mid, Map.of("switch", "true"));
+                check(Files.isSymbolicLink(mid) && Files.isSymbolicLink(link));
+                eq("# c\nswitch=true\n", Files.readString(real));
+                eq(List.of("link.properties", "mid.properties", "real.properties"), listNames(dir));
+            } else {
+                System.out.println("(this system does not let the test create symbolic links: link checks skipped)");
+            }
 
-            Files.setPosixFilePermissions(real, PosixFilePermissions.fromString("rwxrwxr-x"));
+            setMode(real, "rwxrwxr-x");
             PropertiesEditor.edit(real, Map.of("switch", "false"));
-            eq("rwxrwxr-x", PosixFilePermissions.toString(Files.getPosixFilePermissions(real)));
+            eqMode("rwxrwxr-x", real);
 
             Path ro = dir.resolve("ro.properties");
             Files.writeString(ro, "a=1\n");
-            Files.setPosixFilePermissions(ro, PosixFilePermissions.fromString("r--r--r--"));
+            setMode(ro, "r--r--r--");
             if (Files.isWritable(ro)) {
                 System.out.println("(running as a user that can write read-only files: read-only checks skipped)");
             } else {
                 IOException e = expectIo(() -> PropertiesEditor.edit(ro, Map.of("a", "2")));
                 check(e.getMessage().contains("read-only"));
                 eq("a=1\n", Files.readString(ro));
-                eq("r--r--r--", PosixFilePermissions.toString(Files.getPosixFilePermissions(ro)));
-                Path lockedDir = Files.createDirectory(dir.resolve("locked"));
-                Path inside = lockedDir.resolve("x.properties");
-                Files.writeString(inside, "a=1\n");
-                Files.setPosixFilePermissions(lockedDir, PosixFilePermissions.fromString("r-xr-xr-x"));
-                try {
-                    throwsIo(() -> PropertiesEditor.edit(inside, Map.of("a", "2")));   // no temp file can be made
-                    eq("a=1\n", Files.readString(inside));
-                    eq(List.of("x.properties"), listNames(lockedDir));
-                } finally {
-                    Files.setPosixFilePermissions(lockedDir, PosixFilePermissions.fromString("rwxr-xr-x"));
+                eqMode("r--r--r--", ro);
+                check(!Files.isWritable(ro));                                   // still read-only on every system
+                if (POSIX) {                                                    // a directory cannot be locked this way elsewhere
+                    Path lockedDir = Files.createDirectory(dir.resolve("locked"));
+                    Path inside = lockedDir.resolve("x.properties");
+                    Files.writeString(inside, "a=1\n");
+                    setMode(lockedDir, "r-xr-xr-x");
+                    try {
+                        throwsIo(() -> PropertiesEditor.edit(inside, Map.of("a", "2")));   // no temp file can be made
+                        eq("a=1\n", Files.readString(inside));
+                        eq(List.of("x.properties"), listNames(lockedDir));
+                    } finally {
+                        setMode(lockedDir, "rwxr-xr-x");
+                    }
+                } else {
+                    System.out.println("(no POSIX permissions here: the unwritable-directory check is skipped)");
                 }
             }
         } finally {
@@ -393,8 +400,8 @@ public final class SettingsSelfTest {
             eq("30", PropertiesEditor.read(f, "c").orElseThrow());
             eq("# c\n", Files.readString(f).substring(0, 4));
             // through a symlink and the real path at the same time: one lock for both
-            Path link = dir.resolve("l.properties");
-            Files.createSymbolicLink(link, Path.of("m.properties"));
+            Path made = dir.resolve("l.properties");
+            Path link = symlink(made, "m.properties") ? made : f;               // without links: two threads on the real path
             Thread t3 = new Thread(() -> loop(link, "a", failure));
             Thread t4 = new Thread(() -> loop(f, "b", failure));
             t3.start(); t4.start(); t3.join(); t4.join();
@@ -574,11 +581,10 @@ public final class SettingsSelfTest {
             eq(0, persists.get());
             // done with a failure on b: a is saved, b is reported, nothing is dropped
             s.set(ax, "false"); s.set(by, "false"); s.set(d1, "50"); s.set(d2, "60"); s.set(d3, "5");
-            Set<PosixFilePermission> keep = Files.getPosixFilePermissions(b);
-            Files.setPosixFilePermissions(b, PosixFilePermissions.fromString("r--r--r--"));
+            setMode(b, "r--r--r--");
             if (Files.isWritable(b)) {
                 System.out.println("(running as a user that can write read-only files: retry checks use a refusing file instead)");
-                Files.setPosixFilePermissions(b, keep);
+                setMode(b, "rw-r--r--");
                 Files.write(b, new byte[] {'y', '=', 0, '\n'});               // NUL: refused
             }
             SettingsSession.CommitResult first = s.commit();
@@ -595,7 +601,7 @@ public final class SettingsSelfTest {
             check(!again.ok() && again.saved().isEmpty() && again.failed().size() == 1);
             eq(1, persists.get());                                               // saved parts are not redone
             // repair and retry
-            Files.setPosixFilePermissions(b, PosixFilePermissions.fromString("rw-r--r--"));
+            setMode(b, "rw-r--r--");
             Files.writeString(b, "# keep\ny=true\n");
             SettingsSession.CommitResult retry = s.commit();
             check(retry.ok());
@@ -697,11 +703,40 @@ public final class SettingsSelfTest {
         return out;
     }
 
+    /** Whether this file system has POSIX permissions; Windows has only a read-only flag. */
+    private static final boolean POSIX = java.nio.file.FileSystems.getDefault().supportedFileAttributeViews().contains("posix");
+
+    /** Sets a POSIX mode; without POSIX permissions only the owner's write bit is applied, as the read-only flag. */
+    private static void setMode(Path p, String mode) throws IOException {
+        if (POSIX) {
+            Files.setPosixFilePermissions(p, PosixFilePermissions.fromString(mode));
+        } else if (!Files.isDirectory(p)) {
+            boolean writable = mode.charAt(1) == 'w';
+            if (!p.toFile().setWritable(writable)) throw new IOException("cannot change the read-only flag of " + p);
+        }
+    }
+
+    /** Compares the POSIX mode where there is one; elsewhere only the owner's write bit can be compared. */
+    private static void eqMode(String mode, Path p) throws IOException {
+        if (POSIX) eq(mode, PosixFilePermissions.toString(Files.getPosixFilePermissions(p)));
+        else eq(mode.charAt(1) == 'w', Files.isWritable(p));
+    }
+
+    /** Creates a symbolic link; false where the system refuses (Windows without the privilege). */
+    private static boolean symlink(Path link, String target) {
+        try {
+            Files.createSymbolicLink(link, Path.of(target));
+            return true;
+        } catch (IOException | UnsupportedOperationException | SecurityException refused) {
+            return false;
+        }
+    }
+
     private static void makeWritable(Path dir) throws IOException {
         try (Stream<Path> s = Files.walk(dir)) {
             for (Path p : (Iterable<Path>) s::iterator) {
                 if (!Files.isSymbolicLink(p)) {
-                    try { Files.setPosixFilePermissions(p, PosixFilePermissions.fromString(Files.isDirectory(p) ? "rwxr-xr-x" : "rw-r--r--")); }
+                    try { setMode(p, Files.isDirectory(p) ? "rwxr-xr-x" : "rw-r--r--"); }
                     catch (IOException ignored) { }
                 }
             }
