@@ -36,6 +36,12 @@
   "jonacraft_atmosphere.options.volume.streams": "Bäche und Wasserfälle",
   "jonacraft_atmosphere.options.volume.mountain_wind": "Bergwind",
   "jonacraft_atmosphere.options.volume.meadow": "Wieseninsekten",
+  "jonacraft_atmosphere.settings.group": "Atmosphäre (Geräusche)",
+  "jonacraft_atmosphere.setting.switch.enabled": "Alle JonaCraft-Geräusche an",
+  "jonacraft_atmosphere.setting.switch.woodpecker_particles": "Rindenpartikel des Spechts",
+  "jonacraft_atmosphere.setting.switch.streams": "Bäche und Wasserfälle",
+  "jonacraft_atmosphere.setting.switch.mountain_wind": "Bergwind",
+  "jonacraft_atmosphere.setting.switch.meadow_life": "Wieseninsekten",
   "key.jonacraft_atmosphere.sounds": "JonaCraft-Geräusche öffnen",
   "key.categories.jonacraft": "JonaCraft"
 }

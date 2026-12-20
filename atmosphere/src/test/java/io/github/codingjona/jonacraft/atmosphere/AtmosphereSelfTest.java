@@ -49,6 +49,7 @@ public final class AtmosphereSelfTest {
         schedulerSimulation();
         config();
         volumes();
+        flags();
         bedMixer();
         bedLifecycle();
         wildlifeHandover();
@@ -354,6 +355,25 @@ public final class AtmosphereSelfTest {
         check(!EmitterConfig.parse("ENABLED=False").masterEnabled());
         check(EmitterConfig.parse("emitter.owl=false\nemitter.owl=true").enabled(EmitterType.OWL));
         check(EmitterConfig.FILE_NAME.endsWith(".properties"));
+    }
+
+    /** The settings screen changes the five plain switches through flag/withFlag; nothing else may move. */
+    private static void flags() {
+        EmitterConfig base = EmitterConfig.defaults();
+        for (String key : List.of(EmitterConfig.KEY_MASTER, EmitterConfig.KEY_PARTICLES, EmitterConfig.KEY_STREAMS,
+                EmitterConfig.KEY_MOUNTAIN_WIND, EmitterConfig.KEY_MEADOW_LIFE)) {
+            check(base.flag(key));
+            EmitterConfig off = base.withFlag(key, false);
+            check(!off.flag(key));
+            equal(EmitterConfig.parse(off.toText()).toText(), off.toText());      // survives the file
+            for (String other : List.of(EmitterConfig.KEY_MASTER, EmitterConfig.KEY_PARTICLES, EmitterConfig.KEY_STREAMS,
+                    EmitterConfig.KEY_MOUNTAIN_WIND, EmitterConfig.KEY_MEADOW_LIFE)) {
+                if (!other.equals(key)) check(off.flag(other));
+            }
+            equal(base.volumePercent(VolumeGroup.WIND), off.volumePercent(VolumeGroup.WIND));
+        }
+        check(base.flag("nope") == null);
+        check(base.withFlag("nope", false) == base);
     }
 
     private static void volumes() {
@@ -871,6 +891,11 @@ public final class AtmosphereSelfTest {
         List<String> ui = new ArrayList<>(List.of("jonacraft_atmosphere.options.open", "jonacraft_atmosphere.options.title",
                 "jonacraft_atmosphere.options.reset", "key.jonacraft_atmosphere.sounds", "key.categories.jonacraft"));
         for (VolumeGroup group : VolumeGroup.values()) ui.add("jonacraft_atmosphere.options.volume." + group.key());
+        // labels of the shared settings screen (core), see AtmosphereSettings
+        ui.add("jonacraft_atmosphere.settings.group");
+        for (String key : List.of("enabled", "woodpecker_particles", "streams", "mountain_wind", "meadow_life")) {
+            ui.add("jonacraft_atmosphere.setting.switch." + key);
+        }
         for (String key : ui) {
             for (Map<String, Object> lang : List.of(english, german)) {
                 check(lang.get(key) instanceof String string && !string.isBlank() && string.length() <= 40);

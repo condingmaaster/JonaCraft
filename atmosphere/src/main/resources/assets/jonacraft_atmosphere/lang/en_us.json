@@ -36,6 +36,12 @@
   "jonacraft_atmosphere.options.volume.streams": "Streams and waterfalls",
   "jonacraft_atmosphere.options.volume.mountain_wind": "Mountain wind",
   "jonacraft_atmosphere.options.volume.meadow": "Meadow insects",
+  "jonacraft_atmosphere.settings.group": "Atmosphere (sounds)",
+  "jonacraft_atmosphere.setting.switch.enabled": "All JonaCraft sounds on",
+  "jonacraft_atmosphere.setting.switch.woodpecker_particles": "Woodpecker bark particles",
+  "jonacraft_atmosphere.setting.switch.streams": "Streams and waterfalls",
+  "jonacraft_atmosphere.setting.switch.mountain_wind": "Mountain wind",
+  "jonacraft_atmosphere.setting.switch.meadow_life": "Meadow insects",
   "key.jonacraft_atmosphere.sounds": "Open JonaCraft sound settings",
   "key.categories.jonacraft": "JonaCraft"
 }
