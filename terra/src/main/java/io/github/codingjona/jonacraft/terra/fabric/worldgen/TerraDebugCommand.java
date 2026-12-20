@@ -217,10 +217,19 @@ public final class TerraDebugCommand {
         for (StreamPlanner.Stream stream : found.streams()) {
             digest = mixDigest(digest, stream.springX(), stream.springY(), stream.springZ(), stream.end().ordinal(),
                     stream.centre(), stream.tarns(), stream.notches());
-            for (StreamPlanner.Column column : stream.columns()) {
-                digest = mixDigest(digest, column.x(), column.z(), column.water(), column.floor(), 0, 0, 0);
+            // The centre line is in flow order; the side, tarn and pond columns after it are a set (their order
+            // may differ between two server starts), so they are mixed with a sum.
+            long others = 0;
+            for (int i = 0; i < stream.columns().size(); i++) {
+                StreamPlanner.Column column = stream.columns().get(i);
+                if (i < stream.centre()) {
+                    digest = mixDigest(digest, column.x(), column.z(), column.water(), column.floor(), 0, 0, 0);
+                } else {
+                    others += mixDigest(0x1234567L, column.x(), column.z(), column.water(), column.floor(), 0, 0, 0);
+                }
                 columns++;
             }
+            digest = mixDigest(digest, others, 0, 0, 0, 0, 0, 0);
         }
         String line = String.format("plandigest: %016x over %d streams, %d columns (radius %d around %d %d)%s;"
                         + " %.1f s", digest, found.streams().size(), columns, radius, at.getX(), at.getZ(),
