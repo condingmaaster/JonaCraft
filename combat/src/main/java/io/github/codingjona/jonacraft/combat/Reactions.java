@@ -52,6 +52,8 @@ final class Reactions {
         EnumSet<Goal.Flag> flags = EnumSet.noneOf(Goal.Flag.class);
         /** The knockdown has touched the ground (dust and thud played once). */
         boolean landed;
+        /** Game tick until which the wildlife module has been told to pause this mob (0 = never). */
+        long wildlifeUntil;
 
         Live(LivingEntity entity) {
             this.entity = entity;
@@ -73,7 +75,17 @@ final class Reactions {
     private static final Map<UUID, Armor> ARMOR = new HashMap<>();
     /** Mobs held by a grab: their velocity is driven by the grab, the reaction layer must not zero it. */
     private static final java.util.Set<UUID> HELD = new java.util.HashSet<>();
+    /** Mobs the combat module itself sent flying (knockback, tackle, throw): their motion is not zeroed until this tick. */
+    private static final Map<UUID, Long> LAUNCHED = new HashMap<>();
+    /** Ticks after a hit during which the motion the move gave is left alone (a heavy knockback arc is shorter). */
+    static final int LAUNCH_TICKS = 12;
+    /** Wildlife pause is renewed this many ticks past the end of a quiet (grab hold) extension, so it is not called every tick. */
+    static final int WILDLIFE_SLACK = 6;
     static int started;
+    /** Stun/knockdown requests refused because the mob was inside its immunity window. */
+    static int refusedImmune;
+    /** Times the airborne horizontal motion of a reacting mob was zeroed. */
+    static int airZeroed;
     static int released;
     static int sweeps;
     /** Reaction messages composed, and packets actually sent to tracking players (0 on a server without players). */
@@ -131,31 +143,62 @@ final class Reactions {
         if (!(t instanceof Mob mob) || !t.isAlive()) {
             return ReactionBook.Outcome.IGNORED;
         }
+        if (BOOK.refuses(t.getUUID(), r, now)) {
+            refusedImmune++; // knocked down a moment ago: no new stun or knockdown yet (a stumble is still allowed)
+            return ReactionBook.Outcome.IGNORED;
+        }
         ReactionBook.Entry before = BOOK.entry(t.getUUID());
         long untilBefore = before == null ? 0 : before.until();
         ReactionBook.Outcome o = BOOK.apply(t.getUUID(), r, now, ticks);
         if (o == ReactionBook.Outcome.IGNORED) {
             return o;
         }
+        ReactionBook.Entry e = BOOK.entry(t.getUUID());
+        int left = e == null ? ticks : (int) Math.max(1, e.until() - now); // the remaining time, not the requested one
         if (o == ReactionBook.Outcome.EXTENDED) {
+            Live live = LIVE.get(t.getUUID());
             if (quiet) {
-                CombatServer.keepAttacksCancelled(t, ticks, now);
+                CombatServer.keepAttacksCancelled(t, left, now);
+                // the wildlife pause is a single end tick: renew it when the hold has outlasted it, a little ahead
+                if (live != null && live.wildlifeUntil <= now + 1) {
+                    live.wildlifeUntil = now + left + WILDLIFE_SLACK;
+                    CombatServer.pauseWildlife(t, left + WILDLIFE_SLACK);
+                }
                 return o;
             }
-            CombatServer.cancelAttacks(t, ticks, now);
-            ReactionBook.Entry e = BOOK.entry(t.getUUID());
+            CombatServer.cancelAttacks(t, left, now);
+            if (live != null) {
+                live.wildlifeUntil = Math.max(live.wildlifeUntil, now + left);
+            }
             if (e != null && e.until() > untilBefore) {
-                sync(t, r, (int) (e.until() - now)); // the client lengthens the running reaction, it does not restart it
+                sync(t, r, left); // the client lengthens the running reaction, it does not restart it
             }
             return o;
         }
-        CombatServer.cancelAttacks(t, ticks, now);
+        CombatServer.cancelAttacks(t, left, now);
         Live live = LIVE.computeIfAbsent(t.getUUID(), k -> new Live(t));
+        live.wildlifeUntil = now + left;
         engage(live, mob, r);
         started++;
-        ReactionBook.Entry e = BOOK.entry(t.getUUID());
-        sync(t, r, e == null ? ticks : (int) (e.until() - now)); // the remaining time, not the requested one
+        sync(t, r, left);
         return o;
+    }
+
+    /** Whether {@code t} may be grabbed at all: a mob inside its post-knockdown immunity cannot be pinned again. */
+    static boolean immune(LivingEntity t, long now) {
+        return BOOK.immune(t.getUUID(), now);
+    }
+
+    /** The combat module just gave {@code t} a push or launch: its airborne motion is left alone for {@link #LAUNCH_TICKS}. */
+    static void launched(LivingEntity t, long now, int ticks) {
+        if (!t.level().isClientSide()) {
+            LAUNCHED.merge(t.getUUID(), now + ticks, Math::max);
+        }
+    }
+
+    private static boolean isLaunched(UUID id, long now) {
+        Long until = LAUNCHED.get(id);
+        return until != null && until > now;
     }
 
     /** The mob is held in a grab: stunned for a few ticks (refreshed every tick) and not slowed to a stop. */
@@ -198,12 +241,20 @@ final class Reactions {
 
     /** Ends the reaction of {@code id} now: flags back on, modifier off, clients told. Safe to call twice. */
     static void release(UUID id) {
+        ReactionBook.Entry ended = BOOK.entry(id);
         BOOK.remove(id);
         HELD.remove(id);
         Live live = LIVE.remove(id);
         if (live == null) {
             return;
         }
+        if (ended != null && live.entity.isAlive() && !live.entity.isRemoved()) {
+            int immunity = CombatServer.catalog.reactionImmunity(ended.reaction());
+            if (immunity > 0) {
+                BOOK.grantImmunity(id, live.entity.level().getGameTime() + immunity);
+            }
+        }
+        LAUNCHED.remove(id);
         if (live.entity instanceof Mob mob) {
             for (Goal.Flag f : live.flags) {
                 mob.goalSelector.enableControlFlag(f);
@@ -220,10 +271,14 @@ final class Reactions {
 
     /** Every tick (end of the server tick): re-assert the flags, expire what is over. */
     static void tick(MinecraftServer server) {
-        if (BOOK.size() == 0 && ARMOR.isEmpty()) {
+        if (BOOK.size() == 0 && ARMOR.isEmpty() && BOOK.immuneCount() == 0 && LAUNCHED.isEmpty()) {
             return;
         }
         long now = server.overworld().getGameTime();
+        if (now % 100 == 0) {
+            BOOK.pruneImmunity(now);
+            LAUNCHED.values().removeIf(until -> until <= now);
+        }
         for (UUID id : BOOK.ids()) {
             ReactionBook.Entry e = BOOK.entry(id);
             Live live = LIVE.get(id);
@@ -241,10 +296,17 @@ final class Reactions {
                     live.landed = true;
                     CombatFx.landing(mob); // dust and thud once the knocked-down mob touches the ground
                 }
-                if (e.reaction().disablesMove() && mob.onGround() && now - e.start() >= SETTLE_TICKS
-                        && !HELD.contains(id)) {
+                if (e.reaction().disablesMove() && now - e.start() >= SETTLE_TICKS && !HELD.contains(id)
+                        && !isLaunched(id, now) && !CombatServer.isThrown(id)) {
+                    // Brain mobs set their own velocity (goat and breeze long jumps); the push of a move and the
+                    // arc of a throw are exempt, everything else is stopped on the ground and in the air alike
                     Vec3 v = mob.getDeltaMovement();
-                    mob.setDeltaMovement(0, v.y, 0);
+                    if (v.x != 0 || v.z != 0) {
+                        if (!mob.onGround()) {
+                            airZeroed++;
+                        }
+                        mob.setDeltaMovement(0, v.y, 0);
+                    }
                 }
             }
         }
@@ -266,6 +328,7 @@ final class Reactions {
         }
         LIVE.clear();
         BOOK.clear();
+        LAUNCHED.clear();
     }
 
     /** The entity leaves the world (chunk unload, death, removal): its reaction ends with it. */
@@ -275,6 +338,8 @@ final class Reactions {
         if (LIVE.containsKey(id) || BOOK.entry(id) != null) {
             release(id);
         }
+        BOOK.forgetImmunity(id);
+        LAUNCHED.remove(id);
         if (ARMOR.containsKey(id)) {
             releaseArmor(id);
         }
@@ -367,9 +432,12 @@ final class Reactions {
         Live live = LIVE.get(t.getUUID());
         ReactionBook.Entry e = BOOK.entry(t.getUUID());
         StringBuilder b = new StringBuilder();
-        b.append(String.format(Locale.ROOT, "reaction=%s left=%s disabled=%s payloads(composed=%d sent=%d)", r,
-                e == null ? "-" : String.valueOf(Math.max(0, e.until() - now)), live == null ? "[]" : live.flags,
-                syncs, payloadsSent));
+        Long imm = BOOK.immuneUntil(t.getUUID());
+        b.append(String.format(Locale.ROOT, "reaction=%s left=%s wildlifePauseLeft=%s immuneLeft=%s disabled=%s payloads(composed=%d sent=%d) wildlifeCalls=%d", r,
+                e == null ? "-" : String.valueOf(Math.max(0, e.until() - now)),
+                live == null ? "-" : String.valueOf(Math.max(0, live.wildlifeUntil - now)),
+                imm == null ? "-" : String.valueOf(Math.max(0, imm - now)), live == null ? "[]" : live.flags,
+                syncs, payloadsSent, wildlifeCalls()));
         if (t instanceof Mob m) {
             List<String> running = new ArrayList<>();
             for (WrappedGoal w : m.goalSelector.getAvailableGoals()) {

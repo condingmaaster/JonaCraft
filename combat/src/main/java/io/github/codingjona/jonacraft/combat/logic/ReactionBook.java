@@ -30,6 +30,51 @@ public final class ReactionBook {
     public record Entry(Reaction reaction, long start, long until) {}
 
     private final Map<UUID, Entry> entries = new HashMap<>();
+    /** Target-side immunity: until which game tick a mob refuses a new stun or knockdown. */
+    private final Map<UUID, Long> immune = new HashMap<>();
+
+    /** Starts (or lengthens) the immunity of {@code id} until tick {@code until}. */
+    public void grantImmunity(UUID id, long until) {
+        immune.merge(id, until, Math::max);
+    }
+
+    /** Whether {@code id} refuses the reaction {@code r} at {@code now}: stun and knockdown while immune, never a stumble. */
+    public boolean refuses(UUID id, Reaction r, long now) {
+        if (r != Reaction.STUN && r != Reaction.KNOCKDOWN) {
+            return false;
+        }
+        Long until = immune.get(id);
+        if (until == null) {
+            return false;
+        }
+        if (until <= now) {
+            immune.remove(id);
+            return false;
+        }
+        return true;
+    }
+
+    /** Whether {@code id} is inside its immunity window at {@code now}. */
+    public boolean immune(UUID id, long now) {
+        return refuses(id, Reaction.KNOCKDOWN, now);
+    }
+
+    public Long immuneUntil(UUID id) {
+        return immune.get(id);
+    }
+
+    public void forgetImmunity(UUID id) {
+        immune.remove(id);
+    }
+
+    /** Drops immunity entries that ran out (called from the server's periodic sweep). */
+    public void pruneImmunity(long now) {
+        immune.values().removeIf(until -> until <= now);
+    }
+
+    public int immuneCount() {
+        return immune.size();
+    }
 
     public Outcome apply(UUID id, Reaction r, long now, int ticks) {
         if (r == Reaction.NONE || ticks <= 0) {
@@ -86,6 +131,7 @@ public final class ReactionBook {
 
     public void clear() {
         entries.clear();
+        immune.clear();
     }
 
     public int size() {

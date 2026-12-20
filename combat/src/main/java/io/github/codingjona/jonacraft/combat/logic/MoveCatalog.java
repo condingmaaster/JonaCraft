@@ -20,12 +20,22 @@ public final class MoveCatalog {
     private final Map<Move, MoveSpec> specs;
     private final Map<Reaction, Integer> reactionTicks;
     private final Map<Reaction, Float> reactionSlow;
+    private final Map<Reaction, Integer> reactionImmunity;
 
     private MoveCatalog(Map<Move, MoveSpec> specs, Map<Reaction, Integer> reactionTicks,
-            Map<Reaction, Float> reactionSlow) {
+            Map<Reaction, Float> reactionSlow, Map<Reaction, Integer> reactionImmunity) {
         this.specs = specs;
         this.reactionTicks = reactionTicks;
         this.reactionSlow = reactionSlow;
+        this.reactionImmunity = reactionImmunity;
+    }
+
+    /**
+     * Ticks after the end of a reaction of this kind during which the same mob refuses a new stun or knockdown
+     * ({@code reaction.<id>.immunity}, 0 = none); stops chains from locking a mob down for good.
+     */
+    public int reactionImmunity(Reaction r) {
+        return reactionImmunity.getOrDefault(r, 0);
     }
 
     /** Default duration of a reaction in ticks ({@code reaction.<id>.ticks}). */
@@ -86,13 +96,15 @@ public final class MoveCatalog {
         }
         Map<Reaction, Integer> ticks = new EnumMap<>(Reaction.class);
         Map<Reaction, Float> slow = new EnumMap<>(Reaction.class);
+        Map<Reaction, Integer> immunity = new EnumMap<>(Reaction.class);
         for (Reaction r : Reaction.values()) {
             if (r != Reaction.NONE) {
                 ticks.put(r, integer(defaults, overrides, "reaction." + r.id(), "ticks", 0, 0, ReactionBook.MAX_TICKS));
                 slow.put(r, real(defaults, overrides, "reaction." + r.id(), "slow", 0, 0, 1));
+                immunity.put(r, integer(defaults, overrides, "reaction." + r.id(), "immunity", 0, 0, 1200));
             }
         }
-        return new MoveCatalog(map, ticks, slow);
+        return new MoveCatalog(map, ticks, slow, immunity);
     }
 
     /** All {@code <id>.x_<name>} numbers (data file, then config overrides); bad numbers are skipped. */

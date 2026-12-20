@@ -3,3 +3,5 @@ accessWidener v2 named
 accessible field net/minecraft/world/entity/Mob goalSelector Lnet/minecraft/world/entity/ai/goal/GoalSelector;
 # Debug command only: lets the test command give its fake actor a full attack strength.
 accessible field net/minecraft/world/entity/LivingEntity attackStrengthTicker I
+# Protection: a fox that trusts a player counts as a friend (CombatServer.protectedTarget).
+accessible method net/minecraft/world/entity/animal/Fox getTrustedUUIDs ()Ljava/util/List;
