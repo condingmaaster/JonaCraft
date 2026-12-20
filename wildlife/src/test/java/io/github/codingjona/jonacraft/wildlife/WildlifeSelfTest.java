@@ -3928,12 +3928,16 @@ public final class WildlifeSelfTest {
         for (long phase : new long[] {0L, 33L, 1L << 40, -7L}) {
             check(WaterSearch.downhillDirection(slope, 0, 100, 0, null, 64, phase) == 0);
         }
-        check(slope.reads == 5L * 8 * WaterSearch.READ_SURFACE);
+        check(slope.reads <= 5L * 16 * WaterSearch.READ_SURFACE && slope.reads >= 5L * 8);
         Terrain flat = new Terrain();
         check(WaterSearch.downhillDirection(flat, 0, 64, 0, null, 64, 0L) == -1);
         Terrain gentle = new Terrain();
-        gentle.height = (x, z) -> 64 - x / 10;
-        check(WaterSearch.downhillDirection(gentle, 0, 64, 0, null, 64, 0L) == -1); // a drop of 1 is not worth a leg
+        gentle.height = (x, z) -> 64 - x / 40;
+        check(WaterSearch.downhillDirection(gentle, 0, 64, 0, null, 64, 0L) == -1); // a drop of 1 over 42 blocks is not worth a leg
+        // A wide basin floor like the Highlands valley: three blocks over sixty, one over fourteen. Still downhill.
+        Terrain basin = new Terrain();
+        basin.height = (x, z) -> 91 - x / 20;
+        check(WaterSearch.downhillDirection(basin, 0, 91, 0, null, 64, 0L) == 0);
         // Inside the home range only.
         HomeRange home = new HomeRange(0, 100, 0);
         check(WaterSearch.downhillDirection(slope, 0, 100, 0, home, 10.0, 0L) == -1);
@@ -3955,7 +3959,7 @@ public final class WildlifeSelfTest {
             int d = WaterSearch.downhillDirection(bowl, x, bowl.height.applyAsInt(x, z), z, centre, HomeRange.DEER_RADIUS, 5L);
             if (d < 0) break;
             int[] next = WaterSearch.downhillTarget(x, z, d);
-            check(bowl.height.applyAsInt(next[0], next[1]) <= bowl.height.applyAsInt(x, z) - WaterSearch.DOWNHILL_MIN_DROP);
+            check(bowl.height.applyAsInt(next[0], next[1]) <= bowl.height.applyAsInt(x, z));
             check(centre.distanceTo(next[0] + 0.5, next[1] + 0.5) <= HomeRange.DEER_RADIUS);
             x = next[0];
             z = next[1];

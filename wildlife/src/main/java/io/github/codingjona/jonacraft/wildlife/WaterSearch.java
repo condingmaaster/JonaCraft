@@ -41,6 +41,7 @@ public final class WaterSearch {
     public static final int ALT_RADIUS = 3;
     /** Downhill legs: length, least drop worth walking for, legs per episode. */
     public static final int DOWNHILL_LEG = 14;
+    public static final int DOWNHILL_LOOK = 3 * DOWNHILL_LEG;
     public static final int DOWNHILL_MIN_DROP = 2;
     public static final int DOWNHILL_MAX_LEGS = 4;
     /** After a leg the sweep looks only this far around the new place. */
@@ -251,22 +252,28 @@ public final class WaterSearch {
     }
 
     /**
-     * Streams run downhill: of the eight compass directions the one whose ground {@link #DOWNHILL_LEG} blocks away
-     * lies lowest (at least {@link #DOWNHILL_MIN_DROP} below {@code y}), inside the home range when there is one,
-     * or -1 when no direction goes down. Eight surface reads; unloaded columns are skipped. Ties go to the first
-     * direction after rotating by {@code phase}.
+     * Streams run downhill: of the eight compass directions the one whose ground {@link #DOWNHILL_LOOK} blocks away
+     * lies lowest, provided that is at least {@link #DOWNHILL_MIN_DROP} below {@code y} and the ground one leg
+     * ({@link #DOWNHILL_LEG}) away is not higher than {@code y}. The first leg's end must lie inside the home range
+     * when there is one. Returns -1 when no direction goes down (the lowest point, or a flat plain). Looking
+     * three legs ahead keeps a gentle basin floor (a few blocks over sixty) from counting as flat. At
+     * most sixteen surface reads; unloaded columns are skipped (an unloaded far column counts as the near one).
+     * Ties go to the first direction after rotating by {@code phase}.
      */
     public static int downhillDirection(Probe probe, int x, int y, int z, HomeRange home, double radius, long phase) {
-        int best = -1, bestY = y - DOWNHILL_MIN_DROP + 1;
+        int best = -1, bestFar = y - DOWNHILL_MIN_DROP + 1;
         int rot = (int) Math.floorMod(phase >>> 5, 8L);
         for (int k = 0; k < 8; k++) {
             int d = (k + rot) & 7;
-            int[] t = downhillTarget(x, z, d);
-            if (home != null && home.distanceTo(t[0] + 0.5, t[1] + 0.5) > radius) continue;
-            if (!probe.loaded(t[0], t[1])) continue;
-            int ty = probe.surface(t[0], t[1]);
-            if (ty < bestY) {
-                bestY = ty;
+            int[] near = downhillTarget(x, z, d);
+            if (home != null && home.distanceTo(near[0] + 0.5, near[1] + 0.5) > radius) continue;
+            if (!probe.loaded(near[0], near[1])) continue;
+            int nearY = probe.surface(near[0], near[1]);
+            if (nearY > y) continue;
+            int farX = x + 3 * (near[0] - x), farZ = z + 3 * (near[1] - z);
+            int farY = probe.loaded(farX, farZ) ? probe.surface(farX, farZ) : nearY;
+            if (farY < bestFar) {
+                bestFar = farY;
                 best = d;
             }
         }

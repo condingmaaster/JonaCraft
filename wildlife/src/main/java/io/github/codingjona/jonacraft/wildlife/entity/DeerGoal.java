@@ -1375,7 +1375,7 @@ final class DeerGoal extends Goal {
                 socialDrink, drinks, waterPaths, waterUnreachable, sweep.cursor(), sweep.limit(), sweep.probes(),
                 sweep.found(), sweep.failures(), sweep.backoffLeft(now), sleepDrive, asleep, sentinel,
                 watchSlots, wakes, wakeReason, shelters,
-                home == null ? "-" : home.x() + "," + home.y() + "," + home.z(),
+                home == null ? "-" : home.x() + "," + home.y() + "," + home.z() + "@" + home.stamp(),
                 home == null ? 0.0 : home.distanceTo(deer.getX(), deer.getZ()), returningHome, homeLegs, anchors, anchorsTaken,
                 sweep.lastReads(), sweep.peakReads(), altUsed, altFound, driftTotal, sweep.dry(), watchGroup + 1, watchGroups);
     }
