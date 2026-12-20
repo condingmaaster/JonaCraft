@@ -37,6 +37,7 @@ public final class WildlifeSelfTest {
         farmAnimals();
         villagers();
         raiders();
+        guardLogic();
         endermen();
         deerFamily();
         fishSchools();
@@ -1839,6 +1840,220 @@ public final class WildlifeSelfTest {
         check(!ConfigLogic.tactic(props, ConfigLogic.TACTICS_VINDICATOR) && ConfigLogic.tactic(props, ConfigLogic.TACTICS_PILLAGER));
         props.setProperty(ConfigLogic.TACTICS, "false");
         check(!ConfigLogic.tactic(props, ConfigLogic.TACTICS_PILLAGER) && !ConfigLogic.tactic(props, ConfigLogic.TACTICS_WITCH));
+    }
+
+    /**
+     * Shield reaction, low-health disengaging, the commit cap and the recover/hesitate rules of {@link GuardLogic},
+     * driven with injected perception (bearings, distances, health, the shield flag) at the decision rates of the
+     * simulation tiers (every 5, 10 or 40 ticks).
+     */
+    private static void guardLogic() {
+        // ---- Budget: avoiding is capped, then the mob commits, then it may avoid again. ----
+        GuardLogic.Budget budget = new GuardLogic.Budget();
+        check(budget.mayAvoid(0) && !budget.committing(0));
+        long t = 0;
+        for (; budget.mayAvoid(t) && t < 1000; t += 5) budget.tick(t, true);
+        check(t >= GuardLogic.AVOID_CAP_TICKS && t <= GuardLogic.AVOID_CAP_TICKS + 10);
+        long committedAt = t - 5;   // the tick that crossed the cap
+        check(budget.committing(t) && budget.commits() == 1 && budget.avoided() == 0);
+        check(budget.committing(committedAt + GuardLogic.COMMIT_TICKS - 1));
+        check(budget.mayAvoid(committedAt + GuardLogic.COMMIT_TICKS));
+        // A mob that did not avoid for a long time starts with an empty budget; a long silence is not charged.
+        GuardLogic.Budget fresh = new GuardLogic.Budget();
+        for (long k = 0; k < 90; k += 10) fresh.tick(k, true);
+        check(fresh.avoided() == 80);
+        fresh.tick(90, false);
+        fresh.tick(90 + GuardLogic.AVOID_FORGET_TICKS + 1, false);
+        check(fresh.avoided() == 0);
+        fresh.tick(5000, true);
+        check(fresh.avoided() == 0 && fresh.mayAvoid(5000));
+        // A slow tier (every 40 ticks) charges at most MAX_CHARGE_STEP per decision, so it cannot skip the rule.
+        GuardLogic.Budget slow = new GuardLogic.Budget();
+        slow.tick(0, true);
+        slow.tick(40, true);
+        check(slow.avoided() == GuardLogic.MAX_CHARGE_STEP);
+
+        // ---- Shield, melee mobs: bearing 0 = straight in front of the target's facing. ----
+        for (int interval : new int[] {5, 10, 40}) {
+            GuardLogic.Shield shield = new GuardLogic.Shield();
+            GuardLogic.Budget b = new GuardLogic.Budget();
+            // Not blocking, behind or beside the shield, reckless, or far away: nothing special.
+            check(shield.update(0, b, false, 0, 2.0, false, () -> true) == GuardLogic.ShieldStep.NONE);
+            check(shield.update(5, b, true, 120, 2.0, false, () -> true) == GuardLogic.ShieldStep.NONE);
+            check(shield.update(10, b, true, -100, 2.0, false, () -> true) == GuardLogic.ShieldStep.NONE);
+            check(shield.update(15, b, true, 0, 2.0, true, () -> true) == GuardLogic.ShieldStep.NONE);
+            check(shield.update(20, b, true, 0, 9.0, false, () -> true) == GuardLogic.ShieldStep.NONE);
+            // Shield up, in front, one block from the shield, no way round: it holds, and keeps holding.
+            GuardLogic.Shield held = new GuardLogic.Shield();
+            GuardLogic.Budget hb = new GuardLogic.Budget();
+            int avoidingTicks = 0;
+            long now = 1000;
+            boolean sawCommit = false;
+            long commitStart = -1;
+            for (long k = 0; k < 400; k += interval) {
+                GuardLogic.ShieldStep step = held.update(now + k, hb, true, 15, 2.0, false, () -> false);
+                if (step == GuardLogic.ShieldStep.COMMIT) {
+                    if (!sawCommit) commitStart = k;
+                    sawCommit = true;
+                } else if (!sawCommit) {
+                    check(step == GuardLogic.ShieldStep.HOLD);   // never NONE: no frontal blow during the avoid time
+                    avoidingTicks += interval;
+                } else {
+                    // The commit window is over: avoiding is allowed again, and it lasted the stated time.
+                    check(step == GuardLogic.ShieldStep.HOLD && k - commitStart >= GuardLogic.COMMIT_TICKS - interval);
+                    break;
+                }
+            }
+            check(sawCommit && avoidingTicks >= GuardLogic.AVOID_CAP_TICKS - interval
+                    && avoidingTicks <= GuardLogic.AVOID_CAP_TICKS + 2 * Math.max(interval, GuardLogic.MAX_CHARGE_STEP));
+            check(held.holds() >= 1 && held.commits() == 1);
+        }
+        // With a way round the first answer is the side-step (40 ticks); the cooldown then holds it back from a second.
+        GuardLogic.Shield side = new GuardLogic.Shield();
+        GuardLogic.Budget sb = new GuardLogic.Budget();
+        check(side.update(0, sb, true, 5, 4.0, false, () -> true) == GuardLogic.ShieldStep.SIDESTEP);
+        int asked = 0;
+        for (long k = 10; k < TacticsLogic.SHIELD_STEP_TICKS; k += 10) {
+            check(side.update(k, sb, true, 5, 3.0, false, () -> true) == GuardLogic.ShieldStep.SIDESTEP);
+        }
+        // Step over, cooldown (60 from the start) still running: close to the shield it holds, farther it approaches.
+        check(side.update(TacticsLogic.SHIELD_STEP_TICKS, sb, true, 5, 3.0, false, () -> false) == GuardLogic.ShieldStep.HOLD);
+        check(side.update(TacticsLogic.SHIELD_STEP_TICKS + 10, sb, true, 5, 5.0, false, () -> false) == GuardLogic.ShieldStep.NONE);
+        // The shield drops: the very next decision is NONE (the mob strikes), and nothing was charged to the cap.
+        check(side.update(50, sb, false, 5, 3.0, false, () -> true) == GuardLogic.ShieldStep.NONE);
+        check(side.sideSteps() == 1);
+        // The way-round question is only asked when a side-step is allowed (cooldown over).
+        int[] calls = {0};
+        GuardLogic.Shield cool = new GuardLogic.Shield();
+        GuardLogic.Budget cb = new GuardLogic.Budget();
+        cool.update(0, cb, true, 5, 3.0, false, () -> { calls[0]++; return false; });
+        cool.update(10, cb, true, 5, 3.0, false, () -> { calls[0]++; return false; });
+        check(calls[0] == 1);
+        cool.update(TacticsLogic.SHIELD_COOLDOWN_TICKS + 10, cb, true, 5, 3.0, false, () -> { calls[0]++; return false; });
+        check(calls[0] == 2);
+        check(GuardLogic.shieldCovers(true, 70) && !GuardLogic.shieldCovers(true, 71) && !GuardLogic.shieldCovers(false, 0));
+
+        // ---- Fairness over a long fight: a shield held up for ever is answered with about 58 % avoiding and 42 % pressing (110 ticks, then 80). ----
+        GuardLogic.Shield endless = new GuardLogic.Shield();
+        GuardLogic.Budget eb = new GuardLogic.Budget();
+        int avoid = 0, press = 0, longestAvoid = 0, run = 0;
+        for (long k = 0; k < 1800; k += 10) {
+            GuardLogic.ShieldStep step = endless.update(k, eb, true, 0, 2.5, false, () -> false);
+            boolean avoiding = step == GuardLogic.ShieldStep.HOLD || step == GuardLogic.ShieldStep.SIDESTEP;
+            if (avoiding) {
+                avoid += 10;
+                run += 10;
+                longestAvoid = Math.max(longestAvoid, run);
+            } else {
+                press += 10;
+                run = 0;
+            }
+        }
+        check(longestAvoid <= GuardLogic.AVOID_CAP_TICKS + 20);
+        check(press >= GuardLogic.COMMIT_TICKS * 8 && avoid <= 1800 * 0.62 && avoid >= 1800 * 0.50);
+
+        // ---- Shield, archers: bow down for 30 ticks, one try at an angle, then shoot; resets when it was lowered. ----
+        GuardLogic.Archer archer = new GuardLogic.Archer();
+        GuardLogic.Budget ab = new GuardLogic.Budget();
+        check(archer.update(0, ab, false, 0, 12.0) == GuardLogic.ArcherStep.SHOOT);
+        check(archer.update(100, ab, true, 5, 3.0) == GuardLogic.ArcherStep.SHOOT);          // inside the retreat band
+        check(archer.update(100, ab, true, 100, 12.0) == GuardLogic.ArcherStep.SHOOT);       // shield does not cover it
+        long start = 1000;
+        check(archer.update(start, ab, true, 5, 12.0) == GuardLogic.ArcherStep.HOLD_FIRE);
+        check(archer.update(start + 10, ab, true, 5, 12.0) == GuardLogic.ArcherStep.HOLD_FIRE);
+        check(archer.update(start + 20, ab, true, 5, 12.0) == GuardLogic.ArcherStep.HOLD_FIRE);
+        check(archer.update(start + GuardLogic.ARCHER_HOLD_TICKS, ab, true, 5, 12.0) == GuardLogic.ArcherStep.ANGLE);
+        archer.angleDone();
+        check(archer.update(start + 40, ab, true, 5, 12.0) == GuardLogic.ArcherStep.SHOOT);
+        check(archer.update(start + 50, ab, true, 5, 12.0) == GuardLogic.ArcherStep.SHOOT);
+        check(archer.holds() == 1 && archer.angles() == 1);
+        // Shield lowered for a while, raised again: a fresh episode.
+        check(archer.update(start + 60, ab, false, 5, 12.0) == GuardLogic.ArcherStep.SHOOT);
+        check(archer.update(start + 80, ab, false, 5, 12.0) == GuardLogic.ArcherStep.SHOOT);
+        check(archer.update(start + 90, ab, true, 5, 12.0) == GuardLogic.ArcherStep.HOLD_FIRE);
+        check(archer.holds() == 2);
+        // A hold that the budget cap ends: shooting.
+        GuardLogic.Archer capped = new GuardLogic.Archer();
+        GuardLogic.Budget cap = new GuardLogic.Budget();
+        for (long k = 0; k < 90; k += 10) cap.tick(k, true);
+        cap.tick(100, true);
+        check(cap.committing(100));
+        check(capped.update(105, cap, true, 0, 12.0) == GuardLogic.ArcherStep.SHOOT);
+        check(GuardLogic.angleGain(0, 11) && !GuardLogic.angleGain(0, 9) && GuardLogic.angleGain(-20, 60)
+                && !GuardLogic.angleGain(60, 20));
+        // However long the shield stays up, an archer spends at most hold + one move before it shoots.
+        GuardLogic.Archer steady = new GuardLogic.Archer();
+        GuardLogic.Budget stb = new GuardLogic.Budget();
+        int nonShoot = 0;
+        for (long k = 0; k < 600; k += 10) {
+            GuardLogic.ArcherStep step = steady.update(k, stb, true, 0, 14.0);
+            if (step == GuardLogic.ArcherStep.ANGLE) steady.angleDone();
+            if (step != GuardLogic.ArcherStep.SHOOT) nonShoot += 10;
+        }
+        check(nonShoot <= GuardLogic.ARCHER_HOLD_TICKS + 20);
+
+        // ---- Low health: who, when, and when it comes back. ----
+        check(GuardLogic.lowHealthBelow(GuardLogic.Role.SKELETON) == 0.30);
+        check(GuardLogic.lowHealthBelow(GuardLogic.Role.VINDICATOR) == 0.35);
+        check(GuardLogic.lowHealthBelow(GuardLogic.Role.PILLAGER) == 0.40);
+        check(GuardLogic.lowHealth(GuardLogic.Role.SKELETON, 5.9, 20, false));
+        check(!GuardLogic.lowHealth(GuardLogic.Role.SKELETON, 6.1, 20, false));
+        check(GuardLogic.lowHealth(GuardLogic.Role.SKELETON, 8.9, 20, true));     // hysteresis: recovered above 45 %
+        check(!GuardLogic.lowHealth(GuardLogic.Role.SKELETON, 9.1, 20, true));
+        check(!GuardLogic.lowHealth(GuardLogic.Role.VINDICATOR, 10, 0, false) && !GuardLogic.lowHealth(
+                GuardLogic.Role.VINDICATOR, Double.NaN, 24, false));
+        GuardLogic.Budget db = new GuardLogic.Budget();
+        // A lone hurt vindicator starts; one with allies, a healthy one, one on cooldown or one that must commit do not.
+        check(GuardLogic.startDisengage(GuardLogic.Role.VINDICATOR, 8, 24, true, 100, 0, db));
+        check(!GuardLogic.startDisengage(GuardLogic.Role.VINDICATOR, 8, 24, false, 100, 0, db));
+        check(!GuardLogic.startDisengage(GuardLogic.Role.VINDICATOR, 20, 24, true, 100, 0, db));
+        check(!GuardLogic.startDisengage(GuardLogic.Role.VINDICATOR, 8, 24, true, 100, 500, db));
+        check(GuardLogic.startDisengage(GuardLogic.Role.SKELETON, 5, 20, false, 100, 0, db));   // skeletons need no group
+        check(GuardLogic.startDisengage(GuardLogic.Role.PILLAGER, 9, 24, false, 100, 0, db));
+        GuardLogic.Budget spent = new GuardLogic.Budget();
+        spent.commit(100);
+        check(!GuardLogic.startDisengage(GuardLogic.Role.VINDICATOR, 8, 24, true, 120, 0, spent));
+        check(GuardLogic.startDisengage(GuardLogic.Role.VINDICATOR, 8, 24, true, 100 + GuardLogic.COMMIT_TICKS, 0, spent));
+        // How it ends.
+        GuardLogic.Budget eb2 = new GuardLogic.Budget();
+        GuardLogic.Role v = GuardLogic.Role.VINDICATOR;
+        check(GuardLogic.endDisengage(v, 8, 24, 0, 30, false, 0, eb2) == GuardLogic.DisengageEnd.NONE);
+        check(GuardLogic.endDisengage(v, 8, 24, 0, 30, true, 0, eb2) == GuardLogic.DisengageEnd.REGROUPED);
+        check(GuardLogic.endDisengage(v, 8, 24, 0, 30, false, GuardLogic.CORNERED_TICKS, eb2) == GuardLogic.DisengageEnd.CORNERED);
+        check(GuardLogic.endDisengage(v, 20, 24, 0, 30, false, 0, eb2) == GuardLogic.DisengageEnd.RECOVERED);
+        check(GuardLogic.endDisengage(v, 8, 24, 0, GuardLogic.DISENGAGE_MAX_TICKS, false, 0, eb2) == GuardLogic.DisengageEnd.TIMEOUT);
+        // A disengage that is never ended by anything else is ended by the cap, before the timeout, and the mob then
+        // commits for the commit window: the player cannot be kited for ever.
+        GuardLogic.Budget kite = new GuardLogic.Budget();
+        long endedAt = -1;
+        GuardLogic.DisengageEnd why = GuardLogic.DisengageEnd.NONE;
+        for (long k = 0; k < 400; k += 10) {
+            kite.tick(k, true);
+            why = GuardLogic.endDisengage(v, 8, 24, 0, k, false, 0, kite);
+            if (why != GuardLogic.DisengageEnd.NONE) {
+                endedAt = k;
+                break;
+            }
+        }
+        check(why == GuardLogic.DisengageEnd.CAPPED && endedAt >= 90 && endedAt <= 110 && endedAt < GuardLogic.DISENGAGE_MAX_TICKS);
+        check(!GuardLogic.startDisengage(v, 8, 24, true, endedAt + 10, 0, kite));
+        // The pillager: backs off to the far edge of its crossbow range when hurt, and only then.
+        check(RaiderLogic.pillagerMove(RaiderLogic.PillagerMove.HOLD, 6.5, Double.NaN, true, false) == RaiderLogic.PillagerMove.HOLD);
+        check(RaiderLogic.pillagerMove(RaiderLogic.PillagerMove.HOLD, 6.5, Double.NaN, true, true) == RaiderLogic.PillagerMove.BACK_OFF);
+        check(RaiderLogic.pillagerMove(RaiderLogic.PillagerMove.BACK_OFF, 7.5, Double.NaN, true, true) == RaiderLogic.PillagerMove.BACK_OFF);
+        check(RaiderLogic.pillagerMove(RaiderLogic.PillagerMove.BACK_OFF, 7.9, Double.NaN, true, true) == RaiderLogic.PillagerMove.HOLD);
+        check(RaiderLogic.pillagerMove(RaiderLogic.PillagerMove.HOLD, 7.5, Double.NaN, false, true) == RaiderLogic.PillagerMove.HOLD);
+        check(RaiderLogic.KEEP_RELEASE_HURT < 8.0 && RaiderLogic.pillagerMove(RaiderLogic.PillagerMove.HOLD, 4.9, Double.NaN, true)
+                == RaiderLogic.PillagerMove.BACK_OFF);
+
+        // ---- Recover beat and hesitation after the player's moves. ----
+        check(!GuardLogic.bigReaction(12) && !GuardLogic.bigReaction(14) && GuardLogic.bigReaction(15) && GuardLogic.bigReaction(30));
+        check(GuardLogic.RECOVER_TICKS == 25 && GuardLogic.RECOVER_TICKS < 40);   // fits inside one FAR-tier interval of 40
+        check(GuardLogic.hesitates(0.0, 0) && GuardLogic.hesitates(35.9, 11));
+        check(!GuardLogic.hesitates(36.1, 5) && !GuardLogic.hesitates(4.0, GuardLogic.HESITATE_TICKS) && !GuardLogic.hesitates(4.0, -1));
+        // The pause plus the beat is bounded: the longest hook pause is 40 ticks, the beat 25, so a mob is back to
+        // attacking within 65 ticks of the hit that started it, with no further input.
+        check(TacticsLogic.MAX_HOOK_PAUSE_TICKS + GuardLogic.RECOVER_TICKS == 65);
     }
 
     private static void endermen() {

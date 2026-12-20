@@ -1,6 +1,7 @@
 package io.github.codingjona.jonacraft.wildlife.entity;
 
 import io.github.codingjona.jonacraft.wildlife.AdapterMath;
+import io.github.codingjona.jonacraft.wildlife.GuardLogic;
 import io.github.codingjona.jonacraft.wildlife.HerdLogic;
 import io.github.codingjona.jonacraft.wildlife.Locomotion;
 import io.github.codingjona.jonacraft.wildlife.MonsterLogic;
@@ -36,7 +37,7 @@ final class ZombieGoal extends MonsterGoal {
 
     private static final int ROAM_MAX_TRIES = 12;
 
-    private enum Mode { VANILLA, APPROACH, FLANK, WAIT, BACK_OFF, SIDESTEP, STAGGERED, INVESTIGATE, SEARCH, SEEK_SHADE, ROAM }
+    private enum Mode { VANILLA, APPROACH, FLANK, WAIT, BACK_OFF, SIDESTEP, HOLD, RECOVER, HESITATE, STAGGERED, INVESTIGATE, SEARCH, SEEK_SHADE, ROAM }
 
     private final Zombie zombie;
     private Mode mode = Mode.VANILLA;
@@ -71,12 +72,14 @@ final class ZombieGoal extends MonsterGoal {
     private int backOffSide = 1;
     private Vec3 moveGoal;
     private boolean moveStarted;
-    private long lastSideStep = Long.MIN_VALUE;
-    private long sideStepUntil;
+    private final GuardLogic.Budget budget = new GuardLogic.Budget();
+    private final GuardLogic.Shield shield = new GuardLogic.Shield();
+    private long hesitateEnd;
+    private long recoverBeats;
+    private long hesitations;
     private boolean reckless;
     private String lastShield = "-";
     private long backOffs;
-    private long sideSteps;
     private long stepIns;
 
     ZombieGoal(Zombie zombie, SmoothMoveControl control) {
@@ -85,6 +88,7 @@ final class ZombieGoal extends MonsterGoal {
     }
 
     @Override protected boolean engaged() { return mode != Mode.VANILLA; }
+    @Override protected boolean hesitatesWithPack() { return WildlifeRuntime.zombieTactics(); }
     /** The zombie's STAGGERED mode keeps MOVE/LOOK on purpose, so the vanilla melee goal stays out during a pause. */
     @Override protected boolean holdsDuringPause() { return true; }
     @Override protected String mode() { return mode.name(); }
@@ -178,59 +182,58 @@ final class ZombieGoal extends MonsterGoal {
             mode = Mode.STAGGERED;
             return;
         }
+        // 1b. Just got up from a stun, knockdown or hold: a short recover beat (step back and round, no attack), so
+        // the player's throw has a visible consequence. Reckless zombies skip it: they never back off.
+        long beat = takeBeat();
+        if (beat != 0 && now < beat && !reckless
+                && beginRetreat(target, distance, now, Mode.RECOVER, (int) Math.min(GuardLogic.RECOVER_TICKS, beat - now))) {
+            recoverBeats++;
+            return;
+        }
+        if (mode == Mode.RECOVER && now < backOffUntil) return;
+        // 1c. A pack mate was just thrown or knocked down next to this zombie: it hesitates for a moment.
+        long hesitate = WildlifeRuntime.hesitateUntil(zombie, now);
+        if (hesitate > now && !reckless) {
+            if (mode != Mode.HESITATE) hesitations++;
+            hesitateEnd = hesitate;
+            mode = Mode.HESITATE;
+            return;
+        }
         // 2. Just hit by the target: back off and come again from another angle.
         int stamp = zombie.getLastHurtByMobTimestamp();
         if (stamp != lastHurtStamp) {
             lastHurtStamp = stamp;
             if (zombie.getLastHurtByMob() == target
-                    && TacticsLogic.backOff(now, lastBackOff, pack <= 1, distance, reckless)) {
-                backOffSide = Math.floorMod(AdapterMath.seed(zombie.getUUID()) + backOffs, 2L) == 0 ? 1 : -1;
-                double rel = TacticsLogic.backOffBearing(bearing, backOffSide);
-                double[] p = TacticsLogic.pointAt(target.getX(), target.getZ(), target.getYHeadRot(), rel,
-                        Math.min(ENGAGE_DISTANCE, distance + TacticsLogic.BACK_OFF_DISTANCE));
-                Vec3 spot = ground(p[0], p[1], target.getY());
-                if (spot != null) {
-                    lastBackOff = now;
-                    backOffUntil = now + TacticsLogic.BACK_OFF_TICKS;
-                    moveGoal = spot;
-                    moveStarted = false;
-                    backOffs++;
-                    mode = Mode.BACK_OFF;
-                    return;
-                }
+                    && TacticsLogic.backOff(now, lastBackOff, pack <= 1, distance, reckless)
+                    && beginRetreat(target, distance, now, Mode.BACK_OFF, TacticsLogic.BACK_OFF_TICKS)) {
+                lastBackOff = now;
+                backOffs++;
+                return;
             }
         }
-        if (mode == Mode.BACK_OFF) {
+        if (mode == Mode.BACK_OFF || mode == Mode.RECOVER) {
             if (now < backOffUntil) return;
             shift = TacticsLogic.wrap(shift + backOffSide * 60.0);
             steppedIn = false;
             flankStart = now;
             arrivedAt = Long.MIN_VALUE;
         }
-        // 3. A raised shield in front of the zombie: round to the side if there is a way, else press on.
-        if (mode == Mode.SIDESTEP && now < sideStepUntil && target.isBlocking()) return;
-        if (target.isBlocking() && distance <= ENGAGE_DISTANCE + 1.0
-                && (lastSideStep == Long.MIN_VALUE || now - lastSideStep >= TacticsLogic.SHIELD_COOLDOWN_TICKS)) {
-            TacticsLogic.ShieldReaction r = TacticsLogic.shield(true, bearing, reckless, true);
-            if (r == TacticsLogic.ShieldReaction.SIDESTEP) {
-                lastSideStep = now;
-                double rel = TacticsLogic.shieldSide(bearing, AdapterMath.seed(zombie.getUUID()));
-                double[] p = TacticsLogic.pointAt(target.getX(), target.getZ(), target.getYHeadRot(), rel, 2.0);
-                Vec3 side = ground(p[0], p[1], target.getY());
-                boolean reachable = side != null && walkTo(side, 1.0, true, now)
-                        && zombie.getNavigation().getPath() != null && zombie.getNavigation().getPath().canReach();
-                r = TacticsLogic.shield(true, bearing, reckless, reachable);
-                if (r == TacticsLogic.ShieldReaction.SIDESTEP) {
-                    sideStepUntil = now + TacticsLogic.SHIELD_STEP_TICKS;
-                    sideSteps++;
-                    lastShield = "sidestep";
-                    mode = Mode.SIDESTEP;
-                    return;
-                }
-                zombie.getNavigation().stop();
-            }
-            lastShield = r.name().toLowerCase(Locale.ROOT);
+        // 3. A raised shield in front of the zombie: round to the side if there is a way, else stand and wait for it
+        // to drop (never hammering it); after about 5 s of avoiding it commits (GuardLogic.Budget).
+        GuardLogic.ShieldStep guard = shield.update(now, budget, WildlifeRuntime.blocking(target), bearing, distance,
+                reckless, () -> startSideStep(target, now));
+        if (guard == GuardLogic.ShieldStep.SIDESTEP) {
+            lastShield = "sidestep";
+            mode = Mode.SIDESTEP;
+            return;
         }
+        if (guard == GuardLogic.ShieldStep.HOLD) {
+            lastShield = "hold";
+            mode = Mode.HOLD;
+            return;
+        }
+        lastShield = guard == GuardLogic.ShieldStep.COMMIT ? "commit"
+                : reckless && WildlifeRuntime.blocking(target) && GuardLogic.shieldCovers(true, bearing) ? "press" : "-";
         // 4. Approach, flank, wait, step in.
         if (steppedIn) {
             if (distance <= ENGAGE_DISTANCE) {
@@ -277,11 +280,39 @@ final class ZombieGoal extends MonsterGoal {
         }
     }
 
+    /** Walks a short way out and round (back-off after a hit, or the recover beat after a reaction); false: no spot. */
+    private boolean beginRetreat(LivingEntity target, double distance, long now, Mode kind, int ticks) {
+        int side = Math.floorMod(AdapterMath.seed(zombie.getUUID()) + backOffs + recoverBeats, 2L) == 0 ? 1 : -1;
+        double rel = TacticsLogic.backOffBearing(bearing, side);
+        double[] p = TacticsLogic.pointAt(target.getX(), target.getZ(), target.getYHeadRot(), rel,
+                Math.min(ENGAGE_DISTANCE, distance + TacticsLogic.BACK_OFF_DISTANCE));
+        Vec3 spot = ground(p[0], p[1], target.getY());
+        if (spot == null) return false;
+        backOffSide = side;
+        backOffUntil = now + Math.max(1, ticks);
+        moveGoal = spot;
+        moveStarted = false;
+        mode = kind;
+        return true;
+    }
+
+    /** Starts the walk to the side of a raised shield; true when a complete path exists (the shield rule asks this). */
+    private boolean startSideStep(LivingEntity target, long now) {
+        double rel = TacticsLogic.shieldSide(bearing, AdapterMath.seed(zombie.getUUID()));
+        double[] p = TacticsLogic.pointAt(target.getX(), target.getZ(), target.getYHeadRot(), rel, 2.0);
+        Vec3 side = ground(p[0], p[1], target.getY());
+        boolean reachable = side != null && walkTo(side, 1.0, true, now)
+                && zombie.getNavigation().getPath() != null && zombie.getNavigation().getPath().canReach();
+        if (!reachable) zombie.getNavigation().stop();
+        return reachable;
+    }
+
     @Override
     protected String tacticSummary() {
         return !WildlifeRuntime.zombieTactics() ? "tactics=off" : String.format(Locale.ROOT,
-                "slot=%.0f order=%d bearing=%.0f shift=%.0f pack=%d delay=%d reckless=%s", flankSlot, order, bearing,
-                shift, pack, TacticsLogic.staggerDelay(order), reckless);
+                "slot=%.0f order=%d bearing=%.0f shift=%.0f pack=%d delay=%d reckless=%s shield=%s avoided=%d commitLeft=%d",
+                flankSlot, order, bearing, shift, pack, TacticsLogic.staggerDelay(order), reckless, lastShield,
+                budget.avoided(), budget.commitLeft(zombie.level().getGameTime()));
     }
 
     private void stepIn() {
@@ -401,13 +432,19 @@ final class ZombieGoal extends MonsterGoal {
                 if (goal == null) goal = target.position();
                 if (walkTo(goal, 1.0, false, now)) nextPath = now + REPATH_TICKS / 2;
             }
-            case WAIT, STAGGERED -> {
+            case WAIT, STAGGERED, HOLD -> {
                 zombie.getNavigation().stop();
                 if (target != null) zombie.getLookControl().setLookAt(target, 30f, 30f);
             }
-            case BACK_OFF -> {
+            case HESITATE -> {
+                zombie.getNavigation().stop();
+                if (target != null) zombie.getLookControl().setLookAt(target, 30f, 30f);
+                if (now >= hesitateEnd) thinkNow(now);
+            }
+            case BACK_OFF, RECOVER -> {
                 if (target != null) zombie.getLookControl().setLookAt(target, 30f, 30f);
                 if (!moveStarted && moveGoal != null) moveStarted = walkTo(moveGoal, 1.0, true, now);
+                if (now >= backOffUntil) thinkNow(now);
             }
             case SIDESTEP -> {
                 if (target != null) zombie.getLookControl().setLookAt(target, 30f, 30f);
@@ -485,8 +522,8 @@ final class ZombieGoal extends MonsterGoal {
     protected String detail(long now) {
         String tactic = !WildlifeRuntime.zombieTactics() ? "tactics=off" : String.format(Locale.ROOT,
                 "tactics(slot=%.0fdeg order=%d bearing=%.0fdeg shift=%.0f delay=%dt steppedIn=%s reckless=%s shield=%s"
-                        + " backOffs=%d sideSteps=%d stepIns=%d)", flankSlot, order, bearing, shift,
-                TacticsLogic.staggerDelay(order), steppedIn, reckless, lastShield, backOffs, sideSteps, stepIns);
+                        + " backOffs=%d sideSteps=%d holds=%d commits=%d recoverBeats=%d hesitations=%d stepIns=%d)", flankSlot, order, bearing, shift,
+                TacticsLogic.staggerDelay(order), steppedIn, reckless, lastShield, backOffs, shield.sideSteps(), shield.holds(), shield.commits(), recoverBeats, hesitations, stepIns);
         return tactic + " " + String.format(Locale.ROOT, "roam(legs=%d walking=%s pauseLeft=%d mates=%d turns=%d) slot=%.0fdeg pack=%d"
                         + " lastSeenAgo=%s shade=%s", roamLegs, roamWalking, Math.max(0, roamPauseUntil - now), roamMates,
                 roamTurns, slot, pack,

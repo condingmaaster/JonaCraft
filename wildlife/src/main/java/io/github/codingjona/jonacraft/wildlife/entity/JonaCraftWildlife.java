@@ -66,9 +66,11 @@ public final class JonaCraftWildlife implements ModInitializer {
     private static final Set<WildWolfGoal> LOADED = Collections.newSetFromMap(new IdentityHashMap<>());
     private static final Set<MonsterGoal> MONSTERS = Collections.newSetFromMap(new IdentityHashMap<>());
     private static boolean debugNames;
+    // Log lines without name tags (a tagged mob counts as name-tagged and is protected from the player combat moves).
+    private static boolean debugLog;
 
     /** Whether {@code debug true} is on: birds then log every landing with its height numbers. */
-    static boolean debugEnabled() { return debugNames; }
+    static boolean debugEnabled() { return debugNames || debugLog; }
 
     static org.slf4j.Logger logger() { return LOGGER; }
     private static final org.slf4j.Logger LOGGER = org.slf4j.LoggerFactory.getLogger(MOD_ID);
@@ -136,6 +138,7 @@ public final class JonaCraftWildlife implements ModInitializer {
             traced = null;
             WildlifeRuntime.reset();
             debugNames = false;
+            debugLog = false;
         });
         // Fourth noise source: a fight involving a hostile mob (only villagers listen to it).
         ServerLivingEntityEvents.AFTER_DAMAGE.register((victim, damageSource, baseDamage, damage, blocked) -> {
@@ -187,6 +190,9 @@ public final class JonaCraftWildlife implements ModInitializer {
                                 .executes(context -> stagger(context.getSource(),
                                         IntegerArgumentType.getInteger(context, "ticks")))))
                         .then(Commands.literal("target").executes(context -> target(context.getSource())))
+                        .then(Commands.literal("shield").then(Commands.argument("raised", BoolArgumentType.bool())
+                                .executes(context -> shield(context.getSource(),
+                                        BoolArgumentType.getBool(context, "raised")))))
                         .then(Commands.literal("school").executes(context -> school(context.getSource())))
                         .then(Commands.literal("fishtier").then(Commands.argument("tier", StringArgumentType.word())
                                 .suggests((context, builder) -> {
@@ -201,6 +207,13 @@ public final class JonaCraftWildlife implements ModInitializer {
                                         FloatArgumentType.floatArg(1f, NoiseBuffer.MAX_RANGE))
                                 .executes(context -> noise(context.getSource(),
                                         FloatArgumentType.getFloat(context, "range")))))
+                        .then(Commands.literal("debuglog").then(Commands.argument("enabled", BoolArgumentType.bool())
+                                .executes(context -> {
+                                    debugLog = BoolArgumentType.getBool(context, "enabled");
+                                    context.getSource().sendSuccess(() -> Component.literal("Debug log " + (debugLog ? "on" : "off")
+                                            + " (no name tags)."), false);
+                                    return 1;
+                                })))
                         .then(Commands.literal("debug").then(Commands.argument("enabled", BoolArgumentType.bool())
                                 .executes(context -> debug(context.getSource(),
                                         BoolArgumentType.getBool(context, "enabled")))))));
@@ -592,6 +605,26 @@ public final class JonaCraftWildlife implements ModInitializer {
                 + prey.getType().toShortString() + ".";
         source.sendSuccess(() -> Component.literal(text), false);
         return 1;
+    }
+
+    /**
+     * Test aid (a headless server has no player who can raise a shield): the non-monster living entities within range
+     * (the stand-in targets of the other test aids) count as holding a raised shield, or stop doing so. Only the
+     * monsters' reading of "is the target blocking" is affected; nothing about damage or the entity itself.
+     */
+    private static int shield(CommandSourceStack source, boolean raised) {
+        Vec3 origin = source.getPosition();
+        AABB box = AABB.ofSize(origin, INSPECT_RANGE * 2, INSPECT_RANGE * 2, INSPECT_RANGE * 2);
+        int count = 0;
+        for (net.minecraft.world.entity.LivingEntity living : source.getLevel().getEntitiesOfClass(
+                net.minecraft.world.entity.LivingEntity.class, box, l -> l.isAlive() && !(l instanceof Monster))) {
+            WildlifeRuntime.testBlocking(living, raised);
+            count++;
+        }
+        int total = count;
+        source.sendSuccess(() -> Component.literal("Shield " + (raised ? "raised" : "lowered") + " for " + total
+                + " non-monster entit" + (total == 1 ? "y" : "ies") + " within " + (int) INSPECT_RANGE + " blocks."), false);
+        return count;
     }
 
     /** Test aid for the player-combat hook: {@link WildlifeRuntime#postStagger} on the nearest affected monster. */

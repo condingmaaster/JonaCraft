@@ -97,6 +97,19 @@ final class SpiderGoal extends MonsterGoal {
         }
     }
 
+    /**
+     * A stumble, stun or knockdown ends the wall approach: the climb timers are stale after the pause, and a lurk
+     * that had run its 20 ticks would pounce on the very tick the spider gets up. It starts over after a cooldown.
+     */
+    @Override
+    protected void resumed(long now) {
+        if (mode == Mode.VANILLA) return;
+        mode = Mode.VANILLA;
+        lurkStart = Long.MIN_VALUE;
+        cooldownUntil = now + COOLDOWN_TICKS;
+        last = "paused: approach dropped";
+    }
+
     private void giveUp(long now, String why) {
         mode = Mode.VANILLA;
         cooldownUntil = now + COOLDOWN_TICKS;

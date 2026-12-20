@@ -52,6 +52,10 @@ abstract class MonsterGoal extends Goal {
     private int hearVersion = -1;
     private long noisesHeard;
     private boolean hadTarget;
+    private boolean wasPaused;
+    private long beatOffered;
+    private long beatPending;
+    private long hesitateOffered;
 
     // The flags this goal takes while it runs. While it does not run it holds none (see canUse).
     private final EnumSet<Flag> ownFlags = EnumSet.noneOf(Flag.class);
@@ -88,6 +92,10 @@ abstract class MonsterGoal extends Goal {
     @Override
     public boolean canUse() {
         if (!mob.isAlive() || mob.isPassenger() || mob.isNoAi() || pausedByHook()) return false;
+        if (wasPaused) {
+            wasPaused = false;
+            resumed(mob.level().getGameTime());
+        }
         consider();
         if (!engaged() || blocked()) return false;
         // Take the flags only now: the selector then stops the goals holding them (as vanilla does for worse ones).
@@ -131,8 +139,34 @@ abstract class MonsterGoal extends Goal {
      * stops cleanly ({@link #stop()}: navigation stopped, flags released, hearing walk dropped).
      */
     private boolean pausedByHook() {
-        return !TacticsLogic.mayAct(holdsDuringPause(), mob.level().getGameTime(), WildlifeRuntime.pausedUntil(mob, null));
+        boolean paused = !TacticsLogic.mayAct(holdsDuringPause(), mob.level().getGameTime(), WildlifeRuntime.pausedUntil(mob, null));
+        if (paused) wasPaused = true;
+        return paused;
     }
+
+    /**
+     * Called once when a hook pause (stumble, stun, knockdown) has ended and the goal may act again. A goal that kept
+     * a timer or a half-finished move across the pause drops it here, so nothing fires the moment the mob gets up.
+     */
+    protected void resumed(long now) {}
+
+    /**
+     * End tick of the recover beat that follows a combat reaction of at least
+     * {@link GuardLogic#RECOVER_MIN_PAUSE_TICKS} ticks, handed out once per reaction (0 when there is none). Meant to
+     * be read inside {@link #think}: {@link #consider} forces a decision the moment a beat opens, because the FAR
+     * tier thinks only every 40 ticks and the beat is 25 ticks long.
+     */
+    protected final long takeBeat() {
+        long end = beatPending;
+        beatPending = 0;
+        return end;
+    }
+
+    /** Whether pack mates of this goal's type hesitate when an ally goes down in a big combat reaction (melee mobs). */
+    protected boolean hesitatesWithPack() { return false; }
+
+    /** Makes the next {@link #consider} decide at once (a timed move of the subclass ran out between two decisions). */
+    protected final void thinkNow(long now) { nextThink = now; }
 
     /** True for a goal that handles the pause itself and keeps its flags (the zombie). */
     protected boolean holdsDuringPause() { return false; }
@@ -170,6 +204,19 @@ abstract class MonsterGoal extends Goal {
     private void consider() {
         long now = mob.level().getGameTime();
         observe(now);
+        long beat = WildlifeRuntime.recoverWindowEnd(mob, now);
+        if (beat != 0 && beat != beatOffered) {
+            beatOffered = beat;
+            beatPending = beat;
+            nextThink = now;
+        }
+        if (hesitatesWithPack()) {
+            long hesitate = WildlifeRuntime.hesitateUntil(mob, now);
+            if (hesitate > now && hesitate != hesitateOffered) {
+                hesitateOffered = hesitate;
+                nextThink = now;
+            }
+        }
         int interval = decisionInterval();
         // A monster that is following a sound thinks at the fastest rate whatever its tier, and gaining or
         // losing a target is noticed at once so the vanilla attack goal is never held up by our own move.
@@ -188,6 +235,7 @@ abstract class MonsterGoal extends Goal {
         thoughts++;
         String before = mode();
         think(now);
+        beatPending = 0; // a beat nobody took (no target, mode not fit for it) is dropped, never carried over
         // Debug evidence: with "debug true" every combat mode change is logged with its tactic numbers.
         if (JonaCraftWildlife.debugEnabled() && mob.getTarget() != null && !before.equals(mode())) {
             JonaCraftWildlife.logger().info(String.format(Locale.ROOT, "tactic %s %s t=%d %s -> %s dist=%.1f %s",

@@ -1,6 +1,7 @@
 package io.github.codingjona.jonacraft.wildlife.entity;
 
 import io.github.codingjona.jonacraft.wildlife.AdapterMath;
+import io.github.codingjona.jonacraft.wildlife.GuardLogic;
 import io.github.codingjona.jonacraft.wildlife.RaiderLogic;
 import io.github.codingjona.jonacraft.wildlife.RaiderLogic.PillagerMove;
 import java.util.EnumSet;
@@ -38,6 +39,7 @@ final class PillagerGoal extends MonsterGoal {
     private boolean inRange;
     private WrappedGoal crossbowGoal;
     private long backOffs, spreads, strafeTicks;
+    private boolean hurt;
 
     PillagerGoal(Pillager pillager) {
         super(pillager, null);
@@ -80,7 +82,8 @@ final class PillagerGoal extends MonsterGoal {
         inRange = standing(target);
         Raider ally = nearestAlly();
         allyDistance = ally == null ? Double.NaN : pillager.distanceTo(ally);
-        PillagerMove next = RaiderLogic.pillagerMove(move, distance, allyDistance, inRange);
+        hurt = GuardLogic.lowHealth(GuardLogic.Role.PILLAGER, pillager.getHealth(), pillager.getMaxHealth(), hurt);
+        PillagerMove next = RaiderLogic.pillagerMove(move, distance, allyDistance, inRange, hurt);
         if (next != move) {
             if (next == PillagerMove.BACK_OFF) backOffs++;
             if (next == PillagerMove.SPREAD) spreads++;
@@ -127,8 +130,8 @@ final class PillagerGoal extends MonsterGoal {
 
     @Override
     protected String tacticSummary() {
-        return String.format(Locale.ROOT, "move=%s side=%d inRange=%s ally=%s backOffs=%d spreads=%d strafeTicks=%d",
-                move, side, inRange, allyDistance != allyDistance ? "-" : String.format(Locale.ROOT, "%.1f", allyDistance),
+        return String.format(Locale.ROOT, "move=%s side=%d inRange=%s hurt=%s ally=%s backOffs=%d spreads=%d strafeTicks=%d",
+                move, side, inRange, hurt, allyDistance != allyDistance ? "-" : String.format(Locale.ROOT, "%.1f", allyDistance),
                 backOffs, spreads, strafeTicks);
     }
 
