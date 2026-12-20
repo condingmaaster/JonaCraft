@@ -8,6 +8,7 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.commands.arguments.ResourceLocationArgument;
+import net.minecraft.commands.arguments.item.ItemArgument;
 import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -33,6 +34,8 @@ import java.util.Locale;
  *   <li>{@code /jonacraft_industry turntable_syncs <pos>}: how many turntable block updates the mill there sent.</li>
  *   <li>{@code /jonacraft_industry motor_send <pos>}: the creative motor there sends its setting to the line now
  *       (a {@code setblock} that changes the setting is otherwise picked up at its next once-a-second renewal).</li>
+ *   <li>{@code /jonacraft_industry feed <pos> <item>}: whether the machine there takes the item (with components)
+ *       by hand, chute/belt or hopper; a hopper insert really happens when it is accepted.</li>
  *   <li>{@code /jonacraft_industry isfood <animals> <item>}: whether each animal takes the item as food.</li>
  * </ul>
  */
@@ -52,6 +55,10 @@ final class IndustryDebug {
                         .then(Commands.literal("motor_send")
                                 .then(Commands.argument("pos", BlockPosArgument.blockPos())
                                         .executes(IndustryDebug::motorSend)))
+                        .then(Commands.literal("feed")
+                                .then(Commands.argument("pos", BlockPosArgument.blockPos())
+                                        .then(Commands.argument("item", ItemArgument.item(registryAccess))
+                                                .executes(IndustryDebug::feed))))
                         .then(Commands.literal("isfood")
                                 .then(Commands.argument("animals", EntityArgument.entities())
                                         .then(Commands.argument("item", ResourceLocationArgument.id())
@@ -96,6 +103,27 @@ final class IndustryDebug {
             return 0;
         }
         motor.send(level, pos, level.getBlockState(pos));
+        return 1;
+    }
+
+    private static int feed(CommandContext<CommandSourceStack> context) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerLevel level = context.getSource().getLevel();
+        BlockPos pos = BlockPosArgument.getLoadedBlockPos(context, "pos");
+        if (!(level.getBlockEntity(pos) instanceof ProcessingBlockEntity mill)) {
+            context.getSource().sendFailure(Component.literal("no machine there"));
+            return 0;
+        }
+        ItemStack stack = ItemArgument.getItem(context, "item").createItemStack(1, false);
+        boolean hand = mill.machine().accepts(level, stack) || mill.machine().acceptsVessel(level, stack);
+        boolean chute = mill.receive(stack, Direction.UP, true);
+        boolean hopperRule = mill.canPlaceItemThroughFace(0, stack, Direction.UP)
+                || mill.canPlaceItemThroughFace(3, stack, Direction.UP);
+        ItemStack hopperStack = stack.copy();
+        ItemStack left = net.minecraft.world.level.block.entity.HopperBlockEntity.addItem(null, mill, hopperStack, Direction.UP);
+        String line = "feed " + BuiltInRegistries.ITEM.getKey(stack.getItem()) + " patch=" + !stack.getComponentsPatch().isEmpty()
+                + " hand=" + hand + " chuteBelt=" + chute + " hopperRule=" + hopperRule
+                + " hopperTookIt=" + (left.getCount() < 1);
+        context.getSource().sendSuccess(() -> Component.literal(line), false);
         return 1;
     }
 

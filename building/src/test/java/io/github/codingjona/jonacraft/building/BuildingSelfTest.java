@@ -60,6 +60,7 @@ public final class BuildingSelfTest {
     public static void main(String[] args) throws IOException {
         shapes();
         config();
+        lightCorrection();
         flush();
         resources();
         System.out.println("BuildingSelfTest passed: " + checks + " checks");
@@ -124,6 +125,14 @@ public final class BuildingSelfTest {
         check(!SupportMath.analyse(SupportMath.px(new double[][] {{0, 0, 0, 16, 24, 16}}),
                 new double[] {0.25, 0.25, 0.75, 0.75}).supported(0.5), "taller than a block");
         check(run(FULL, LANTERN).seatOffset() == 0, "no offset at the boundary");
+    }
+
+    private static void lightCorrection() {
+        check(FlushRules.correctedLight(0, 15) == 15, "glowstone saved with light 0 is corrected to 15");
+        check(FlushRules.correctedLight(15, 15) == -1, "a correct light is left alone (no loop)");
+        check(FlushRules.correctedLight(0, 0) == -1, "a dark original needs no change");
+        check(FlushRules.correctedLight(0, 40) == 15 && FlushRules.correctedLight(3, -2) == 0, "emission is clamped");
+        check(FlushRules.correctedLight(7, 0) == 0, "a stale glow is switched off");
     }
 
     private static void config() throws IOException {

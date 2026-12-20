@@ -35,7 +35,8 @@ public final class HeldLight {
     static final double WANTED_RADIUS = 5.0;
     static final int MOVE_DISTANCE_SQ = 4;
 
-    private record Entry(Player player, ResourceKey<Level> dimension, BlockPos pos, long checked) {
+    /** {@code replaced}: the air variant the light block took the place of (air, cave air or void air). */
+    private record Entry(Player player, ResourceKey<Level> dimension, BlockPos pos, long checked, BlockState replaced) {
     }
 
     private static final Map<UUID, Entry> TRACKED = new HashMap<>();
@@ -114,14 +115,18 @@ public final class HeldLight {
             return;
         }
         if (current != null && current.distSqr(target) < MOVE_DISTANCE_SQ) {
-            TRACKED.put(id, new Entry(player, level.dimension(), current, now));
+            TRACKED.put(id, new Entry(player, level.dimension(), current, now, entry.replaced));
             return;
+        }
+        BlockState replaced = level.getBlockState(target);
+        if (!replaced.isAir() || replaced.is(LIGHT)) {
+            replaced = Blocks.AIR.defaultBlockState();
         }
         level.setBlock(target, LIGHT.defaultBlockState(), Block.UPDATE_CLIENTS);
         if (current != null && !current.equals(target)) {
-            removeBlock(level, current);
+            removeBlock(level, current, entry.replaced);
         }
-        TRACKED.put(id, new Entry(player, level.dimension(), target, now));
+        TRACKED.put(id, new Entry(player, level.dimension(), target, now, replaced));
     }
 
     /** Eye block when it is air (or the current light), else the feet block when that is; never anything else. */
@@ -143,9 +148,11 @@ public final class HeldLight {
         return state.isAir() || (pos.equals(current) && state.is(LIGHT));
     }
 
-    private static void removeBlock(ServerLevel level, BlockPos pos) {
+    /** Puts back what the light replaced: the same air variant (cave air stays cave air). */
+    static void removeBlock(ServerLevel level, BlockPos pos, BlockState replaced) {
         if (level.hasChunkAt(pos) && level.getBlockState(pos).is(LIGHT)) {
-            level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+            level.setBlock(pos, replaced == null || !replaced.isAir() ? Blocks.AIR.defaultBlockState() : replaced,
+                    Block.UPDATE_CLIENTS);
         }
     }
 
@@ -153,7 +160,7 @@ public final class HeldLight {
         TRACKED.remove(id);
         ServerLevel level = server == null ? null : server.getLevel(entry.dimension);
         if (level != null) {
-            removeBlock(level, entry.pos);
+            removeBlock(level, entry.pos, entry.replaced);
         }
     }
 
@@ -163,6 +170,16 @@ public final class HeldLight {
         if (entry != null) {
             removeEntry(entry.player.getServer(), id, entry);
         }
+    }
+
+    /** The air variant the tracked light at this place replaced; plain air for a light nobody tracks. */
+    static BlockState replacedAt(ServerLevel level, BlockPos pos) {
+        for (Entry entry : new ArrayList<>(TRACKED.values())) {
+            if (entry.pos.equals(pos) && entry.dimension.equals(level.dimension())) {
+                return entry.replaced;
+            }
+        }
+        return Blocks.AIR.defaultBlockState();
     }
 
     /** Whether a light block at this place still belongs to a carrier of a lit lamp who is near it. */

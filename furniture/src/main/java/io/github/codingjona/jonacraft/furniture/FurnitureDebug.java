@@ -304,6 +304,32 @@ final class FurnitureDebug {
         report(src, "no re-equip animation on component updates",
                 !lamp.allowComponentsUpdateAnimation(fake, InteractionHand.MAIN_HAND, full, tiny), "");
 
+        // A lamp filled, burned empty by the item tick and put out must be exactly a new lamp again (no leftover
+        // components, not even an explicit max_stack_size), so it stacks with fresh lamps.
+        ItemStack burnt = new ItemStack(lamp);
+        LampComponents.set(burnt, new LampCharge(LampFuel.CHECK_INTERVAL, true, level.getGameTime() - LampFuel.CHECK_INTERVAL));
+        fake.getInventory().clearContent();
+        fake.setItemInHand(InteractionHand.MAIN_HAND, burnt);
+        for (int i = 0; i < 4 && LampComponents.get(burnt).lit(); i++) {
+            burnt.inventoryTick(level, fake, 0, true);
+            if (LampComponents.get(burnt).lit()) {
+                LampComponents.set(burnt, new LampCharge(LampComponents.get(burnt).fuel(), true, level.getGameTime() - LampFuel.CHECK_INTERVAL));
+            }
+        }
+        ItemStack fresh = new ItemStack(lamp);
+        LampCharge afterBurn = LampComponents.get(burnt);
+        if (afterBurn.lit() || afterBurn.fuel() > 0) {
+            // Not burnt out by the tick rule alone: put it out by hand with the oil gone.
+            LampComponents.set(burnt, new LampCharge(0, true, level.getGameTime()));
+            fake.setItemInHand(InteractionHand.MAIN_HAND, burnt);
+            fake.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+            burnt = lamp.use(level, fake, InteractionHand.MAIN_HAND).getObject();
+        }
+        report(src, "lamp filled, burnt empty and put out: no leftover components, stacks with a new lamp",
+                burnt.getComponentsPatch().isEmpty() && ItemStack.isSameItemSameComponents(burnt, fresh)
+                        && burnt.getMaxStackSize() == fresh.getMaxStackSize(),
+                "patch=" + burnt.getComponentsPatch() + " charge=" + LampComponents.get(burnt));
+
         // A stack of lamps: filling takes one lamp out of the stack.
         ItemStack many = new ItemStack(lamp, 3);
         fake.getInventory().clearContent();
@@ -489,6 +515,7 @@ final class FurnitureDebug {
         int[] step = {0};
         Vec3 home = Vec3.atBottomCenterOf(start);
         boolean[] disconnected = {false};
+        BlockPos[] caveEye = new BlockPos[1];
         Runnable finish = () -> {
             cleanFake(fake);
             snapshot.restore();
@@ -565,8 +592,10 @@ final class FurnitureDebug {
                         report(src, "eye and feet in water: no light, the water untouched",
                                 countLights(level, start, 16) == 0 && level.getBlockState(fake.blockPosition()).is(Blocks.WATER),
                                 "lights=" + countLights(level, start, 16));
-                        level.setBlock(BlockPos.containing(fake.getEyePosition()), Blocks.AIR.defaultBlockState(), 2);
-                        level.setBlock(fake.blockPosition(), Blocks.AIR.defaultBlockState(), 2);
+                        // Cave air this time: the light must give cave air back, not plain air.
+                        caveEye[0] = BlockPos.containing(fake.getEyePosition());
+                        level.setBlock(caveEye[0], Blocks.CAVE_AIR.defaultBlockState(), 2);
+                        level.setBlock(fake.blockPosition(), Blocks.CAVE_AIR.defaultBlockState(), 2);
                     }
                     case 100 -> {
                         report(src, "back in air: the light is back, exactly one",
@@ -585,6 +614,9 @@ final class FurnitureDebug {
                     case 103 -> {
                         report(src, "lamp out: the light is gone", countLights(level, start, 16) == 0,
                                 "lights=" + countLights(level, start, 16));
+                        report(src, "lamp out: the cave air it replaced is back, not plain air",
+                                level.getBlockState(caveEye[0]).is(Blocks.CAVE_AIR),
+                                "state=" + level.getBlockState(caveEye[0]));
                         LampComponents.set(lamp, new LampCharge(60000, true, now));
                     }
                     case 107 -> {

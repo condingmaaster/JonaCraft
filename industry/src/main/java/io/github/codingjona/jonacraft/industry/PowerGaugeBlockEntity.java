@@ -89,7 +89,7 @@ public final class PowerGaugeBlockEntity extends BlockEntity implements Rotation
                     : Component.translatable("message." + JonaCraftIndustry.MOD_ID + ".power_gauge.unmet",
                             reading.unmetNeed(), reading.unmetGets()));
         }
-        if (reading.jam()) text.append(" | ").append(Component.translatable("status." + JonaCraftIndustry.MOD_ID + ".gear_conflict"));
+        if (reading.jam()) text.append(" | ").append(Component.translatable("status." + JonaCraftIndustry.MOD_ID + ".gear_conflict.hint"));
         if (reading.limit()) text.append(" | ").append(Component.translatable("status." + JonaCraftIndustry.MOD_ID + ".gear_limit"));
         return text;
     }

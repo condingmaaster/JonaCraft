@@ -6,6 +6,7 @@ import io.github.codingjona.jonacraft.building.logic.FlushRules;
 import io.github.codingjona.jonacraft.building.logic.FlushRules.Family;
 import io.github.codingjona.jonacraft.building.logic.FlushRules.Verdict;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -62,6 +63,7 @@ public final class FlushFloor {
 
     public static void register() {
         UseBlockCallback.EVENT.register(FlushFloor::onUseBlock);
+        ServerTickEvents.END_SERVER_TICK.register(server -> CoveredBlockEntity.runPending());
         CommandRegistrationCallback.EVENT.register((dispatcher, registries, environment) -> command(dispatcher));
     }
 

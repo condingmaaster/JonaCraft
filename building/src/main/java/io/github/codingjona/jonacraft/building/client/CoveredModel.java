@@ -102,8 +102,11 @@ final class CoveredModel implements UnbakedModel, BakedModel, FabricBakedModel {
     private static boolean withBlendMode(MutableQuadView quad, BlendMode mode) {
         RenderMaterial material = quad.material();
         if (mode != BlendMode.DEFAULT && material.blendMode() != mode) {
-            quad.material(RendererAccess.INSTANCE.getRenderer().materialFinder().copyFrom(material).blendMode(mode)
-                    .find());
+            // A launcher without a renderer implementation: keep the plain quad rather than fail.
+            var renderer = RendererAccess.INSTANCE.getRenderer();
+            if (renderer != null) {
+                quad.material(renderer.materialFinder().copyFrom(material).blendMode(mode).find());
+            }
         }
         return true;
     }

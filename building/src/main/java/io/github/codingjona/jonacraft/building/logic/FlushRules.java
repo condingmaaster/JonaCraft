@@ -119,6 +119,16 @@ public final class FlushRules {
     }
 
     /**
+     * One-time light correction: the light level a covered block's state must carry for an original that emits
+     * {@code emission}, or -1 when {@code stateLight} is already right. Covered blocks saved before the {@code light}
+     * property existed load with 0 and would stop glowing.
+     */
+    public static int correctedLight(int stateLight, int emission) {
+        int wanted = Math.max(0, Math.min(15, emission));
+        return wanted == stateLight ? -1 : wanted;
+    }
+
+    /**
      * Thickness of a floor covering from its shape boxes ({@code minX, minY, minZ, maxX, maxY, maxZ}, block units):
      * the boxes must start at the floor and together span the whole 1×1 footprint at their common height. Returns
      * {@code NaN} for anything that is not a flat full-footprint layer between 0 and {@link #MAX_THICKNESS}.
