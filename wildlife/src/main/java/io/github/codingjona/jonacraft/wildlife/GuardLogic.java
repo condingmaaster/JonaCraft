@@ -31,19 +31,25 @@ public final class GuardLogic {
     public static final class Budget {
         private long avoided;
         private long lastTick = Long.MIN_VALUE;
+        private long lastAvoid = Long.MIN_VALUE;
         private long commitUntil = Long.MIN_VALUE;
         private long commits;
 
-        /** Records one decision: {@code avoiding} charges the ticks since the previous call. */
+        /**
+         * Records one decision: {@code avoiding} charges the ticks since the previous call. The count is forgotten
+         * {@link #AVOID_FORGET_TICKS} after the last avoiding decision, whatever happened in between (short avoids
+         * separated by less than that keep adding up; separated by more they start from nothing).
+         */
         public void tick(long now, boolean avoiding) {
             long gap = lastTick == Long.MIN_VALUE ? 0 : Math.max(0, now - lastTick);
             lastTick = now;
-            if (!avoiding) {
-                if (gap > AVOID_FORGET_TICKS) avoided = 0;
-                return;
+            if (lastAvoid != Long.MIN_VALUE && now - lastAvoid > AVOID_FORGET_TICKS) {
+                avoided = 0;
+                lastAvoid = Long.MIN_VALUE;
             }
-            // A long silence before this call means the avoiding is new: charge nothing for the silence itself.
-            avoided += gap > AVOID_FORGET_TICKS ? 0 : Math.min(gap, MAX_CHARGE_STEP);
+            if (!avoiding) return;
+            if (lastAvoid != Long.MIN_VALUE) avoided += Math.min(gap, MAX_CHARGE_STEP);
+            lastAvoid = now;
             if (avoided >= AVOID_CAP_TICKS) commit(now);
         }
 
@@ -51,6 +57,7 @@ public final class GuardLogic {
         public void commit(long now) {
             commitUntil = now + COMMIT_TICKS;
             avoided = 0;
+            lastAvoid = Long.MIN_VALUE;
             commits++;
         }
 
@@ -170,6 +177,15 @@ public final class GuardLogic {
         private long lastSeen = Long.MIN_VALUE;
 
         public ArcherStep step() { return step; }
+
+        /** Forgets the raising in progress (the target changed, or the archer lost sight of it): the next one is new. */
+        public void reset() {
+            step = ArcherStep.SHOOT;
+            raisedAt = Long.MIN_VALUE;
+            angled = false;
+            lastSeen = Long.MIN_VALUE;
+        }
+
         public long holds() { return holds; }
         public long angles() { return angles; }
 
@@ -281,9 +297,78 @@ public final class GuardLogic {
         return DisengageEnd.NONE;
     }
 
-    // ---- Reactions of the player's moves: recover beat and hesitation --------------------------------------
+    // ---- Small decisions the adapters share (pure, so they can be tested) -----------------------------------
 
-    /** A combat reaction at least this long (stun, knockdown, a hold) is followed by a recover beat. */
+    public enum PathReaction {
+        /** The path was started: the move is under way. */
+        STARTED,
+        /** The shared path budget had no slot this tick: ask again a little later (cheap). */
+        RETRY_LATER,
+        /** The budget granted an attempt and pathfinding found no way: end the move, do not ask again. */
+        GIVE_UP
+    }
+
+    /** What a goal does with the answer of a budgeted walk request. */
+    public static PathReaction pathReaction(boolean started, boolean granted) {
+        if (started) return PathReaction.STARTED;
+        return granted ? PathReaction.GIVE_UP : PathReaction.RETRY_LATER;
+    }
+
+    /**
+     * Whether a goal drops its half-done combat move when a hook pause ends: only with its tactics switched on, and
+     * only a combat move (not the hearing walk, which the pause does not touch).
+     */
+    public static boolean dropOnResume(boolean tacticsOn, boolean combatMove) {
+        return tacticsOn && combatMove;
+    }
+
+    /**
+     * Whether an entity may be marked as holding a raised shield by the {@code shield} test aid: never a player (the
+     * operator typing the command, or anyone else) and never a monster.
+     */
+    public static boolean markableForShield(boolean player, boolean monster, boolean alive) {
+        return alive && !player && !monster;
+    }
+
+    // ---- Skeleton low-health retreat window ----------------------------------------------------------------
+
+    /** A badly hurt skeleton retreats for at most this long (all hops together) ... */
+    public static final int HURT_RETREAT_MAX_TICKS = 100;
+    /** ... and then cannot start again for this long. */
+    public static final int HURT_RETREAT_COOLDOWN_TICKS = 200;
+
+    /** Per-skeleton window of the low-health retreat. Server thread only. */
+    public static final class HurtRetreat {
+        private long startedAt = Long.MIN_VALUE;
+        private long cooldownUntil = Long.MIN_VALUE;
+        private long windows;
+
+        /** Whether the retreat is allowed at {@code now}, given that the skeleton is hurt and wants it. */
+        public boolean allowed(long now, boolean wants) {
+            if (!wants) {
+                startedAt = Long.MIN_VALUE;
+                return false;
+            }
+            if (startedAt == Long.MIN_VALUE) {
+                if (cooldownUntil != Long.MIN_VALUE && now < cooldownUntil) return false;
+                startedAt = now;
+                windows++;
+                return true;
+            }
+            if (now - startedAt >= HURT_RETREAT_MAX_TICKS) {
+                startedAt = Long.MIN_VALUE;
+                cooldownUntil = now + HURT_RETREAT_COOLDOWN_TICKS;
+                return false;
+            }
+            return true;
+        }
+
+        public long windows() { return windows; }
+    }
+
+    // ---- Combat reactions of the player's moves: episodes, recover window, pack hesitation -----------------
+
+    /** A single hook pause at least this long (stun, knockdown, a hold) makes a reaction big; a stumble (12) never. */
     public static final int RECOVER_MIN_PAUSE_TICKS = 15;
     /** Length of the recover beat: the mob gets up, steps back and round, and does not attack. */
     public static final int RECOVER_TICKS = 25;
@@ -291,13 +376,87 @@ public final class GuardLogic {
     public static final double HESITATE_RANGE = 6.0;
     public static final int HESITATE_TICKS = 12;
 
-    /** Whether a combat reaction that has lasted {@code ticks} (stun, knockdown, hold) is big: recover beat, pack mates hesitate. */
-    public static boolean bigReaction(int ticks) {
-        return ticks >= RECOVER_MIN_PAUSE_TICKS;
+    /**
+     * Whether one hook pause of {@code pauseTicks} belongs to a big reaction (stun 15, knockdown 30, a hold's pauses)
+     * as opposed to a stumble (12). Decided per call, never by the sum: stumbles that chain stay small.
+     */
+    public static boolean bigReaction(int pauseTicks) {
+        return pauseTicks >= RECOVER_MIN_PAUSE_TICKS;
     }
 
     /** Whether a mob at squared horizontal distance {@code distSq} from the fallen ally, {@code age} ticks later, hesitates. */
     public static boolean hesitates(double distSq, long age) {
         return age >= 0 && age < HESITATE_TICKS && distSq <= HESITATE_RANGE * HESITATE_RANGE;
+    }
+
+    /**
+     * Reaction episodes per mob (weak keys) and the last few big ones for the pack hesitation. An episode starts with
+     * the first hook pause after the previous one ran out; later pauses move its end. It is big as soon as one pause
+     * was big. Keys are the entities in the game, plain objects in the tests. Server thread only.
+     */
+    public static final class Episodes {
+        private static final int SLOTS = 8;
+        private final java.util.Map<Object, long[]> episodes = new java.util.WeakHashMap<>();
+        private final long[] downTick = new long[SLOTS];
+        private final double[] downX = new double[SLOTS];
+        private final double[] downZ = new double[SLOTS];
+        private final Object[] downType = new Object[SLOTS];
+        private final int[] downId = new int[SLOTS];
+        private final Object[] downLevel = new Object[SLOTS];
+        private int next;
+        private long lastDown = Long.MIN_VALUE / 2;
+
+        /** One hook pause of {@code pause} ticks (already clamped) for {@code key} at (x, z). */
+        public void post(Object key, Object type, int id, Object level, double x, double z, long now, int pause) {
+            long[] ep = episodes.get(key);
+            if (ep == null || ep[1] <= now) {
+                ep = new long[] {now, now + pause, 0};
+                episodes.put(key, ep);
+            } else {
+                ep[1] = now + pause; // like the pause itself: the latest post decides
+            }
+            if (ep[2] == 0 && bigReaction(pause)) {
+                ep[2] = 1;
+                lastDown = now;
+                int slot = next;
+                next = (next + 1) % SLOTS;
+                downTick[slot] = now;
+                downX[slot] = x;
+                downZ[slot] = z;
+                downType[slot] = type;
+                downId[slot] = id;
+                downLevel[slot] = level;
+            }
+        }
+
+        /** End tick of the recover beat of {@code key} (0 when none): the episode was big, it is over, the beat runs. */
+        public long recoverWindowEnd(Object key, long now) {
+            if (episodes.isEmpty()) return 0;
+            long[] ep = episodes.get(key);
+            if (ep == null || now < ep[1]) return 0;
+            if (ep[2] == 0 || now >= ep[1] + RECOVER_TICKS) {
+                episodes.remove(key);
+                return 0;
+            }
+            return ep[1] + RECOVER_TICKS;
+        }
+
+        /** Tick until which a mob of {@code type}/{@code id} at (x, z) hesitates because a same-type mob went down; 0 for none. */
+        public long hesitateUntil(Object type, int id, Object level, double x, double z, long now) {
+            if (now - lastDown >= HESITATE_TICKS) return 0;
+            long until = 0;
+            for (int i = 0; i < SLOTS; i++) {
+                if (downType[i] == null || !downType[i].equals(type) || downId[i] == id || !level.equals(downLevel[i])) continue;
+                double dx = x - downX[i], dz = z - downZ[i];
+                if (hesitates(dx * dx + dz * dz, now - downTick[i])) until = Math.max(until, downTick[i] + HESITATE_TICKS);
+            }
+            return until;
+        }
+
+        public void clear() {
+            episodes.clear();
+            java.util.Arrays.fill(downType, null);
+            lastDown = Long.MIN_VALUE / 2;
+        }
     }
 }

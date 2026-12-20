@@ -44,6 +44,10 @@ final class SkeletonGoal extends MonsterGoal {
     private final GuardLogic.Archer archer = new GuardLogic.Archer();
     private boolean hurt;
     private boolean hurtRetreat;
+    private boolean hurtHop;
+    private final GuardLogic.HurtRetreat hurtWindow = new GuardLogic.HurtRetreat();
+    private static final int HURT_HOP_TICKS = 30;
+    private static final int HURT_PAUSE_TICKS = 40;
     private long holdStart;
     private long holdFires, angles, recoverBeats, hurtRetreats;
     private String lastGuard = "-";
@@ -81,6 +85,7 @@ final class SkeletonGoal extends MonsterGoal {
     }
 
     @Override protected boolean engaged() { return mode != Mode.VANILLA; }
+    @Override protected boolean tacticsOn() { return WildlifeRuntime.skeletonTactics(); }
     @Override protected String mode() { return mode.name(); }
 
     @Override
@@ -90,6 +95,7 @@ final class SkeletonGoal extends MonsterGoal {
         if (target == null || !target.isAlive()) {
             band = BandMove.HOLD;
             lastDistance = Double.NaN;
+            archer.reset();
             MonsterLogic.Hearing.Phase phase = listen(now);
             if (phase != MonsterLogic.Hearing.Phase.IDLE && starved()) {
                 hearing.stop();
@@ -103,6 +109,7 @@ final class SkeletonGoal extends MonsterGoal {
         hearing.stop();
         if (mode == Mode.INVESTIGATE || mode == Mode.SEARCH) mode = Mode.VANILLA;
         if (!skeleton.isHolding(Items.BOW)) {
+            archer.reset();
             mode = Mode.VANILLA;
             band = BandMove.HOLD;
             lastDistance = Double.NaN;
@@ -114,17 +121,19 @@ final class SkeletonGoal extends MonsterGoal {
         boolean tactics = WildlifeRuntime.skeletonTactics();
         // Badly hurt (below 30 %, recovered above 45 %): keep further from the target, towards allies when there are
         // some, until regrouped (an ally within 5 blocks), recovered, or the avoid budget says fight (GuardLogic).
+        // The retreat lasts 100 ticks at most (hops of 30 ticks, the bow goal shoots in the 40-tick pauses between them:
+        // our goal outranks it and holds MOVE and LOOK while it moves, and the bow goal cancels any path every tick
+        // while it sees its target, so moving and shooting at once is not possible with the vanilla goal), then it
+        // cannot start again for 200 ticks (GuardLogic.HurtRetreat). Raiders in a raid (none of these) never retreat.
         double nearEdge = NEAR_EDGE;
         hurt = tactics && GuardLogic.lowHealth(GuardLogic.Role.SKELETON, skeleton.getHealth(), skeleton.getMaxHealth(), hurt);
-        hurtRetreat = false;
-        if (hurt && budget.mayAvoid(now) && !allyNear()) {
-            nearEdge = GuardLogic.SKELETON_HURT_NEAR;
-            hurtRetreat = true;
-        }
+        hurtRetreat = hurtWindow.allowed(now, hurt && budget.mayAvoid(now) && !allyNear());
+        if (hurtRetreat) nearEdge = GuardLogic.SKELETON_HURT_NEAR;
+        if (tactics && !seen) archer.reset(); // a raising seen before a gap in sight is not the one seen after it
         band = MonsterLogic.band(band, lastDistance, nearEdge, FAR_EDGE);
-        if (hurtRetreat && band == BandMove.RETREAT) budget.tick(now, true);
         if (tactics && target != tacticTarget) {
             tacticTarget = target;
+            archer.reset();
             shotsHere = 0;
             hitSinceMove = false;
             distanceAtShot = Double.NaN;
@@ -158,7 +167,9 @@ final class SkeletonGoal extends MonsterGoal {
                     || (mode == Mode.RETREAT && band != BandMove.RETREAT) || (mode == Mode.REPOSITION && seen);
             if (done) {
                 pauseUntil = now + (mode == Mode.SHIFT || mode == Mode.HIDE || mode == Mode.HOLD_FIRE
-                        || mode == Mode.RECOVER ? TACTIC_PAUSE_TICKS : PAUSE_TICKS);
+                        || mode == Mode.RECOVER ? TACTIC_PAUSE_TICKS
+                        : mode == Mode.RETREAT && hurtHop ? HURT_PAUSE_TICKS : PAUSE_TICKS);
+                hurtHop = false;
                 mode = Mode.VANILLA;
                 forgive();
             }
@@ -223,8 +234,13 @@ final class SkeletonGoal extends MonsterGoal {
             Vec3 away = hurtRetreat ? retreatTowardAllies(target) : null;
             if (away == null) away = DefaultRandomPos.getPosAway(skeleton, 10, 5, target.position());
             if (away != null) {
-                if (hurtRetreat) hurtRetreats++;
                 begin(Mode.RETREAT, away, now);
+                if (hurtRetreat) {
+                    hurtRetreats++;
+                    hurtHop = true;
+                    budget.tick(now, true);
+                    moveUntil = now + HURT_HOP_TICKS;
+                }
             }
         } else if (!seen && now - lastSeen > BLIND_TICKS && lastDistance < 24.0) {
             Vec3 spot = sightSpot(target, now);
@@ -285,7 +301,7 @@ final class SkeletonGoal extends MonsterGoal {
     /** A hook pause drops whatever move was half done: nothing fires or resumes the moment the skeleton gets up. */
     @Override
     protected void resumed(long now) {
-        if (mode == Mode.INVESTIGATE || mode == Mode.SEARCH) return;
+        if (!GuardLogic.dropOnResume(WildlifeRuntime.skeletonTactics(), mode != Mode.INVESTIGATE && mode != Mode.SEARCH)) return;
         mode = Mode.VANILLA;
         shotFired = false;
         pauseUntil = now + TACTIC_PAUSE_TICKS;
@@ -378,9 +394,9 @@ final class SkeletonGoal extends MonsterGoal {
     protected String tacticSummary() {
         return !WildlifeRuntime.skeletonTactics() ? "tactics=off" : String.format(Locale.ROOT,
                 "shots=%d shotsHere=%d shifts=%d hides=%d hit=%s lowHealth=%s coverHere=%s pick=%s shield=%s holdFires=%d"
-                        + " angles=%d hurt=%s hurtRetreats=%d recoverBeats=%d avoided=%d commits=%d", shots, shotsHere,
+                        + " angles=%d hurt=%s hurtRetreats=%d(windows=%d) recoverBeats=%d avoided=%d commits=%d", shots, shotsHere,
                 shifts, hides, hitSinceMove, lowHealth, coverHere, lastPick, lastGuard, holdFires, angles, hurt,
-                hurtRetreats, recoverBeats, budget.avoided(), budget.commits());
+                hurtRetreats, hurtWindow.windows(), recoverBeats, budget.avoided(), budget.commits());
     }
 
     // A fixed number of sampled standing spots at band distance; the first with a clear ray to the target wins.

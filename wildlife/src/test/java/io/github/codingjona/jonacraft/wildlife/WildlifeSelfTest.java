@@ -2054,6 +2054,111 @@ public final class WildlifeSelfTest {
         // The pause plus the beat is bounded: the longest hook pause is 40 ticks, the beat 25, so a mob is back to
         // attacking within 65 ticks of the hit that started it, with no further input.
         check(TacticsLogic.MAX_HOOK_PAUSE_TICKS + GuardLogic.RECOVER_TICKS == 65);
+        guardLogicFixes();
+    }
+
+    /** Follow-up checks: budget forgetting, reaction episodes, archer reset, retreat window, path answers, drop rules. */
+    private static void guardLogicFixes() {
+        // Budget: forgotten 200 ticks after the LAST avoiding decision, not after any decision.
+        GuardLogic.Budget b = new GuardLogic.Budget();
+        for (long k = 0; k <= 40; k += 10) b.tick(k, true);          // 40 ticks of avoiding
+        check(b.avoided() == 40);
+        for (long k = 50; k <= 230; k += 10) b.tick(k, false);       // 190 ticks without avoiding: still counted
+        check(b.avoided() == 40);
+        b.tick(241, false);                                          // more than 200 after the last avoid (t=40)
+        check(b.avoided() == 0);
+        // Separate short avoids less than 200 ticks apart keep adding up and end in a commit; further apart never do.
+        GuardLogic.Budget near = new GuardLogic.Budget();
+        long t = 0;
+        for (int burst = 0; burst < 12 && near.mayAvoid(t); burst++) {
+            for (int i = 0; i < 4; i++, t += 10) near.tick(t, true);
+            for (int i = 0; i < 12; i++, t += 10) near.tick(t, false);   // 120 ticks quiet, then the next burst
+        }
+        check(near.commits() >= 1);
+        GuardLogic.Budget far = new GuardLogic.Budget();
+        t = 0;
+        for (int burst = 0; burst < 12; burst++) {
+            for (int i = 0; i < 4; i++, t += 10) far.tick(t, true);
+            for (int i = 0; i < 25; i++, t += 10) far.tick(t, false);    // 250 ticks quiet
+        }
+        check(far.commits() == 0 && far.mayAvoid(t));
+        // A commit empties the count and the forget clock.
+        GuardLogic.Budget c = new GuardLogic.Budget();
+        c.tick(0, true);
+        c.commit(10);
+        check(c.avoided() == 0 && c.committing(50) && !c.committing(10 + GuardLogic.COMMIT_TICKS));
+
+        // Reaction episodes (keys are plain objects here). A stumble is 12 ticks, a stun 15, a knockdown 30.
+        GuardLogic.Episodes ep = new GuardLogic.Episodes();
+        Object mob = new Object(), mate = new Object(), other = new Object(), level = "overworld";
+        Object zombie = "zombie", skeleton = "skeleton";
+        // Chained stumbles are never big: no window, no hesitation, however long the chain.
+        long now = 100;
+        for (int i = 0; i < 6; i++, now += 12) ep.post(mob, zombie, 1, level, 0, 0, now, 12);
+        check(ep.recoverWindowEnd(mob, now - 1) == 0);
+        check(ep.recoverWindowEnd(mob, now + 5) == 0);
+        check(ep.hesitateUntil(zombie, 2, level, 1, 1, now - 12) == 0);
+        // A stun: nothing while it runs, a window for RECOVER_TICKS after it, the same value every time, then gone.
+        ep.post(mob, zombie, 1, level, 10, 10, 1000, 15);
+        check(ep.recoverWindowEnd(mob, 1005) == 0 && ep.recoverWindowEnd(mob, 1014) == 0);
+        long end = ep.recoverWindowEnd(mob, 1015);
+        check(end == 1015 + GuardLogic.RECOVER_TICKS && ep.recoverWindowEnd(mob, 1030) == end);
+        check(ep.recoverWindowEnd(mob, end) == 0 && ep.recoverWindowEnd(mob, 1015) == 0);   // over, and forgotten
+        // A hold: the first pause is big, renewals ahead of the end extend the same episode (one window, at the end).
+        ep.post(mob, zombie, 1, level, 10, 10, 2000, 15);
+        ep.post(mob, zombie, 1, level, 10, 10, 2008, 10);
+        ep.post(mob, zombie, 1, level, 10, 10, 2016, 10);
+        check(ep.recoverWindowEnd(mob, 2025) == 0);
+        check(ep.recoverWindowEnd(mob, 2026) == 2026 + GuardLogic.RECOVER_TICKS);
+        // Hit again inside the window: a new episode, no beat from the old one while the new one runs.
+        ep.post(mob, zombie, 1, level, 10, 10, 2030, 12);
+        check(ep.recoverWindowEnd(mob, 2035) == 0);
+        check(ep.recoverWindowEnd(mob, 2042) == 0);   // the new one was a stumble: small
+        // Hesitation: same type, other id, within 6 blocks, for 12 ticks after the fall; not the faller, not others.
+        ep.post(mate, zombie, 7, level, 100, 100, 3000, 30);
+        check(ep.hesitateUntil(zombie, 8, level, 103, 104, 3000) == 3000 + GuardLogic.HESITATE_TICKS);
+        check(ep.hesitateUntil(zombie, 8, level, 103, 104, 3011) == 3000 + GuardLogic.HESITATE_TICKS);
+        check(ep.hesitateUntil(zombie, 8, level, 103, 104, 3012) == 0);
+        check(ep.hesitateUntil(zombie, 7, level, 100, 100, 3001) == 0);          // the one that went down
+        check(ep.hesitateUntil(skeleton, 8, level, 103, 104, 3001) == 0);        // other type
+        check(ep.hesitateUntil(zombie, 8, level, 107, 100, 3001) == 0);          // 7 blocks away
+        check(ep.hesitateUntil(zombie, 8, "nether", 103, 104, 3001) == 0);       // other dimension
+        ep.post(other, zombie, 9, level, 100, 100, 3002, 12);                    // a stumble next to it: nothing new
+        check(ep.hesitateUntil(zombie, 8, level, 103, 104, 3013) == 0);
+        ep.clear();
+        check(ep.hesitateUntil(zombie, 8, level, 103, 104, 3001) == 0 && ep.recoverWindowEnd(mate, 3040) == 0);
+
+        // Archer reset: after an unseen gap or a target change the next raising starts with a hold again.
+        GuardLogic.Archer a = new GuardLogic.Archer();
+        GuardLogic.Budget ab = new GuardLogic.Budget();
+        check(a.update(0, ab, true, 0, 12.0) == GuardLogic.ArcherStep.HOLD_FIRE);
+        check(a.update(30, ab, true, 0, 12.0) == GuardLogic.ArcherStep.ANGLE);
+        a.angleDone();
+        check(a.update(40, ab, true, 0, 12.0) == GuardLogic.ArcherStep.SHOOT);
+        a.reset();
+        check(a.update(50, ab, true, 0, 12.0) == GuardLogic.ArcherStep.HOLD_FIRE);
+        check(a.update(80, ab, true, 0, 12.0) == GuardLogic.ArcherStep.ANGLE);
+
+        // Skeleton retreat window: 100 ticks at most, then 200 ticks without; an end by recovery needs no cooldown.
+        GuardLogic.HurtRetreat r = new GuardLogic.HurtRetreat();
+        check(!r.allowed(0, false));
+        check(r.allowed(10, true) && r.allowed(60, true) && r.allowed(109, true));
+        check(!r.allowed(110, true));                                        // 100 ticks used up
+        check(!r.allowed(200, true) && !r.allowed(309, true));               // cooldown (200 from the end)
+        check(r.allowed(310, true) && r.windows() == 2);
+        check(!r.allowed(320, false) && r.allowed(330, true));               // recovered at 320: may start again at once
+        check(r.windows() == 3);
+
+        // Answers of a budgeted walk request.
+        check(GuardLogic.pathReaction(true, true) == GuardLogic.PathReaction.STARTED);
+        check(GuardLogic.pathReaction(false, false) == GuardLogic.PathReaction.RETRY_LATER);   // refused: ask later
+        check(GuardLogic.pathReaction(false, true) == GuardLogic.PathReaction.GIVE_UP);        // NO_PATH: end the move
+        // A half-done combat move is dropped when a pause ends, only with the tactics switched on.
+        check(GuardLogic.dropOnResume(true, true) && !GuardLogic.dropOnResume(false, true)
+                && !GuardLogic.dropOnResume(true, false) && !GuardLogic.dropOnResume(false, false));
+        // The shield test aid marks neither players (not even the operator) nor monsters, nor dead things.
+        check(GuardLogic.markableForShield(false, false, true) && !GuardLogic.markableForShield(true, false, true)
+                && !GuardLogic.markableForShield(false, true, true) && !GuardLogic.markableForShield(false, false, false));
     }
 
     private static void endermen() {

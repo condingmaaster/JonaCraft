@@ -57,7 +57,9 @@ final class ZombieGoal extends MonsterGoal {
     private int roamMates;
     private long roamLegs;
 
-    // Combat tactics (monsters.tactics.zombie); reset when the target changes.
+    // Combat tactics (monsters.tactics.zombie). Only shift, steppedIn, flankStart, arrivedAt and lastHurtStamp are
+    // reset when the target changes (see tactics()); the back-off and recover timers, the shield state and the avoid
+    // budget deliberately carry over: they describe this zombie's own recent moves, not the target.
     private LivingEntity tacticTarget;
     private double bearing;
     private float flankSlot;
@@ -70,6 +72,7 @@ final class ZombieGoal extends MonsterGoal {
     private long lastBackOff = Long.MIN_VALUE;
     private long backOffUntil;
     private int backOffSide = 1;
+    private long nextMoveTry;
     private Vec3 moveGoal;
     private boolean moveStarted;
     private final GuardLogic.Budget budget = new GuardLogic.Budget();
@@ -89,6 +92,7 @@ final class ZombieGoal extends MonsterGoal {
 
     @Override protected boolean engaged() { return mode != Mode.VANILLA; }
     @Override protected boolean hesitatesWithPack() { return WildlifeRuntime.zombieTactics(); }
+    @Override protected boolean tacticsOn() { return WildlifeRuntime.zombieTactics(); }
     /** The zombie's STAGGERED mode keeps MOVE/LOOK on purpose, so the vanilla melee goal stays out during a pause. */
     @Override protected boolean holdsDuringPause() { return true; }
     @Override protected String mode() { return mode.name(); }
@@ -443,7 +447,18 @@ final class ZombieGoal extends MonsterGoal {
             }
             case BACK_OFF, RECOVER -> {
                 if (target != null) zombie.getLookControl().setLookAt(target, 30f, 30f);
-                if (!moveStarted && moveGoal != null) moveStarted = walkTo(moveGoal, 1.0, true, now);
+                if (!moveStarted && moveGoal != null && now >= nextMoveTry) {
+                    Walk walk = walk(moveGoal, 1.0, true, now);
+                    switch (GuardLogic.pathReaction(walk == Walk.STARTED, walk != Walk.REFUSED)) {
+                        case STARTED -> moveStarted = true;
+                        case RETRY_LATER -> nextMoveTry = now + REPATH_TICKS / 3;
+                        case GIVE_UP -> {
+                            // A granted attempt found no way: stop here instead of asking again every tick.
+                            moveStarted = true;
+                            backOffUntil = now;
+                        }
+                    }
+                }
                 if (now >= backOffUntil) thinkNow(now);
             }
             case SIDESTEP -> {
