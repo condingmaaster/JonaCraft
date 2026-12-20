@@ -8,11 +8,20 @@ package io.github.codingjona.jonacraft.industry.logic;
  * and {@code belts} what the lease says about the line it hangs on (total power, machines and belts sharing
  * it). {@code have} and {@code needInput} are the input items held and the items one operation needs while
  * the input is short (0 otherwise), {@code beltCost} what the line's belts take from the supply (one unit per
- * started {@link RotationNetwork#beltsPerPower()} belts). All values are non-negative.
+ * started {@link RotationNetwork#beltsPerPower()} belts). All values are non-negative except {@code gear}.
+ *
+ * <p>Behind a reduction gear ({@code gear} not 0, a stage within {@link GearStage#MAX_STAGE}) {@code got} is
+ * the machine's <em>force</em> ({@link GearStage#force} of its {@code power}), the number its minimum is
+ * checked against; {@code power} is the real power arriving. Without a gear the two are the same.
  */
 public record StatusFacts(int got, int needs, int supply, int machines, int belts, int have, int needInput,
-                          int beltCost) {
+                          int beltCost, int gear, int power) {
     public static final StatusFacts NONE = new StatusFacts(0, 0, 0, 0, 0, 0, 0, 0);
+
+    /** Facts of a machine without a gear before it: its force is its power. */
+    public StatusFacts(int got, int needs, int supply, int machines, int belts, int have, int needInput, int beltCost) {
+        this(got, needs, supply, machines, belts, have, needInput, beltCost, 0, got);
+    }
 
     /** Facts of a line whose belt cost follows from the belt count by the current rule. */
     public StatusFacts(int got, int needs, int supply, int machines, int belts, int have, int needInput) {
@@ -28,12 +37,14 @@ public record StatusFacts(int got, int needs, int supply, int machines, int belt
         have = Math.max(0, have);
         needInput = Math.max(0, needInput);
         beltCost = Math.max(0, beltCost);
+        gear = GearStage.clamp(gear);
+        power = Math.max(0, power);
     }
 
     /** The facts of one machine from its leases and its state, as of game tick {@code now}. */
     public static StatusFacts of(RotationIntake intake, long now, MillState state, MillRecipes recipes, int minPower) {
-        return new StatusFacts(intake.lastRate(), minPower, intake.supply(now), intake.info(now), intake.belts(now),
-                state.inputCount(), state.inputNeeded(recipes), intake.beltCost(now));
+        return new StatusFacts(intake.lastForce(), minPower, intake.supply(now), intake.info(now), intake.belts(now),
+                state.inputCount(), state.inputNeeded(recipes), intake.beltCost(now), intake.lastStage(), intake.lastRate());
     }
 
     /** Language key suffix for a count: {@code one} for exactly 1, {@code other} for anything else. */

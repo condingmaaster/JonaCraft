@@ -29,7 +29,9 @@ public enum MachineStatus {
     /** Switched off in the config file. */
     DISABLED,
     /** Belts only: the belt line is longer than one evaluation may follow, so the whole line stands still. */
-    LINE_TOO_LONG;
+    LINE_TOO_LONG,
+    /** The gears of the machine's network contradict each other (see {@link GearStage}): nothing turns. */
+    GEAR_CONFLICT;
 
     private static final MachineStatus[] VALUES = values();
 
@@ -37,7 +39,7 @@ public enum MachineStatus {
     public String key() { return name().toLowerCase(Locale.ROOT); }
 
     /** True when the machine is waiting for rotation rather than for items. */
-    public boolean isRotation() { return this == NO_ROTATION || this == TOO_SLOW || this == LINE_TOO_LONG; }
+    public boolean isRotation() { return this == NO_ROTATION || this == TOO_SLOW || this == LINE_TOO_LONG || this == GEAR_CONFLICT; }
 
     /** The status with this index, or {@link #NO_INPUT} for anything out of range (a stale or forged value). */
     public static MachineStatus byIndex(int index) {

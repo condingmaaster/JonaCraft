@@ -232,6 +232,7 @@ public final class BeltBlockEntity extends BlockEntity implements RotationReceiv
             return switch (liveNotice()) {
                 case TOO_SLOW -> MachineStatus.TOO_SLOW;
                 case TOO_LONG -> MachineStatus.LINE_TOO_LONG;
+                case GEAR_CONFLICT -> MachineStatus.GEAR_CONFLICT;
                 case RUNNING -> lookAround && beyondLongLine() ? MachineStatus.LINE_TOO_LONG : MachineStatus.NO_ROTATION;
             };
         }

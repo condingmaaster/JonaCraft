@@ -33,9 +33,12 @@ public final class PowerGauge {
     }
 
     /** Turns per minute of a shaft carrying this power (0 at rest), rounded to a whole number. */
-    public static int rpm(int power) {
+    public static int rpm(int power) { return rpm(power, 0); }
+
+    /** Turns per minute of a shaft at a gear stage: half as many behind a reduction (see {@link GearStage#spinScale}). */
+    public static int rpm(int power, int stage) {
         // degrees per tick * 20 ticks per second * 60 seconds / 360 degrees per turn
-        return Math.round(SpinMotion.speedFor(power) * 20.0f * 60.0f / 360.0f);
+        return Math.round(SpinMotion.speedFor(power, stage) * 20.0f * 60.0f / 360.0f);
     }
 
     /** Whole rotation units per tick a single machine would gain from this power. */
@@ -43,15 +46,29 @@ public final class PowerGauge {
         return Math.max(0, power) / RotationIntake.POWER_PER_ROTATION;
     }
 
-    /** One reading: the numbers the gauge prints. All values are within their bounds. */
-    public record Reading(int power, int sources, int machines, int belts, int unmetNeed, int unmetGets) {
+    /**
+     * One reading: the numbers the gauge prints. All values are within their bounds. {@code power} is what the
+     * line carries, {@code gear} the gear stage of the gauge's own cell (see {@link GearStage}); the needle
+     * shows the <em>force</em> {@link GearStage#force} of the two, which is what a machine's minimum is checked
+     * against. {@code unmetNeed} and {@code unmetGets} are forces, {@code unmetGear} the stage of that machine.
+     * {@code jam}: the gears of the line contradict each other; {@code limit}: a gear on it is past the limit.
+     */
+    public record Reading(int power, int sources, int machines, int belts, int unmetNeed, int unmetGets,
+                          int gear, int unmetGear, boolean jam, boolean limit) {
         public Reading {
             power = Math.max(0, Math.min(RotationNetwork.MAX_POWER, power));
             sources = Math.max(0, Math.min(RotationIntake.SLOTS, sources));
             machines = Math.max(0, Math.min(RotationNetwork.MAX_NODES, machines));
             belts = Math.max(0, Math.min(RotationNetwork.MAX_BELTS, belts));
-            unmetNeed = Math.max(0, Math.min(RotationNetwork.MAX_POWER, unmetNeed));
-            unmetGets = Math.max(0, Math.min(RotationNetwork.MAX_POWER, unmetGets));
+            unmetNeed = Math.max(0, Math.min(RotationNetwork.MAX_POWER * 4, unmetNeed));
+            unmetGets = Math.max(0, Math.min(RotationNetwork.MAX_POWER * 4, unmetGets));
+            gear = GearStage.clamp(gear);
+            unmetGear = GearStage.clamp(unmetGear);
+        }
+
+        /** A reading without gears. */
+        public Reading(int power, int sources, int machines, int belts, int unmetNeed, int unmetGets) {
+            this(power, sources, machines, belts, unmetNeed, unmetGets, 0, 0, false, false);
         }
 
         /** A reading of a line where every machine has what it needs. */
@@ -61,17 +78,23 @@ public final class PowerGauge {
         public Reading(int power, int sources, int machines) { this(power, sources, machines, 0); }
 
         public static Reading of(RotationIntake intake, long now) {
+            // The rate first: it also settles the stage the leases agree on.
+            int power = intake.rate(now);
             int[] unmet = intake.unmet(now);
-            return new Reading(intake.rate(now), intake.sources(now), intake.info(now), intake.belts(now),
-                    unmet[0], unmet[1]);
+            return new Reading(power, intake.sources(now), intake.info(now), intake.belts(now),
+                    unmet[0], unmet[1], intake.lastStage(), unmet[2], intake.jammed(now), intake.gearLimit(now));
         }
 
         /** True when at least one machine on the line gets less than its minimum. */
         public boolean unmet() { return unmetNeed > 0; }
 
-        public int rpm() { return PowerGauge.rpm(power); }
+        /** The force at the gauge: the power doubled per reduction before it, halved per gear the other way. */
+        public int force() { return GearStage.force(power, gear); }
+
+        public int rpm() { return PowerGauge.rpm(power, gear); }
         public int rotationUnits() { return PowerGauge.rotationUnits(power); }
-        public float needleAngle() { return PowerGauge.needleAngle(power); }
+        /** The needle shows the force, so the dial's red zone (what a press needs) reads the same behind a gear. */
+        public float needleAngle() { return PowerGauge.needleAngle(force()); }
 
         /** Run level of the belts ({@link RotationNetwork#beltPower}): 0 when the line cannot pay its cost. */
         public int beltShare() { return RotationNetwork.beltPower(power, belts, machines); }

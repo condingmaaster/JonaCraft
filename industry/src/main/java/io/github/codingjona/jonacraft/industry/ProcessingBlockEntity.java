@@ -2,6 +2,7 @@ package io.github.codingjona.jonacraft.industry;
 
 import io.github.codingjona.jonacraft.core.JonaCraftCore;
 import io.github.codingjona.jonacraft.industry.logic.DebrisRule;
+import io.github.codingjona.jonacraft.industry.logic.GearStage;
 import io.github.codingjona.jonacraft.industry.logic.MachineStatus;
 import io.github.codingjona.jonacraft.industry.logic.MillMotion;
 import io.github.codingjona.jonacraft.industry.logic.MillRecipes;
@@ -117,9 +118,11 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
         @Override public int get(int index) {
             if (index == MillSlots.DATA_POWER) return intake.lastRate();
             if (index == MillSlots.DATA_SPEED) {
-                int usable = MillState.acceptedPower(intake.lastRate(), machine.minPower());
-                return usable > 0 ? MillState.speedFor(usable) : 0;
+                int usable = MillState.acceptedPower(intake.lastForce(), machine.minPower());
+                return usable > 0 ? GearStage.speedFor(intake.lastRate(), intake.lastStage()) : 0;
             }
+            if (index == MillSlots.DATA_GEAR) return intake.lastStage();
+            if (index == MillSlots.DATA_FORCE) return intake.lastForce();
             if (index == MillSlots.DATA_STATUS) return machineStatus().ordinal();
             if (index == MillSlots.DATA_MIN_POWER) return machine.minPower();
             if (index >= MillSlots.DATA_SUPPLY && index <= MillSlots.DATA_BELT_COST) {
@@ -178,8 +181,9 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
         boolean worked = mill.working;
         long gameTime = level.getGameTime();
         int delivered = mill.intake.draw(gameTime);
-        // Below the machine's minimum the shaft turns it not at all (the hand mill and saw bench have none).
-        int power = MillState.acceptedPower(mill.intake.lastRate(), mill.machine.minPower());
+        // Below the machine's minimum the shaft turns it not at all (the hand mill and saw bench have none). The
+        // minimum is checked against the force (the power times the gears before it), the work rate follows the power.
+        int power = MillState.acceptedPower(mill.intake.lastForce(), mill.machine.minPower());
         if (power == 0) delivered = 0;
         boolean drivenNow = power > 0;
         if (delivered == 0 && !drivenNow && !mill.turning && !mill.working && !mill.driven && mill.state.rotation() <= 0) {
@@ -188,7 +192,7 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
         MillRecipes recipes = mill.recipes();
         boolean changed = delivered > 0 && mill.state.addRotation(delivered) > 0;
         int inputBefore = mill.state.inputCount();
-        if (mill.state.advance(recipes, drivenNow ? MillState.speedFor(power) : 1)) {
+        if (mill.state.advance(recipes, drivenNow ? GearStage.speedFor(mill.intake.lastRate(), mill.intake.lastStage()) : 1)) {
             // Nothing is inserted during advance: the drop in input counts the completed operations.
             int completed = Math.max(0, inputBefore - mill.state.inputCount());
             if (completed > 0 && mill.machine == JonaCraftIndustry.SAW_BENCH_MACHINE) mill.shedDust(completed);
@@ -452,7 +456,12 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
      */
     public MachineStatus machineStatus() {
         if (!machine.enabled()) return MachineStatus.DISABLED;
-        return state.status(recipes(), intake.lastRate(), machine.minPower());
+        MachineStatus status = state.status(recipes(), intake.lastForce(), machine.minPower());
+        // Gears that contradict each other: nothing arrives, and that is the reason to name (not "no rotation").
+        if (status == MachineStatus.NO_ROTATION && level != null && intake.jammed(level.getGameTime())) {
+            return MachineStatus.GEAR_CONFLICT;
+        }
+        return status;
     }
 
     /**
@@ -479,6 +488,12 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
      */
     public static MutableComponent reason(MachineStatus status, StatusFacts facts, Component inputName, boolean compact) {
         String key = "status." + JonaCraftIndustry.MOD_ID + "." + status.key();
+        if (status == MachineStatus.TOO_SLOW && facts.gear() != 0) {
+            // Behind a gear the number that falls short is the force, so the text names it, with the power and stage behind it.
+            if (compact) return Component.translatable(key + ".gear.short", facts.got(), facts.needs());
+            return Component.translatable(key + ".gear", facts.got(), facts.needs(), facts.power(), facts.gear(),
+                    facts.supply(), beltsText(facts), countText("machines", facts.machines()));
+        }
         if (status == MachineStatus.TOO_SLOW) {
             if (compact) return Component.translatable(key + ".short", facts.got(), facts.needs());
             return Component.translatable(key, facts.got(), facts.needs(), facts.supply(),
@@ -556,6 +571,8 @@ public final class ProcessingBlockEntity extends BlockEntity implements MenuProv
         // Diagnostic only (shown by /data get, like a shaft's Power): the shaft power arriving and the
         // status it leads to; never loaded.
         tag.putInt("Power", intake.lastRate());
+        tag.putInt("Force", intake.lastForce());
+        tag.putInt("Gear", intake.lastStage());
         if (level != null) {
             tag.putString("Status", machineStatus().key());
             // Diagnostic only, for /data get (never loaded): the numbers the status text names. what the line supplies and who shares it.

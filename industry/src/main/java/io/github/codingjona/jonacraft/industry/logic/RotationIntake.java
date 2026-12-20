@@ -25,6 +25,8 @@ public final class RotationIntake {
     private final Line[] lines = new Line[SLOTS];
     private int fraction;
     private int lastRate;
+    private int lastStage;
+    private int lastForce;
 
     {
         java.util.Arrays.fill(lines, Line.NONE);
@@ -33,11 +35,21 @@ public final class RotationIntake {
     /**
      * What a source tells about its network along with a lease. All values are clamped to their bounds.
      * {@code supply} is the whole power the source offers, {@code machines} and {@code belts} what its
-     * evaluation reached, {@code unmetNeed} the largest minimum power among the machines that got less than
-     * it, and {@code unmetGets} what that machine got (both 0 when every machine reached has enough).
+     * evaluation reached, {@code unmetNeed} the largest minimum force among the machines that got less than
+     * it, and {@code unmetGets} what that machine got (both 0 when every machine reached has enough);
+     * {@code unmetGear} is the gear stage of that machine. {@code gear} is the gear stage of the part holding
+     * the lease (see {@link GearStage}); {@code jam} says the evaluation found gears that contradict each
+     * other (the lease then carries no power at all) and {@code limit} that a gear in it passes no rotation
+     * because it would exceed {@link GearStage#MAX_STAGE}.
      */
-    public record Line(int supply, int machines, int belts, int unmetNeed, int unmetGets, int beltCost) {
+    public record Line(int supply, int machines, int belts, int unmetNeed, int unmetGets, int beltCost,
+                       int gear, int unmetGear, boolean jam, boolean limit) {
         public static final Line NONE = new Line(0, 0, 0, 0, 0, 0);
+
+        /** A line without gears whose belt cost is given. */
+        public Line(int supply, int machines, int belts, int unmetNeed, int unmetGets, int beltCost) {
+            this(supply, machines, belts, unmetNeed, unmetGets, beltCost, 0, 0, false, false);
+        }
 
         /** A line whose belt cost follows from the belt count by the current rule. */
         public Line(int supply, int machines, int belts, int unmetNeed, int unmetGets) {
@@ -48,9 +60,16 @@ public final class RotationIntake {
             supply = Math.max(0, Math.min(RotationNetwork.MAX_POWER, supply));
             machines = Math.max(0, Math.min(RotationNetwork.MAX_NODES, machines));
             belts = Math.max(0, Math.min(RotationNetwork.MAX_BELTS, belts));
-            unmetNeed = Math.max(0, Math.min(RotationNetwork.MAX_POWER, unmetNeed));
-            unmetGets = Math.max(0, Math.min(RotationNetwork.MAX_POWER, unmetGets));
+            unmetNeed = Math.max(0, Math.min(RotationNetwork.MAX_POWER * 4, unmetNeed));
+            unmetGets = Math.max(0, Math.min(RotationNetwork.MAX_POWER * 4, unmetGets));
             beltCost = Math.max(0, Math.min(RotationNetwork.MAX_BELTS, beltCost));
+            gear = GearStage.clamp(gear);
+            unmetGear = GearStage.clamp(unmetGear);
+        }
+
+        /** The same line as told to a part at another gear stage. */
+        public Line at(int stage) {
+            return new Line(supply, machines, belts, unmetNeed, unmetGets, beltCost, stage, unmetGear, jam, limit);
         }
     }
 
@@ -102,17 +121,65 @@ public final class RotationIntake {
         return true;
     }
 
-    /** Combined power per tick of all live leases at {@code now}; expired leases are dropped. */
+    /**
+     * Combined power per tick of all live leases at {@code now}; expired leases are dropped. A lease that
+     * reports a gear conflict counts for nothing, and leases that sit at different gear stages cancel each
+     * other: the part is then told to have no power ({@link #jammed}). Also computes {@link #lastStage} and
+     * {@link #lastForce}.
+     */
     public int rate(long now) {
         int sum = 0;
+        int stage = 0;
+        boolean seen = false;
+        boolean mismatch = false;
         for (int slot = 0; slot < SLOTS; slot++) {
             if (rates[slot] <= 0) continue;
-            if (live(slot, now)) sum += rates[slot];
-            else rates[slot] = 0;
+            if (!live(slot, now)) {
+                rates[slot] = 0;
+                continue;
+            }
+            if (lines[slot].jam()) continue;
+            sum += rates[slot];
+            if (seen && lines[slot].gear() != stage) mismatch = true;
+            stage = lines[slot].gear();
+            seen = true;
         }
+        if (mismatch) sum = 0;
         lastRate = Math.min(sum, RotationNetwork.MAX_POWER);
+        lastStage = mismatch ? 0 : stage;
+        lastForce = GearStage.force(lastRate, lastStage);
         return lastRate;
     }
+
+    /**
+     * Whether a gear conflict keeps this part from turning: a live lease says the gears of its network
+     * contradict each other, or live leases come at different gear stages. Only meaningful without power
+     * ({@link #lastRate} 0); a part another source still drives is not jammed by this.
+     */
+    public boolean jammed(long now) {
+        int stage = 0;
+        boolean seen = false;
+        for (int slot = 0; slot < SLOTS; slot++) {
+            if (!live(slot, now)) continue;
+            if (lines[slot].jam()) return true;
+            if (seen && lines[slot].gear() != stage) return true;
+            stage = lines[slot].gear();
+            seen = true;
+        }
+        return false;
+    }
+
+    /** True when a live lease says a gear in its network is past the limit and passes no rotation. */
+    public boolean gearLimit(long now) {
+        for (int slot = 0; slot < SLOTS; slot++) if (live(slot, now) && lines[slot].limit()) return true;
+        return false;
+    }
+
+    /** Gear stage of the part at the last {@link #rate} (0 without power or with conflicting stages). */
+    public int lastStage() { return lastStage; }
+
+    /** Force at the last {@link #rate}: {@link GearStage#force} of the power and the stage. What minimums are checked against. */
+    public int lastForce() { return lastForce; }
 
     /**
      * One tick of intake for a machine: whole rotation units gained this tick. The part of the power that
@@ -180,22 +247,24 @@ public final class RotationIntake {
     }
 
     /**
-     * The unmet need of the live lease with the largest one (ties: the smaller share) as {@code {need, gets}}:
-     * the most power a machine on the line needs but does not get, and what it gets. {@code {0, 0}} when no
-     * machine is short.
+     * The unmet need of the live lease with the largest one (ties: the smaller share) as
+     * {@code {need, gets, gear}}: the most force a machine on the line needs but does not get, what it gets
+     * (both as force, see {@link GearStage#force}) and its gear stage. {@code {0, 0, 0}} when no machine is short.
      */
     public int[] unmet(long now) {
         int need = 0;
         int gets = 0;
+        int gear = 0;
         for (int slot = 0; slot < SLOTS; slot++) {
             if (!live(slot, now)) continue;
             Line line = lines[slot];
             if (line.unmetNeed() > need || (need > 0 && line.unmetNeed() == need && line.unmetGets() < gets)) {
                 need = line.unmetNeed();
                 gets = line.unmetGets();
+                gear = line.unmetGear();
             }
         }
-        return new int[]{need, gets};
+        return new int[]{need, gets, gear};
     }
 
     /** The rate computed by the last {@link #rate} or {@link #draw}. */
@@ -205,6 +274,8 @@ public final class RotationIntake {
         for (int slot = 0; slot < SLOTS; slot++) rates[slot] = 0;
         fraction = 0;
         lastRate = 0;
+        lastStage = 0;
+        lastForce = 0;
     }
 
     private boolean live(int slot, long now) {

@@ -32,6 +32,10 @@ public final class PowerGaugeBlockEntity extends BlockEntity implements Rotation
     private static final String UNMET_NEED_KEY = "UnmetNeed";
     private static final String UNMET_GETS_KEY = "UnmetGets";
     private static final String ENABLED_KEY = "Enabled";
+    private static final String GEAR_KEY = "Gear";
+    private static final String UNMET_GEAR_KEY = "UnmetGear";
+    private static final String JAM_KEY = "Jam";
+    private static final String LIMIT_KEY = "Limit";
 
     private final RotationIntake intake = new RotationIntake();
     /** Client side: the turning axle through the gauge and the eased needle; advanced by the renderer only. */
@@ -64,17 +68,29 @@ public final class PowerGaugeBlockEntity extends BlockEntity implements Rotation
 
     public PowerGauge.Needle needle() { return needle; }
 
-    /** The action-bar text: power, rotation units per machine-tick, turns per minute, sources and machines. */
+    /**
+     * The action-bar text: power, rotation units per machine-tick, turns per minute, sources and machines.
+     * Behind a gear it also names the force and the gear stage; a line with gears that contradict each other
+     * or a gear past the limit says so at the end.
+     */
     MutableComponent readingText() {
         if (!enabled) return Component.translatable("message." + JonaCraftIndustry.MOD_ID + ".power_gauge.disabled");
-        MutableComponent text = Component.translatable("message." + JonaCraftIndustry.MOD_ID + ".power_gauge.reading",
-                reading.power(), reading.rotationUnits(), reading.rpm(), reading.sources(), reading.machines(),
-                reading.share(), reading.belts(), reading.beltCharge());
+        String key = "message." + JonaCraftIndustry.MOD_ID + ".power_gauge.reading" + (reading.gear() != 0 ? ".gear" : "");
+        MutableComponent text = reading.gear() != 0
+                ? Component.translatable(key, reading.power(), reading.force(), reading.gear(), reading.rotationUnits(),
+                        reading.rpm(), reading.sources(), reading.machines(), reading.share(), reading.belts(), reading.beltCharge())
+                : Component.translatable(key, reading.power(), reading.rotationUnits(), reading.rpm(), reading.sources(),
+                        reading.machines(), reading.share(), reading.belts(), reading.beltCharge());
         // One more line when a machine on the line is below its minimum: which need is not met.
         if (reading.unmet()) {
-            text.append(" | ").append(Component.translatable("message." + JonaCraftIndustry.MOD_ID + ".power_gauge.unmet",
-                    reading.unmetNeed(), reading.unmetGets()));
+            text.append(" | ").append(reading.unmetGear() != 0
+                    ? Component.translatable("message." + JonaCraftIndustry.MOD_ID + ".power_gauge.unmet.gear",
+                            reading.unmetNeed(), reading.unmetGets(), reading.unmetGear())
+                    : Component.translatable("message." + JonaCraftIndustry.MOD_ID + ".power_gauge.unmet",
+                            reading.unmetNeed(), reading.unmetGets()));
         }
+        if (reading.jam()) text.append(" | ").append(Component.translatable("status." + JonaCraftIndustry.MOD_ID + ".gear_conflict"));
+        if (reading.limit()) text.append(" | ").append(Component.translatable("status." + JonaCraftIndustry.MOD_ID + ".gear_limit"));
         return text;
     }
 
@@ -95,15 +111,20 @@ public final class PowerGaugeBlockEntity extends BlockEntity implements Rotation
         tag.putInt(UNMET_NEED_KEY, reading.unmetNeed());
         tag.putInt(UNMET_GETS_KEY, reading.unmetGets());
         tag.putBoolean(ENABLED_KEY, enabled);
+        tag.putInt(GEAR_KEY, reading.gear());
+        tag.putInt(UNMET_GEAR_KEY, reading.unmetGear());
+        tag.putBoolean(JAM_KEY, reading.jam());
+        tag.putBoolean(LIMIT_KEY, reading.limit());
     }
 
     @Override protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
         // The record clamps every value to its bounds.
         reading = new PowerGauge.Reading(tag.getInt(POWER_KEY), tag.getInt(SOURCES_KEY), tag.getInt(MACHINES_KEY),
-                tag.getInt(BELTS_KEY), tag.getInt(UNMET_NEED_KEY), tag.getInt(UNMET_GETS_KEY));
+                tag.getInt(BELTS_KEY), tag.getInt(UNMET_NEED_KEY), tag.getInt(UNMET_GETS_KEY), tag.getInt(GEAR_KEY),
+                tag.getInt(UNMET_GEAR_KEY), tag.getBoolean(JAM_KEY), tag.getBoolean(LIMIT_KEY));
         enabled = !tag.contains(ENABLED_KEY) || tag.getBoolean(ENABLED_KEY);
-        motion.setPower(reading.power());
-        needle.setPower(enabled ? reading.power() : 0);
+        motion.setPower(reading.power(), reading.gear());
+        needle.setPower(enabled ? reading.force() : 0);
     }
 }

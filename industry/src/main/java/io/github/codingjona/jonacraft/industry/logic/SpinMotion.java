@@ -43,7 +43,18 @@ public final class SpinMotion {
         return Math.min(MAX_SPEED, BASE_SPEED + 0.5f * power);
     }
 
+    /**
+     * Degrees per tick for a power level at a gear stage ({@link GearStage}): halved per reduction and doubled
+     * per gear the other way, never above {@link #MAX_SPEED}.
+     */
+    public static float speedFor(int power, int stage) {
+        return Math.min(MAX_SPEED, speedFor(power) * GearStage.spinScale(stage));
+    }
+
     public void setPower(int power) { target = speedFor(power) * gear; }
+
+    /** As {@link #setPower(int)}, for a part behind gears: it turns at the speed its stage gives. */
+    public void setPower(int power, int stage) { target = speedFor(power, stage) * gear; }
 
     public float target() { return target; }
     public float speed() { return speed; }

@@ -9,6 +9,7 @@
     "jonacraft_industry:screw_press",
     "jonacraft_industry:power_gauge",
     "jonacraft_industry:chute",
-    "jonacraft_industry:belt"
+    "jonacraft_industry:belt",
+    "jonacraft_industry:reduction_gear"
   ]
 }

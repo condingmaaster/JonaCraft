@@ -38,7 +38,10 @@ public final class MillSlots {
     public static final int DATA_NEED_INPUT = 12;
     /** Power the line's belts cost in total; from the block entity. */
     public static final int DATA_BELT_COST = 13;
-    public static final int DATA_COUNT = 14;
+    /** Gear stage of the machine ({@link GearStage}) and its force (the power that its minimum is checked against). */
+    public static final int DATA_GEAR = 14;
+    public static final int DATA_FORCE = 15;
+    public static final int DATA_COUNT = 16;
     /** Synced menu values travel as signed 16-bit numbers. */
     public static final int DATA_LIMIT = Short.MAX_VALUE;
 

@@ -67,7 +67,7 @@
   "gui.jonacraft_industry.screw_press.power": "Wellenleistung: %s, presst mit %s-facher Geschwindigkeit",
   "subtitles.jonacraft_industry.block.screw_press.press": "Schraubenpresse knarrt",
   "block.jonacraft_industry.power_gauge": "Leistungsanzeige",
-  "tooltip.jonacraft_industry.power_gauge": "In eine Wellenstrecke setzen: Die Nadel zeigt die Leistung (roter Bereich bis 8: eine Presse läuft ab 6, mit normaler Geschwindigkeit ab 8)",
+  "tooltip.jonacraft_industry.power_gauge": "In eine Wellenstrecke setzen: Die Nadel zeigt die Leistung, hinter einem Getriebe die Kraft (roter Bereich bis 8: eine Presse läuft ab 6, mit normaler Geschwindigkeit ab 8)",
   "tooltip.jonacraft_industry.power_gauge.read": "Rechtsklick mit leerer Hand für die genauen Zahlen",
   "message.jonacraft_industry.power_gauge.reading": "Leistung %s (%s Drehung/Tick, %s U/min) - %s Quelle(n), %s Maschine(n) mit je etwa %s, %s Band/Bänder brauchen %s Leistung zusammen",
   "message.jonacraft_industry.power_gauge.disabled": "Die Leistungsanzeige ist in der Konfiguration abgeschaltet",
@@ -113,5 +113,16 @@
   "status.jonacraft_industry.belts.none": "keine Bänder",
   "tooltip.jonacraft_industry.screw_press.bottle": "Verbraucht 1 Glasflasche pro Saatöl; die leere Flasche kommt zurück, wenn das Öl verbraucht wird (Fackeln, Lampen). Samen und Flaschen gehen von jeder Seite außer unten hinein, nach Sorte sortiert",
   "gui.jonacraft_industry.screw_press.bottle": "Glasflaschen",
-  "gui.jonacraft_industry.screw_press.bottle_hint": "Verbraucht 1 Glasflasche pro Saatöl. Samen und Flaschen können von jeder Seite außer unten kommen"
+  "gui.jonacraft_industry.screw_press.bottle_hint": "Verbraucht 1 Glasflasche pro Saatöl. Samen und Flaschen können von jeder Seite außer unten kommen",
+  "block.jonacraft_industry.reduction_gear": "Untersetzungsgetriebe",
+  "tooltip.jonacraft_industry.reduction_gear": "In eine Wellenstrecke gesetzt: Auf der Seite des großen Rades dreht es langsamer und stärker (doppelte Kraft bei gleicher Leistung); höchstens zwei hintereinander",
+  "tooltip.jonacraft_industry.reduction_gear.flip": "Schleichen + Rechtsklick mit leerer Hand dreht es um",
+  "message.jonacraft_industry.reduction_gear.flipped": "Untersetzungsgetriebe umgedreht: Das große Rad liegt jetzt auf der anderen Seite",
+  "message.jonacraft_industry.reduction_gear.info": "Untersetzung 2:1: Auf der Seite des großen Rades ist es langsamer und stärker. Schleichen + Rechtsklick dreht es um",
+  "status.jonacraft_industry.gear_conflict": "Getriebekonflikt",
+  "status.jonacraft_industry.gear_limit": "Getriebegrenze",
+  "status.jonacraft_industry.too_slow.gear": "Zu langsam: Kraft %s, braucht %s (Leistung %s bei Getriebestufe %s; Strecke: %s Leistung, %s, %s)",
+  "status.jonacraft_industry.too_slow.gear.short": "Kraft %s, braucht %s",
+  "message.jonacraft_industry.power_gauge.reading.gear": "Leistung %s, Kraft %s bei Getriebestufe %s (%s Drehung/Tick, %s U/min) - %s Quelle(n), %s Maschine(n) mit je etwa %s, %s Band/Bänder brauchen %s Leistung zusammen",
+  "message.jonacraft_industry.power_gauge.unmet.gear": "Zu wenig: eine Maschine an dieser Strecke braucht Kraft %s, bekommt aber Kraft %s (Getriebestufe %s)"
 }

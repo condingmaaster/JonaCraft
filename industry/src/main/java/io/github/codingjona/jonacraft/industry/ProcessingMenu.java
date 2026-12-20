@@ -115,9 +115,9 @@ public final class ProcessingMenu extends AbstractContainerMenu {
     public int minPower() { return data.get(MillSlots.DATA_MIN_POWER); }
     /** The numbers behind the status text, as synced from the server. */
     public StatusFacts facts() {
-        return new StatusFacts(power(), minPower(), data.get(MillSlots.DATA_SUPPLY), data.get(MillSlots.DATA_MACHINES),
-                data.get(MillSlots.DATA_BELTS), data.get(MillSlots.DATA_HAVE), data.get(MillSlots.DATA_NEED_INPUT),
-                data.get(MillSlots.DATA_BELT_COST));
+        return new StatusFacts(data.get(MillSlots.DATA_FORCE), minPower(), data.get(MillSlots.DATA_SUPPLY),
+                data.get(MillSlots.DATA_MACHINES), data.get(MillSlots.DATA_BELTS), data.get(MillSlots.DATA_HAVE),
+                data.get(MillSlots.DATA_NEED_INPUT), data.get(MillSlots.DATA_BELT_COST), data.get(MillSlots.DATA_GEAR), power());
     }
     /** Whether the screen shows a vessel slot instead of the crank button. */
     public boolean hasVesselSlot() { return machine.usesVessels(); }
