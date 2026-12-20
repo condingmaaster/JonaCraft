@@ -40,11 +40,16 @@ import net.minecraft.world.level.block.state.BlockState;
  */
 public final class FlushFloor {
     public static final TagKey<Block> NEVER_COVER = TagKey.create(Registries.BLOCK, id("never_cover"));
+    /** Allow tag: blocks that fail a soft rule (random ticks, falling, not occluding) but may be covered. */
+    public static final TagKey<Block> ALWAYS_COVER = TagKey.create(Registries.BLOCK, id("always_cover"));
     public static final CoveredBlock COVERED_BLOCK = Registry.register(BuiltInRegistries.BLOCK, id("covered_block"),
             new CoveredBlock(CoveredBlock.defaultProperties()));
+    /** See-through twin for originals that do not occlude (glass). */
+    public static final CoveredBlock COVERED_CLEAR = Registry.register(BuiltInRegistries.BLOCK,
+            id("covered_block_clear"), new CoveredBlock.Clear(CoveredBlock.clearProperties()));
     public static final BlockEntityType<CoveredBlockEntity> COVERED_BLOCK_ENTITY = Registry.register(
             BuiltInRegistries.BLOCK_ENTITY_TYPE, id("covered_block"),
-            BlockEntityType.Builder.of(CoveredBlockEntity::new, COVERED_BLOCK).build(null));
+            BlockEntityType.Builder.of(CoveredBlockEntity::new, COVERED_BLOCK, COVERED_CLEAR).build(null));
 
     public static volatile FlushRules.Config config = FlushRules.Config.DEFAULTS;
 
@@ -67,11 +72,15 @@ public final class FlushFloor {
                 block.defaultBlockState().is(BlockTags.WOOL_CARPETS));
     }
 
+    private static boolean occludes(Level level, BlockPos pos, BlockState s) {
+        return s.canOcclude() && s.isSolidRender(level, pos);
+    }
+
     public static Verdict eligibility(Level level, BlockPos pos) {
         BlockState s = level.getBlockState(pos);
-        return FlushRules.decide(s.isAir(), s.is(COVERED_BLOCK), s.hasBlockEntity(),
-                s.isCollisionShapeFullBlock(level, pos), s.canOcclude() && s.isSolidRender(level, pos),
-                s.is(NEVER_COVER), s.getBlock() instanceof FallingBlock, s.isRandomlyTicking(),
+        return FlushRules.decide(s.isAir(), s.getBlock() instanceof CoveredBlock, s.hasBlockEntity(),
+                s.isCollisionShapeFullBlock(level, pos), occludes(level, pos, s),
+                s.is(NEVER_COVER), s.is(ALWAYS_COVER), s.getBlock() instanceof FallingBlock, s.isRandomlyTicking(),
                 s.getDestroySpeed(level, pos) < 0, s.is(BlockTags.DRAGON_IMMUNE) || s.is(BlockTags.WITHER_IMMUNE),
                 s.getBlock().getExplosionResistance());
     }
@@ -99,7 +108,9 @@ public final class FlushFloor {
             case MOSS -> CoveredBlock.Kind.MOSS;
             case PANEL -> CoveredBlock.Kind.PANEL;
         };
-        level.setBlock(pos, COVERED_BLOCK.defaultBlockState().setValue(CoveredBlock.KIND, kind), Block.UPDATE_ALL);
+        CoveredBlock block = occludes(level, pos, original) ? COVERED_BLOCK : COVERED_CLEAR;
+        level.setBlock(pos, block.defaultBlockState().setValue(CoveredBlock.KIND, kind)
+                .setValue(CoveredBlock.LIGHT, Math.max(0, Math.min(15, original.getLightEmission()))), Block.UPDATE_ALL);
         if (level.getBlockEntity(pos) instanceof CoveredBlockEntity be) {
             be.set(original, covering);
         }
@@ -117,6 +128,11 @@ public final class FlushFloor {
         BlockState original = be.original();
         BlockState covering = be.covering();
         level.setBlock(pos, original, Block.UPDATE_ALL);
+        // A peeled falling block checks its support again (FallingBlock.onPlace schedules the tick; stated explicitly
+        // so the behaviour does not depend on that implementation detail).
+        if (original.getBlock() instanceof FallingBlock) {
+            level.scheduleTick(pos, original.getBlock(), 2);
+        }
         if (drop) {
             Block.popResourceFromFace(level, pos, Direction.UP, new ItemStack(covering.getBlock()));
         }
@@ -201,7 +217,8 @@ public final class FlushFloor {
                                             + BuiltInRegistries.BLOCK.getKey(s.getBlock()) + stored
                                             + " eligibility=" + eligibility(level, pos)
                                             + " zombieSpawnOnTop=" + s.isValidSpawn(level, pos, EntityType.ZOMBIE)
-                                            + " blastResistance=" + s.getBlock().getExplosionResistance();
+                                            + " blastResistance=" + s.getBlock().getExplosionResistance()
+                                            + " light=" + s.getLightEmission();
                                     ctx.getSource().sendSuccess(() -> Component.literal(msg), false);
                                     return 1;
                                 })))

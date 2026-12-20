@@ -31,10 +31,8 @@ public final class FlushRules {
     public static final double MAX_BLAST_RESISTANCE = 6.0;
 
     /**
-     * Eligibility of the block that would be covered. Deny-list design: every full, opaque, inert cube qualifies unless
-     * the tag {@code jonacraft_building:never_cover} names it; falling blocks and randomly ticking blocks (grass
-     * spreading, ice melting, copper ageing, ...) are refused by rule because their behaviour lives in the original
-     * block which the covered block replaces.
+     * Eligibility of the block that would be covered, short form without blast, boss and tag-allow information (kept for
+     * the simple cases of the self-test).
      */
     public static Verdict decide(boolean air, boolean alreadyCovered, boolean hasBlockEntity, boolean fullCollision,
             boolean occludes, boolean neverTag, boolean falling, boolean randomTicks) {
@@ -42,15 +40,30 @@ public final class FlushRules {
                 false, false, 0);
     }
 
-    /**
-     * Full eligibility including blast and boss protection: unbreakable originals (negative destroy speed), originals
-     * in {@code minecraft:dragon_immune} / {@code minecraft:wither_immune}, and originals whose explosion resistance
-     * exceeds {@link #MAX_BLAST_RESISTANCE} (obsidian, crying obsidian, ancient debris, netherite, end stone ...) are
-     * refused so a covering never strips their protection.
-     */
+    /** Full eligibility without an allow tag ({@code alwaysTag = false}). */
     public static Verdict decide(boolean air, boolean alreadyCovered, boolean hasBlockEntity, boolean fullCollision,
             boolean occludes, boolean neverTag, boolean falling, boolean randomTicks, boolean unbreakable,
             boolean bossImmune, double blastResistance) {
+        return decide(air, alreadyCovered, hasBlockEntity, fullCollision, occludes, neverTag, false, falling,
+                randomTicks, unbreakable, bossImmune, blastResistance);
+    }
+
+    /**
+     * Eligibility of the block that would be covered. Two kinds of rules:
+     * <ul>
+     *   <li><b>hard physical rules</b>, never waived: not air, not already covered, no block entity, full collision
+     *       cube, not unbreakable, not in {@code minecraft:dragon_immune} / {@code minecraft:wither_immune}, explosion
+     *       resistance at most {@link #MAX_BLAST_RESISTANCE} (a covering must never strip protection), and not in the
+     *       deny tag {@code jonacraft_building:never_cover} (deny wins over everything);</li>
+     *   <li><b>soft rules</b>, waived only by the allow tag {@code jonacraft_building:always_cover}: occluding (a
+     *       non-occluding original such as glass needs the see-through covered block), not falling, not randomly
+     *       ticking (their behaviour lives in the original block, which the covered block replaces; the allow tag lists
+     *       the blocks where pausing it while covered is acceptable).</li>
+     * </ul>
+     */
+    public static Verdict decide(boolean air, boolean alreadyCovered, boolean hasBlockEntity, boolean fullCollision,
+            boolean occludes, boolean neverTag, boolean alwaysTag, boolean falling, boolean randomTicks,
+            boolean unbreakable, boolean bossImmune, double blastResistance) {
         if (air) {
             return Verdict.AIR;
         }
@@ -63,16 +76,16 @@ public final class FlushRules {
         if (!fullCollision) {
             return Verdict.NOT_FULL_COLLISION;
         }
-        if (!occludes) {
-            return Verdict.NOT_OCCLUDING;
-        }
         if (neverTag) {
             return Verdict.NEVER_COVER_TAG;
         }
-        if (falling) {
+        if (!occludes && !alwaysTag) {
+            return Verdict.NOT_OCCLUDING;
+        }
+        if (falling && !alwaysTag) {
             return Verdict.FALLING;
         }
-        if (randomTicks) {
+        if (randomTicks && !alwaysTag) {
             return Verdict.RANDOM_TICKS;
         }
         if (unbreakable) {

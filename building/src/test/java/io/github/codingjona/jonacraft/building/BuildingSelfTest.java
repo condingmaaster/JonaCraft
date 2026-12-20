@@ -16,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
 import java.util.stream.Stream;
 
 /** Dependency-free self-test: support-shape analysis, config parsing and shipped resources. Does not start Minecraft. */
@@ -261,6 +262,7 @@ public final class BuildingSelfTest {
                 == Verdict.BOSS_IMMUNE, "dragon/wither immune refused");
         check(FlushRules.decide(false, false, false, true, true, false, false, false, true, false, 3_600_000)
                 == Verdict.UNBREAKABLE, "unbreakable refused");
+        decisionTable();
         // Seat cache: key logic, hits, bound, clear.
         check(SeatCache.cacheable(false, false), "plain support cacheable");
         check(!SeatCache.cacheable(true, false), "block-entity support not cacheable");
@@ -294,6 +296,144 @@ public final class BuildingSelfTest {
                 List.of("io.github.codingjona.jonacraft.building.client.JonaCraftBuildingClient")), "client entry");
         check(Files.exists(Path.of("src/main/java/io/github/codingjona/jonacraft/building/client/CoveredModel.java")),
                 "client model lives in the client package");
+    }
+
+    /** Facts of a vanilla block as FlushFloor.eligibility reads them. */
+    private record Facts(String id, boolean be, boolean full, boolean occludes, boolean falling, boolean ticks,
+            double blast, boolean unbreakable, boolean boss) {
+        static Facts cube(String id, double blast) {
+            return new Facts(id, false, true, true, false, false, blast, false, false);
+        }
+    }
+
+    private static Verdict decide(Facts f, Set<String> never, Set<String> always) {
+        return FlushRules.decide(false, false, f.be, f.full, f.occludes, never.contains(f.id), always.contains(f.id),
+                f.falling, f.ticks, f.unbreakable, f.boss, f.blast);
+    }
+
+    /** Decision table for representative blocks of every class, with the tags as shipped. */
+    private static void decisionTable() throws IOException {
+        Set<String> never = new java.util.LinkedHashSet<>(tagIds("never_cover"));
+        if (never.contains("#minecraft:ice")) { // tag reference: its members
+            never.addAll(List.of("minecraft:ice", "minecraft:packed_ice", "minecraft:blue_ice", "minecraft:frosted_ice"));
+        }
+        Set<String> always = tagIds("always_cover");
+        Facts grass = new Facts("minecraft:grass_block", false, true, true, false, true, 0.6, false, false);
+        Facts mycelium = new Facts("minecraft:mycelium", false, true, true, false, true, 0.6, false, false);
+        Facts podzol = new Facts("minecraft:podzol", false, true, true, false, true, 0.5, false, false);
+        Facts nylium = new Facts("minecraft:crimson_nylium", false, true, true, false, true, 0.4, false, false);
+        Facts copper = new Facts("minecraft:copper_block", false, true, true, false, true, 6, false, false);
+        Facts oxidized = new Facts("minecraft:oxidized_cut_copper", false, true, true, false, true, 6, false, false);
+        Facts sand = new Facts("minecraft:sand", false, true, true, true, false, 0.5, false, false);
+        Facts gravel = new Facts("minecraft:gravel", false, true, true, true, false, 0.6, false, false);
+        Facts powder = new Facts("minecraft:red_concrete_powder", false, true, true, true, false, 0.5, false, false);
+        Facts glass = new Facts("minecraft:glass", false, true, false, false, false, 0.3, false, false);
+        Facts stained = new Facts("minecraft:lime_stained_glass", false, true, false, false, false, 0.3, false, false);
+        Facts tinted = new Facts("minecraft:tinted_glass", false, true, false, false, false, 0.3, false, false);
+        Facts ice = new Facts("minecraft:ice", false, true, false, false, true, 0.5, false, false);
+        Facts packedIce = Facts.cube("minecraft:packed_ice", 0.5);
+        Facts leaves = new Facts("minecraft:oak_leaves", false, true, false, false, true, 0.2, false, false);
+        Facts budding = new Facts("minecraft:budding_amethyst", false, true, true, false, true, 1.5, false, false);
+        Facts chest = new Facts("minecraft:chest", true, false, false, false, false, 2.5, false, false);
+        Facts suspicious = new Facts("minecraft:suspicious_sand", true, true, true, true, false, 0.25, false, false);
+        Facts obsidian = new Facts("minecraft:obsidian", false, true, true, false, false, 1200, false, true);
+        Facts bedrock = new Facts("minecraft:bedrock", false, true, true, false, false, 3_600_000, true, true);
+        Facts slab = new Facts("minecraft:smooth_stone_slab", false, false, false, false, false, 6, false, false);
+        Facts mud = new Facts("minecraft:mud", false, false, false, false, false, 0.1, false, false);
+        Facts farmland = new Facts("minecraft:farmland", false, false, false, false, true, 0.6, false, false);
+        Facts slime = new Facts("minecraft:slime_block", false, true, false, false, false, 0, false, false);
+        Facts soulSand = new Facts("minecraft:soul_sand", false, false, false, false, false, 0.5, false, false);
+        Facts tnt = Facts.cube("minecraft:tnt", 0);
+        Facts piston = Facts.cube("minecraft:piston", 0.5);
+        Facts infested = Facts.cube("minecraft:infested_stone", 0.75);
+        Facts glow = Facts.cube("minecraft:glowstone", 0.3);
+        Facts stone = Facts.cube("minecraft:stone", 6);
+        Facts coarse = Facts.cube("minecraft:coarse_dirt", 0.5);
+        Facts rooted = Facts.cube("minecraft:rooted_dirt", 0.5);
+        Facts netherite = Facts.cube("minecraft:netherite_block", 1200);
+        Facts crafting = Facts.cube("minecraft:crafting_table", 2.5);
+        Object[][] table = {
+                {stone, Verdict.OK}, {coarse, Verdict.OK}, {rooted, Verdict.OK}, {glow, Verdict.OK},
+                {grass, Verdict.OK}, {mycelium, Verdict.OK}, {podzol, Verdict.OK}, {nylium, Verdict.OK},
+                {copper, Verdict.OK}, {oxidized, Verdict.OK},
+                {sand, Verdict.OK}, {gravel, Verdict.OK}, {powder, Verdict.OK},
+                {glass, Verdict.OK}, {stained, Verdict.OK},
+                {tinted, Verdict.NOT_OCCLUDING}, {leaves, Verdict.NOT_OCCLUDING},
+                {ice, Verdict.NEVER_COVER_TAG}, {packedIce, Verdict.NEVER_COVER_TAG},
+                {budding, Verdict.NEVER_COVER_TAG}, {chest, Verdict.HAS_BLOCK_ENTITY},
+                {suspicious, Verdict.HAS_BLOCK_ENTITY}, {obsidian, Verdict.BOSS_IMMUNE},
+                {bedrock, Verdict.NEVER_COVER_TAG}, {slab, Verdict.NOT_FULL_COLLISION},
+                {mud, Verdict.NOT_FULL_COLLISION}, {farmland, Verdict.NOT_FULL_COLLISION},
+                {soulSand, Verdict.NOT_FULL_COLLISION}, {slime, Verdict.NEVER_COVER_TAG},
+                {tnt, Verdict.NEVER_COVER_TAG}, {piston, Verdict.NEVER_COVER_TAG},
+                {infested, Verdict.NEVER_COVER_TAG}, {netherite, Verdict.TOO_BLAST_RESISTANT},
+                {crafting, Verdict.NEVER_COVER_TAG}};
+        for (Object[] row : table) {
+            Facts f = (Facts) row[0];
+            check(decide(f, never, always) == row[1], f.id() + ": expected " + row[1] + " but "
+                    + decide(f, never, always));
+        }
+        // Without the allow tag the soft rules refuse again (the tag is what waives them).
+        check(decide(grass, never, Set.of()) == Verdict.RANDOM_TICKS, "grass needs the allow tag");
+        check(decide(sand, never, Set.of()) == Verdict.FALLING, "sand needs the allow tag");
+        check(decide(glass, never, Set.of()) == Verdict.NOT_OCCLUDING, "glass needs the allow tag");
+        // Deny beats allow, also when a datapack lists a block in both.
+        Set<String> both = new java.util.HashSet<>(never);
+        both.add("minecraft:sand");
+        check(decide(sand, both, always) == Verdict.NEVER_COVER_TAG, "deny wins over allow");
+        // The allow tag never waives a hard rule.
+        Set<String> evil = new java.util.HashSet<>(always);
+        for (Facts f : List.of(chest, suspicious, obsidian, bedrock, slab, mud, netherite)) {
+            evil.add(f.id());
+        }
+        check(decide(chest, Set.of(), evil) == Verdict.HAS_BLOCK_ENTITY, "allow tag: block entity stays refused");
+        check(decide(suspicious, Set.of(), evil) == Verdict.HAS_BLOCK_ENTITY, "allow tag: suspicious sand refused");
+        check(decide(obsidian, Set.of(), evil) == Verdict.BOSS_IMMUNE, "allow tag: obsidian stays refused");
+        check(decide(bedrock, Set.of(), evil) == Verdict.UNBREAKABLE, "allow tag: bedrock stays refused");
+        check(decide(slab, Set.of(), evil) == Verdict.NOT_FULL_COLLISION, "allow tag: slab stays refused");
+        check(decide(mud, Set.of(), evil) == Verdict.NOT_FULL_COLLISION, "allow tag: mud stays refused");
+        check(decide(netherite, Set.of(), evil) == Verdict.TOO_BLAST_RESISTANT, "allow tag: netherite refused");
+        // Tag files: valid, no duplicates, disjoint, the intended content and nothing dangerous.
+        List<Object> alwaysValues = list(object(parse(RES.resolve("data/jonacraft_building/tags/block/always_cover.json")))
+                .get("values"));
+        check(Boolean.FALSE.equals(object(parse(RES.resolve("data/jonacraft_building/tags/block/always_cover.json")))
+                .get("replace")), "always_cover must not replace");
+        check(alwaysValues.size() == always.size(), "always_cover has no duplicates");
+        for (Object o : alwaysValues) {
+            check(((String) o).matches("minecraft:[a-z0-9_]+"), "always_cover id " + o);
+            check(!never.contains(o), "always_cover and never_cover are disjoint: " + o);
+        }
+        for (String must : List.of("minecraft:grass_block", "minecraft:mycelium", "minecraft:podzol",
+                "minecraft:crimson_nylium", "minecraft:warped_nylium", "minecraft:copper_block",
+                "minecraft:oxidized_cut_copper", "minecraft:sand", "minecraft:red_sand", "minecraft:gravel",
+                "minecraft:white_concrete_powder", "minecraft:black_concrete_powder", "minecraft:glass",
+                "minecraft:blue_stained_glass")) {
+            check(always.contains(must), "always_cover contains " + must);
+        }
+        for (String mustNot : List.of("minecraft:tinted_glass", "minecraft:ice", "minecraft:oak_leaves",
+                "minecraft:chest", "minecraft:obsidian", "minecraft:bedrock", "minecraft:suspicious_sand",
+                "minecraft:budding_amethyst", "minecraft:copper_bulb", "minecraft:farmland", "minecraft:mud")) {
+            check(!always.contains(mustNot), "always_cover must not contain " + mustNot);
+        }
+        // Code facts the evidence relies on (client side can not run here).
+        String model = Files.readString(Path.of(
+                "src/main/java/io/github/codingjona/jonacraft/building/client/CoveredModel.java"));
+        check(model.contains("blendModeOf(data.original())") && model.contains("blendModeOf(data.covering())"),
+                "both parts of the model carry their own blend mode");
+        String client = Files.readString(Path.of(
+                "src/main/java/io/github/codingjona/jonacraft/building/client/JonaCraftBuildingClient.java"));
+        check(client.contains("COVERED_CLEAR") && client.contains("getColor(d.original()"),
+                "clear twin registered on the client; tint delegates to the original");
+    }
+
+    private static Set<String> tagIds(String name) throws IOException {
+        List<Object> values = list(object(parse(RES.resolve("data/jonacraft_building/tags/block/" + name + ".json")))
+                .get("values"));
+        Set<String> ids = new java.util.LinkedHashSet<>();
+        for (Object o : values) {
+            ids.add((String) o);
+        }
+        return ids;
     }
 
     // ------------------------------------------------------------------ resources

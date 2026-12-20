@@ -85,7 +85,7 @@ public class CoveredBlockEntity extends BlockEntity {
         HolderGetter<Block> blocks = registries.lookupOrThrow(Registries.BLOCK);
         BlockState original = read(blocks, tag, "Original", FALLBACK_ORIGINAL);
         BlockState covering = read(blocks, tag, "Covering", FALLBACK_COVERING);
-        if (original.hasBlockEntity() || original.is(FlushFloor.COVERED_BLOCK)) {
+        if (original.hasBlockEntity() || original.getBlock() instanceof CoveredBlock) {
             original = FALLBACK_ORIGINAL;
         }
         if (FlushFloor.familyOf(covering.getBlock()) == null) {

@@ -21,6 +21,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.EnumProperty;
+import net.minecraft.world.level.block.state.properties.IntegerProperty;
 import net.minecraft.world.level.material.MapColor;
 import net.minecraft.world.level.material.PushReaction;
 import net.minecraft.world.level.storage.loot.LootParams;
@@ -36,6 +37,8 @@ import net.minecraft.world.phys.BlockHitResult;
 public class CoveredBlock extends BaseEntityBlock {
     public static final MapCodec<CoveredBlock> CODEC = simpleCodec(CoveredBlock::new);
     public static final EnumProperty<Kind> KIND = EnumProperty.create("kind", Kind.class);
+    /** Light level of the original (glowstone, sea lantern, ...), copied at covering time so the floor keeps glowing. */
+    public static final IntegerProperty LIGHT = IntegerProperty.create("light", 0, 15);
 
     /** Covering kind kept in the block state so sound and map colour need no block-entity lookup. */
     public enum Kind implements StringRepresentable {
@@ -59,7 +62,7 @@ public class CoveredBlock extends BaseEntityBlock {
 
     public CoveredBlock(Properties properties) {
         super(properties);
-        registerDefaultState(stateDefinition.any().setValue(KIND, Kind.CARPET));
+        registerDefaultState(stateDefinition.any().setValue(KIND, Kind.CARPET).setValue(LIGHT, 0));
     }
 
     public static Properties defaultProperties() {
@@ -67,9 +70,46 @@ public class CoveredBlock extends BaseEntityBlock {
                 .strength(1.5f, 6.0f)
                 .mapColor(state -> state.getValue(KIND).color)
                 .pushReaction(PushReaction.BLOCK)
+                .lightLevel(state -> state.getValue(LIGHT))
                 // Like a vanilla carpet (whose collision blocks the spawn box): no mobs spawn on a covered floor.
                 .isValidSpawn((state, level, pos, type) -> false)
                 .noLootTable();
+    }
+
+    /**
+     * Properties of the see-through twin ({@link Clear}) used when the original does not occlude (glass): neighbours
+     * draw their faces towards it, light and skylight pass, it is no redstone conductor and does not suffocate.
+     */
+    public static Properties clearProperties() {
+        return defaultProperties()
+                .noOcclusion()
+                .isRedstoneConductor((state, level, pos) -> false)
+                .isSuffocating((state, level, pos) -> false)
+                .isViewBlocking((state, level, pos) -> false);
+    }
+
+    /** Twin of the covered block for non-occluding originals; same behaviour, glass-like occlusion and light. */
+    public static class Clear extends CoveredBlock {
+        public static final MapCodec<Clear> CODEC = simpleCodec(Clear::new);
+
+        public Clear(Properties properties) {
+            super(properties);
+        }
+
+        @Override
+        protected MapCodec<? extends BaseEntityBlock> codec() {
+            return CODEC;
+        }
+
+        @Override
+        protected boolean propagatesSkylightDown(BlockState state, BlockGetter level, BlockPos pos) {
+            return true;
+        }
+
+        @Override
+        protected float getShadeBrightness(BlockState state, BlockGetter level, BlockPos pos) {
+            return 1.0f;
+        }
     }
 
     @Override
@@ -79,7 +119,7 @@ public class CoveredBlock extends BaseEntityBlock {
 
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
-        builder.add(KIND);
+        builder.add(KIND, LIGHT);
     }
 
     @Override
