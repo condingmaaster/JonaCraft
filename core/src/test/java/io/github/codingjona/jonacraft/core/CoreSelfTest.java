@@ -382,8 +382,23 @@ public final class CoreSelfTest {
         check(lines.stream().anyMatch(l -> l.startsWith("perf wildlife: total") && l.contains("path")));
         check(lines.stream().anyMatch(l -> l.startsWith("perf worldgen noise: chunks=2")));
         check(lines.stream().noneMatch(l -> l.startsWith("perf combat")));
+        // Per-feature lines: costliest first, bounded.
+        Object featureA = new Object(), featureB = new Object();
+        PerfLedger perFeature = new PerfLedger(1);
+        for (int i = 0; i < PerfLedger.TOP_FEATURES + 5; i++) {
+            perFeature.recordFeatureStat(new Object(), () -> "minecraft:filler", 10);
+        }
+        perFeature.recordFeatureStat(featureA, () -> "minecraft:small", 1_000);
+        perFeature.recordFeatureStat(featureB, () -> "minecraft:big", 5_000_000);
+        perFeature.recordFeatureStat(featureB, () -> "never asked", 7_000_000);
+        List<String> featureLines = perFeature.describe().stream()
+                .filter(l -> l.startsWith("perf worldgen feature ")).toList();
+        equal(PerfLedger.TOP_FEATURES, featureLines.size());
+        check(featureLines.get(0).startsWith("perf worldgen feature minecraft:big: placements=2 "));
+        check(featureLines.get(0).endsWith("max 7.000"));
+        check(featureLines.stream().anyMatch(l -> l.startsWith("perf worldgen feature minecraft:small:")));
         check(lines.size() <= 1 + PerfLedger.MODULES.size() + PerfLedger.Stage.values().length
-                + PerfLedger.MODULES.size());
+                + PerfLedger.MODULES.size() + PerfLedger.TOP_FEATURES);
         // The tick sample ring is bounded; percentiles stay defined after it wraps.
         PerfLedger wrap = new PerfLedger();
         for (int t = 0; t < PerfLedger.MAX_TICK_SAMPLES + 10; t++) wrap.endTick(t < 10 ? 99_000_000L : 1_000L);

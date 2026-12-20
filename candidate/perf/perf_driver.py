@@ -11,7 +11,7 @@ Directives in the script:
   wait <s>              pause
   mark <label>          marker in the result file
   window <label> <s>    perf start, wait s, tick query, perf report (one measured window)
-  genwait <timeout>     poll the perf report every 5 s until no new chunk was decorated for 15 s
+  genwait <timeout> [poll]  poll the perf report every <poll> s (default 5) until no new chunk was decorated for 15 s
 Any other line is sent to the server console as a command.
 """
 import re
@@ -107,14 +107,16 @@ for raw in script.read_text().splitlines():
             if "perf" in l or "tick" in l.lower() or "P50" in l or "Percentile" in l:
                 note(l)
     elif word == "genwait":
-        deadline = time.time() + float(rest)
+        parts = rest.split()
+        deadline = time.time() + float(parts[0])
+        poll = float(parts[1]) if len(parts) > 1 else 5.0
         last, stable_since = -1, time.time()
         t0 = time.time()
         while time.time() < deadline:
             with lock:
                 start = len(log_lines)
             send("jonacraft perf report")
-            time.sleep(5)
+            time.sleep(poll)
             count = last
             for l in capture_since(start):
                 m = re.search(r"worldgen decorate: chunks=(\d+)", l)
@@ -124,7 +126,7 @@ for raw in script.read_text().splitlines():
                 last, stable_since = count, time.time()
             elif last > 0 and time.time() - stable_since >= 15:
                 break
-        note(f"genwait: decorated={last} wall={stable_since - t0:.1f}s (until last new chunk, 5 s polling)")
+        note(f"genwait: decorated={last} wall={stable_since - t0:.1f}s (until last new chunk, {poll:g} s polling)")
     else:
         with lock:
             start = len(log_lines)
