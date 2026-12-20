@@ -1,0 +1,99 @@
+{
+  "parent": "minecraft:block/block",
+  "ambientocclusion": false,
+  "textures": {
+    "particle": "jonacraft_industry:block/wheel_wood",
+    "wood": "jonacraft_industry:block/wheel_wood",
+    "side": "jonacraft_industry:block/shaft_side",
+    "end": "jonacraft_industry:block/shaft_end",
+    "collar": "jonacraft_industry:block/shaft_collar",
+    "gear": "jonacraft_industry:block/reduction_gear_wheel"
+  },
+  "elements": [
+    {
+      "name": "bulkhead_middle",
+      "from": [4, 7.25, 3],
+      "to": [12, 8.75, 13],
+      "faces": {
+        "north": {
+          "uv": [4, 7.25, 12, 8.75],
+          "texture": "#wood"
+        },
+        "east": {
+          "uv": [3, 7.25, 13, 8.75],
+          "texture": "#wood"
+        },
+        "south": {
+          "uv": [4, 7.25, 12, 8.75],
+          "texture": "#wood"
+        },
+        "west": {
+          "uv": [3, 7.25, 13, 8.75],
+          "texture": "#wood"
+        },
+        "up": {
+          "uv": [4, 3, 12, 13],
+          "texture": "#wood"
+        },
+        "down": {
+          "uv": [4, 3, 12, 13],
+          "texture": "#wood"
+        }
+      }
+    },
+    {
+      "name": "bulkhead_west",
+      "from": [3, 7.25, 4],
+      "to": [4, 8.75, 12],
+      "faces": {
+        "north": {
+          "uv": [12, 7.25, 13, 8.75],
+          "texture": "#wood"
+        },
+        "south": {
+          "uv": [3, 7.25, 4, 8.75],
+          "texture": "#wood"
+        },
+        "west": {
+          "uv": [4, 7.25, 12, 8.75],
+          "texture": "#wood"
+        },
+        "up": {
+          "uv": [3, 4, 4, 12],
+          "texture": "#wood"
+        },
+        "down": {
+          "uv": [3, 4, 4, 12],
+          "texture": "#wood"
+        }
+      }
+    },
+    {
+      "name": "bulkhead_east",
+      "from": [12, 7.25, 4],
+      "to": [13, 8.75, 12],
+      "faces": {
+        "north": {
+          "uv": [3, 7.25, 4, 8.75],
+          "texture": "#wood"
+        },
+        "east": {
+          "uv": [4, 7.25, 12, 8.75],
+          "texture": "#wood"
+        },
+        "south": {
+          "uv": [12, 7.25, 13, 8.75],
+          "texture": "#wood"
+        },
+        "up": {
+          "uv": [12, 4, 13, 12],
+          "texture": "#wood"
+        },
+        "down": {
+          "uv": [12, 4, 13, 12],
+          "texture": "#wood"
+        }
+      }
+    }
+  ]
+}

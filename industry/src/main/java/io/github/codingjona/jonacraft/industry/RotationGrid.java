@@ -1,5 +1,6 @@
 package io.github.codingjona.jonacraft.industry;
 
+import io.github.codingjona.jonacraft.industry.logic.GearStage;
 import io.github.codingjona.jonacraft.industry.logic.RotationIntake;
 import io.github.codingjona.jonacraft.industry.logic.RotationNetwork;
 import net.minecraft.core.BlockPos;
@@ -36,30 +37,34 @@ public final class RotationGrid {
             return state.getBlock() instanceof RotationPart part ? part.rotationPart(state) : RotationNetwork.Part.NONE;
         }, source.getX(), source.getY(), source.getZ(), supply, (int) (now / INTERVAL));
         long key = source.asLong();
-        // The machine that falls shortest of its minimum, for the lease's line information.
+        // The machine that falls shortest of its minimum (measured as force, so gears count), for the lease's line information.
         int unmetNeed = 0;
         int unmetGets = 0;
+        int unmetGear = 0;
         for (int node = 1; node < result.count(); node++) {
             if (result.kind(node) != RotationNetwork.Kind.CONSUMER) continue;
             cursor.set(result.x(node), result.y(node), result.z(node));
             // The block state is enough (the grid walk just read it): no block entity lookup per machine.
             if (level.getBlockState(cursor).getBlock() instanceof ProcessingBlock block) {
                 int min = block.machine().minPower();
-                if (result.power(node) < min && min > unmetNeed) {
+                int force = GearStage.force(result.power(node), result.gear(node));
+                if (force < min && min > unmetNeed) {
                     unmetNeed = min;
-                    unmetGets = result.power(node);
+                    unmetGets = force;
+                    unmetGear = result.gear(node);
                 }
             }
         }
         RotationIntake.Line line = new RotationIntake.Line(result.supply(), result.machines(), result.belts(),
-                unmetNeed, unmetGets, result.beltNeed());
+                unmetNeed, unmetGets, result.beltNeed(), 0, unmetGear, result.conflict(), result.limited());
         for (int node = 1; node < result.count(); node++) {
             if (result.kind(node) == RotationNetwork.Kind.SOURCE) continue;
             cursor.set(result.x(node), result.y(node), result.z(node));
             BlockEntity entity = level.getBlockEntity(cursor);
-            if (entity instanceof RotationReceiver receiver) {
+            if (entity instanceof RotationReceiver receiver && !result.overLimit(node)) {
                 RotationIntake intake = receiver.rotationIntake();
-                intake.offer(key, result.power(node), now, LEASE, line);
+                // A jammed network still tells its parts why they stand still: the lease carries the flag, no power.
+                intake.offer(key, result.conflict() && result.supply() > 0 ? 1 : result.power(node), now, LEASE, line.at(result.gear(node)));
             }
             // A belt also learns why its line stands still (the whole line gets no power then).
             if (entity instanceof BeltBlockEntity belt) {

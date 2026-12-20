@@ -7,15 +7,18 @@ import io.github.codingjona.jonacraft.industry.ProcessingBlockEntity;
 import io.github.codingjona.jonacraft.industry.JonaCraftIndustry;
 import io.github.codingjona.jonacraft.industry.PowerGaugeBlock;
 import io.github.codingjona.jonacraft.industry.PowerGaugeBlockEntity;
+import io.github.codingjona.jonacraft.industry.ReductionGearBlock;
 import io.github.codingjona.jonacraft.industry.ShaftBlock;
 import io.github.codingjona.jonacraft.industry.ShaftBlockEntity;
 import io.github.codingjona.jonacraft.industry.WaterWheelBlock;
 import io.github.codingjona.jonacraft.industry.WaterWheelBlockEntity;
+import io.github.codingjona.jonacraft.industry.logic.GearPose;
 import io.github.codingjona.jonacraft.industry.logic.IndustryIds;
 import io.github.codingjona.jonacraft.industry.logic.MillMotion;
 import io.github.codingjona.jonacraft.industry.logic.PowerGauge;
 import io.github.codingjona.jonacraft.industry.logic.SpinMotion;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin;
 import net.minecraft.client.gui.screens.MenuScreens;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderers;
@@ -38,6 +41,8 @@ public final class JonaCraftIndustryClient implements ClientModInitializer {
             net.minecraft.client.Camera camera = net.minecraft.client.Minecraft.getInstance().gameRenderer.getMainCamera();
             return camera.isInitialized() && camera.getPosition().distanceToSqr(x, y, z) <= range * range;
         };
+        // The local player is carried by a running hand mill here, on their own client (see TurntableClient).
+        ClientTickEvents.START_CLIENT_TICK.register(TurntableClient::tick);
         MenuScreens.register(JonaCraftIndustry.HAND_MILL_MENU, ProcessingScreen::new);
         MenuScreens.register(JonaCraftIndustry.SAW_BENCH_MENU, ProcessingScreen::new);
         MenuScreens.register(JonaCraftIndustry.SCREW_PRESS_MENU, ProcessingScreen::new);
@@ -57,6 +62,7 @@ public final class JonaCraftIndustryClient implements ClientModInitializer {
                 new RotatingPartRenderer<>(rotorModel(IndustryIds.SAW_BENCH), JonaCraftIndustryClient::aimSaw));
         ModelLoadingPlugin.register(context -> {
             for (String block : IndustryIds.ROTOR_BLOCKS) context.addModels(rotorModel(block));
+            context.addModels(rotorModel(IndustryIds.REDUCTION_GEAR + "_big"));
         });
         BlockEntityRenderers.register(JonaCraftIndustry.HAND_MILL_ENTITY, context ->
                 new RotatingPartRenderer<>(rotorModel(IndustryIds.HAND_MILL), JonaCraftIndustryClient::aimMill));
@@ -70,6 +76,12 @@ public final class JonaCraftIndustryClient implements ClientModInitializer {
                     new RotatingPartRenderer<>(rotorModel(IndustryIds.GEARBOX), (box, partial, turn) -> aimGear(box, partial, turn, Direction.Axis.Z)));
             return new CompositeRenderer<>(axles);
         });
+        // The reduction gear: the small half turns with its shaft, the big half at half that speed.
+        BlockEntityRenderers.register(JonaCraftIndustry.REDUCTION_GEAR_ENTITY, context -> new CompositeRenderer<>(List.of(
+                new RotatingPartRenderer<ShaftBlockEntity>(rotorModel(IndustryIds.REDUCTION_GEAR),
+                        (gear, partial, turn) -> aimReduction(gear, partial, turn, 1.0f)),
+                new RotatingPartRenderer<ShaftBlockEntity>(rotorModel(IndustryIds.REDUCTION_GEAR + "_big"),
+                        (gear, partial, turn) -> aimReduction(gear, partial, turn, 0.5f)))));
         // The wheel is three blocks across; it stays visible from further away than small parts (128 on balanced).
         BlockEntityRenderers.register(JonaCraftIndustry.WATER_WHEEL_ENTITY, context ->
                 new RotatingPartRenderer<>(rotorModel(IndustryIds.WATER_WHEEL), JonaCraftIndustryClient::aimWheel,
@@ -125,7 +137,7 @@ public final class JonaCraftIndustryClient implements ClientModInitializer {
         BlockState state = gauge.getBlockState();
         if (!state.hasProperty(PowerGaugeBlock.FACING) || gauge.getLevel() == null) return false;
         PowerGauge.Needle needle = gauge.needle();
-        needle.setPower(gauge.enabled() ? gauge.reading().power() : 0);
+        needle.setPower(gauge.enabled() ? gauge.reading().force() : 0);
         needle.advance(gauge.getLevel().getGameTime());
         turn.axis = Direction.Axis.Z;
         turn.pivotX = 8.0f / 16.0f;
@@ -141,7 +153,7 @@ public final class JonaCraftIndustryClient implements ClientModInitializer {
         BlockState state = gauge.getBlockState();
         if (!state.hasProperty(PowerGaugeBlock.FACING) || gauge.getLevel() == null) return false;
         SpinMotion motion = gauge.motion();
-        motion.setPower(gauge.reading().power());
+        motion.setPower(gauge.reading().power(), gauge.reading().gear());
         motion.advance(gauge.getLevel().getGameTime());
         turn.degrees = motion.angle(partialTick);
         turn.stateX = 90.0f;
@@ -174,6 +186,23 @@ public final class JonaCraftIndustryClient implements ClientModInitializer {
         turn.degrees = axis == Direction.Axis.Y ? 22.5f - angle : angle;
         turn.stateX = axis == Direction.Axis.Y ? 0.0f : 90.0f;
         turn.stateY = axis == Direction.Axis.X ? 90.0f : 0.0f;
+        return true;
+    }
+
+    /**
+     * One half of the reduction gear. The models are authored along Y with the big wheel up; the blockstate
+     * rotations are those of its {@code facing} variants. The big half turns at {@code ratio} (half) of the
+     * small half, which turns like the shafts before it.
+     */
+    private static boolean aimReduction(ShaftBlockEntity gear, float partialTick, RotatingPartRenderer.Turn turn, float ratio) {
+        BlockState state = gear.getBlockState();
+        if (!state.hasProperty(ReductionGearBlock.FACING) || gear.getLevel() == null) return false;
+        SpinMotion motion = gear.motion();
+        motion.advance(gear.getLevel().getGameTime());
+        turn.degrees = motion.angle(partialTick) * ratio;
+        Direction facing = state.getValue(ReductionGearBlock.FACING);
+        turn.stateX = GearPose.stateX(facing.getSerializedName());
+        turn.stateY = GearPose.stateY(facing.getSerializedName());
         return true;
     }
 

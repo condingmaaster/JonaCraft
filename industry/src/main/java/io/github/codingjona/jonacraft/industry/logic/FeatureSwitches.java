@@ -12,11 +12,27 @@ import java.util.Map;
  * still passes rotation on, so switching it off never cuts a shaft line. A switched-off chute or belt keeps
  * the items it holds and moves nothing; a belt then also passes no rotation and takes no power.
  *
+ * <p>A switched-off reduction gear ({@code reduction_gear.enabled}) keeps its block, but acts as a plain shaft
+ * piece: rotation passes unchanged, the stage never changes.
+ *
  * <p>{@code beltCarry} ({@code belt_carry.enabled}) is not a feature with recipes: off, running belts no
- * longer carry mobs and players standing on them.
+ * longer carry mobs and players standing on them. Likewise {@code turntable} ({@code turntable.enabled}): off,
+ * a running hand mill no longer carries what stands on it round, and {@code turntableView}
+ * ({@code turntable.rotate_player_view}, off by default): on, it also turns the camera of a player carried.
  */
-public record FeatureSwitches(boolean press, boolean gauge, boolean chute, boolean belt, boolean beltCarry) {
-    public static final FeatureSwitches DEFAULTS = new FeatureSwitches(true, true, true, true, true);
+public record FeatureSwitches(boolean press, boolean gauge, boolean chute, boolean belt, boolean beltCarry,
+                              boolean gear, boolean turntable, boolean turntableView) {
+    public static final FeatureSwitches DEFAULTS = new FeatureSwitches(true, true, true, true, true, true, true, false);
+
+    /** The six older switches; the turntable is on and leaves a player's view alone. */
+    public FeatureSwitches(boolean press, boolean gauge, boolean chute, boolean belt, boolean beltCarry, boolean gear) {
+        this(press, gauge, chute, belt, beltCarry, gear, true, false);
+    }
+
+    /** The five oldest switches; the reduction gear is on. */
+    public FeatureSwitches(boolean press, boolean gauge, boolean chute, boolean belt, boolean beltCarry) {
+        this(press, gauge, chute, belt, beltCarry, true);
+    }
 
     /** Feature switches for the screw press and power gauge only; the rest keep their defaults. */
     public FeatureSwitches(boolean press, boolean gauge) { this(press, gauge, true, true, true); }
@@ -30,7 +46,10 @@ public record FeatureSwitches(boolean press, boolean gauge, boolean chute, boole
                 flag(values.get(IndustryIds.FEATURE_GAUGE + ".enabled"), DEFAULTS.gauge),
                 flag(values.get(IndustryIds.FEATURE_CHUTE + ".enabled"), DEFAULTS.chute),
                 flag(values.get(IndustryIds.FEATURE_BELT + ".enabled"), DEFAULTS.belt),
-                flag(values.get(IndustryIds.SWITCH_BELT_CARRY + ".enabled"), DEFAULTS.beltCarry));
+                flag(values.get(IndustryIds.SWITCH_BELT_CARRY + ".enabled"), DEFAULTS.beltCarry),
+                flag(values.get(IndustryIds.FEATURE_GEAR + ".enabled"), DEFAULTS.gear),
+                flag(values.get(IndustryIds.SWITCH_TURNTABLE + ".enabled"), DEFAULTS.turntable),
+                flag(values.get(IndustryIds.KEY_TURNTABLE_VIEW), DEFAULTS.turntableView));
     }
 
     /** Whether the named feature is on; unknown names are off, so a typo in a recipe never enables anything. */
@@ -39,6 +58,7 @@ public record FeatureSwitches(boolean press, boolean gauge, boolean chute, boole
         if (IndustryIds.FEATURE_GAUGE.equals(feature)) return gauge;
         if (IndustryIds.FEATURE_CHUTE.equals(feature)) return chute;
         if (IndustryIds.FEATURE_BELT.equals(feature)) return belt;
+        if (IndustryIds.FEATURE_GEAR.equals(feature)) return gear;
         return false;
     }
 

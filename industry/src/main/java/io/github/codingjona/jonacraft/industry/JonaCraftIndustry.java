@@ -107,6 +107,16 @@ public final class JonaCraftIndustry implements ModInitializer {
     public static final Item GEARBOX_ITEM = new BlockItem(GEARBOX, new Item.Properties());
     public static final BlockEntityType<ShaftBlockEntity> GEARBOX_ENTITY = BlockEntityType.Builder.of(
             (pos, state) -> new ShaftBlockEntity(JonaCraftIndustry.GEARBOX_ENTITY, pos, state), GEARBOX).build(null);
+    /** Inline 2:1 reduction gear (see {@link ReductionGearBlock}); its block entity only carries the stage and spin of a shaft. */
+    public static final Block REDUCTION_GEAR = new ReductionGearBlock(BlockBehaviour.Properties.of()
+            .mapColor(MapColor.WOOD)
+            .strength(2.0f, 3.0f)
+            .sound(SoundType.WOOD)
+            .ignitedByLava()
+            .noOcclusion());
+    public static final Item REDUCTION_GEAR_ITEM = new BlockItem(REDUCTION_GEAR, new Item.Properties());
+    public static final BlockEntityType<ShaftBlockEntity> REDUCTION_GEAR_ENTITY = BlockEntityType.Builder.of(
+            (pos, state) -> new ShaftBlockEntity(JonaCraftIndustry.REDUCTION_GEAR_ENTITY, pos, state), REDUCTION_GEAR).build(null);
     public static final Block WATER_WHEEL = new WaterWheelBlock(BlockBehaviour.Properties.of()
             .mapColor(MapColor.WOOD)
             .strength(2.0f, 3.0f)
@@ -238,6 +248,9 @@ public final class JonaCraftIndustry implements ModInitializer {
         Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.GEARBOX), GEARBOX);
         Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.GEARBOX), GEARBOX_ITEM);
         Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id(IndustryIds.GEARBOX), GEARBOX_ENTITY);
+        Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.REDUCTION_GEAR), REDUCTION_GEAR);
+        Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.REDUCTION_GEAR), REDUCTION_GEAR_ITEM);
+        Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id(IndustryIds.REDUCTION_GEAR), REDUCTION_GEAR_ENTITY);
         Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.WATER_WHEEL), WATER_WHEEL);
         Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.WATER_WHEEL_PART), WATER_WHEEL_PART);
         Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.WATER_WHEEL), WATER_WHEEL_ITEM);
@@ -277,6 +290,7 @@ public final class JonaCraftIndustry implements ModInitializer {
                     if (SCREW_PRESS_MACHINE.enabled()) entries.accept(SCREW_PRESS_ITEM);
                     entries.accept(SHAFT_ITEM);
                     entries.accept(GEARBOX_ITEM);
+                    if (IndustryConfig.features().gear()) entries.accept(REDUCTION_GEAR_ITEM);
                     if (IndustryConfig.features().gauge()) entries.accept(POWER_GAUGE_ITEM);
                     entries.accept(WATER_WHEEL_ITEM);
                     if (IndustryConfig.features().chute()) entries.accept(CHUTE_ITEM);
@@ -298,6 +312,6 @@ public final class JonaCraftIndustry implements ModInitializer {
                 });
 
         JonaCraftCore.capabilities().register(MILL_RECIPES_CAPABILITY, MILL_RECIPES);
-        JonaCraftCore.LOGGER.info("JonaCraft Industry initialized (hand mill, saw bench, screw press, shaft, gearbox, power gauge, water wheel)");
+        JonaCraftCore.LOGGER.info("JonaCraft Industry initialized (hand mill, saw bench, screw press, shaft, gearbox, reduction gear, power gauge, water wheel)");
     }
 }

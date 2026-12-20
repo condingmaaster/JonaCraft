@@ -8,6 +8,8 @@ import io.github.codingjona.jonacraft.industry.logic.CreativeMotorRule;
 import io.github.codingjona.jonacraft.core.PerformanceProfile;
 import io.github.codingjona.jonacraft.industry.logic.DebrisRule;
 import io.github.codingjona.jonacraft.industry.logic.FeatureSwitches;
+import io.github.codingjona.jonacraft.industry.logic.GearPose;
+import io.github.codingjona.jonacraft.industry.logic.GearStage;
 import io.github.codingjona.jonacraft.industry.logic.IndustryIds;
 import io.github.codingjona.jonacraft.industry.logic.MachinePower;
 import io.github.codingjona.jonacraft.industry.logic.MachineStatus;
@@ -21,6 +23,7 @@ import io.github.codingjona.jonacraft.industry.logic.RotationNetwork;
 import io.github.codingjona.jonacraft.industry.logic.SpinMotion;
 import io.github.codingjona.jonacraft.industry.logic.StatusFacts;
 import io.github.codingjona.jonacraft.industry.logic.TransportRules;
+import io.github.codingjona.jonacraft.industry.logic.TurntableRule;
 import io.github.codingjona.jonacraft.industry.logic.WaterWheelRule;
 import io.github.codingjona.jonacraft.industry.logic.WheelGeometry;
 import io.github.codingjona.jonacraft.industry.logic.WheelHint;
@@ -87,12 +90,18 @@ public final class IndustrySelfTest {
         motionClockAndBounds();
         rotationNetwork();
         gearboxNetwork();
+        gearStageRules();
+        gearNetwork();
+        gearIntake();
+        gearPress();
         rotationIntake();
         millAcceptsShaftRotation();
         spinMotion();
         resources();
         splitModels();
         rotorModels();
+        gearResources();
+        turntableRules();
         waterWheelRule();
         powerClarity();
         pressFeeding();
@@ -436,7 +445,7 @@ public final class IndustrySelfTest {
             equal(expected, placeholders((String) en.get(key)));
             equal(expected, placeholders((String) de.get(key)));
             equal(status == MachineStatus.NO_ROTATION || status == MachineStatus.TOO_SLOW
-                    || status == MachineStatus.LINE_TOO_LONG, status.isRotation());
+                    || status == MachineStatus.LINE_TOO_LONG || status == MachineStatus.GEAR_CONFLICT, status.isRotation());
         }
         equal(MachineStatus.NO_INPUT, MachineStatus.byIndex(-1));
         equal(MachineStatus.NO_INPUT, MachineStatus.byIndex(MachineStatus.values().length));
@@ -445,6 +454,7 @@ public final class IndustrySelfTest {
         equal(0, MachineStatus.RUNNING.ordinal());
         equal(8, MachineStatus.DISABLED.ordinal());
         equal(9, MachineStatus.LINE_TOO_LONG.ordinal());
+        equal(10, MachineStatus.GEAR_CONFLICT.ordinal());
         equal(2, placeholders((String) en.get("status." + IndustryIds.MOD_ID + ".belt_too_slow")));
         equal(2, placeholders((String) de.get("status." + IndustryIds.MOD_ID + ".belt_too_slow")));
         for (String gaugeKey : new String[]{"message.%s.power_gauge.reading", "message.%s.power_gauge.disabled",
@@ -670,8 +680,8 @@ public final class IndustrySelfTest {
         check(!pressOnly.enabled("pres"));
         check(!pressOnly.enabled(""));
         check(!pressOnly.enabled(null));
-        equal(List.of(IndustryIds.FEATURE_PRESS, IndustryIds.FEATURE_GAUGE, IndustryIds.FEATURE_CHUTE, IndustryIds.FEATURE_BELT),
-                IndustryIds.FEATURES);
+        equal(List.of(IndustryIds.FEATURE_PRESS, IndustryIds.FEATURE_GAUGE, IndustryIds.FEATURE_CHUTE, IndustryIds.FEATURE_BELT,
+                IndustryIds.FEATURE_GEAR), IndustryIds.FEATURES);
         check(IndustryIds.BLOCKS.contains(IndustryIds.SCREW_PRESS) && IndustryIds.BLOCKS.contains(IndustryIds.POWER_GAUGE));
         check(IndustryIds.ROTOR_BLOCKS.contains(IndustryIds.SCREW_PRESS) && IndustryIds.ROTOR_BLOCKS.contains(IndustryIds.POWER_GAUGE));
         check(IndustryIds.SOUND_EVENTS.contains(IndustryIds.SOUND_PRESS));
@@ -3148,6 +3158,724 @@ public final class IndustrySelfTest {
         }
     }
 
+    // ---------------------------------------------------------------- reduction gear
+
+    /** Stage arithmetic: force, speed cap, spin scale; the machine side of a gear. */
+    private static void gearStageRules() {
+        equal(0, GearStage.force(0, 1));
+        equal(0, GearStage.force(-4, 1));
+        equal(4, GearStage.force(4, 0));
+        equal(8, GearStage.force(4, 1));
+        equal(16, GearStage.force(4, 2));
+        equal(2, GearStage.force(4, -1));
+        equal(1, GearStage.force(4, -2));
+        equal(1, GearStage.force(1, -2));                  // a power above zero never rounds down to nothing
+        equal(256, GearStage.force(RotationNetwork.MAX_POWER, 99));   // the stage is clamped
+        equal(2, GearStage.MAX_STAGE);
+        equal(-2, GearStage.clamp(-9));
+        equal(2, GearStage.clamp(9));
+        equal(MillState.MAX_SPEED, GearStage.speedCap(0));
+        equal(MillState.MAX_SPEED, GearStage.speedCap(-2));
+        equal(2, GearStage.speedCap(1));
+        equal(1, GearStage.speedCap(2));
+        // The work rate is what the real power gives, within the cap: a reduction never makes anything faster.
+        for (int power = 0; power <= RotationNetwork.MAX_POWER; power++) {
+            for (int stage = -3; stage <= 3; stage++) {
+                int speed = GearStage.speedFor(power, stage);
+                check(speed >= 1 && speed <= MillState.speedFor(power));
+                check(speed <= GearStage.speedCap(stage));
+                if (stage <= 0) equal(MillState.speedFor(power), speed);
+                // Force never decreases with the stage and equals the power at stage 0.
+                check(GearStage.force(power, stage) >= GearStage.force(power, stage - 1));
+                if (stage == 0) equal(power, GearStage.force(power, 0));
+            }
+        }
+        equal(1, GearStage.speedFor(4, 1));
+        equal(2, GearStage.speedFor(8, 1));
+        equal(2, GearStage.speedFor(16, 1));
+        equal(1, GearStage.speedFor(16, 2));
+        equal(MillState.MAX_SPEED, GearStage.speedFor(16, 0));
+        equal(1.0f, GearStage.spinScale(0), 0.0f);
+        equal(0.5f, GearStage.spinScale(1), 0.0f);
+        equal(0.25f, GearStage.spinScale(2), 0.0f);
+        equal(2.0f, GearStage.spinScale(-1), 0.0f);
+        equal(4.0f, GearStage.spinScale(-2), 0.0f);
+        // Behind a gear a shaft turns at the changed speed, never above today's maximum.
+        equal(SpinMotion.speedFor(8), SpinMotion.speedFor(8, 0), 0.0f);
+        equal(SpinMotion.speedFor(8) * 0.5f, SpinMotion.speedFor(8, 1), 1.0e-6f);
+        equal(SpinMotion.MAX_SPEED, SpinMotion.speedFor(32, -2), 0.0f);
+        equal(0.0f, SpinMotion.speedFor(0, 1), 0.0f);
+        equal(15, PowerGauge.rpm(8, 1));
+        equal(30, PowerGauge.rpm(8, 0));
+        equal(PowerGauge.rpm(8), PowerGauge.rpm(8, 0));
+        // The press thresholds are checked against the force: 4 starts nothing alone, 4 behind a reduction does.
+        int min = MachinePower.SCREW_PRESS_MIN;
+        equal(0, MillState.acceptedPower(GearStage.force(4, 0), min));
+        equal(8, MillState.acceptedPower(GearStage.force(4, 1), min));
+        equal(0, MillState.acceptedPower(GearStage.force(8, -1), min));
+        equal(16, MillState.acceptedPower(GearStage.force(4, 2), min));
+        equal(1, MillState.acceptedPower(GearStage.force(1, -2), 0));      // a mill still takes any power
+        // The model poses: a table the blockstate file must agree with (checked in gearResources).
+        equal(0, GearPose.stateX("up"));
+        equal(180, GearPose.stateX("down"));
+        for (String facing : new String[]{"north", "east", "south", "west"}) equal(90, GearPose.stateX(facing));
+        equal(0, GearPose.stateY("north"));
+        equal(90, GearPose.stateY("east"));
+        equal(180, GearPose.stateY("south"));
+        equal(270, GearPose.stateY("west"));
+        equal(0, GearPose.stateY("up"));
+    }
+
+    private static int outStage(RotationNetwork.Part part, int stage, int sign) {
+        return part.kind() == RotationNetwork.Kind.GEAR && sign == part.big() ? stage + 1 : stage;
+    }
+
+    private static int inStage(RotationNetwork.Part part, int stage, int sign) {
+        return part.kind() == RotationNetwork.Kind.GEAR && -sign == part.big() ? stage - 1 : stage;
+    }
+
+    /** Gears in a network: stages, the limit, conflicts, loops, conservation and independence of the walk order. */
+    private static void gearNetwork() {
+        final int X = RotationNetwork.AXIS_X;
+        final int Y = RotationNetwork.AXIS_Y;
+        final int Z = RotationNetwork.AXIS_Z;
+        RotationNetwork.Part shaftX = RotationNetwork.Part.shaft(X);
+        RotationNetwork.Part any = RotationNetwork.Part.consumer(RotationNetwork.ANY_AXIS);
+        RotationNetwork.Part up = RotationNetwork.Part.gear(X, 1);       // big wheel on the +X side
+        RotationNetwork.Part down = RotationNetwork.Part.gear(X, -1);    // big wheel on the -X side
+        equal(RotationNetwork.Kind.GEAR, up.kind());
+        equal(1, up.big());
+        equal(-1, down.big());
+        equal(0, shaftX.big());
+        throwsIae(() -> RotationNetwork.Part.gear(RotationNetwork.ANY_AXIS, 1));
+        throwsIae(() -> RotationNetwork.Part.gear(X, 0));
+        throwsIae(() -> RotationNetwork.Part.gear(X, 2));
+        throwsIae(() -> new RotationNetwork.Part(RotationNetwork.Kind.GEAR, X));
+        throwsIae(() -> new RotationNetwork.Part(RotationNetwork.Kind.SHAFT, X, 1));
+        check(!up.equals(down));
+
+        // Source, shaft, gear (big wheel ahead), shaft, machine: the machine is one stage up, the power unchanged.
+        Map<String, RotationNetwork.Part> cells = new HashMap<>();
+        cells.put("0,0,0", RotationNetwork.Part.source(X));
+        cells.put("1,0,0", shaftX);
+        cells.put("2,0,0", up);
+        cells.put("3,0,0", shaftX);
+        cells.put("4,0,0", RotationNetwork.Part.consumer(X));
+        RotationNetwork.Result result = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 4, 0);
+        equal(0, result.gear(0));
+        equal(0, result.gear(result.find(1, 0, 0)));
+        equal(0, result.gear(result.find(2, 0, 0)));     // a gear carries the stage of its small side
+        equal(1, result.gear(result.find(3, 0, 0)));
+        equal(1, result.gear(result.find(4, 0, 0)));
+        equal(4, result.power(result.find(4, 0, 0)));    // power passes through unchanged
+        equal(4, result.delivered());
+        check(!result.conflict() && !result.limited());
+        equal(8, GearStage.force(result.power(result.find(4, 0, 0)), result.gear(result.find(4, 0, 0))));
+        // The gear the other way round: the same line, force halved.
+        cells.put("2,0,0", down);
+        result = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 4, 0);
+        equal(-1, result.gear(result.find(4, 0, 0)));
+        equal(4, result.delivered());
+        equal(2, GearStage.force(4, -1));
+        // Down then up: net zero.
+        cells.put("2,0,0", up);
+        cells.put("3,0,0", down);
+        cells.put("4,0,0", shaftX);
+        cells.put("5,0,0", RotationNetwork.Part.consumer(X));
+        result = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 4, 0);
+        equal(0, result.gear(result.find(5, 0, 0)));
+        equal(0, result.gear(result.find(3, 0, 0)));      // entered at its big wheel: one down again
+        equal(0, result.gear(result.find(4, 0, 0)));
+        equal(4, result.delivered());
+        // The limit: two gears in a row are the most; a third passes nothing on and the line says so.
+        cells.clear();
+        cells.put("0,0,0", RotationNetwork.Part.source(X));
+        cells.put("1,0,0", up);
+        cells.put("2,0,0", up);
+        cells.put("3,0,0", shaftX);
+        cells.put("4,0,0", RotationNetwork.Part.consumer(X));
+        result = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 4, 0);
+        equal(2, result.gear(result.find(4, 0, 0)));
+        equal(4, result.delivered());
+        check(!result.limited());
+        cells.put("3,0,0", up);
+        cells.put("4,0,0", shaftX);
+        cells.put("5,0,0", RotationNetwork.Part.consumer(X));
+        result = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 4, 0);
+        check(result.limited() && !result.conflict());
+        check(result.overLimit(result.find(3, 0, 0)));
+        equal(-1, result.find(4, 0, 0));                  // nothing behind the third gear is reached
+        equal(0, result.delivered());
+        check(!result.overLimit(result.find(2, 0, 0)));
+        // The same on the minus side: three gears the other way round.
+        cells.put("1,0,0", down);
+        cells.put("2,0,0", down);
+        cells.put("3,0,0", down);
+        check(RotationNetwork.evaluate(grid(cells), 0, 0, 0, 4, 0).limited());
+        // A source in the middle with a reduction either side: entering a gear at its big wheel steps down.
+        cells.clear();
+        cells.put("0,0,0", RotationNetwork.Part.source(X));
+        cells.put("1,0,0", RotationNetwork.Part.gear(X, -1));     // big wheel faces the source: entered at the big side
+        cells.put("2,0,0", RotationNetwork.Part.consumer(X));
+        cells.put("-1,0,0", RotationNetwork.Part.gear(X, -1));    // big wheel leads away: a reduction
+        cells.put("-2,0,0", RotationNetwork.Part.consumer(X));
+        result = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 8, 0);
+        equal(-1, result.gear(result.find(2, 0, 0)));
+        equal(1, result.gear(result.find(-2, 0, 0)));
+        equal(8, result.delivered());
+        equal(4, result.power(result.find(2, 0, 0)) );
+        // A gear is a shaft along its own axis only: it does not join across.
+        cells.clear();
+        cells.put("0,0,0", RotationNetwork.Part.source(X));
+        cells.put("1,0,0", RotationNetwork.Part.gear(Z, 1));
+        cells.put("2,0,0", RotationNetwork.Part.consumer(X));
+        equal(0, RotationNetwork.evaluate(grid(cells), 0, 0, 0, 4, 0).delivered());
+        // Gearboxes and belts carry the stage on; belts do not change what they run at.
+        cells.clear();
+        cells.put("0,0,0", RotationNetwork.Part.source(X));
+        cells.put("1,0,0", up);
+        cells.put("2,0,0", RotationNetwork.Part.GEARBOX);
+        cells.put("2,0,1", RotationNetwork.Part.shaft(Z));
+        cells.put("2,0,2", RotationNetwork.Part.consumer(Z));
+        cells.put("3,0,0", RotationNetwork.Part.BELT);
+        cells.put("4,0,0", any);
+        result = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 8, 0);
+        equal(1, result.gear(result.find(2, 0, 2)));
+        equal(1, result.gear(result.find(3, 0, 0)));
+        equal(1, result.gear(result.find(4, 0, 0)));
+        check(result.delivered() <= 8 && result.lineCharge() >= 1);
+        RotationNetwork.Result plain = RotationNetwork.evaluate(grid(withoutGear(cells, "1,0,0")), 0, 0, 0, 8, 0);
+        equal(plain.power(plain.find(3, 0, 0)), result.power(result.find(3, 0, 0)));   // the belt's run level ignores the stage
+        equal(plain.delivered(), result.delivered());
+
+        // Conflicts. A ring of gearboxes and shafts: without a gear it is fine ...
+        cells.clear();
+        String[] ring = {"1,0,0", "2,0,1", "1,0,2", "0,0,1"};
+        cells.put("0,0,0", RotationNetwork.Part.GEARBOX);
+        cells.put("2,0,0", RotationNetwork.Part.GEARBOX);
+        cells.put("2,0,2", RotationNetwork.Part.GEARBOX);
+        cells.put("0,0,2", RotationNetwork.Part.GEARBOX);
+        cells.put(ring[0], shaftX);
+        cells.put(ring[1], RotationNetwork.Part.shaft(Z));
+        cells.put(ring[2], shaftX);
+        cells.put(ring[3], RotationNetwork.Part.shaft(Z));
+        cells.put("0,1,2", any);
+        result = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 6, 0);
+        check(!result.conflict());
+        equal(6, result.delivered());
+        // ... one gear in the ring contradicts itself: that evaluation delivers nothing at all.
+        cells.put(ring[0], up);
+        result = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 6, 0);
+        check(result.conflict());
+        equal(0, result.delivered());
+        for (int node = 0; node < result.count(); node++) equal(0, result.power(node));
+        // The conflict does not depend on where the walk starts or on the order it runs in.
+        for (String start : new String[]{"0,0,0", "2,0,0", "2,0,2", "0,0,2"}) {
+            String[] p = start.split(",");
+            check(RotationNetwork.evaluate(grid(cells), Integer.parseInt(p[0]), 0, Integer.parseInt(p[2]), 6, 3).conflict());
+        }
+        // A second gear that undoes the first, on the opposite side of the ring, is consistent again.
+        cells.put(ring[2], up);
+        result = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 6, 0);
+        check(!result.conflict());
+        equal(6, result.delivered());
+        equal(0, result.gear(result.find(0, 1, 2)));
+        // Two gears the same way round in the ring: a conflict again.
+        cells.put(ring[2], down);
+        check(RotationNetwork.evaluate(grid(cells), 0, 0, 0, 6, 0).conflict());
+        // A machine reached on two paths at different stages is a conflict as well ...
+        cells.clear();
+        cells.put("0,0,0", RotationNetwork.Part.GEARBOX);
+        cells.put("1,0,0", up);
+        cells.put("2,0,0", any);
+        cells.put("0,0,1", RotationNetwork.Part.shaft(Z));
+        cells.put("0,0,2", RotationNetwork.Part.GEARBOX);
+        cells.put("1,0,2", shaftX);
+        cells.put("2,0,2", RotationNetwork.Part.GEARBOX);
+        cells.put("2,0,1", RotationNetwork.Part.shaft(Z));
+        result = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 6, 0);
+        check(result.conflict());
+        equal(0, result.delivered());
+        // ... and fine when the other path has a gear of its own that agrees.
+        cells.put("1,0,2", up);
+        result = RotationNetwork.evaluate(grid(cells), 0, 0, 0, 6, 0);
+        check(!result.conflict());
+        equal(6, result.delivered());
+        equal(1, result.gear(result.find(2, 0, 0)));
+
+        gearFuzz();
+    }
+
+    private static Map<String, RotationNetwork.Part> withoutGear(Map<String, RotationNetwork.Part> cells, String key) {
+        Map<String, RotationNetwork.Part> copy = new HashMap<>(cells);
+        copy.put(key, RotationNetwork.Part.shaft(RotationNetwork.AXIS_X));
+        return copy;
+    }
+
+    /**
+     * Random networks with gears: delivered power never exceeds the supply, stages stay within the limit, every
+     * joined pair of cells agrees on the stage (or the evaluation is a conflict and delivers nothing), the result
+     * is deterministic, a mirrored world gives the same conflict, limit and stages, and the conflict does not
+     * depend on which cell the walk starts from.
+     */
+    private static void gearFuzz() {
+        Random random = new Random(20261220L);
+        int conflicts = 0;
+        int limited = 0;
+        int withGears = 0;
+        for (int round = 0; round < 6000; round++) {
+            Map<String, RotationNetwork.Part> cells = new HashMap<>();
+            int sx = 4, sy = 2, sz = 4;
+            for (int x = 0; x < sx; x++) {
+                for (int y = 0; y < sy; y++) {
+                    for (int z = 0; z < sz; z++) {
+                        if (x == 0 && y == 0 && z == 0) continue;
+                        // Every other world is dense: no empty cells, mostly gears and gearboxes (loops, limits, conflicts).
+                        int pick = round % 2 == 0 ? random.nextInt(12) : 9 + random.nextInt(8);
+                        RotationNetwork.Part part = switch (pick) {
+                            case 0, 1, 2 -> RotationNetwork.Part.shaft(random.nextInt(3));
+                            case 3, 4 -> RotationNetwork.Part.GEARBOX;
+                            case 5, 6, 7 -> RotationNetwork.Part.gear(random.nextInt(3), random.nextBoolean() ? 1 : -1);
+                            case 8, 16 -> RotationNetwork.Part.consumer(random.nextBoolean() ? RotationNetwork.ANY_AXIS : random.nextInt(3));
+                            case 9 -> null;
+                            case 10, 11 -> RotationNetwork.Part.GEARBOX;
+                            case 12, 13, 14, 15 -> RotationNetwork.Part.gear(random.nextInt(3), random.nextBoolean() ? 1 : -1);
+                            default -> null;
+                        };
+                        if (part != null) cells.put(x + "," + y + "," + z, part);
+                    }
+                }
+            }
+            cells.put("0,0,0", random.nextBoolean() ? RotationNetwork.Part.GEARBOX : RotationNetwork.Part.source(random.nextInt(3)));
+            int supply = random.nextInt(RotationNetwork.MAX_POWER + 1);
+            int turn = random.nextInt(50);
+            RotationNetwork.Result result = RotationNetwork.evaluate(grid(cells), 0, 0, 0, supply, turn);
+            int gears = 0;
+            for (int node = 0; node < result.count(); node++) {
+                if (result.kind(node) == RotationNetwork.Kind.GEAR) gears++;
+                check(result.power(node) >= 0 && result.power(node) <= supply);
+            }
+            if (gears > 0) withGears++;
+            check(result.delivered() <= supply);
+            equal(0, result.gear(0));
+            if (result.conflict()) {
+                conflicts++;
+                equal(0, result.delivered());
+                for (int node = 0; node < result.count(); node++) equal(0, result.power(node));
+            } else if (result.machines() > 0 && result.belts() == 0) {
+                equal(supply, result.delivered());
+            } else if (result.machines() == 0) {
+                equal(0, result.delivered());
+            }
+            if (result.limited()) limited++;
+            for (int node = 0; node < result.count(); node++) {
+                RotationNetwork.Part part = cells.get(result.x(node) + "," + result.y(node) + "," + result.z(node));
+                if (result.overLimit(node)) {
+                    check(part.kind() == RotationNetwork.Kind.GEAR && result.limited());
+                } else {
+                    check(Math.abs(result.gear(node)) <= GearStage.MAX_STAGE);
+                    if (part.kind() == RotationNetwork.Kind.GEAR) {
+                        check(result.gear(node) + 1 <= GearStage.MAX_STAGE && result.gear(node) >= -GearStage.MAX_STAGE);
+                    }
+                }
+            }
+            if (!result.conflict() && !result.truncated()) {
+                // Every cell the walk expanded agrees with all its visited neighbours.
+                for (int node = 0; node < result.count(); node++) {
+                    if (result.overLimit(node)) continue;
+                    RotationNetwork.Part part = cells.get(result.x(node) + "," + result.y(node) + "," + result.z(node));
+                    if (part.kind() == RotationNetwork.Kind.CONSUMER) continue;
+                    for (int axis = 0; axis < 3; axis++) {
+                        if (!(part.kind() == RotationNetwork.Kind.GEARBOX || part.axis() == axis)) continue;
+                        for (int sign = -1; sign <= 1; sign += 2) {
+                            int nx = result.x(node) + (axis == 0 ? sign : 0);
+                            int ny = result.y(node) + (axis == 1 ? sign : 0);
+                            int nz = result.z(node) + (axis == 2 ? sign : 0);
+                            int other = result.find(nx, ny, nz);
+                            if (other < 0) continue;
+                            RotationNetwork.Part neighbour = cells.get(nx + "," + ny + "," + nz);
+                            boolean joins = neighbour.kind() == RotationNetwork.Kind.CONSUMER
+                                    ? neighbour.axis() == RotationNetwork.ANY_AXIS || neighbour.axis() == axis
+                                    : neighbour.kind() == RotationNetwork.Kind.GEARBOX || neighbour.axis() == axis;
+                            if (!joins) continue;
+                            equal(inStage(neighbour, outStage(part, result.gear(node), sign), sign), result.gear(other));
+                        }
+                    }
+                }
+            }
+            // Deterministic: the same world and turn give the same numbers.
+            RotationNetwork.Result again = RotationNetwork.evaluate(grid(cells), 0, 0, 0, supply, turn);
+            equal(result.count(), again.count());
+            equal(result.conflict(), again.conflict());
+            equal(result.limited(), again.limited());
+            for (int node = 0; node < result.count(); node++) {
+                equal(result.x(node), again.x(node));
+                equal(result.power(node), again.power(node));
+                equal(result.gear(node), again.gear(node));
+            }
+            // Mirrored along X: the walk meets its neighbours in the opposite order and finds the same things.
+            Map<String, RotationNetwork.Part> mirror = new HashMap<>();
+            for (Map.Entry<String, RotationNetwork.Part> entry : cells.entrySet()) {
+                String[] p = entry.getKey().split(",");
+                RotationNetwork.Part part = entry.getValue();
+                if (part.kind() == RotationNetwork.Kind.GEAR && part.axis() == RotationNetwork.AXIS_X) {
+                    part = RotationNetwork.Part.gear(RotationNetwork.AXIS_X, -part.big());
+                }
+                mirror.put((-Integer.parseInt(p[0])) + "," + p[1] + "," + p[2], part);
+            }
+            RotationNetwork.Result mirrored = RotationNetwork.evaluate(grid(mirror), 0, 0, 0, supply, turn);
+            equal(result.conflict(), mirrored.conflict());
+            equal(result.limited(), mirrored.limited());
+            equal(result.count(), mirrored.count());
+            if (!result.conflict() && !result.truncated()) {
+                for (int node = 0; node < result.count(); node++) {
+                    int twin = mirrored.find(-result.x(node), result.y(node), result.z(node));
+                    check(twin >= 0);
+                    equal(result.gear(node), mirrored.gear(twin));
+                }
+            }
+            // The conflict belongs to the network, not to the cell the walk starts from.
+            if (!result.limited() && !result.truncated() && result.count() > 1) {
+                int pick = 1 + random.nextInt(result.count() - 1);
+                if (result.kind(pick) != RotationNetwork.Kind.CONSUMER) {
+                    RotationNetwork.Result other = RotationNetwork.evaluate(grid(cells), result.x(pick), result.y(pick),
+                            result.z(pick), supply, turn);
+                    if (!other.limited() && !other.truncated()) equal(result.conflict(), other.conflict());
+                }
+            }
+        }
+        System.out.println("gear fuzz: conflicts=" + conflicts + " limited=" + limited + " withGears=" + withGears);
+        check(conflicts > 100 && limited > 20 && withGears > 1000);
+    }
+
+    /** What leases say about gears: stages, conflicts, mismatches, the limit; and the numbers a machine and the gauge read. */
+    private static void gearIntake() {
+        RotationIntake intake = new RotationIntake();
+        // No gear: stage 0, force is the power.
+        intake.offer(1L, 4, 0, 30, new RotationIntake.Line(4, 1, 0, 0, 0));
+        equal(4, intake.rate(1));
+        equal(0, intake.lastStage());
+        equal(4, intake.lastForce());
+        // One reduction: the same power, double the force.
+        intake.offer(1L, 4, 0, 30, new RotationIntake.Line(4, 1, 0, 0, 0).at(1));
+        equal(4, intake.rate(1));
+        equal(1, intake.lastStage());
+        equal(8, intake.lastForce());
+        check(!intake.jammed(1));
+        // Two leases at the same stage add up; at different stages they cancel and the part is jammed.
+        intake.offer(2L, 6, 0, 30, new RotationIntake.Line(6, 1, 0, 0, 0).at(1));
+        equal(10, intake.rate(1));
+        equal(20, intake.lastForce());
+        intake.offer(2L, 6, 0, 30, new RotationIntake.Line(6, 1, 0, 0, 0).at(0));
+        equal(0, intake.rate(1));
+        equal(0, intake.lastForce());
+        check(intake.jammed(1));
+        // Once one expires the other works alone again.
+        intake.clear();
+        intake.offer(1L, 4, 0, 30, new RotationIntake.Line(4, 1, 0, 0, 0).at(1));
+        intake.offer(2L, 6, 20, 30, new RotationIntake.Line(6, 1, 0, 0, 0));
+        equal(0, intake.rate(25));
+        check(intake.jammed(25));
+        equal(6, intake.rate(35));
+        equal(0, intake.lastStage());
+        check(!intake.jammed(35));
+        intake.clear();
+        // A lease that reports a conflict counts for nothing, but says why.
+        intake.offer(1L, 1, 0, 30, new RotationIntake.Line(8, 1, 0, 0, 0, 1, 0, 0, true, false));
+        equal(0, intake.rate(1));
+        check(intake.jammed(1));
+        check(intake.sources(1) == 1);
+        // Another source that is fine keeps the part turning; the conflict is still reported.
+        intake.offer(2L, 4, 0, 30, new RotationIntake.Line(4, 1, 0, 0, 0));
+        equal(4, intake.rate(1));
+        check(intake.jammed(1));
+        intake.clear();
+        // The limit flag.
+        check(!intake.gearLimit(1));
+        intake.offer(1L, 4, 0, 30, new RotationIntake.Line(4, 1, 0, 0, 0, 1, 0, 0, false, true));
+        check(intake.gearLimit(1));
+        check(!intake.gearLimit(31));                                    // expired with its lease
+        // Clamping: a forged stage is brought into range.
+        RotationIntake.Line wild = new RotationIntake.Line(4, 1, 0, 9999, 9999, 1, 99, -99, false, false);
+        equal(2, wild.gear());
+        equal(-2, wild.unmetGear());
+        check(wild.unmetNeed() <= RotationNetwork.MAX_POWER * 4);
+        equal(-1, wild.at(-1).gear());
+        equal(2, wild.at(7).gear());
+
+        // The gauge: the needle and the red mark read the force; the text knows power, force and stage.
+        intake.clear();
+        intake.offer(1L, 4, 0, 30, new RotationIntake.Line(4, 1, 0, 0, 0).at(1));
+        PowerGauge.Reading reading = PowerGauge.Reading.of(intake, 1);
+        equal(4, reading.power());
+        equal(1, reading.gear());
+        equal(8, reading.force());
+        equal(PowerGauge.needleAngle(8), reading.needleAngle(), 0.0f);
+        equal(PowerGauge.needleAngle(MachinePower.SCREW_PRESS_NORMAL), reading.needleAngle(), 0.0f);   // the end of the red zone
+        equal(PowerGauge.rpm(4, 1), reading.rpm());
+        check(reading.rpm() < PowerGauge.rpm(4));
+        equal(1, reading.rotationUnits());                                // work rate: what the power gives
+        PowerGauge.Reading plain = new PowerGauge.Reading(4, 1, 1);
+        equal(4, plain.force());
+        equal(PowerGauge.needleAngle(4), plain.needleAngle(), 0.0f);
+        equal(-2, new PowerGauge.Reading(4, 1, 1, 0, 0, 0, -9, 0, false, false).gear());
+        equal(1, new PowerGauge.Reading(4, 1, 1, 0, 0, 0, -9, 0, false, false).force());
+        check(new PowerGauge.Reading(4, 1, 1, 0, 6, 4, 1, 1, false, false).unmet());
+        // A needle follows the force.
+        PowerGauge.Needle needle = new PowerGauge.Needle();
+        needle.setPower(reading.force());
+        equal(PowerGauge.needleAngle(8), needle.target(), 0.0f);
+        // A machine below its minimum behind a gear: force and gear are the words.
+        StatusFacts facts = new StatusFacts(4, 6, 4, 1, 0, 4, 0, 0, -1, 8);
+        equal(-1, facts.gear());
+        equal(8, facts.power());
+        equal(4, facts.got());
+        equal(0, new StatusFacts(1, 2, 3, 4, 5, 6, 7).gear());
+        equal(1, new StatusFacts(1, 2, 3, 4, 5, 6, 7).power());
+    }
+
+    /** A press at a gear stage, as the block entity runs it: oil made in a number of ticks. */
+    private static int pressOil(int power, int stage, int ticks) {
+        MillState press = new MillState();
+        RotationIntake intake = new RotationIntake();
+        int oil = 0;
+        int min = MachinePower.SCREW_PRESS_MIN;
+        for (int tick = 0; tick < ticks; tick++) {
+            if (tick % 20 == 0) intake.offer(1L, power, tick, 30, new RotationIntake.Line(power, 1, 0, 0, 0).at(stage));
+            if (press.inputCount() < 8) press.insert(WHEAT_SEEDS, 8, PRESS);
+            if (press.vesselCount() < 8) press.insertVessel(BOTTLE, 8, PRESS);
+            int delivered = intake.draw(tick);
+            int accepted = MillState.acceptedPower(intake.lastForce(), min);
+            if (accepted == 0) delivered = 0;
+            press.addRotation(delivered);
+            press.advance(PRESS, accepted > 0 ? GearStage.speedFor(intake.lastRate(), intake.lastStage()) : 1);
+            oil += press.takeOutput().count();
+            press.takeExtra(MillState.MAX_STACK);          // the press cake, so it never blocks the by-product slot
+        }
+        return oil;
+    }
+
+    /** The owner's numbers: what a press does at 4, 8 and 16 power at each stage, and that nothing is created. */
+    private static void gearPress() {
+        int work = PRESS.find(WHEAT_SEEDS).orElseThrow().workRequired();
+        int ticks = work * 40;
+        equal(0, pressOil(4, 0, ticks));                          // motor 4: too slow
+        int slow = pressOil(4, 1, ticks);                         // motor 4 behind a reduction: runs slow
+        check(slow >= 38 && slow <= 40);                          // one work step per tick
+        equal(0, pressOil(4, -1, ticks));                         // the gear flipped: too slow again
+        equal(0, pressOil(8, -1, ticks));                         // force 4
+        equal(0, pressOil(4, -2, ticks));
+        int normal = pressOil(8, 0, ticks);                       // two steps per tick
+        check(normal >= 78 && normal <= 80);
+        equal(normal, pressOil(8, 1, ticks));                     // behind a reduction the cap is 2: the same
+        check(pressOil(16, 0, ticks) >= 4 * 40 - 2);              // fast: four steps
+        int capped = pressOil(16, 1, ticks);
+        check(capped >= 78 && capped <= 80);                      // cap 4 >> 1 = 2
+        int slowest = pressOil(16, 2, ticks);
+        check(slowest >= 38 && slowest <= 40);                    // cap 4 >> 2 = 1
+        // A reduction never makes a machine faster than its power does at stage 0.
+        for (int power = 1; power <= 32; power++) {
+            for (int stage = 0; stage <= 2; stage++) check(pressOil(power, stage, 200) <= pressOil(power, 0, 200) + 1
+                    || pressOil(power, 0, 200) == 0);
+        }
+        // Statuses: the press says too slow with force, running behind a gear.
+        int min = MachinePower.SCREW_PRESS_MIN;
+        MillState press = new MillState();
+        press.insert(WHEAT_SEEDS, 4, PRESS);
+        press.insertVessel(BOTTLE, 2, PRESS);
+        equal(MachineStatus.TOO_SLOW, press.status(PRESS, GearStage.force(4, 0), min));
+        equal(MachineStatus.RUNNING, press.status(PRESS, GearStage.force(4, 1), min));
+        equal(MachineStatus.TOO_SLOW, press.status(PRESS, GearStage.force(4, -1), min));
+        equal(MachineStatus.NO_ROTATION, press.status(PRESS, GearStage.force(0, 1), min));
+    }
+
+    /** Files and texts of the reduction gear. */
+    private static void gearResources() throws IOException {
+        Map<String, Object> en = object(json(ASSETS + "lang/en_us.json"));
+        Map<String, Object> de = object(json(ASSETS + "lang/de_de.json"));
+        String p = IndustryIds.MOD_ID;
+        int[][] counts = {{10, 0}, {3, 0}, {7, 0}, {2, 0}, {0, 0}, {0, 0}};
+        String[] keys = {"message." + p + ".power_gauge.reading.gear", "message." + p + ".power_gauge.unmet.gear",
+                "status." + p + ".too_slow.gear", "status." + p + ".too_slow.gear.short", "status." + p + ".gear_conflict",
+                "status." + p + ".gear_limit"};
+        for (int i = 0; i < keys.length; i++) {
+            check(en.containsKey(keys[i]) && de.containsKey(keys[i]));
+            equal(counts[i][0], placeholders((String) en.get(keys[i])));
+            equal(counts[i][0], placeholders((String) de.get(keys[i])));
+        }
+        equal("Gear conflict", en.get("status." + p + ".gear_conflict"));
+        equal("Gear limit", en.get("status." + p + ".gear_limit"));
+        for (String key : new String[]{"block." + p + ".reduction_gear", "tooltip." + p + ".reduction_gear",
+                "tooltip." + p + ".reduction_gear.flip", "message." + p + ".reduction_gear.flipped",
+                "message." + p + ".reduction_gear.info"}) {
+            check(en.containsKey(key) && de.containsKey(key));
+            equal(0, placeholders((String) en.get(key)));
+        }
+        // The blockstate lays the model the way the pose table says, for all six facings.
+        Map<String, Object> variants = object(object(json(ASSETS + "blockstates/" + IndustryIds.REDUCTION_GEAR + ".json")).get("variants"));
+        equal(6, variants.size());
+        for (String facing : GearPose.FACINGS) {
+            Map<String, Object> variant = object(variants.get("facing=" + facing));
+            equal(GearPose.stateX(facing), variant.containsKey("x") ? ((Number) variant.get("x")).intValue() : 0);
+            equal(GearPose.stateY(facing), variant.containsKey("y") ? ((Number) variant.get("y")).intValue() : 0);
+        }
+        // Recipe: planks, shafts, an iron ingot, behind its own config switch.
+        Map<String, Object> recipe = object(json(DATA + "recipe/reduction_gear.json"));
+        check(recipe.toString().contains("jonacraft_industry:shaft") && recipe.toString().contains("minecraft:iron_ingot")
+                && recipe.toString().contains("minecraft:planks"));
+        featureCondition(recipe, IndustryIds.FEATURE_GEAR);
+        // The art generators are committed and the texture they paint exists.
+        check(exists(ASSETS + "textures/block/reduction_gear_wheel.png"));
+        // The switch: on by default, off by name, and a recipe cannot name a feature that does not exist.
+        check(FeatureSwitches.DEFAULTS.gear());
+        FeatureSwitches off = FeatureSwitches.from(Map.of("reduction_gear.enabled", "false"));
+        check(!off.gear() && !off.enabled(IndustryIds.FEATURE_GEAR) && off.press() && off.gauge() && off.belt());
+        check(FeatureSwitches.from(Map.of("reduction_gear.enabled", "maybe")).gear());
+        equal(new FeatureSwitches(true, true, true, true, true), FeatureSwitches.DEFAULTS);
+        check(IndustryIds.BLOCKS.contains(IndustryIds.REDUCTION_GEAR) && IndustryIds.AXE_BLOCKS.contains(IndustryIds.REDUCTION_GEAR)
+                && IndustryIds.ROTOR_BLOCKS.contains(IndustryIds.REDUCTION_GEAR));
+    }
+
+    // ---------------------------------------------------------------- turntable
+
+    /** The carry step of a running hand mill: rates, direction, radius, band, eligibility, determinism. */
+    private static void turntableRules() throws IOException {
+        // Rates: one turn in 4 seconds at step 1, 2 seconds at step 2, no faster above that.
+        equal(0.0f, (float) TurntableRule.degreesPerTick(0), 0.0f);
+        equal(0.0f, (float) TurntableRule.degreesPerTick(-3), 0.0f);
+        equal(4.5f, (float) TurntableRule.degreesPerTick(1), 1.0e-6f);
+        equal(9.0f, (float) TurntableRule.degreesPerTick(2), 1.0e-6f);
+        for (int step = 3; step <= MillState.MAX_SPEED + 5; step++) {
+            equal(TurntableRule.degreesPerTick(2), TurntableRule.degreesPerTick(step));
+        }
+        equal(0, TurntableRule.ticksPerTurn(0));
+        equal(80, TurntableRule.ticksPerTurn(1));
+        equal(40, TurntableRule.ticksPerTurn(2));
+        equal(40, TurntableRule.ticksPerTurn(4));
+        for (int step = 1; step <= MillState.MAX_SPEED; step++) {
+            equal(360.0, TurntableRule.degreesPerTick(step) * TurntableRule.ticksPerTurn(step));
+        }
+        // The turn rate follows the machine's speed step (power / 4, between 1 and 4, behind gears capped).
+        equal(80, TurntableRule.ticksPerTurn(MillState.speedFor(4)));
+        equal(40, TurntableRule.ticksPerTurn(MillState.speedFor(8)));
+        equal(40, TurntableRule.ticksPerTurn(GearStage.speedFor(32, 0)));
+        equal(80, TurntableRule.ticksPerTurn(GearStage.speedFor(16, 2)));
+
+        // Direction and a full turn: east goes to south (clockwise seen from above), yaw grows by the angle.
+        double ax = 10.5, az = -3.5;
+        TurntableRule.Carry quarter = null;
+        double x = ax + 0.25;
+        double z = az;
+        float yaw = 30.0f;
+        for (int tick = 0; tick < 20; tick++) {
+            quarter = TurntableRule.carry(ax, az, x, z, yaw, TurntableRule.degreesPerTick(1));
+            check(quarter != null);
+            x = quarter.x();
+            z = quarter.z();
+            yaw = quarter.yaw();
+        }
+        equal((float) ax, (float) x, 1.0e-5f);
+        equal((float) (az + 0.25), (float) z, 1.0e-5f);                 // east -> south after a quarter turn
+        equal(120.0f, yaw, 1.0e-3f);
+        for (int tick = 20; tick < 80; tick++) {
+            quarter = TurntableRule.carry(ax, az, x, z, yaw, TurntableRule.degreesPerTick(1));
+            x = quarter.x();
+            z = quarter.z();
+            yaw = quarter.yaw();
+        }
+        equal((float) (ax + 0.25), (float) x, 1.0e-5f);                  // back at the start after 80 ticks
+        equal((float) az, (float) z, 1.0e-5f);
+        equal(390.0f, yaw, 1.0e-2f);                                     // one full turn of body yaw
+        x = ax - 0.2;
+        z = az + 0.1;
+        for (int tick = 0; tick < 40; tick++) {
+            TurntableRule.Carry step = TurntableRule.carry(ax, az, x, z, 0.0f, TurntableRule.degreesPerTick(2));
+            x = step.x();
+            z = step.z();
+        }
+        equal((float) (ax - 0.2), (float) x, 1.0e-5f);                   // twice as fast: 40 ticks
+        equal((float) (az + 0.1), (float) z, 1.0e-5f);
+
+        // The axis itself stays; outside the stone's radius nothing is carried; the radius is the stone's half width.
+        TurntableRule.Carry middle = TurntableRule.carry(ax, az, ax, az, 0.0f, 4.5);
+        equal((float) ax, (float) middle.x(), 0.0f);
+        equal((float) az, (float) middle.z(), 0.0f);
+        equal(0.375, TurntableRule.RADIUS);
+        check(TurntableRule.carry(ax, az, ax + TurntableRule.RADIUS, az, 0.0f, 4.5) != null);
+        check(TurntableRule.carry(ax, az, ax + TurntableRule.RADIUS + 1.0e-6, az, 0.0f, 4.5) == null);
+        check(TurntableRule.carry(ax, az, ax, az - 0.5, 0.0f, 4.5) == null);
+        check(TurntableRule.carry(ax, az, ax + 0.3, az + 0.3, 0.0f, 4.5) == null);      // the corner of the block is outside
+        check(TurntableRule.carry(ax, az, ax + 0.2, az + 0.2, 0.0f, 4.5) != null);
+        // No rate, no carry; nonsense in, nothing out.
+        check(TurntableRule.carry(ax, az, ax + 0.1, az, 0.0f, 0.0) == null);
+        check(TurntableRule.carry(ax, az, ax + 0.1, az, 0.0f, -4.5) == null);
+        check(TurntableRule.carry(ax, az, ax + 0.1, az, 0.0f, Double.NaN) == null);
+        check(TurntableRule.carry(ax, az, ax + 0.1, az, 0.0f, Double.POSITIVE_INFINITY) == null);
+        check(TurntableRule.carry(ax, az, Double.NaN, az, 0.0f, 4.5) == null);
+        check(TurntableRule.carry(ax, az, ax + 0.1, az, Float.NaN, 4.5) == null);
+        check(TurntableRule.carry(Double.POSITIVE_INFINITY, az, ax, az, 0.0f, 4.5) == null);
+
+        // Randomised: the distance to the axis never changes, whatever the rate; two steps are one step of the sum.
+        Random random = new Random(7788L);
+        for (int round = 0; round < 20_000; round++) {
+            double dx = (random.nextDouble() * 2 - 1) * TurntableRule.RADIUS;
+            double dz = (random.nextDouble() * 2 - 1) * TurntableRule.RADIUS;
+            if (dx * dx + dz * dz > TurntableRule.RADIUS * TurntableRule.RADIUS) continue;
+            double a = random.nextDouble() * 18.0 + 1.0e-3;
+            double b = random.nextDouble() * 18.0 + 1.0e-3;
+            TurntableRule.Carry one = TurntableRule.carry(0.0, 0.0, dx, dz, 5.0f, a);
+            check(one != null);
+            equal((float) Math.hypot(dx, dz), (float) Math.hypot(one.x(), one.z()), 1.0e-6f);
+            TurntableRule.Carry two = TurntableRule.carry(0.0, 0.0, one.x(), one.z(), one.yaw(), b);
+            TurntableRule.Carry sum = TurntableRule.carry(0.0, 0.0, dx, dz, 5.0f, a + b);
+            equal((float) sum.x(), (float) two.x(), 1.0e-6f);
+            equal((float) sum.z(), (float) two.z(), 1.0e-6f);
+            equal(sum.yaw(), two.yaw(), 1.0e-3f);
+            // Deterministic: the same input gives the same output.
+            equal(one, TurntableRule.carry(0.0, 0.0, dx, dz, 5.0f, a));
+        }
+
+        // The band: on the stone's top and on the hopper's, not on the plinth and not in the air.
+        check(!TurntableRule.onTop(5.0 / 16.0));                                    // the plinth
+        check(!TurntableRule.onTop(0.0));
+        check(TurntableRule.onTop(TurntableRule.STONE_TOP));
+        check(TurntableRule.onTop(TurntableRule.HOPPER_TOP));
+        check(TurntableRule.onTop(TurntableRule.STONE_TOP - TurntableRule.BAND_TOLERANCE));
+        check(TurntableRule.onTop(TurntableRule.HOPPER_TOP + TurntableRule.BAND_TOLERANCE));
+        check(!TurntableRule.onTop(TurntableRule.STONE_TOP - TurntableRule.BAND_TOLERANCE - 1.0e-6));
+        check(!TurntableRule.onTop(TurntableRule.HOPPER_TOP + TurntableRule.BAND_TOLERANCE + 1.0e-6));
+        check(!TurntableRule.onTop(2.0));
+        check(!TurntableRule.onTop(Double.NaN));
+        // Who is carried: only something standing on the ground that is not riding, sneaking, flying or spectating.
+        for (int bits = 0; bits < 32; bits++) {
+            boolean ground = (bits & 1) != 0, riding = (bits & 2) != 0, sneaking = (bits & 4) != 0, flying = (bits & 8) != 0,
+                    spectator = (bits & 16) != 0;
+            equal(ground && !riding && !sneaking && !flying && !spectator,
+                    TurntableRule.eligible(ground, riding, sneaking, flying, spectator));
+        }
+        check(TurntableRule.MAX_CARRIED >= 4 && TurntableRule.MAX_CARRIED <= 64);
+
+        // The switches: the effect is on by default, the camera is left alone by default.
+        check(FeatureSwitches.DEFAULTS.turntable() && !FeatureSwitches.DEFAULTS.turntableView());
+        FeatureSwitches off = FeatureSwitches.from(Map.of("turntable.enabled", "false"));
+        check(!off.turntable() && !off.turntableView() && off.gear() && off.beltCarry());
+        FeatureSwitches view = FeatureSwitches.from(Map.of("turntable.rotate_player_view", "true"));
+        check(view.turntable() && view.turntableView());
+        equal(FeatureSwitches.DEFAULTS, FeatureSwitches.from(Map.of("turntable.enabled", "yes", "turntable.rotate_player_view", "")));
+        equal("turntable", IndustryIds.SWITCH_TURNTABLE);
+        equal("turntable.rotate_player_view", IndustryIds.KEY_TURNTABLE_VIEW);
+        check(!IndustryIds.FEATURES.contains(IndustryIds.SWITCH_TURNTABLE));
+        equal(new FeatureSwitches(true, true, true, true, true, true), new FeatureSwitches(true, true, true, true, true));
+        equal(new FeatureSwitches(true, true, true, true, true, true, true, false), FeatureSwitches.DEFAULTS);
+        // Texts in both languages, no placeholders.
+        Map<String, Object> en = object(json(ASSETS + "lang/en_us.json"));
+        Map<String, Object> de = object(json(ASSETS + "lang/de_de.json"));
+        String key = "tooltip." + IndustryIds.MOD_ID + ".hand_mill.turntable";
+        check(en.containsKey(key) && de.containsKey(key));
+        equal(0, placeholders((String) en.get(key)));
+        equal(0, placeholders((String) de.get(key)));
+    }
+
     /** A test world: cells keyed by "x,y,z"; everything else is empty. */
     private static RotationNetwork.Grid grid(Map<String, RotationNetwork.Part> cells) {
         return (x, y, z) -> cells.get(x + "," + y + "," + z);
@@ -3665,6 +4393,16 @@ public final class IndustrySelfTest {
             List<Object> rotorElements = list(rotor.get("elements"));
             List<Object> itemElements = list(item.get("elements"));
             check(!rotorElements.isEmpty());
+            if (block.equals(IndustryIds.REDUCTION_GEAR)) {
+                // The reduction gear turns two halves at different speeds: its second rotor model joins the first.
+                model(ASSETS + "models/block/" + block + "_rotor_big.json");
+                Map<String, Object> big = object(json(ASSETS + "models/block/" + block + "_rotor_big.json"));
+                for (Object raw : list(big.get("elements"))) {
+                    for (Object face : object(object(raw).get("faces")).values()) check(!object(face).containsKey("cullface"));
+                }
+                rotorElements = new ArrayList<>(rotorElements);
+                rotorElements.addAll(list(big.get("elements")));
+            }
             // The gearbox draws its one rotor along all three axes; its item holds the two re-laid copies too.
             int copies = block.equals(IndustryIds.GEARBOX) ? 3 : 1;
             equal(itemElements.size(), staticElements.size() + copies * rotorElements.size());
@@ -4217,7 +4955,9 @@ public final class IndustrySelfTest {
 
     private static void slotMenuData() {
         MillState mill = new MillState();
-        equal(14, MillSlots.DATA_COUNT);
+        equal(16, MillSlots.DATA_COUNT);
+        check(MillSlots.DATA_GEAR < MillSlots.DATA_COUNT && MillSlots.DATA_FORCE < MillSlots.DATA_COUNT);
+        equal(0, MillSlots.data(mill, MillSlots.DATA_GEAR, RECIPES));    // supplied by the block entity
         check(MillSlots.DATA_STATUS < MillSlots.DATA_COUNT && MillSlots.DATA_MIN_POWER < MillSlots.DATA_COUNT);
         // Status and minimum come from the block entity like power and speed; the pure data says 0.
         equal(0, MillSlots.data(mill, MillSlots.DATA_STATUS, RECIPES));

@@ -62,7 +62,7 @@ public final class RotationNetwork {
      * {@link #SLOPE_POS} and {@link #SLOPE_NEG} are sloped belts: their surface climbs one block towards
      * +axis or -axis over their one block of length (axis X or Z).
      */
-    public enum Kind { NONE, SHAFT, SOURCE, CONSUMER, GEARBOX, BELT, SLOPE_POS, SLOPE_NEG, CURVE }
+    public enum Kind { NONE, SHAFT, SOURCE, CONSUMER, GEARBOX, BELT, SLOPE_POS, SLOPE_NEG, CURVE, GEAR }
 
     /** The four horizontal steps in the order the curve code uses: north, east, south, west as (dx, dz). */
     private static final int[][] STEPS = {{0, -1}, {1, 0}, {0, 1}, {-1, 0}};
@@ -73,6 +73,8 @@ public final class RotationNetwork {
         RUNNING,
         /** The supply is less than one unit per belt: the whole belt line stands still. */
         TOO_SLOW,
+        /** The gears of the network contradict each other (see {@link GearStage}): nothing turns, the belts included. */
+        GEAR_CONFLICT,
         /** The walk could not follow the whole line (one of the budgets ran out): the belt line stands still. */
         TOO_LONG
     }
@@ -95,9 +97,16 @@ public final class RotationNetwork {
         return lineCost(belts) * beltPower(supply, belts, machines);
     }
 
-    /** What occupies one cell. Shafts and sources have a real axis; consumers may use {@link #ANY_AXIS}. */
-    public record Part(Kind kind, int axis) {
+    /**
+     * What occupies one cell. Shafts and sources have a real axis; consumers may use {@link #ANY_AXIS}. A
+     * reduction gear has an axis and {@code big}, the sign (+1 or -1) along that axis of the side of its big
+     * wheel; every other part has {@code big} 0.
+     */
+    public record Part(Kind kind, int axis, int big) {
         public static final Part NONE = new Part(Kind.NONE, ANY_AXIS);
+
+        /** Any part but a reduction gear. */
+        public Part(Kind kind, int axis) { this(kind, axis, 0); }
 
         public Part {
             // A curve's code is its facing index times two plus its turn (0 left, 1 right).
@@ -113,7 +122,13 @@ public final class RotationNetwork {
             if ((kind == Kind.SLOPE_POS || kind == Kind.SLOPE_NEG) && axis != AXIS_X && axis != AXIS_Z) {
                 throw new IllegalArgumentException("Sloped belts climb along X or Z");
             }
+            if (kind == Kind.GEAR ? (axis == ANY_AXIS || (big != 1 && big != -1)) : big != 0) {
+                throw new IllegalArgumentException("Only reduction gears have a big side, and they need an axis");
+            }
         }
+
+        /** A reduction gear on {@code axis} whose big wheel lies on the side {@code big} (+1 or -1) of it. */
+        public static Part gear(int axis, int big) { return new Part(Kind.GEAR, axis, big); }
 
         /** A sloped belt whose surface climbs towards {@code (dx, dz)}, one of the four horizontal steps. */
         public static Part slope(int dx, int dz) {
@@ -171,7 +186,7 @@ public final class RotationNetwork {
         /** A consumer that accepts rotation only from shafts lying on {@code axis} (its two faces on it). */
         public static Part consumer(int axis) { return new Part(Kind.CONSUMER, axis); }
 
-        boolean transmits() { return kind == Kind.SHAFT || kind == Kind.SOURCE || kind == Kind.GEARBOX || belt(); }
+        boolean transmits() { return kind == Kind.SHAFT || kind == Kind.SOURCE || kind == Kind.GEARBOX || kind == Kind.GEAR || belt(); }
 
         /** Whether this part draws a share of the supply. */
         boolean consumes() { return kind == Kind.CONSUMER || belt(); }
@@ -231,7 +246,11 @@ public final class RotationNetwork {
         private final int[] zs = new int[MAX_CELLS];
         private final Part[] parts = new Part[MAX_CELLS];
         private final int[] power = new int[MAX_CELLS];
+        /** Gear stage of every node (for a reduction gear: the stage on its small side), see {@link GearStage}. */
+        private final int[] gear = new int[MAX_CELLS];
         private int count;
+        private boolean conflict;
+        private boolean limited;
         private int consumers;
         private int belts;
         private int supply;
@@ -269,6 +288,20 @@ public final class RotationNetwork {
             int sum = lineCharge;
             for (int node = 0; node < count; node++) if (parts[node].kind() == Kind.CONSUMER) sum += power[node];
             return sum;
+        }
+
+        /**
+         * Gear stage of a node: what a machine there multiplies its power by, as a power of two (see
+         * {@link GearStage#force}). For a reduction gear the stage on its small side.
+         */
+        public int gear(int node) { return gear[node]; }
+        /** True when the gears of the network contradict each other: one cell reached at two stages. Nothing is delivered then. */
+        public boolean conflict() { return conflict; }
+        /** True when a reduction gear was reached whose stage would pass {@link GearStage#MAX_STAGE}; it carries nothing on. */
+        public boolean limited() { return limited; }
+        /** Whether this node is a reduction gear that is past the limit (it turns nothing and passes nothing on). */
+        public boolean overLimit(int node) {
+            return parts[node].kind() == Kind.GEAR && (gear[node] < -GearStage.MAX_STAGE || gear[node] + 1 > GearStage.MAX_STAGE);
         }
 
         /** Index of the node in the given cell, or -1. */
@@ -322,25 +355,38 @@ public final class RotationNetwork {
                 // Belts: the four sides on the same level, and one level up and down for slopes.
                 for (int[] step : HORIZONTAL) {
                     int axis = step[0] != 0 ? AXIS_X : AXIS_Z;
+                    int sign = step[0] + step[1];
                     for (int dy = -1; dy <= 1; dy++) {
                         int nx = result.xs[next] + step[0];
                         int ny = result.ys[next] + dy;
                         int nz = result.zs[next] + step[1];
-                        if (result.find(nx, ny, nz) >= 0) continue;
-                        Part neighbour = partAt(grid, nx, ny, nz);
+                        // A cell reached before is not walked again, but its stage must agree (checked before the skip).
+                        int found = result.find(nx, ny, nz);
+                        Part neighbour = found >= 0 ? result.parts[found] : partAt(grid, nx, ny, nz);
                         boolean joins;
                         if (neighbour.belt()) joins = beltsJoin(part, neighbour, step[0], dy, step[1]);
                         else if (dy != 0 || !part.transmitsAlong(axis)) joins = false;
                         else joins = neighbour.transmits() ? neighbour.transmitsAlong(axis)
                                 : neighbour.kind() == Kind.CONSUMER && (neighbour.axis() == ANY_AXIS || neighbour.axis() == axis);
                         if (!joins) continue;
+                        int stage = stageIn(neighbour, stageOut(part, result.gear[next], sign), sign);
+                        if (found >= 0) {
+                            if (result.gear[found] != stage) result.conflict = true;
+                            continue;
+                        }
                         if (!result.admit(neighbour)) {
                             if (neighbour.belt()) continue;
                             break search;
                         }
                         result.add(nx, ny, nz, neighbour);
+                        result.gear[result.count - 1] = stage;
                     }
                 }
+                continue;
+            }
+            if (result.overLimit(next)) {
+                // A reduction gear that would take the network past the limit carries nothing on.
+                result.limited = true;
                 continue;
             }
             for (int axis = AXIS_X; axis <= AXIS_Z; axis++) {
@@ -349,16 +395,22 @@ public final class RotationNetwork {
                     int nx = result.xs[next] + (axis == AXIS_X ? sign : 0);
                     int ny = result.ys[next] + (axis == AXIS_Y ? sign : 0);
                     int nz = result.zs[next] + (axis == AXIS_Z ? sign : 0);
-                    if (result.find(nx, ny, nz) >= 0) continue;
-                    Part neighbour = partAt(grid, nx, ny, nz);
+                    int found = result.find(nx, ny, nz);
+                    Part neighbour = found >= 0 ? result.parts[found] : partAt(grid, nx, ny, nz);
                     boolean joins = neighbour.transmits() ? neighbour.transmitsAlong(axis)
                             : neighbour.kind() == Kind.CONSUMER && (neighbour.axis() == ANY_AXIS || neighbour.axis() == axis);
                     if (!joins) continue;
+                    int stage = stageIn(neighbour, stageOut(part, result.gear[next], sign), sign);
+                    if (found >= 0) {
+                        if (result.gear[found] != stage) result.conflict = true;
+                        continue;
+                    }
                     if (!result.admit(neighbour)) {
                         if (neighbour.belt()) continue;
                         break search;
                     }
                     result.add(nx, ny, nz, neighbour);
+                    result.gear[result.count - 1] = stage;
                 }
             }
         }
@@ -366,9 +418,13 @@ public final class RotationNetwork {
         // The belt line runs as one: the same power for every belt, or none at all.
         int belts = result.belts;
         int machines = result.consumers - belts;
-        int perBelt = result.truncated ? 0 : beltPower(result.supply, belts, machines);
-        if (belts > 0 && perBelt == 0) result.beltLine = result.truncated ? BeltLine.TOO_LONG : BeltLine.TOO_SLOW;
-        result.lineCharge = result.truncated ? 0 : lineCharge(result.supply, belts, machines);
+        // Gears that contradict each other jam the whole network: nothing is delivered, whatever the supply.
+        boolean jammed = result.conflict;
+        int perBelt = result.truncated || jammed ? 0 : beltPower(result.supply, belts, machines);
+        if (belts > 0 && perBelt == 0) {
+            result.beltLine = jammed ? BeltLine.GEAR_CONFLICT : result.truncated ? BeltLine.TOO_LONG : BeltLine.TOO_SLOW;
+        }
+        result.lineCharge = result.truncated || jammed ? 0 : lineCharge(result.supply, belts, machines);
         int left = result.supply - result.lineCharge;
         int share = machines == 0 ? 0 : left / machines;
         int remainder = machines == 0 ? 0 : left % machines;
@@ -376,7 +432,9 @@ public final class RotationNetwork {
         int seenMachines = 0;
         for (int node = 0; node < result.count; node++) {
             Kind kind = result.parts[node].kind();
-            if (kind == Kind.CONSUMER) {
+            if (jammed) {
+                result.power[node] = 0;
+            } else if (kind == Kind.CONSUMER) {
                 result.power[node] = share + (Math.floorMod(seenMachines - offset, machines) < remainder ? 1 : 0);
                 seenMachines++;
             } else if (result.parts[node].belt()) {
@@ -386,6 +444,19 @@ public final class RotationNetwork {
             }
         }
         return result;
+    }
+
+    /** The stage on leaving {@code part} in direction {@code sign} along its axis: a gear adds one towards its big wheel. */
+    private static int stageOut(Part part, int stage, int sign) {
+        return part.kind() == Kind.GEAR && sign == part.big() ? stage + 1 : stage;
+    }
+
+    /**
+     * The stage of the cell {@code part} entered moving in direction {@code sign}: a gear reached from its big
+     * side lies one stage lower on its small side (the stage a gear carries is that of its small side).
+     */
+    private static int stageIn(Part part, int stage, int sign) {
+        return part.kind() == Kind.GEAR && -sign == part.big() ? stage - 1 : stage;
     }
 
     private static Part partAt(Grid grid, int x, int y, int z) {

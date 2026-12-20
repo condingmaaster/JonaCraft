@@ -67,7 +67,7 @@
   "gui.jonacraft_industry.screw_press.power": "Shaft power: %s, pressing at %sx speed",
   "subtitles.jonacraft_industry.block.screw_press.press": "Screw press creaks",
   "block.jonacraft_industry.power_gauge": "Power Gauge",
-  "tooltip.jonacraft_industry.power_gauge": "Set into a shaft line: the needle shows the power on the line (red zone up to 8: a press needs 6 to run, 8 for normal speed)",
+  "tooltip.jonacraft_industry.power_gauge": "Set into a shaft line: the needle shows the power on the line, behind a gear the force (red zone up to 8: a press needs 6 to run, 8 for normal speed)",
   "tooltip.jonacraft_industry.power_gauge.read": "Right-click with an empty hand for the exact numbers",
   "message.jonacraft_industry.power_gauge.reading": "Power %s (%s rotation/tick, %s rpm) - %s source(s), %s machine(s) at about %s each, %s belt(s) using %s power in total",
   "message.jonacraft_industry.power_gauge.disabled": "The power gauge is switched off in the config",
@@ -113,5 +113,17 @@
   "status.jonacraft_industry.belts.none": "no belts",
   "tooltip.jonacraft_industry.screw_press.bottle": "Uses 1 glass bottle per seed oil; the empty bottle comes back when the oil is used (torches, lamps). Seeds and bottles go in on any side but the bottom, sorted by kind",
   "gui.jonacraft_industry.screw_press.bottle": "Glass bottles",
-  "gui.jonacraft_industry.screw_press.bottle_hint": "Uses 1 glass bottle per seed oil. Seeds and bottles may come in from any side but the bottom"
+  "gui.jonacraft_industry.screw_press.bottle_hint": "Uses 1 glass bottle per seed oil. Seeds and bottles may come in from any side but the bottom",
+  "block.jonacraft_industry.reduction_gear": "Reduction Gear",
+  "tooltip.jonacraft_industry.reduction_gear": "Set into a shaft line: on the side of its big wheel the rotation is slower and stronger (twice the force for the same power); at most two in a row",
+  "tooltip.jonacraft_industry.reduction_gear.flip": "Sneak + right-click with an empty hand flips it",
+  "message.jonacraft_industry.reduction_gear.flipped": "Reduction gear flipped: the big wheel is on the other side now",
+  "message.jonacraft_industry.reduction_gear.info": "Reduction gear 2:1: the big wheel side is slower and stronger. Sneak + right-click flips it",
+  "status.jonacraft_industry.gear_conflict": "Gear conflict",
+  "status.jonacraft_industry.gear_limit": "Gear limit",
+  "status.jonacraft_industry.too_slow.gear": "Too slow: force %s, needs %s (power %s at gear stage %s; line: %s power, %s, %s)",
+  "status.jonacraft_industry.too_slow.gear.short": "Force %s, needs %s",
+  "message.jonacraft_industry.power_gauge.reading.gear": "Power %s, force %s at gear stage %s (%s rotation/tick, %s rpm) - %s source(s), %s machine(s) at about %s each, %s belt(s) using %s power in total",
+  "message.jonacraft_industry.power_gauge.unmet.gear": "Not enough: a machine on this line needs force %s but gets force %s (gear stage %s)",
+  "tooltip.jonacraft_industry.hand_mill.turntable": "A running mill carries what stands on top of it round its axis (mobs, items and you), one turn in 4 seconds; sneak to stay put"
 }
