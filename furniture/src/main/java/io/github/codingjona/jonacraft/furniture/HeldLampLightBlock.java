@@ -83,7 +83,7 @@ public class HeldLampLightBlock extends Block {
         if (HeldLight.isWanted(level, pos)) {
             level.scheduleTick(pos, this, CHECK_TICKS);
         } else {
-            level.setBlock(pos, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+            level.setBlock(pos, HeldLight.replacedAt(level, pos), Block.UPDATE_CLIENTS);
         }
     }
 }
