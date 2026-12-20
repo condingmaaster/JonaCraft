@@ -1,4 +1,18 @@
 {
-  "block.jonacraft_building.covered_block": "Belegter Bodenblock",
-  "block.jonacraft_building.covered_block_clear": "Belegter Bodenblock (durchsichtig)"
+  "block.jonacraft_building.covered_block": "Bedeckter Bodenblock",
+  "block.jonacraft_building.covered_block_clear": "Bedeckter Bodenblock (durchsichtig)",
+  "jonacraft_building.settings.group": "Bauen",
+  "jonacraft_building.setting.flush_floor.enabled": "Bündige Bodenbeläge",
+  "jonacraft_building.setting.flush_floor.carpet": "Bündig: Teppich",
+  "jonacraft_building.setting.flush_floor.moss_carpet": "Bündig: Moosteppich",
+  "jonacraft_building.setting.flush_floor.laminate_panel": "Bündig: Laminatplatte",
+  "jonacraft_building.setting.low_support.enabled": "Objekte auf niedrigen Blöcken",
+  "jonacraft_building.setting.low_support.seating": "Objekte auf Flächen absetzen",
+  "jonacraft_building.setting.low_support.lantern": "Laternen",
+  "jonacraft_building.setting.low_support.torch": "Fackeln",
+  "jonacraft_building.setting.low_support.candle": "Kerzen",
+  "jonacraft_building.setting.low_support.flower_pot": "Blumentöpfe",
+  "jonacraft_building.setting.low_support.head": "Köpfe und Schädel",
+  "jonacraft_building.setting.low_support.other": "Sonstige Objekte",
+  "jonacraft_building.setting.low_support.min_top_coverage": "Auflagefläche mindestens"
 }
