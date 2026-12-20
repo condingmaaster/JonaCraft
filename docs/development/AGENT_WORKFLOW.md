@@ -29,6 +29,16 @@ The flow for one feature:
 
 Keep adviser questions small: name the files or the diff, state the question, and say what has already been ruled out. One adviser call per point is the norm; small mechanical tasks (a typo, a tag entry) need none. This replaces the earlier rule that every agent runs on Opus.
 
+## Running lean
+Usage is a budget (the weekly window as much as the five-hour one). The split into roles stays, with these limits:
+- At most one or two workers at a time; a third only when the owner asks for speed.
+- The adviser plans large features and accepts larger blocks. Small fixes need neither a plan nor an acceptance.
+- The bug hunter reads large diffs. A small change is covered by the worker's own tests and the coordinator's merge check.
+- Worker reports are about ten lines: branch and commit, what changed, the evidence in numbers, what is not shown, decisions to reverse. Workers start no helper agents of their own.
+- While iterating, build and test the touched module only; one full `check build` at the end.
+- Search for the lines you need instead of rereading whole files; cut command output to what matters (RTK where installed, otherwise quiet flags and filters for failures).
+- Messages to the owner are short; tables only where numbers are compared.
+
 ## Report format: name the helpers
 The owner cannot see subagent calls in the app, only the coordinator's messages. Every interim and final report therefore carries a section "Helpers" listing each agent that ran since the last report: role and model (worker on Sonnet, adviser on Opus, bug hunter on Haiku, review), its task in a few words, the result, and for scans how many findings were confirmed and how many were false alarms. If no agent ran, the report says so. Reports state the new state only and do not repeat earlier messages.
 
