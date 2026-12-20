@@ -82,6 +82,10 @@ final class DeerGoal extends Goal {
     private static final int SHELTER_RADIUS = 8;
     private static final int SHELTER_WALK_TICKS = 100;
     private static final float DESPERATE_THIRST = 0.8f;
+    /** A herd of thirsty deer drifts downhill from this thirst on when no water lies within the sweep. */
+    private static final float DRIFT_THIRST = 0.3f;
+    /** Herd members looked at when taking over the newest anchor. */
+    private static final int ANCHOR_SCAN = 16;
     /** A calf that missed its mother's drink walks to her water itself from this thirst on... */
     private static final float CALF_OWN_DRINK = 0.4f;
     /** ...and only while she is this close (otherwise it follows her first). */
@@ -171,11 +175,22 @@ final class DeerGoal extends Goal {
     private long wakeHoldUntil = Long.MIN_VALUE;
     private String wakeReason = "-";
     private boolean returningHome;
-    private int stuckLegs;
-    private double lastLegDistance = Double.NaN;
+    private final HomeRange.LegCounter legs = new HomeRange.LegCounter();
+    // Water behind a failed path: other bank cells of the same water (bounded), walked to instead of the target.
+    private Spot walkTarget;
+    private java.util.List<Spot> altQueue;
+    private final java.util.List<Spot> altTried = new ArrayList<>();
+    private int altTries;
+    // A dry area: downhill legs towards lower ground (streams run downhill), a bounded number per episode.
+    private int downhillLegs;
+    private boolean driftOnLeg;
+    private int driftTotal, altUsed, altFound;
+    // Rest that began inside the sleep window ends with it (dawn, end of the midday doze) unless exhausted.
+    private boolean restInWindow;
+    private int watchGroup = -1, watchGroups;
     private boolean calfAtWater;
     private Locomotion.Tier lastTier;
-    private int waterPaths, waterUnreachable, drinks, wakes, watchSlots, homeLegs, anchors, shelters;
+    private int waterPaths, waterUnreachable, drinks, wakes, watchSlots, homeLegs, anchors, anchorsTaken, shelters;
 
     DeerGoal(DeerEntity deer) {
         this.deer = deer;
@@ -183,7 +198,10 @@ final class DeerGoal extends Goal {
         setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK));
     }
 
-    @Override public boolean canUse() { return deer.isAlive() && !deer.level().isClientSide(); }
+    // A combat pause (stumble, stun, knockdown) switches the goal off: no walk to water, no flight, until it ends.
+    @Override public boolean canUse() {
+        return deer.isAlive() && !deer.level().isClientSide() && !WildlifeRuntime.paused(deer);
+    }
     @Override public boolean canContinueToUse() { return canUse(); }
     @Override public boolean requiresUpdateEveryTick() { return true; }
 
@@ -276,9 +294,14 @@ final class DeerGoal extends Goal {
             if (action != WildlifeAction.FLEE) herdHurt = false;
             restSettled = false;
             restSince = now;
+            restInWindow = action == WildlifeAction.REST && sleepDrive >= RhythmLogic.SLEEP_DRIVE;
             shortStops = 0;
             waterLegs = 0;
             onLeg = false;
+            walkTarget = null;
+            altQueue = null;
+            altTries = 0;
+            altTried.clear();
             socialTarget = action == WildlifeAction.DRINK && socialDrink && target != null && target.equals(sharedWater);
         }
         asleep = action == WildlifeAction.REST && WildlifeRuntime.deerSleep();
@@ -343,10 +366,11 @@ final class DeerGoal extends Goal {
             }
         }
         if (!deer.isBaby()) perceiveCalves(herd, seen != null ? seen : threatPos);
-        HomeRange home = WildlifeRuntime.deerHome() ? anchor(herd) : null;
+        HomeRange home = WildlifeRuntime.deerHome() ? anchor(herd, now) : null;
         sentinel = false;
         sleepDrive = WildlifeRuntime.deerSleep() && now >= wakeHoldUntil
                 ? RhythmLogic.sleepDrive(RhythmLogic.Pattern.CREPUSCULAR, level.getDayTime()) : 0f;
+        watchGroup = -1;
         if (sleepDrive >= RhythmLogic.SLEEP_DRIVE && !deer.isBaby()) sentinel = watchKeeper(herd, now);
         sharedWater = null;
         if (WildlifeRuntime.deerWater()) {
@@ -394,6 +418,11 @@ final class DeerGoal extends Goal {
     private Spot findWater(long now, Needs needs, HomeRange home) {
         float gate = socialDrink ? UtilitySelector.SOCIAL_DRINK_GATE : UtilitySelector.MIN_NEED;
         if (needs.thirst() < gate) return null;
+        // Danger perceived (well below the flee threshold): no walk to water, no drink, until it is gone.
+        if (Math.max(threat, needs.fear()) >= UtilitySelector.NEEDS_THREAT_FLOOR) return null;
+        // A herd member's spot that proved unreachable is on the failed list ({@link #travelThenDrink}), so it is not
+        // offered again; that list does the work a back-off check would do without keeping the deer from joining a
+        // drink at another, reachable place.
         if (sharedWater != null) return sharedWater;
         if (deer.isBaby() && deer.mother() != null) {
             // A calf drinks beside its drinking mother; when it missed her drink and is still thirsty it walks to
@@ -423,38 +452,69 @@ final class DeerGoal extends Goal {
      * The home range anchor: kept while plausible, otherwise taken over from the mother or a herd member nearby
      * (so a herd shares one), otherwise set where the deer stands.
      */
-    private HomeRange anchor(List<DeerEntity> herd) {
+    private HomeRange anchor(List<DeerEntity> herd, long now) {
         HomeRange home = deer.home();
-        if (!HomeRange.stale(home, deer.getX(), deer.getZ())) return home;
+        if (!HomeRange.stale(home, deer.getX(), deer.getZ())) {
+            // The anchor belongs to the herd: the newest one nearby (a stuck member moved it) is taken over, so a
+            // herd keeps one range. Only an anchor that this deer is itself within range of counts.
+            HomeRange newest = home;
+            for (int i = 0; i < herd.size() && i < ANCHOR_SCAN; i++) {
+                HomeRange theirs = herd.get(i).home();
+                if (theirs != null && theirs.newerThan(newest)
+                        && theirs.distanceTo(deer.getX(), deer.getZ()) <= HomeRange.DEER_RADIUS) {
+                    newest = theirs;
+                }
+            }
+            if (newest != home) {
+                deer.setHome(newest);
+                anchorsTaken++;
+            }
+            return newest;
+        }
         HomeRange adopted = null;
         DeerEntity mother = deer.isBaby() ? deer.mother() : null;
         if (mother != null && !HomeRange.stale(mother.home(), deer.getX(), deer.getZ())) adopted = mother.home();
-        for (int i = 0; adopted == null && i < herd.size() && i < RhythmLogic.MAX_WATCH_MEMBERS; i++) {
+        for (int i = 0; adopted == null && i < herd.size() && i < ANCHOR_SCAN; i++) {
             HomeRange theirs = herd.get(i).home();
             if (theirs != null && theirs.distanceTo(deer.getX(), deer.getZ()) <= HomeRange.DEER_RADIUS) adopted = theirs;
         }
-        if (adopted == null) adopted = new HomeRange(deer.getBlockX(), deer.getBlockY(), deer.getBlockZ());
+        if (adopted == null) adopted = new HomeRange(deer.getBlockX(), deer.getBlockY(), deer.getBlockZ(), now);
         deer.setHome(adopted);
         anchors++;
         return adopted;
     }
 
-    // Whether this deer keeps watch: rendezvous choice among itself and up to 7 adult herd members.
+    // Whether this deer keeps watch. Every adult member sorts the same candidates by UUID (itself included); they are
+    // split into groups of at most eight by sorted order and each group has one sentinel (RhythmLogic.keepsWatch).
     private boolean watchKeeper(List<DeerEntity> herd, long now) {
-        long[] seeds = new long[RhythmLogic.MAX_WATCH_MEMBERS];
-        int n = 0;
-        seeds[n++] = AdapterMath.seed(deer.getUUID());
-        for (int i = 0; i < herd.size() && n < seeds.length; i++) {
-            DeerEntity other = herd.get(i);
-            if (!other.isBaby()) seeds[n++] = AdapterMath.seed(other.getUUID());
+        List<UUID> ids = new ArrayList<>(herd.size() + 1);
+        ids.add(deer.getUUID());
+        for (DeerEntity other : herd) {
+            if (!other.isBaby()) ids.add(other.getUUID());
         }
-        return RhythmLogic.sentinel(seeds, n, now) == 0;
+        ids.sort(UUID::compareTo);
+        int n = Math.min(ids.size(), RhythmLogic.MAX_WATCH_CANDIDATES);
+        long[] seeds = new long[n];
+        int rank = -1;
+        for (int i = 0; i < n; i++) {
+            seeds[i] = AdapterMath.seed(ids.get(i));
+            if (ids.get(i).equals(deer.getUUID())) rank = i;
+        }
+        watchGroups = RhythmLogic.watchGroups(n);
+        watchGroup = rank < 0 ? -1 : RhythmLogic.watchGroup(rank, n);
+        return rank >= 0 && RhythmLogic.keepsWatch(seeds, n, rank, now);
     }
 
     // While asleep, every few ticks: hurt, a noise, a fleeing herd member or a player close by wakes the deer.
     private void wakeCheck(long now) {
         if (deer.hurtTime > 0) {
             wake(now, "hurt");
+            return;
+        }
+        if (restInWindow && RhythmLogic.wakesAtWindowEnd(RhythmLogic.Pattern.CREPUSCULAR, deer.level().getDayTime(),
+                RhythmLogic.wakeMargin(AdapterMath.seed(deer.getUUID())), deer.mind().needs().fatigue())) {
+            // The night's sleep (or the midday doze) is over: up with the herd, as farm animals rise in the morning.
+            wake(now, "dawn");
             return;
         }
         NoiseBuffer.Noise noise = WildlifeRuntime.noise((ServerLevel) deer.level())
@@ -577,6 +637,10 @@ final class DeerGoal extends Goal {
         if (AdapterMath.withinReach(deer.getX() - cx, deer.getY() - cy, deer.getZ() - cz, food ? 1.2 : 2.2, 2.5)) {
             deer.getNavigation().stop();
             BlockPos pos = new BlockPos(target.x(), target.y(), target.z());
+            if (!deer.level().isLoaded(pos)) {
+                report(Status.BLOCKED, now);
+                return;
+            }
             boolean valid = food ? grazable(deer.level().getBlockState(pos.below()))
                     : deer.level().getFluidState(pos).is(FluidTags.WATER);
             if (!valid) {
@@ -607,7 +671,9 @@ final class DeerGoal extends Goal {
      * further attempts back off. Drinking lasts until thirst is quenched (at most {@link #DRINK_TICKS}).
      */
     private void travelThenDrink(long now) {
-        double cx = target.x() + 0.5, cy = target.y(), cz = target.z() + 0.5;
+        // The stand cell walked to: the decision's target, or another bank cell of the same water after a failed path.
+        Spot stand = walkTarget != null ? walkTarget : target;
+        double cx = stand.x() + 0.5, cy = stand.y(), cz = stand.z() + 0.5;
         if (consuming) {
             if (waterAt != null) deer.getLookControl().setLookAt(waterAt[0] + 0.5, waterAt[1] + 0.8, waterAt[2] + 0.5);
             if (now >= phaseUntil || deer.mind().needs().thirst() <= UtilitySelector.QUENCHED) report(Status.COMPLETED, now);
@@ -620,7 +686,7 @@ final class DeerGoal extends Goal {
                 && (deer.getNavigation().isDone() || Math.floorMod(now + deer.getId(), 5) == 0);
         if (there || near) {
             BlockPos feet = deer.blockPosition();
-            waterAt = there ? WaterSearch.waterBeside(probe, target.x(), target.y(), target.z())
+            waterAt = there ? WaterSearch.waterBeside(probe, stand.x(), stand.y(), stand.z())
                     : WaterSearch.waterBeside(probe, feet.getX(), feet.getY(), feet.getZ());
             if (waterAt == null && near) waterAt = waterAround(feet);
             if (waterAt != null) {
@@ -631,12 +697,18 @@ final class DeerGoal extends Goal {
                 deer.setPosture(Posture.DRINK);
                 drinks++;
                 sweep.succeeded();
-                deer.mind().rememberWater(target, now);
+                deer.mind().rememberWater(stand, now);
+                if (!stand.equals(target)) {
+                    // Reached by another bank cell: that cell is the water this deer knows from now on.
+                    deer.mind().forgetWater(target);
+                }
+                downhillLegs = 0;
                 return;
             }
             if (there) {
                 // The water is gone (drained, frozen, built over): forget it.
                 deer.mind().forgetWater(target);
+                deer.mind().forgetWater(stand);
                 sweep.failed(target, now);
                 report(Status.BLOCKED, now);
                 return;
@@ -654,7 +726,7 @@ final class DeerGoal extends Goal {
             }
             refusals = 0;
             waterPaths++;
-            Path path = deer.getNavigation().createPath(new BlockPos(target.x(), target.y(), target.z()), 0);
+            Path path = deer.getNavigation().createPath(new BlockPos(stand.x(), stand.y(), stand.z()), 0);
             WaterSearch.PathVerdict verdict = verdict(path, cx, cy, cz, waterLegs);
             if (verdict == WaterSearch.PathVerdict.LEG) {
                 // Water beyond the path range: walk the partial path, then ask again from its end.
@@ -668,10 +740,12 @@ final class DeerGoal extends Goal {
             onLeg = false;
             if (verdict == WaterSearch.PathVerdict.UNREACHABLE) {
                 waterUnreachable++;
-                if (!socialTarget) {
-                    sweep.failed(target, now);
-                    deer.mind().forgetWater(target);
-                }
+                if (nextBank(stand)) return;
+                // Every bank cell tried: the water counts as failed (also when a herd member led here: the failed
+                // list stops the shared spot from being offered, and asked for, again at every decision).
+                sweep.failed(target, now);
+                deer.mind().forgetWater(target);
+                deer.mind().forgetWater(stand);
                 report(Status.BLOCKED, now);
                 return;
             }
@@ -685,6 +759,38 @@ final class DeerGoal extends Goal {
             if (onLeg) onLeg = false;
             else if (++shortStops > 3) report(Status.BLOCKED, now);
         }
+    }
+
+    /**
+     * After a failed path: picks another walkable bank cell of the same water (found once per water with a capped
+     * number of reads, at most {@link WaterSearch#MAX_ALT_TRIES} tried) and arranges for a path to it on the next
+     * tick. False when none is left.
+     */
+    private boolean nextBank(Spot failedStand) {
+        if (!altTried.contains(failedStand)) altTried.add(failedStand);
+        if (altQueue == null) {
+            int[] water = WaterSearch.waterBeside(probe, failedStand.x(), failedStand.y(), failedStand.z());
+            altQueue = new ArrayList<>();
+            if (water != null) {
+                altQueue.addAll(WaterSearch.bankAlternatives(probe, water[0], water[1], water[2], deer.getBlockX(),
+                        deer.getBlockZ(), altTried, WaterSearch.MAX_ALT_TRIES));
+                altFound += altQueue.size();
+            }
+        }
+        while (altTries < WaterSearch.MAX_ALT_TRIES && !altQueue.isEmpty()) {
+            Spot next = altQueue.remove(0);
+            if (altTried.contains(next) || sweep.isFailed(next)) continue;
+            altTries++;
+            altUsed++;
+            altTried.add(next);
+            walkTarget = next;
+            needsPath = true;
+            onLeg = false;
+            waterLegs = 0;
+            shortStops = 0;
+            return true;
+        }
+        return false;
     }
 
     private WaterSearch.PathVerdict verdict(Path path, double cx, double cy, double cz, int legsDone) {
@@ -809,25 +915,27 @@ final class DeerGoal extends Goal {
             // Driven out of the home range (a flight): walk back in legs; the herd shares the anchor and comes along.
             idleAct = IdleAct.SHIFT;
             if (deer.getNavigation().isDone()) {
-                stuckLegs = HomeRange.stuckLegs(stuckLegs, lastLegDistance, homeDistance);
-                lastLegDistance = homeDistance;
-                if (stuckLegs >= HomeRange.MAX_STUCK_LEGS) {
-                    // No way back (river, cliff, fence): this becomes home instead of trying forever.
-                    deer.setHome(new HomeRange(deer.getBlockX(), deer.getBlockY(), deer.getBlockZ()));
+                if (legs.exhausted(homeDistance)) {
+                    // No way back (river, cliff, fence): this becomes home instead of trying forever. Only legs that
+                    // really started count (a refused path or a failed moveTo is no attempt against an obstacle).
+                    deer.setHome(new HomeRange(deer.getBlockX(), deer.getBlockY(), deer.getBlockZ(), now));
                     anchors++;
                     returningHome = false;
-                    stuckLegs = 0;
-                    lastLegDistance = Double.NaN;
+                    legs.reset();
                     return;
                 }
                 double[] leg = home.legToward(deer.getX(), deer.getZ(), HomeRange.RETURN_LEG);
-                if (walkTo(leg[0], groundY(leg[0], leg[1]), leg[1], Locomotion.Gait.WALK.speed(), false, now)) homeLegs++;
-                else idleSlot = Long.MIN_VALUE;
+                if (walkTo(leg[0], groundY(leg[0], leg[1]), leg[1], Locomotion.Gait.WALK.speed(), false, now)) {
+                    legs.started(homeDistance);
+                    homeLegs++;
+                } else {
+                    idleSlot = Long.MIN_VALUE;
+                }
             }
             return;
         }
-        stuckLegs = 0;
-        lastLegDistance = Double.NaN;
+        legs.reset();
+        if (dryDrift(now, home)) return;
         float sociability = deer.mind().personality().sociability();
         double[] group = Locomotion.groupVector(deer.getX(), deer.getZ(), herdX, herdZ, herdSize,
                 COHESION_RADIUS * (1.0 - sociability / 3.0), SEPARATION_RADIUS);
@@ -872,6 +980,50 @@ final class DeerGoal extends Goal {
             }
             default -> { }
         }
+    }
+
+    /**
+     * A thirsty deer whose sweep found no water: drifts downhill in legs of {@link WaterSearch#DOWNHILL_LEG} blocks
+     * (streams run downhill) inside its home range, looks around with a short sweep after each leg, and gives up
+     * after {@link WaterSearch#DOWNHILL_MAX_LEGS} legs or at the lowest point until the next full sweep has run dry
+     * again. Between legs it behaves normally (grazes, idles). Calves follow their mother instead.
+     */
+    private boolean dryDrift(long now, HomeRange home) {
+        if (!WildlifeRuntime.deerWater() || deer.isBaby() || threat > 0f) return false;
+        if (deer.mind().needs().thirst() < DRIFT_THIRST) {
+            downhillLegs = 0;
+            driftOnLeg = false;
+            return false;
+        }
+        if (!deer.getNavigation().isDone()) return false;
+        if (driftOnLeg) {
+            // The leg is over: sweep the new surroundings (a short one) before going further.
+            driftOnLeg = false;
+            sweep.relocated();
+            return false;
+        }
+        if (downhillLegs >= WaterSearch.DOWNHILL_MAX_LEGS) {
+            if (!sweep.waiting(now)) downhillLegs = 0; // the back-off is over: a new episode may begin
+            return false;
+        }
+        if (!sweep.dry()) return false;
+        BlockPos feet = deer.blockPosition();
+        int dir = WaterSearch.downhillDirection(probe, feet.getX(), feet.getY(), feet.getZ(), home, HomeRange.DEER_RADIUS,
+                AdapterMath.seed(deer.getUUID()));
+        if (dir < 0) {
+            downhillLegs = WaterSearch.DOWNHILL_MAX_LEGS; // nothing lower inside the range: stay until the next sweep
+            return false;
+        }
+        int[] t = WaterSearch.downhillTarget(feet.getX(), feet.getZ(), dir);
+        idleAct = IdleAct.SHIFT;
+        if (walkTo(t[0] + 0.5, groundY(t[0], t[1]), t[1] + 0.5, Locomotion.Gait.WALK.speed(), false, now)) {
+            downhillLegs++;
+            driftTotal++;
+            driftOnLeg = true;
+        } else {
+            idleSlot = Long.MIN_VALUE;
+        }
+        return true;
     }
 
     /**
@@ -1217,19 +1369,24 @@ final class DeerGoal extends Goal {
         return String.format(Locale.ROOT,
                 "water: known=%d best=%s social=%s drinks=%d paths=%d unreachable=%d sweep=%d/%d probes=%d found=%d"
                         + " failures=%d backoff=%dt | sleep: drive=%.2f asleep=%s sentinel=%s watchSlots=%d wakes=%d"
-                        + " lastWake=%s shelters=%d | home: %s dist=%.1f returning=%s legs=%d anchors=%d",
+                        + " lastWake=%s shelters=%d | home: %s dist=%.1f returning=%s legs=%d anchors=%d taken=%d"
+                        + " | search: reads last=%d peak=%d alts=%d/%d drift=%d dry=%s watch=%d/%d",
                 deer.mind().waterMemories(now), best == null ? "-" : best.x() + "," + best.y() + "," + best.z(),
                 socialDrink, drinks, waterPaths, waterUnreachable, sweep.cursor(), sweep.limit(), sweep.probes(),
                 sweep.found(), sweep.failures(), sweep.backoffLeft(now), sleepDrive, asleep, sentinel,
                 watchSlots, wakes, wakeReason, shelters,
-                home == null ? "-" : home.x() + "," + home.y() + "," + home.z(),
-                home == null ? 0.0 : home.distanceTo(deer.getX(), deer.getZ()), returningHome, homeLegs, anchors);
+                home == null ? "-" : home.x() + "," + home.y() + "," + home.z() + "@" + home.stamp(),
+                home == null ? 0.0 : home.distanceTo(deer.getX(), deer.getZ()), returningHome, homeLegs, anchors, anchorsTaken,
+                sweep.lastReads(), sweep.peakReads(), altUsed, altFound, driftTotal, sweep.dry(), watchGroup + 1, watchGroups);
     }
 
     // Compact state for the herd summary command.
     boolean asleep() { return asleep; }
     boolean sentinel() { return sentinel; }
     boolean returningHome() { return returningHome; }
+    int watchGroup() { return watchGroup; }
+    int watchGroups() { return watchGroups; }
+    int peakReads() { return sweep.peakReads(); }
     int drinks() { return drinks; }
     int waterPaths() { return waterPaths; }
     int waterUnreachable() { return waterUnreachable; }

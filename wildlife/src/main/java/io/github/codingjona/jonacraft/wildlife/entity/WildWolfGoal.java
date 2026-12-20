@@ -113,8 +113,8 @@ public final class WildWolfGoal extends Goal {
     private Locomotion.Tier lastTier;
     private HomeRange home;
     private boolean returningHome;
-    private int stuckLegs;
-    private double lastLegDistance = Double.NaN;
+    private final HomeRange.LegCounter legs = new HomeRange.LegCounter();
+    private float lastThreat;
     private long lastSave = Long.MIN_VALUE;
     private int drinks, waterPaths, waterUnreachable, wakes, homeLegs, anchors;
 
@@ -131,10 +131,16 @@ public final class WildWolfGoal extends Goal {
         if (saved != null) {
             int minY = wolf.level().getMinBuildHeight(), maxY = wolf.level().getMaxBuildHeight();
             long now = wolf.level().getGameTime();
-            if (saved.contains("Water", Tag.TAG_INT_ARRAY)) {
+            // Anchor and water saved in another dimension are ignored (a new anchor is set where the wolf stands);
+            // a save without the key counts as this dimension.
+            boolean sameDimension = HomeRange.sameDimension(
+                    saved.contains("Dim", Tag.TAG_STRING) ? saved.getString("Dim") : null, dimensionId());
+            if (sameDimension && saved.contains("Water", Tag.TAG_INT_ARRAY)) {
                 mind.restoreWater(WaterSearch.decode(saved.getIntArray("Water"), minY, maxY, now), now);
             }
-            if (saved.contains("Home", Tag.TAG_INT_ARRAY)) home = HomeRange.decode(saved.getIntArray("Home"), minY, maxY);
+            if (sameDimension && saved.contains("Home", Tag.TAG_INT_ARRAY)) {
+                home = HomeRange.decode(saved.getIntArray("Home"), minY, maxY);
+            }
         }
         setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK));
     }
@@ -156,9 +162,12 @@ public final class WildWolfGoal extends Goal {
         int[] water = WaterSearch.encode(mind.knownWater(now));
         if (water.length > 0) tag.putIntArray("Water", water);
         if (home != null) tag.putIntArray("Home", home.encode());
+        if (home != null || water.length > 0) tag.putString("Dim", dimensionId());
         wolf.setAttached(STATE, tag);
         lastSave = now;
     }
+
+    private String dimensionId() { return wolf.level().dimension().location().toString(); }
 
     /** Untamed, adult and not leashed: the only wolves this adapter may ever influence. */
     public boolean wild() {
@@ -167,7 +176,7 @@ public final class WildWolfGoal extends Goal {
 
     // A wolf with an attack target is left to vanilla combat.
     private boolean eligible() {
-        return wild() && wolf.getTarget() == null && !wolf.level().isClientSide();
+        return wild() && wolf.getTarget() == null && !wolf.level().isClientSide() && !WildlifeRuntime.paused(wolf);
     }
 
     @Override
@@ -235,15 +244,13 @@ public final class WildWolfGoal extends Goal {
             double homeDistance = home.distanceTo(wolf.getX(), wolf.getZ());
             returningHome = HomeRange.returning(returningHome, homeDistance, HomeRange.WOLF_RADIUS);
             if (returningHome) {
-                stuckLegs = HomeRange.stuckLegs(stuckLegs, lastLegDistance, homeDistance);
-                lastLegDistance = homeDistance;
-                if (stuckLegs >= HomeRange.MAX_STUCK_LEGS) {
-                    // No way back: the anchor moves here instead of an endless walk against an obstacle.
-                    home = new HomeRange(wolf.getBlockX(), wolf.getBlockY(), wolf.getBlockZ());
+                if (legs.exhausted(homeDistance)) {
+                    // No way back: the anchor moves here instead of an endless walk against an obstacle. Only legs
+                    // that really started count (a refused path or a failed moveTo is no attempt).
+                    home = new HomeRange(wolf.getBlockX(), wolf.getBlockY(), wolf.getBlockZ(), now);
                     anchors++;
                     returningHome = false;
-                    stuckLegs = 0;
-                    lastLegDistance = Double.NaN;
+                    legs.reset();
                     return false;
                 }
                 // Out of the home range (chased off, wandered after prey): trot back in legs.
@@ -258,14 +265,14 @@ public final class WildWolfGoal extends Goal {
                         || !wolf.getNavigation().moveTo(leg[0], y, leg[1], Locomotion.Gait.WALK.speed())) {
                     return false;
                 }
+                legs.started(homeDistance);
                 homeLegs++;
                 idleAct = IdleAct.SHIFT;
                 idleUntil = now + 200;
                 idleMode = true;
                 return true;
             }
-            stuckLegs = 0;
-            lastLegDistance = Double.NaN;
+            legs.reset();
         }
         packSize = Math.min(pack.size(), HerdLogic.MAX_NEIGHBOURS);
         double[] xs = new double[packSize], zs = new double[packSize];
@@ -311,16 +318,27 @@ public final class WildWolfGoal extends Goal {
         return true;
     }
 
-    // Home anchor: kept while plausible, else taken from a pack mate within the range, else set here.
+    // Home anchor: kept while plausible (the newest one of a pack mate within the range wins, so a pack keeps one
+    // range when a stuck wolf moves its own), else taken from a pack mate within the range, else set here.
     private void anchor(java.util.List<Wolf> pack) {
-        if (!HomeRange.stale(home, wolf.getX(), wolf.getZ())) return;
+        long now = wolf.level().getGameTime();
+        if (!HomeRange.stale(home, wolf.getX(), wolf.getZ())) {
+            for (int i = 0; i < pack.size() && i < RhythmLogic.MAX_WATCH_MEMBERS; i++) {
+                WildWolfGoal theirs = JonaCraftWildlife.findWolfGoal(pack.get(i));
+                HomeRange h = theirs == null ? null : theirs.home;
+                if (h != null && h.newerThan(home) && h.distanceTo(wolf.getX(), wolf.getZ()) <= HomeRange.WOLF_RADIUS) {
+                    home = h;
+                }
+            }
+            return;
+        }
         HomeRange adopted = null;
         for (int i = 0; adopted == null && i < pack.size() && i < RhythmLogic.MAX_WATCH_MEMBERS; i++) {
             WildWolfGoal theirs = JonaCraftWildlife.findWolfGoal(pack.get(i));
             HomeRange h = theirs == null ? null : theirs.home;
             if (h != null && h.distanceTo(wolf.getX(), wolf.getZ()) <= HomeRange.WOLF_RADIUS) adopted = h;
         }
-        home = adopted != null ? adopted : new HomeRange(wolf.getBlockX(), wolf.getBlockY(), wolf.getBlockZ());
+        home = adopted != null ? adopted : new HomeRange(wolf.getBlockX(), wolf.getBlockY(), wolf.getBlockZ(), now);
         anchors++;
     }
 
@@ -356,7 +374,10 @@ public final class WildWolfGoal extends Goal {
     // Resting: a noise or a player close by gets the wolf up (and keeps it up for a while).
     private void wakeCheck(long now) {
         String why = null;
-        if (wolf.level() instanceof ServerLevel server) {
+        // Hurt (also by fall, lava or a trap, which leave no attack target) or burning: up at once and awake for a while.
+        if (wolf.hurtTime > 0) why = "hurt";
+        else if (wolf.isOnFire() || wolf.isFreezing()) why = "fire";
+        if (why == null && wolf.level() instanceof ServerLevel server) {
             NoiseBuffer.Noise noise = WildlifeRuntime.noise(server).loudestAt(wolf.getX(), wolf.getY(), wolf.getZ(), now,
                     restSince);
             if (noise != null && noise.loudnessAt(wolf.getX(), wolf.getY(), wolf.getZ()) >= RhythmLogic.WAKE_LOUDNESS) {
@@ -377,6 +398,7 @@ public final class WildWolfGoal extends Goal {
     private PerceptionSnapshot perceive(long now) {
         Player player = WolfPerception.threat(wolf);
         float threat = WolfPerception.threatLevel(wolf, player);
+        lastThreat = threat;
         if (threat > 0f) {
             threatPos = player.position();
             threatSeenTick = now;
@@ -399,7 +421,8 @@ public final class WildWolfGoal extends Goal {
         sleepDrive = WildlifeRuntime.wolfSleep() && now >= wakeHoldUntil
                 ? RhythmLogic.sleepDrive(RhythmLogic.Pattern.DAY_RESTING, wolf.level().getDayTime()) : 0f;
         HomeRange h = WildlifeRuntime.wolfHome() ? home : null;
-        boolean safeRest = threat <= 0f && wolf.onGround() && !wolf.isInWater() && now >= wakeHoldUntil
+        boolean safeRest = threat <= 0f && wolf.onGround() && !wolf.isInWater() && !wolf.isOnFire() && !wolf.isFreezing()
+                && now >= wakeHoldUntil
                 && (h == null || h.distanceTo(wolf.getX(), wolf.getZ()) <= HomeRange.WOLF_RADIUS);
         return new PerceptionSnapshot(wolf.getBlockX(), wolf.getBlockY(), wolf.getBlockZ(), threat, food, knownWater,
                 safeRest, false, sleepDrive, false);
@@ -408,6 +431,8 @@ public final class WildWolfGoal extends Goal {
     // Same bounded sweep as the deer: memory first, then a capped number of probe columns per decision.
     private Spot findWater(long now, Needs needs) {
         if (needs.thirst() < UtilitySelector.MIN_NEED) return null;
+        // Danger perceived: no search and no walk to water until it is gone.
+        if (needs.fear() >= UtilitySelector.NEEDS_THREAT_FLOOR || lastThreat >= UtilitySelector.NEEDS_THREAT_FLOOR) return null;
         if (action == WildlifeAction.DRINK && target != null) return null;
         if (sweep.waiting(now) || mind.bestWater(now) != null) return null;
         HomeRange h = WildlifeRuntime.wolfHome() ? home : null;
@@ -441,6 +466,10 @@ public final class WildWolfGoal extends Goal {
         PathNavigation navigation = wolf.getNavigation();
         BlockPos pos = new BlockPos(target.x(), target.y(), target.z());
         double cx = target.x() + 0.5, cy = target.y(), cz = target.z() + 0.5;
+        if (!wolf.level().isLoaded(pos)) {
+            report(Status.BLOCKED, now);
+            return;
+        }
         if (phase == Phase.CONSUME) {
             navigation.stop();
             wolf.getLookControl().setLookAt(cx, cy, cz);

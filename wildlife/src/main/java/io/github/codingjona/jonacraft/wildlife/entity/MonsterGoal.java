@@ -5,6 +5,7 @@ import io.github.codingjona.jonacraft.wildlife.Locomotion;
 import io.github.codingjona.jonacraft.wildlife.MonsterLogic;
 import io.github.codingjona.jonacraft.wildlife.NoiseBuffer;
 import io.github.codingjona.jonacraft.wildlife.PathBudget;
+import io.github.codingjona.jonacraft.wildlife.TacticsLogic;
 import java.util.EnumSet;
 import java.util.Locale;
 import net.minecraft.core.BlockPos;
@@ -86,7 +87,7 @@ abstract class MonsterGoal extends Goal {
 
     @Override
     public boolean canUse() {
-        if (!mob.isAlive() || mob.isPassenger() || mob.isNoAi()) return false;
+        if (!mob.isAlive() || mob.isPassenger() || mob.isNoAi() || pausedByHook()) return false;
         consider();
         if (!engaged() || blocked()) return false;
         // Take the flags only now: the selector then stops the goals holding them (as vanilla does for worse ones).
@@ -121,8 +122,20 @@ abstract class MonsterGoal extends Goal {
 
     @Override
     public boolean canContinueToUse() {
-        return mob.isAlive() && !mob.isPassenger() && engaged();
+        return mob.isAlive() && !mob.isPassenger() && !pausedByHook() && engaged();
     }
+
+    /**
+     * A hook pause ({@link WildlifeRuntime#postStagger}: stumbling, stunned, knocked down) switches the goal off: it
+     * neither starts nor continues, so nothing steers, looks or pounces until the pause ends, and a running goal
+     * stops cleanly ({@link #stop()}: navigation stopped, flags released, hearing walk dropped).
+     */
+    private boolean pausedByHook() {
+        return !TacticsLogic.mayAct(holdsDuringPause(), mob.level().getGameTime(), WildlifeRuntime.pausedUntil(mob, null));
+    }
+
+    /** True for a goal that handles the pause itself and keeps its flags (the zombie). */
+    protected boolean holdsDuringPause() { return false; }
 
     @Override
     public boolean requiresUpdateEveryTick() { return true; }

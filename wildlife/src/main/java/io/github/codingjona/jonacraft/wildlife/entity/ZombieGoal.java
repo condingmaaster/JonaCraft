@@ -85,6 +85,8 @@ final class ZombieGoal extends MonsterGoal {
     }
 
     @Override protected boolean engaged() { return mode != Mode.VANILLA; }
+    /** The zombie's STAGGERED mode keeps MOVE/LOOK on purpose, so the vanilla melee goal stays out during a pause. */
+    @Override protected boolean holdsDuringPause() { return true; }
     @Override protected String mode() { return mode.name(); }
 
     @Override
