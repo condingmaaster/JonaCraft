@@ -40,5 +40,11 @@
   "message.jonacraft_furniture.oil_lamp.empty": "The lamp has no oil",
   "message.jonacraft_furniture.oil_lamp.wet": "The lamp cannot burn under water",
   "message.jonacraft_furniture.oil_lamp.disabled": "Oil lamps are switched off on this server",
-  "message.jonacraft_furniture.oil_lamp.how_to_light": "Light it with flint and steel or a fire charge"
+  "message.jonacraft_furniture.oil_lamp.how_to_light": "Light it with flint and steel or a fire charge",
+  "item.jonacraft_furniture.oil_lamp.oil": "Oil: %s min of light",
+  "item.jonacraft_furniture.oil_lamp.no_oil": "No oil",
+  "item.jonacraft_furniture.oil_lamp.lit": "Lit",
+  "item.jonacraft_furniture.oil_lamp.hint": "Right-click into the air: oil in the other hand fills it, flint and steel lights it",
+  "message.jonacraft_furniture.oil_lamp.held_hint": "Oil in the other hand fills the lamp, flint and steel lights it",
+  "block.jonacraft_furniture.held_lamp_light": "Lamp Light"
 }

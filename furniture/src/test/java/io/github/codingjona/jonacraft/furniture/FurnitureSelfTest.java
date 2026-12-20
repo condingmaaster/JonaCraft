@@ -3,6 +3,8 @@ package io.github.codingjona.jonacraft.furniture;
 import io.github.codingjona.jonacraft.furniture.logic.Boxes;
 import io.github.codingjona.jonacraft.furniture.logic.FurnitureConfig;
 import io.github.codingjona.jonacraft.furniture.logic.FurnitureIds;
+import io.github.codingjona.jonacraft.furniture.logic.HeldLamp;
+import io.github.codingjona.jonacraft.furniture.logic.LampCharge;
 import io.github.codingjona.jonacraft.furniture.logic.LampFuel;
 import io.github.codingjona.jonacraft.furniture.logic.ShelfGroups;
 import io.github.codingjona.jonacraft.furniture.logic.ShelfLayout;
@@ -40,7 +42,9 @@ public final class FurnitureSelfTest {
         boxes();
         shelfLogic();
         lampLogic();
+        heldLampLogic();
         resources();
+        heldLampResources();
         shelfModels();
         System.out.println("FurnitureSelfTest passed: " + checks + " checks");
     }
@@ -120,6 +124,277 @@ public final class FurnitureSelfTest {
         check(lamp[0] + lamp[3] == 16 && lamp[2] + lamp[5] == 16 && lamp[1] == 0, "standing lamp is centred on the floor");
         check(bounds(Boxes.WALL_OIL_LAMP)[5] == 16 && bounds(Boxes.WALL_OIL_LAMP)[1] > 0, "wall lamp is on the wall");
         check(new HashSet<>(FurnitureIds.allBlocks()).size() == FurnitureIds.allBlocks().size(), "duplicate ids");
+    }
+
+    // ------------------------------------------------------------------ lamp in the hand
+    private static void heldLampLogic() {
+        int bottle = LampFuel.TICKS_PER_BOTTLE;
+        // Full rule table of right-click into the air: other hand x (fuel, lit, water) -> action.
+        for (HeldLamp.Other other : HeldLamp.Other.values()) {
+            for (int fuel : new int[] {0, 1, bottle, LampFuel.CAPACITY - bottle, LampFuel.CAPACITY - bottle + 1,
+                    LampFuel.CAPACITY}) {
+                for (boolean lit : new boolean[] {false, true}) {
+                    for (boolean wet : new boolean[] {false, true}) {
+                        String at = other + " fuel=" + fuel + " lit=" + lit + " wet=" + wet;
+                        check(HeldLamp.decide(other, fuel, lit, wet, false) == HeldLamp.Action.DISABLED, "off " + at);
+                        HeldLamp.Action a = HeldLamp.decide(other, fuel, lit, wet, true);
+                        HeldLamp.Action expect;
+                        if (other == HeldLamp.Other.OIL) {
+                            expect = LampFuel.canFill(fuel) ? HeldLamp.Action.FILL : HeldLamp.Action.FULL;
+                        } else if (other == HeldLamp.Other.FIRE) {
+                            expect = lit ? HeldLamp.Action.ALREADY_LIT : wet ? HeldLamp.Action.WET
+                                    : fuel > 0 ? HeldLamp.Action.LIGHT : HeldLamp.Action.EMPTY;
+                        } else {
+                            expect = lit ? HeldLamp.Action.PUT_OUT : HeldLamp.Action.HINT;
+                        }
+                        check(a == expect, "decide " + at + " gave " + a + ", expected " + expect);
+                    }
+                }
+            }
+        }
+        // A few rows spelled out, so the table above cannot drift together with the code.
+        check(HeldLamp.decide(HeldLamp.Other.OIL, 0, false, false, true) == HeldLamp.Action.FILL, "oil fills an empty lamp");
+        check(HeldLamp.decide(HeldLamp.Other.OIL, LampFuel.CAPACITY, true, false, true) == HeldLamp.Action.FULL, "full");
+        check(HeldLamp.decide(HeldLamp.Other.OIL, bottle, true, true, true) == HeldLamp.Action.FILL,
+                "oil beats everything else, also lit and under water");
+        check(HeldLamp.decide(HeldLamp.Other.FIRE, 100, false, false, true) == HeldLamp.Action.LIGHT, "fire lights");
+        check(HeldLamp.decide(HeldLamp.Other.FIRE, 0, false, false, true) == HeldLamp.Action.EMPTY, "no oil, no light");
+        check(HeldLamp.decide(HeldLamp.Other.FIRE, 100, true, false, true) == HeldLamp.Action.ALREADY_LIT,
+                "fire on a lit lamp does not put it out");
+        check(HeldLamp.decide(HeldLamp.Other.NOTHING, 100, true, false, true) == HeldLamp.Action.PUT_OUT, "empty hand");
+        check(HeldLamp.decide(HeldLamp.Other.SOMETHING_ELSE, 100, true, false, true) == HeldLamp.Action.PUT_OUT,
+                "any other item in the other hand also puts a lit lamp out");
+        check(HeldLamp.decide(HeldLamp.Other.NOTHING, 100, false, false, true) == HeldLamp.Action.HINT, "hint");
+        check(HeldLamp.acts(HeldLamp.Action.FILL) && HeldLamp.acts(HeldLamp.Action.LIGHT)
+                && HeldLamp.acts(HeldLamp.Action.PUT_OUT) && !HeldLamp.acts(HeldLamp.Action.HINT)
+                && !HeldLamp.acts(HeldLamp.Action.FULL), "which actions swing the arm");
+
+        // Charge record: normalised, blank detection.
+        check(new LampCharge(-5, false, 77).fuel() == 0 && new LampCharge(Integer.MAX_VALUE, true, 1).fuel() == LampFuel.CAPACITY,
+                "charge clamps fuel");
+        check(new LampCharge(10, false, 99).since() == 0, "an unlit charge has no clock");
+        check(LampCharge.EMPTY.isBlank() && !new LampCharge(1, false, 0).isBlank() && !new LampCharge(0, true, 5).isBlank(),
+                "blank = no oil and not lit");
+        check(LampCharge.EMPTY.lit(10).equals(LampCharge.EMPTY), "an empty lamp cannot be lit");
+        check(new LampCharge(5, false, 0).lit(40).equals(new LampCharge(5, true, 40)), "lighting starts the clock");
+
+        // Fill: a whole bottle or nothing; lit lamps keep burning and keep their clock.
+        LampCharge c = LampCharge.EMPTY;
+        for (int i = 1; i <= LampFuel.BOTTLES; i++) {
+            c = HeldLamp.fill(c);
+            check(c.fuel() == i * bottle, "bottle " + i);
+        }
+        check(HeldLamp.fill(c).equals(c), "a fifth bottle changes nothing");
+        LampCharge burning = new LampCharge(1000, true, 300);
+        check(HeldLamp.fill(burning).equals(new LampCharge(1000 + bottle, true, 300)), "filling a lit lamp");
+
+        // Stepping: nothing before the interval, exactly one interval after it, no negative fuel, out at zero.
+        LampCharge lit = new LampCharge(1000, true, 1000);
+        check(HeldLamp.step(lit, 1000, true, false, true) == lit, "no change at the same tick");
+        check(HeldLamp.step(lit, 1000 + LampFuel.CHECK_INTERVAL - 1, true, false, true) == lit, "no change before 200");
+        check(HeldLamp.step(lit, 1200, true, false, true).equals(new LampCharge(800, true, 1200)), "one step of 200");
+        check(HeldLamp.step(lit, 900, true, false, true).equals(new LampCharge(1000, true, 900)),
+                "a clock that went backwards is reset, nothing charged");
+        check(HeldLamp.step(lit, 1_000_000, true, false, true).equals(new LampCharge(800, true, 1_000_000)),
+                "a long gap (not ticked, e.g. in a chest) costs one interval at most");
+        check(HeldLamp.step(new LampCharge(150, true, 0), 200, true, false, true).equals(new LampCharge(0, false, 0)),
+                "goes out at zero");
+        check(HeldLamp.step(new LampCharge(200, true, 0), 200, true, false, true).equals(new LampCharge(0, false, 0)),
+                "goes out when the last tick is used");
+        check(HeldLamp.step(new LampCharge(201, true, 0), 200, true, false, true).equals(new LampCharge(1, true, 200)),
+                "one tick left stays lit");
+        // Not in a hand, eyes under water or switched off: out, oil kept (minus the partial interval).
+        check(HeldLamp.step(lit, 1050, false, false, true).equals(new LampCharge(950, false, 0)), "other slot: out, 50 charged");
+        check(HeldLamp.step(lit, 1050, true, true, true).equals(new LampCharge(950, false, 0)), "water: out");
+        check(HeldLamp.step(lit, 1050, true, false, false).equals(new LampCharge(950, false, 0)), "switched off: out");
+        check(HeldLamp.step(lit, 5000, false, false, true).equals(new LampCharge(800, false, 0)), "gap charged one interval");
+        LampCharge off = new LampCharge(10, false, 0);
+        check(HeldLamp.step(off, 9999, true, false, true) == off && HeldLamp.step(off, 9999, false, true, true) == off,
+                "an unlit lamp never changes");
+        check(HeldLamp.stop(off, 50) == off, "stopping an unlit lamp changes nothing");
+        // A full tank burns exactly 4 x 24000 ticks through the 200-tick steps of one continuous hold.
+        LampCharge run = new LampCharge(LampFuel.CAPACITY, true, 0);
+        long now = 0;
+        long burnt = 0;
+        while (run.lit()) {
+            now += 1;
+            LampCharge next = HeldLamp.step(run, now, true, false, true);
+            check(next.fuel() >= 0 && next.fuel() <= run.fuel(), "fuel never negative or rising");
+            run = next;
+            check(now < 1_000_000, "terminates");
+        }
+        check(run.fuel() == 0 && now == LampFuel.CAPACITY, "a full tank lasts exactly " + LampFuel.CAPACITY + " ticks, took " + now);
+        // Conservation over random holds: fuel only ever goes down by what was charged.
+        Random rnd = new Random(4711);
+        for (int round = 0; round < 300; round++) {
+            LampCharge s = new LampCharge(rnd.nextInt(LampFuel.CAPACITY + 1), false, 0);
+            long t = rnd.nextInt(100000);
+            for (int i = 0; i < 200; i++) {
+                int before = s.fuel();
+                switch (rnd.nextInt(5)) {
+                    case 0 -> s = s.lit(t);
+                    case 1 -> s = HeldLamp.stop(s, t);
+                    case 2 -> s = HeldLamp.fill(s);
+                    default -> s = HeldLamp.step(s, t, rnd.nextInt(8) != 0, rnd.nextInt(20) == 0, true);
+                }
+                check(s.fuel() >= 0 && s.fuel() <= LampFuel.CAPACITY, "fuel in range");
+                check(!s.lit() || s.fuel() > 0, "lit implies oil");
+                if (before > s.fuel()) {
+                    check(before - s.fuel() <= LampFuel.CHECK_INTERVAL, "a step never charges more than one interval");
+                }
+                t += rnd.nextInt(400);
+            }
+        }
+        // Bar and tooltip numbers.
+        check(HeldLamp.barWidth(0) == 0 && HeldLamp.barWidth(1) == 1 && HeldLamp.barWidth(LampFuel.CAPACITY) == 13
+                && HeldLamp.barWidth(LampFuel.CAPACITY / 2) >= 6 && HeldLamp.barWidth(LampFuel.CAPACITY / 2) <= 7
+                && HeldLamp.barWidth(Integer.MAX_VALUE) == 13, "bar width 0..13");
+        check(HeldLamp.minutesLeft(0) == 0 && HeldLamp.minutesLeft(1) == 1 && HeldLamp.minutesLeft(bottle) == 20
+                && HeldLamp.minutesLeft(bottle + 1) == 21, "minutes left");
+    }
+
+    /**
+     * Item models of the lamp in the hand: a base model with overrides on the client-registered predicates
+     * {@code oil} (thirds) and {@code lit}, six variants whose elements contain the body, the oil level and for lit
+     * ones the flame, and the animated flame texture (a strip of 16 x 16 frames).
+     */
+    private static void heldLampItemModels() throws IOException {
+        Map<String, Object> base = object(parseFile(ASSETS.resolve("models/item/oil_lamp.json")));
+        List<?> overrides = (List<?>) base.get("overrides");
+        check(overrides != null && overrides.size() == 6, "six overrides on the lamp item model");
+        Set<String> seen = new HashSet<>();
+        int previousOil = 0;
+        for (Object o : overrides) {
+            Map<String, Object> override = object(o);
+            Map<String, Object> predicate = object(override.get("predicate"));
+            String model = (String) override.get("model");
+            check(model.startsWith(NS + ":item/oil_lamp_") && seen.add(model), "override model " + model);
+            check(Files.isRegularFile(ASSETS.resolve("models/item/" + model.substring(model.indexOf('/') + 1) + ".json")),
+                    "override target exists: " + model);
+            check(predicate.containsKey(NS + ":oil") && Set.of(NS + ":oil", NS + ":lit").containsAll(predicate.keySet()),
+                    "only the registered predicates are used");
+            boolean lit = predicate.containsKey(NS + ":lit");
+            check(model.contains("_lit_") == lit, "lit variants use the lit predicate: " + model);
+            double oil = ((Number) predicate.get(NS + ":oil")).doubleValue();
+            check(oil > 0 && oil <= 1, "oil threshold " + oil);
+            // Levels 1..3 as thirds (0.33, 0.67, 1.0) must pick levels 1, 2, 3: thresholds between the steps.
+            int expected = model.charAt(model.length() - 1) - '0';
+            check(oil > (expected - 1) / 3.0 && oil <= expected / 3.0, "threshold " + oil + " selects level " + expected);
+        }
+        for (String name : List.of("oil_1", "oil_2", "oil_3", "lit_1", "lit_2", "lit_3")) {
+            Map<String, Object> json = object(parseFile(ASSETS.resolve("models/item/oil_lamp_" + name + ".json")));
+            check("minecraft:block/block".equals(json.get("parent")), name + " has the vanilla block root");
+            boolean lit = name.startsWith("lit");
+            Map<String, Object> textures = object(json.get("textures"));
+            check(textures.containsKey("held") == lit, name + (lit ? " has" : " has no") + " the held flame texture");
+            int planes = 0;
+            for (Object element : (List<?>) json.get("elements")) {
+                Map<String, Object> e = object(element);
+                double[] from = vector(e.get("from"));
+                double[] to = vector(e.get("to"));
+                for (int i = 0; i < 3; i++) {
+                    check(from[i] >= 0 && to[i] <= 16 && from[i] <= to[i], "element bounds in " + name);
+                }
+                for (Object face : object(e.get("faces")).values()) {
+                    String ref = (String) object(face).get("texture");
+                    check(ref.startsWith("#") && textures.containsKey(ref.substring(1)), name + " defines " + ref);
+                    if (ref.equals("#held")) {
+                        planes++;
+                    }
+                }
+            }
+            check(planes == (lit ? 4 : 0), name + " flame faces: " + planes);
+            for (Object file : textures.values()) {
+                String ref = (String) file;
+                check(Files.isRegularFile(ASSETS.resolve("textures/block/" + ref.substring(ref.indexOf('/') + 1) + ".png")),
+                        name + " texture exists: " + ref);
+            }
+        }
+        // The animated flame: width 16, whole 16 px frames, a mcmeta whose frame indices exist, some transparency.
+        byte[] png = Files.readAllBytes(ASSETS.resolve("textures/block/oil_lamp_flame_held.png"));
+        int width = intAt(png, 16);
+        int height = intAt(png, 20);
+        check(width == 16 && height % 16 == 0 && height >= 32 && png[24] == 8 && png[25] == 6, "flame strip is RGBA, 16 wide, whole frames");
+        String meta = Files.readString(ASSETS.resolve("textures/block/oil_lamp_flame_held.png.mcmeta"));
+        Map<String, Object> animation = object(object(parseFile(ASSETS.resolve("textures/block/oil_lamp_flame_held.png.mcmeta")))
+                .get("animation"));
+        check(animation != null && !meta.contains("\"width\""), "animation block with square frames");
+        for (Object frame : (List<?>) animation.get("frames")) {
+            int index = ((Number) frame).intValue();
+            check(index >= 0 && index < height / 16, "frame index " + index);
+        }
+        check(((Number) animation.get("frametime")).intValue() >= 1, "frame time");
+    }
+
+    /** Data and language files of the lamp in the hand. */
+    private static void heldLampResources() throws IOException {
+        // Breaking either lamp block keeps the oil: its loot table copies the block entity's components.
+        for (String id : FurnitureIds.LAMPS) {
+            String loot = Files.readString(DATA.resolve("loot_table/blocks/" + id + ".json"));
+            check(loot.contains("\"minecraft:copy_components\"") && loot.contains("\"block_entity\""),
+                    id + " loot table copies the block entity components");
+            check(loot.contains("\"jonacraft_furniture:oil_lamp\"") && loot.contains("survives_explosion"),
+                    id + " still drops the oil lamp");
+        }
+        for (String lang : List.of("en_us", "de_de")) {
+            String text = Files.readString(ASSETS.resolve("lang/" + lang + ".json"));
+            for (String key : List.of("item.jonacraft_furniture.oil_lamp.oil", "item.jonacraft_furniture.oil_lamp.no_oil",
+                    "item.jonacraft_furniture.oil_lamp.lit", "item.jonacraft_furniture.oil_lamp.hint",
+                    "message.jonacraft_furniture.oil_lamp.held_hint")) {
+                check(text.contains("\"" + key + "\""), lang + " has " + key);
+            }
+        }
+        // The carried light block: registered by id, not among the furniture blocks, no item, no loot table, not a
+        // recipe result; a blockstate with an empty model (it is never drawn) and names in both languages.
+        check(FurnitureIds.HELD_LIGHT.equals("held_lamp_light") && !FurnitureIds.allBlocks().contains(FurnitureIds.HELD_LIGHT)
+                && !FurnitureIds.allItems().contains(FurnitureIds.HELD_LIGHT), "light block id is separate");
+        check(!Files.exists(DATA.resolve("loot_table/blocks/held_lamp_light.json")), "the light block drops nothing");
+        check(!Files.exists(ASSETS.resolve("models/item/held_lamp_light.json")), "the light block has no item");
+        String lightState = Files.readString(ASSETS.resolve("blockstates/held_lamp_light.json"));
+        check(lightState.contains("jonacraft_furniture:block/held_lamp_light"), "light blockstate");
+        String lightModel = Files.readString(ASSETS.resolve("models/block/held_lamp_light.json"));
+        check(!lightModel.contains("\"elements\"") && lightModel.contains("particle"), "light model draws nothing");
+        for (String lang : List.of("en_us", "de_de")) {
+            check(Files.readString(ASSETS.resolve("lang/" + lang + ".json")).contains("\"block.jonacraft_furniture.held_lamp_light\""),
+                    lang + " names the light block");
+        }
+        heldLampItemModels();
+        // Config: defaults, parsing, fallbacks, the auto switch and the profile interval.
+        FurnitureConfig d = FurnitureConfig.DEFAULTS;
+        check(d.handheld() && d.serverLight() == FurnitureConfig.ServerLight.AUTO && d.lightLevel() == 13, "handheld defaults");
+        check(d.serverLightActive(false) && !d.serverLightActive(true), "auto: on, but off next to the dynamic-light mod");
+        Properties p = new Properties();
+        p.setProperty("handheld.server_light", " ON ");
+        check(FurnitureConfig.parse(p).serverLightActive(true) && FurnitureConfig.parse(p).serverLightActive(false), "on");
+        p.setProperty("handheld.server_light", "off");
+        check(!FurnitureConfig.parse(p).serverLightActive(false), "off");
+        p.setProperty("handheld.server_light", "banana");
+        check(FurnitureConfig.parse(p).serverLight() == FurnitureConfig.ServerLight.AUTO, "bad value falls back to auto");
+        p.setProperty("handheld.server_light", "on");
+        p.setProperty("handheld.enabled", "false");
+        check(!FurnitureConfig.parse(p).serverLightActive(false) && !FurnitureConfig.parse(p).handheld(), "feature off = no server light");
+        p.setProperty("handheld.enabled", "true");
+        p.setProperty("oil_lamp.enabled", "false");
+        check(!FurnitureConfig.parse(p).serverLightActive(false), "oil lamp off = no server light");
+        for (String level : new String[] {"0", "-3", "99", "x", ""}) {
+            Properties q = new Properties();
+            q.setProperty("handheld.light_level", level);
+            int v = FurnitureConfig.parse(q).lightLevel();
+            check(v >= 1 && v <= 15, "level in range for '" + level + "': " + v);
+        }
+        Properties q = new Properties();
+        q.setProperty("handheld.light_level", "9");
+        check(FurnitureConfig.parse(q).lightLevel() == 9, "explicit level");
+        check(FurnitureConfig.lightInterval(null) == 10 && FurnitureConfig.lightInterval("balanced") == 10
+                && FurnitureConfig.lightInterval(" Performance ") == 20 && FurnitureConfig.lightInterval("ultra") == 10,
+                "interval follows the profile");
+        FurnitureConfig custom = new FurnitureConfig(true, 32, false, FurnitureConfig.ServerLight.OFF, 7);
+        Properties back = new Properties();
+        back.load(new java.io.StringReader(custom.toFileText()));
+        check(FurnitureConfig.parse(back).equals(custom), "handheld config round trip");
+        Properties defaults = new Properties();
+        defaults.load(new java.io.StringReader(d.toFileText()));
+        check(FurnitureConfig.parse(defaults).equals(d), "default config file round trip");
     }
 
     // ------------------------------------------------------------------ oil lamp
@@ -634,13 +909,13 @@ public final class FurnitureSelfTest {
             }
         }
         try (Stream<Path> files = Files.list(ASSETS.resolve("blockstates"))) {
-            check(files.count() == FurnitureIds.allBlocks().size(), "stray blockstate file");
+            check(files.count() == FurnitureIds.allBlocks().size() + 1, "stray blockstate file (all blocks and the light block)");
         }
         try (Stream<Path> files = Files.list(DATA.resolve("loot_table/blocks"))) {
             check(files.count() == FurnitureIds.allBlocks().size(), "stray loot table");
         }
         try (Stream<Path> files = Files.list(ASSETS.resolve("models/item"))) {
-            check(files.count() == FurnitureIds.allItems().size(), "stray item model");
+            check(files.count() == FurnitureIds.allItems().size() + 6, "stray item model (items and the six lamp variants)");
         }
 
         // Models of the furniture fill the same bounds as the collision boxes.
@@ -663,8 +938,14 @@ public final class FurnitureSelfTest {
         try (Stream<Path> files = Files.list(ASSETS.resolve("textures/block"))) {
             for (Path file : files.sorted().toList()) {
                 String name = file.getFileName().toString();
+                if (name.equals("oil_lamp_flame_held.png.mcmeta")) {
+                    continue; // checked with the lamp item models
+                }
                 check(name.endsWith(".png"), "unexpected file " + file);
                 byte[] b = Files.readAllBytes(file);
+                if (name.equals("oil_lamp_flame_held.png")) {
+                    continue; // animated strip of 16 x 16 frames, checked with the lamp item models
+                }
                 check(b.length > 33 && (b[0] & 255) == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G', "png " + name);
                 check(new String(b, 12, 4, StandardCharsets.US_ASCII).equals("IHDR"), "IHDR " + name);
                 check(intAt(b, 16) == 16 && intAt(b, 20) == 16, name + " must be 16x16");
