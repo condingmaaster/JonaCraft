@@ -1,6 +1,7 @@
 # JonaCraft Survival — first package
 
-Status (2026-12-20, branch `agent/survival-basics`): all four mechanics implemented in module `survival/`
+Status (2026-12-20, polish pass on branch `agent/survival-polish`, see "Polish pass" at the end of section 6; first
+implementation on branch `agent/survival-basics`): all four mechanics implemented in module `survival/`
 (`jonacraft_survival`, part of the dev candidate). Verified by `SurvivalSelfTest` and by fake-player runs on a
 headless Highlands server; **not yet played in a client**. The decisions in section 6 were made by Claude and are
 config values. Sections 1–5 are the original draft; section 6 lists where the implementation differs.
@@ -45,7 +46,7 @@ Rules (proposal):
   Unmarked bottles (old worlds, other mods, cauldrons) are fresh.
 - Boiling: hold use with a marked bottle on a lit campfire for 60 ticks → marker removed. (Later: Industry kettle.)
 - Other drinks from a datapack map `data/<ns>/jonacraft_survival/drinks/*.json` (item → thirst, quality). Defaults:
-  milk bucket +6, honey bottle +2, beetroot/mushroom/rabbit stew +3, melon slice +1, potions +2.
+  milk bucket +6, honey bottle +2, beetroot/mushroom/rabbit stew +3, melon slice +1, harmless potions +2 (potions with a harmful effect give none).
 - Effects: thirst ≤ 6 — no natural health regeneration (added to vanilla's food ≥ 18 rule); thirst ≤ 2 — no sprinting;
   thirst 0 — 1 damage every 80 ticks, stopping at the same floor as vanilla starvation (Easy 10 HP, Normal 1 HP,
   Hard may kill). Peaceful: thirst refills like vanilla hunger, no damage.
@@ -114,11 +115,14 @@ Rules (proposal):
 - Each player remembers the last 8 foods eaten (item ids, persisted).
 - An item already in that list k times gives nutrition and saturation × max(0.4, 1 − 0.2·k). Tooltip: "You are tired
   of this (60 %)".
-- Food groups from the Fabric convention tags (`c:foods/fruit`, `c:foods/vegetable`, `c:foods/cooked_meat`,
-  `c:foods/cooked_fish`, `c:foods/bread`, `c:foods/soup`, `c:foods/berry`, …) mapped to six groups: grain, meat, fish,
-  fruit/vegetable, sweet, meal. Our own tag `jonacraft_survival:food_group/<group>` overrides.
-- Well fed: last 8 foods cover ≥ 3 groups → +2 saturation on each meal. Prepared foods (`#jonacraft_survival:prepared`:
-  bread, stews, pies, cake; later oil-fried foods from the oil press) count double toward the group check.
+- Food groups are decided only by our item tags `jonacraft_survival:food_group/<group>` (grain, meat, fish, plant,
+  sweet, meal). The Fabric convention tags (`c:foods/cooked_meat`, `c:foods/soup`, …) take part only as optional
+  entries inside those files, so other mods' foods join through them; there is no separate override order. An item in
+  several groups counts for the first match in the order grain, meat, fish, plant, sweet, meal.
+- Well fed: each group present among the last 8 foods scores 1, or 2 if a prepared food (`#jonacraft_survival:prepared`:
+  bread, stews, pies, cake; later oil-fried foods) of that group is there; a total of at least 3 → +2 saturation on
+  each meal. So prepared food counts double for its own group, a single food never counts twice. Excluded foods (raw
+  meat and fish) score nothing.
 - Raw meat and spider eyes are never "Well fed" sources.
 Shares: Industry hand mill → flour → dough → bread chain gets a real survival reason (tags only, no Industry code);
 oil press adds fried foods later through the same tag. Vanilla `FoodData` stays the store.
@@ -143,9 +147,10 @@ HUD: hidden below 60, then a small moon icon. Test: pure self-test; mock-player 
 ### Config and presets (all mechanics)
 
 Server file `config/jonacraft_survival.properties` (same pattern as combat/atmosphere: defaults written on first start,
-parse never throws, out-of-range values clamped): `enabled`, `preset=standard`, `thirst.enabled`,
+parse never throws, out-of-range values clamped): `enabled`, `preset=gentle` (the default; section 6), `thirst.enabled`,
 `temperature.enabled`, `food_variety.enabled`, `rest.enabled`, `hints.enabled`, plus per-rate overrides; client keys
-`hud.thirst`, `hud.temperature`, `hud.vignette`. Debug command `/jcsurvival` (permission 2): show, set, probe.
+`hud.thirst`, `hud.temperature`, `hud.status` (no vignette exists). The comments in the written default config file are
+English only; all player-visible messages and command feedback are lang keys (en_us, de_de). Debug command `/jcsurvival` (permission 2): show, set, probe.
 
 | Preset | Drain rates | Damage | Murky water | Variety floor |
 |---|---|---|---|---|
@@ -174,7 +179,11 @@ parse never throws, out-of-range values clamped): `enabled`, `preset=standard`, 
 - Combat stamina: combat has no Core dependency today and computes its own `regenFactor`/`maxFactor` in
   `CombatServer`. The bridge needs combat to optionally read a Core capability (decision 7). Without it each module
   works alone; only the stamina penalties are missing. Combat's own "food 0 → max 50 %" rule stays; survival penalties
-  multiply on top, floor 0.5 for regen and 0.6 for max combined, so stamina never becomes useless.
+  multiply on top. Survival's own share never goes below 0.5 for regeneration and 0.6 for the maximum (stated in
+  `SurvivalStep`, and combat clamps the same way). The true worst case, with combat's own factors on top: sprint,
+  shield and food ≤ 6 give 0.5 × 0.5 × 0.5 = 1/8, times survival's 0.5 = **1/16 regeneration**; the maximum is 0.5
+  (food 0) × 0.6 = **0.3**. Stamina still regenerates and is still usable, but it is slow in that corner: the earlier
+  sentence "stamina never becomes useless" was too strong. Combat's factors are not changed here.
 - Mobs and animals: no change in v1. Deer drinking at streams already tells the player where fresh water is. Noise
   (Wildlife hearing): drinking and shivering make no noise in v1.
 - Phantoms: vanilla insomnia stays; tiredness is separate. Possible later link (phantoms only when Exhausted).
@@ -184,8 +193,8 @@ parse never throws, out-of-range values clamped): `enabled`, `preset=standard`, 
   drops the player data with a log line; marked bottles stay ordinary water bottles (`custom_data`).
 - Other mods' foods and drinks: convention tags plus our datapack maps; untagged foods only count for repetition.
   Modded water containers are fresh unless mapped.
-- Multiplayer: server-authoritative; clients only receive a compact state payload when rounded values change
-  (at most every 10 ticks).
+- Multiplayer: server-authoritative; clients only receive a compact state payload when rounded values change: once per
+  sample (every 20 ticks by default) and immediately after drinking, eating, joining and respawning.
 
 ## 5. Module layout and build order
 
@@ -253,15 +262,15 @@ no hooks, no commands, no HUD, no effects; one log line says so), one switch per
 | Tiredness while awake (`rest.awake_ticks_per_point`) | 27 per game day | 40 per game day | 53 per game day |
 
 Fixed for all presets: hints at thirst 6 (no regeneration) and 2 (no sprint), zones at |T| 4/7/9, variety −20 % per
-repeat in the last 8 meals, Well fed +2 saturation from 3 food groups (prepared food counts double), sitting on a seat
+repeat in the last 8 meals, Well fed +2 saturation from a group score of 3 (each group scores 1, 2 with a prepared food), sitting on a seat
 lowers tiredness (twice as fast with a lit campfire in the heat box).
 
 ### What exists
 
 - **Thirst**: 0–20, drains with time and with the same exhaustion that drains hunger (8 exhaustion = 1 point),
   ×1.5 Hot, ×2 Very hot. Drinking: sneak + both hands empty + use on water (source +2, flowing/stream +3), water bottles
-  +6, sneak on a water cauldron +2 (only when not full), other drinks from the data map
-  `data/*/jonacraft_survival/drinks/*.json` (milk 6, stews 3, honey 2, potions 2, melon 1). Water quality comes from
+  +6, sneak on a water cauldron +2 (see "Polish pass": only a sip that gains thirst takes a level), other drinks from the data map
+  `data/*/jonacraft_survival/drinks/*.json` (milk 6, stews 3, honey 2, harmless potions and stews 2/3, melon 1). Water quality comes from
   biome tags: `murky_water` (swamps), `salty_water` (oceans, beaches). Bottles filled there are marked; a marked
   bottle is boiled by holding use on a lit campfire for 3 s; a salt-water bottle is refused instead of drunk.
   Peaceful refills thirst like vanilla hunger.
@@ -284,12 +293,12 @@ lowers tiredness (twice as fast with a lit campfire in the heat box).
   maximum, clamped by combat to at least 0.5 (regen) / 0.6 (max), multiplied onto combat's own factors.
 - **Fairness**: every damage is announced first (HUD plus a one-time hint per mechanic per player, stored with the
   player); first hit one interval after entering the zone; no instant deaths; creative/spectator untouched; Peaceful
-  pauses all effects.
+  pauses damage, penalties and hints (thirst refills, tiredness does not build) but body temperature keeps moving.
 - **Persistence**: Fabric data attachment on the player, schema version 1, saved with the player (relog, restart),
   bad values sanitised. **Death resets** thirst (full), temperature (0), wetness, tiredness and the meal memory;
   the shown hints are kept.
-- **HUD (stand-in)**: one plain text line right of the hotbar above the hunger bar ("Water 14 · Cold · Tired · Well
-  fed"), all drawing in `client/SurvivalHud`, so the later interface module can replace it. No textures, no vignettes.
+- **HUD (stand-in)**: one plain text line in the top-left corner ("Water 14 · Cold · Tired · Well fed"; hidden under
+  the F3 screen), all drawing in `client/SurvivalHud`, so the later interface module can replace it. No textures, no vignettes.
 - **Commands** (op level 2): `/jcsurvival config | show [player] | inspect [player] | set <player>
   <thirst|temperature|tiredness> <value> | hints reset <player> | probe <pos>`, and fake-player debug runs `debug sim
   <pos> <seconds> [keep]`, `debug drink <pos>`, `debug floor <pos> <health>`, `debug fake <value> <n>`.
@@ -310,6 +319,39 @@ lowers tiredness (twice as fast with a lit campfire in the heat box).
 | Master switch off | | log "master switch off", mixins not applied, `/jcsurvival` unknown, combat stamina bridge off |
 
 Zero ERROR/Exception lines in all three server runs; with survival on, combat logs "stamina bridge on".
+
+### Polish pass (branch `agent/survival-polish`)
+
+- **Mixins never stop the game.** Both configs are `required: false`, `defaultRequire 0`, every injection has
+  `require = 0`. `SurvivalMixinPlugin` checks after each mixin whether the hook is really in the target class (the
+  target calls the handler; for the biome accessor, the target defines the method) and publishes the verdict;
+  `HookCheck` reads it at server start (client hooks at client start; target classes not loaded yet are loaded
+  without initialising), logs one line per missing hook ("X not applied: mechanic 'Y' is off (...)") and switches the
+  mechanic off through `HookStatus` (read by `SurvivalConfig.thirstOn/temperatureOn/foodVarietyOn/regenBlockOn` and
+  the water-quality code), so HUD flags, hints and effects follow. Mapping: `LivingEntity.completeUsingItem` → thirst;
+  `Biome` accessor → temperature; `Player.eat` → food variety; `BottleItem.use` → water quality (all water fresh, no
+  marking or boiling); `FoodData.tick` → regeneration block; `Player.causeFoodExhaustion` → activity measure (thirst
+  and tiredness follow time only); client `Minecraft.startUseItem` → drinking by hand (thirst hint then names only
+  bottles; a dedicated server cannot know a client's hook, so this one is only logged on the client); client
+  `LocalPlayer.hasEnoughFoodToStartSprinting` → client sprint prediction only. With all hooks present one line says so.
+  `/jcsurvival hooks` shows the verdicts.
+- **Sprint block is enforced on the server**: every tick a sprinting player whose state forbids sprinting (thirst ≤ 2,
+  not riding, not able to fly) is stopped (`SurvivalServer.enforceSprint`). The client prediction stays for feel.
+- **Cauldron**: a level is taken only when the sip can give thirst (thirst below 20 and the 20-tick cooldown over),
+  otherwise the use falls through to vanilla (`PASS`, no `SUCCESS` without a drink). When the gain is clamped (thirst
+  19 + 2 → 20) the level is still taken.
+- **Potions**: the drinks map has `harmless_only` (default false); `minecraft:potion` and `minecraft:suspicious_stew`
+  set it. Such an item gives no thirst if its potion, stew or food effects contain any effect of the harmful category
+  (poison, instant damage, weakness, slowness, wither, hunger, blindness, nausea...). The water bottle is separate
+  and always gives thirst; potions without effects (awkward, mundane, thick) count as harmless (+2).
+- **Brewing**: the quality marker lives in `custom_data` of the bottle. A brewing stand builds a new item for a recipe
+  and drops it, so the result is an ordinary potion (+2 thirst, not a water bottle); a bottle that no recipe changes
+  keeps it. Brewing can therefore "clean" a murky or salt bottle at the price of an ingredient; accepted.
+- **HUD** moved to the top-left corner, where vanilla draws nothing (bubbles, armour, mount health and item name are
+  all above the hotbar); still plain text in `client/SurvivalHud`.
+- **Command feedback** is lang keys (`command.jonacraft_survival.*`, en_us and de_de) with the English text as
+  fallback. New debug commands: `hooks`, `debug item <item>` (drink on the fake player), `debug cauldron <pos>`,
+  `debug sprint`. Dead code `clearModifiers` and `copyFrom` removed.
 
 ### Not shown (needs a client)
 

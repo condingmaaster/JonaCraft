@@ -1,6 +1,8 @@
 package io.github.codingjona.jonacraft.survival.rules;
 
 import io.github.codingjona.jonacraft.survival.logic.Hint;
+import io.github.codingjona.jonacraft.survival.logic.HookStatus;
+import io.github.codingjona.jonacraft.survival.logic.HookTable.Mechanic;
 import io.github.codingjona.jonacraft.survival.logic.PlayerSurvival;
 import io.github.codingjona.jonacraft.survival.logic.SurvivalConfig;
 import io.github.codingjona.jonacraft.survival.logic.ThirstRules;
@@ -16,6 +18,7 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.effect.MobEffectCategory;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.player.Player;
@@ -23,7 +26,9 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.alchemy.PotionContents;
 import net.minecraft.world.item.alchemy.Potions;
+import net.minecraft.world.food.FoodProperties;
 import net.minecraft.world.item.component.CustomData;
+import net.minecraft.world.item.component.SuspiciousStewEffects;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
@@ -51,6 +56,8 @@ public final class Drinking {
 
     /** Set by the client entrypoint from the state payload; lets the client predict cauldron and boiling uses. */
     public static volatile boolean clientThirstActive;
+    /** Client: the last synced thirst is the maximum (a cauldron sip would give nothing). */
+    public static volatile boolean clientThirstFull;
 
     public record Result(WaterQuality quality, int amount, boolean source, float thirstBefore, float thirstAfter) {}
 
@@ -79,6 +86,9 @@ public final class Drinking {
     }
 
     public static WaterQuality qualityAt(Level level, BlockPos pos) {
+        if (!HookStatus.on(Mechanic.WATER_QUALITY)) {
+            return WaterQuality.FRESH; // the bottle hook is missing: nothing could be marked or boiled
+        }
         var biome = level.getBiome(pos);
         return WaterQuality.classify(biome.is(SurvivalTags.SALTY_WATER), biome.is(SurvivalTags.MURKY_WATER));
     }
@@ -125,6 +135,9 @@ public final class Drinking {
 
     /** Quality of a water bottle: unmarked (old worlds, other mods, cauldrons) is fresh. */
     public static WaterQuality bottleQuality(ItemStack stack) {
+        if (!HookStatus.on(Mechanic.WATER_QUALITY)) {
+            return WaterQuality.FRESH;
+        }
         CustomData data = stack.get(DataComponents.CUSTOM_DATA);
         if (data == null || !data.contains(MARKER)) {
             return WaterQuality.FRESH;
@@ -143,7 +156,8 @@ public final class Drinking {
 
     /** Called when a glass bottle is filled: marks it with the quality of the water source the player looks at. */
     public static ItemStack markFilledBottle(Player p, ItemStack filled) {
-        if (p.level().isClientSide() || !SurvivalServer.config.thirstOn() || !isWaterBottle(filled)) {
+        if (p.level().isClientSide() || !SurvivalServer.config.thirstOn() || !isWaterBottle(filled)
+                || !HookStatus.on(Mechanic.WATER_QUALITY)) {
             return filled;
         }
         BlockHitResult hit = look(p, ClipContext.Fluid.SOURCE_ONLY);
@@ -168,9 +182,41 @@ public final class Drinking {
             return;
         }
         DrinkMap.Drink d = DrinkMap.get(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString());
-        if (d != null && d.thirst() > 0) {
+        if (d != null && d.thirst() > 0 && !(d.harmlessOnly() && hasHarmfulEffect(stack))) {
             apply(p, s, d.quality(), d.thirst(), false);
         }
+    }
+
+    /**
+     * True if the item carries an effect of the harmful category: a potion's effects, a suspicious stew's effects or
+     * the effects a food applies (poison, instant damage, weakness, slowness, wither, hunger, blindness...).
+     */
+    public static boolean hasHarmfulEffect(ItemStack stack) {
+        PotionContents potion = stack.get(DataComponents.POTION_CONTENTS);
+        if (potion != null) {
+            for (MobEffectInstance e : potion.getAllEffects()) {
+                if (e.getEffect().value().getCategory() == MobEffectCategory.HARMFUL) {
+                    return true;
+                }
+            }
+        }
+        SuspiciousStewEffects stew = stack.get(DataComponents.SUSPICIOUS_STEW_EFFECTS);
+        if (stew != null) {
+            for (SuspiciousStewEffects.Entry e : stew.effects()) {
+                if (e.effect().value().getCategory() == MobEffectCategory.HARMFUL) {
+                    return true;
+                }
+            }
+        }
+        FoodProperties food = stack.get(DataComponents.FOOD);
+        if (food != null) {
+            for (FoodProperties.PossibleEffect e : food.effects()) {
+                if (e.effect().getEffect().value().getCategory() == MobEffectCategory.HARMFUL) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**
@@ -211,7 +257,11 @@ public final class Drinking {
             return InteractionResult.PASS;
         }
         if (level.isClientSide()) {
-            return clientThirstActive && !player.isCreative() ? InteractionResult.SUCCESS : InteractionResult.PASS;
+            if (!clientThirstActive || player.isCreative()) {
+                return InteractionResult.PASS;
+            }
+            // Prediction only (the server decides): a cauldron sip at full thirst gives nothing.
+            return cauldron && clientThirstFull ? InteractionResult.PASS : InteractionResult.SUCCESS;
         }
         ServerPlayer p = (ServerPlayer) player;
         if (!SurvivalServer.config.thirstOn() || SurvivalServer.exempt(p)) {
@@ -219,10 +269,13 @@ public final class Drinking {
         }
         PlayerSurvival s = SurvivalData.of(p);
         if (cauldron) {
-            if (s.thirst < ThirstRules.MAX && level.getGameTime() - s.lastDrinkTick >= ThirstRules.DRINK_COOLDOWN) {
-                apply(p, s, WaterQuality.FRESH, ThirstRules.CAULDRON, false);
-                LayeredCauldronBlock.lowerFillLevel(state, level, pos);
+            // A level is taken only for a drink that gains thirst: not at full thirst, not within the cooldown.
+            // A gain that is clamped at 20 (thirst 19 + 2) still takes the level. Nothing to drink: vanilla decides.
+            if (!ThirstRules.cauldronGivesThirst(s.thirst, level.getGameTime(), s.lastDrinkTick)) {
+                return InteractionResult.PASS;
             }
+            apply(p, s, WaterQuality.FRESH, ThirstRules.CAULDRON, false);
+            LayeredCauldronBlock.lowerFillLevel(state, level, pos);
             return InteractionResult.SUCCESS;
         }
         long now = level.getGameTime();

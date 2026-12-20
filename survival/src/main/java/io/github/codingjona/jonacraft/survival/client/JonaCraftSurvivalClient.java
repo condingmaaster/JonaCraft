@@ -1,12 +1,15 @@
 package io.github.codingjona.jonacraft.survival.client;
 
+import io.github.codingjona.jonacraft.survival.HookCheck;
 import io.github.codingjona.jonacraft.survival.JonaCraftSurvival;
 import io.github.codingjona.jonacraft.survival.logic.MealMemory;
 import io.github.codingjona.jonacraft.survival.logic.SurvivalConfig;
+import io.github.codingjona.jonacraft.survival.logic.ThirstRules;
 import io.github.codingjona.jonacraft.survival.logic.WaterQuality;
 import io.github.codingjona.jonacraft.survival.net.SurvivalPayloads;
 import io.github.codingjona.jonacraft.survival.rules.Drinking;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.item.v1.ItemTooltipCallback;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
@@ -29,16 +32,20 @@ public final class JonaCraftSurvivalClient implements ClientModInitializer {
         if (!cfg.enabled()) {
             return; // master switch: no receiver, no HUD, no tooltip
         }
+        // Judge all mixin hooks once the client is up (switches affected mechanics off, one log line per missing hook).
+        ClientLifecycleEvents.CLIENT_STARTED.register(client -> HookCheck.verify(true));
         SurvivalHud.showThirst = cfg.hudThirst();
         SurvivalHud.showTemperature = cfg.hudTemperature();
         SurvivalHud.showStatus = cfg.hudStatus();
         ClientPlayNetworking.registerGlobalReceiver(SurvivalPayloads.State.TYPE, (payload, context) -> {
             ClientSurvivalState.accept(payload);
             Drinking.clientThirstActive = ClientSurvivalState.has(SurvivalPayloads.THIRST_ON);
+            Drinking.clientThirstFull = payload.thirst() >= (int) ThirstRules.MAX;
         });
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             ClientSurvivalState.reset();
             Drinking.clientThirstActive = false;
+            Drinking.clientThirstFull = false;
         });
         HudRenderCallback.EVENT.register((graphics, delta) -> SurvivalHud.render(graphics));
         ItemTooltipCallback.EVENT.register((stack, context, type, lines) -> {

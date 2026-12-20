@@ -1,5 +1,5 @@
 {
-  "required": true,
+  "required": false,
   "minVersion": "0.8",
   "package": "io.github.codingjona.jonacraft.survival.client.mixin",
   "plugin": "io.github.codingjona.jonacraft.survival.SurvivalMixinPlugin",
@@ -12,6 +12,6 @@
     "MinecraftMixin"
   ],
   "injectors": {
-    "defaultRequire": 1
+    "defaultRequire": 0
   }
 }

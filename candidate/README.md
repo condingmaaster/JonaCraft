@@ -5,8 +5,8 @@ content is small, balance is untuned and nothing here has been seen in a game wi
 
 ## Install
 Minecraft Java 1.21.1 with Fabric Loader 0.16.14 or newer, Java 21 and Fabric API for 1.21.1 (built against
-0.116.7+1.21.1). Put Fabric API and these six JARs into `mods/`:
-`jonacraft-core`, `jonacraft-terra`, `jonacraft-industry`, `jonacraft-wildlife`, `jonacraft-atmosphere`, `jonacraft-voicechat`.
+0.116.7+1.21.1). Put Fabric API and these seven JARs into `mods/`:
+`jonacraft-core`, `jonacraft-terra`, `jonacraft-industry`, `jonacraft-wildlife`, `jonacraft-atmosphere`, `jonacraft-voicechat`, `jonacraft-survival`.
 Use a new, disposable world. Worlds made with this candidate are not guaranteed to load in later builds.
 
 ## What to look at

@@ -14,7 +14,7 @@ import org.spongepowered.asm.mixin.injection.At;
 public abstract class BottleItemMixin {
     @WrapOperation(method = "use", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/item/BottleItem;"
             + "turnBottleIntoItem(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/entity/player/Player;"
-            + "Lnet/minecraft/world/item/ItemStack;)Lnet/minecraft/world/item/ItemStack;"))
+            + "Lnet/minecraft/world/item/ItemStack;)Lnet/minecraft/world/item/ItemStack;"), require = 0)
     private ItemStack jonacraftSurvival$mark(BottleItem self, ItemStack bottles, Player player, ItemStack filled,
                                             Operation<ItemStack> original) {
         return original.call(self, bottles, player, Drinking.markFilledBottle(player, filled));

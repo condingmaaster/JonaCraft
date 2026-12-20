@@ -70,20 +70,4 @@ public final class PlayerSurvival {
         regenBlocked = sprintBlocked = slowed = miningSlowed = wellFed = false;
         lastSyncSignature = Integer.MIN_VALUE;
     }
-
-    /** Copy of the persisted fields (for respawn transfers and tests). */
-    public void copyFrom(PlayerSurvival o) {
-        thirst = o.thirst;
-        body = o.body;
-        wetTicks = o.wetTicks;
-        tiredness = o.tiredness;
-        hints = o.hints;
-        thirstDamageTimer = o.thirstDamageTimer;
-        temperatureDamageTimer = o.temperatureDamageTimer;
-        meals.clear();
-        for (MealMemory.Meal m : o.meals.meals()) {
-            meals.record(m, MealMemory.MAX_CAPACITY);
-        }
-        sanitize();
-    }
 }
