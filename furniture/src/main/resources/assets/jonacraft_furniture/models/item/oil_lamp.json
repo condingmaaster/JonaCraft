@@ -1,3 +1,44 @@
 {
-  "parent": "jonacraft_furniture:block/oil_lamp"
+  "parent": "jonacraft_furniture:block/oil_lamp",
+  "overrides": [
+    {
+      "predicate": {
+        "jonacraft_furniture:oil": 0.3
+      },
+      "model": "jonacraft_furniture:item/oil_lamp_oil_1"
+    },
+    {
+      "predicate": {
+        "jonacraft_furniture:oil": 0.6
+      },
+      "model": "jonacraft_furniture:item/oil_lamp_oil_2"
+    },
+    {
+      "predicate": {
+        "jonacraft_furniture:oil": 0.95
+      },
+      "model": "jonacraft_furniture:item/oil_lamp_oil_3"
+    },
+    {
+      "predicate": {
+        "jonacraft_furniture:lit": 1,
+        "jonacraft_furniture:oil": 0.3
+      },
+      "model": "jonacraft_furniture:item/oil_lamp_lit_1"
+    },
+    {
+      "predicate": {
+        "jonacraft_furniture:lit": 1,
+        "jonacraft_furniture:oil": 0.6
+      },
+      "model": "jonacraft_furniture:item/oil_lamp_lit_2"
+    },
+    {
+      "predicate": {
+        "jonacraft_furniture:lit": 1,
+        "jonacraft_furniture:oil": 0.95
+      },
+      "model": "jonacraft_furniture:item/oil_lamp_lit_3"
+    }
+  ]
 }

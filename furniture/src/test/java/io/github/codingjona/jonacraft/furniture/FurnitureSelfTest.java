@@ -253,6 +253,79 @@ public final class FurnitureSelfTest {
                 && HeldLamp.minutesLeft(bottle + 1) == 21, "minutes left");
     }
 
+    /**
+     * Item models of the lamp in the hand: a base model with overrides on the client-registered predicates
+     * {@code oil} (thirds) and {@code lit}, six variants whose elements contain the body, the oil level and for lit
+     * ones the flame, and the animated flame texture (a strip of 16 x 16 frames).
+     */
+    private static void heldLampItemModels() throws IOException {
+        Map<String, Object> base = object(parseFile(ASSETS.resolve("models/item/oil_lamp.json")));
+        List<?> overrides = (List<?>) base.get("overrides");
+        check(overrides != null && overrides.size() == 6, "six overrides on the lamp item model");
+        Set<String> seen = new HashSet<>();
+        int previousOil = 0;
+        for (Object o : overrides) {
+            Map<String, Object> override = object(o);
+            Map<String, Object> predicate = object(override.get("predicate"));
+            String model = (String) override.get("model");
+            check(model.startsWith(NS + ":item/oil_lamp_") && seen.add(model), "override model " + model);
+            check(Files.isRegularFile(ASSETS.resolve("models/item/" + model.substring(model.indexOf('/') + 1) + ".json")),
+                    "override target exists: " + model);
+            check(predicate.containsKey(NS + ":oil") && Set.of(NS + ":oil", NS + ":lit").containsAll(predicate.keySet()),
+                    "only the registered predicates are used");
+            boolean lit = predicate.containsKey(NS + ":lit");
+            check(model.contains("_lit_") == lit, "lit variants use the lit predicate: " + model);
+            double oil = ((Number) predicate.get(NS + ":oil")).doubleValue();
+            check(oil > 0 && oil <= 1, "oil threshold " + oil);
+            // Levels 1..3 as thirds (0.33, 0.67, 1.0) must pick levels 1, 2, 3: thresholds between the steps.
+            int expected = model.charAt(model.length() - 1) - '0';
+            check(oil > (expected - 1) / 3.0 && oil <= expected / 3.0, "threshold " + oil + " selects level " + expected);
+        }
+        for (String name : List.of("oil_1", "oil_2", "oil_3", "lit_1", "lit_2", "lit_3")) {
+            Map<String, Object> json = object(parseFile(ASSETS.resolve("models/item/oil_lamp_" + name + ".json")));
+            check("minecraft:block/block".equals(json.get("parent")), name + " has the vanilla block root");
+            boolean lit = name.startsWith("lit");
+            Map<String, Object> textures = object(json.get("textures"));
+            check(textures.containsKey("held") == lit, name + (lit ? " has" : " has no") + " the held flame texture");
+            int planes = 0;
+            for (Object element : (List<?>) json.get("elements")) {
+                Map<String, Object> e = object(element);
+                double[] from = vector(e.get("from"));
+                double[] to = vector(e.get("to"));
+                for (int i = 0; i < 3; i++) {
+                    check(from[i] >= 0 && to[i] <= 16 && from[i] <= to[i], "element bounds in " + name);
+                }
+                for (Object face : object(e.get("faces")).values()) {
+                    String ref = (String) object(face).get("texture");
+                    check(ref.startsWith("#") && textures.containsKey(ref.substring(1)), name + " defines " + ref);
+                    if (ref.equals("#held")) {
+                        planes++;
+                    }
+                }
+            }
+            check(planes == (lit ? 4 : 0), name + " flame faces: " + planes);
+            for (Object file : textures.values()) {
+                String ref = (String) file;
+                check(Files.isRegularFile(ASSETS.resolve("textures/block/" + ref.substring(ref.indexOf('/') + 1) + ".png")),
+                        name + " texture exists: " + ref);
+            }
+        }
+        // The animated flame: width 16, whole 16 px frames, a mcmeta whose frame indices exist, some transparency.
+        byte[] png = Files.readAllBytes(ASSETS.resolve("textures/block/oil_lamp_flame_held.png"));
+        int width = intAt(png, 16);
+        int height = intAt(png, 20);
+        check(width == 16 && height % 16 == 0 && height >= 32 && png[24] == 8 && png[25] == 6, "flame strip is RGBA, 16 wide, whole frames");
+        String meta = Files.readString(ASSETS.resolve("textures/block/oil_lamp_flame_held.png.mcmeta"));
+        Map<String, Object> animation = object(object(parseFile(ASSETS.resolve("textures/block/oil_lamp_flame_held.png.mcmeta")))
+                .get("animation"));
+        check(animation != null && !meta.contains("\"width\""), "animation block with square frames");
+        for (Object frame : (List<?>) animation.get("frames")) {
+            int index = ((Number) frame).intValue();
+            check(index >= 0 && index < height / 16, "frame index " + index);
+        }
+        check(((Number) animation.get("frametime")).intValue() >= 1, "frame time");
+    }
+
     /** Data and language files of the lamp in the hand. */
     private static void heldLampResources() throws IOException {
         // Breaking either lamp block keeps the oil: its loot table copies the block entity's components.
@@ -285,6 +358,7 @@ public final class FurnitureSelfTest {
             check(Files.readString(ASSETS.resolve("lang/" + lang + ".json")).contains("\"block.jonacraft_furniture.held_lamp_light\""),
                     lang + " names the light block");
         }
+        heldLampItemModels();
         // Config: defaults, parsing, fallbacks, the auto switch and the profile interval.
         FurnitureConfig d = FurnitureConfig.DEFAULTS;
         check(d.handheld() && d.serverLight() == FurnitureConfig.ServerLight.AUTO && d.lightLevel() == 13, "handheld defaults");
@@ -841,7 +915,7 @@ public final class FurnitureSelfTest {
             check(files.count() == FurnitureIds.allBlocks().size(), "stray loot table");
         }
         try (Stream<Path> files = Files.list(ASSETS.resolve("models/item"))) {
-            check(files.count() == FurnitureIds.allItems().size(), "stray item model");
+            check(files.count() == FurnitureIds.allItems().size() + 6, "stray item model (items and the six lamp variants)");
         }
 
         // Models of the furniture fill the same bounds as the collision boxes.
@@ -864,8 +938,14 @@ public final class FurnitureSelfTest {
         try (Stream<Path> files = Files.list(ASSETS.resolve("textures/block"))) {
             for (Path file : files.sorted().toList()) {
                 String name = file.getFileName().toString();
+                if (name.equals("oil_lamp_flame_held.png.mcmeta")) {
+                    continue; // checked with the lamp item models
+                }
                 check(name.endsWith(".png"), "unexpected file " + file);
                 byte[] b = Files.readAllBytes(file);
+                if (name.equals("oil_lamp_flame_held.png")) {
+                    continue; // animated strip of 16 x 16 frames, checked with the lamp item models
+                }
                 check(b.length > 33 && (b[0] & 255) == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G', "png " + name);
                 check(new String(b, 12, 4, StandardCharsets.US_ASCII).equals("IHDR"), "IHDR " + name);
                 check(intAt(b, 16) == 16 && intAt(b, 20) == 16, name + " must be 16x16");
