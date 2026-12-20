@@ -2854,6 +2854,8 @@ public final class IndustrySelfTest {
         }
         check(((String) en.get("tooltip." + IndustryIds.MOD_ID + ".screw_press.bottle")).contains("1 glass bottle per seed oil"));
         check(((String) de.get("tooltip." + IndustryIds.MOD_ID + ".screw_press.bottle")).contains("1 Glasflasche pro Saatöl"));
+    }
+
     // ---------------------------------------------------------------- belt curves
 
     /** Places belts with any facing; sneaking places a straight belt and changes nothing around it. */
