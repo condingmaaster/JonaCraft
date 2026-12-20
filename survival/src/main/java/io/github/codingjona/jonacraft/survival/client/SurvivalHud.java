@@ -7,16 +7,20 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
-import net.minecraft.tags.FluidTags;
 
 /**
  * STAND-IN HUD. The owner plans the mod's own complete interface as one of the last steps; until then this is the
- * simplest readable display: one short text line right-aligned above the hunger bar (moved up while the air bubbles
- * show). All drawing is in this one class, so the later interface module can replace it by swapping
+ * simplest readable display: one short text line in the top-left corner of the screen. That corner is the one place
+ * vanilla's survival HUD never uses (the air bubbles, armour, mount health and the item name all sit above the
+ * hotbar, and the status effects are top-right), so no number of rows can overlap it; it is hidden while the F3
+ * debug screen occupies the corner. All drawing is in this one class, so the later interface module can replace it by swapping
  * {@link #render}. No textures, no screens.
  */
 public final class SurvivalHud {
     private SurvivalHud() {}
+
+    /** Distance from the top-left corner of the screen. */
+    private static final int MARGIN = 4;
 
     static boolean showThirst = true;
     static boolean showTemperature = true;
@@ -24,7 +28,7 @@ public final class SurvivalHud {
 
     public static void render(GuiGraphics g) {
         Minecraft mc = Minecraft.getInstance();
-        if (!ClientSurvivalState.active || mc.options.hideGui || mc.player == null || mc.gameMode == null
+        if (!ClientSurvivalState.active || mc.options.hideGui || mc.getDebugOverlay().showDebugScreen() || mc.player == null || mc.gameMode == null
                 || !mc.gameMode.canHurtPlayer()) {
             return;
         }
@@ -69,12 +73,6 @@ public final class SurvivalHud {
         if (!any) {
             return;
         }
-        int right = g.guiWidth() / 2 + 91;
-        int y = g.guiHeight() - 49;
-        if (mc.player.isEyeInFluid(FluidTags.WATER) || mc.player.getAirSupply() < mc.player.getMaxAirSupply()) {
-            y -= 10;
-        }
-        int width = mc.font.width(line);
-        g.drawString(mc.font, line, right - width, y, 0xFFFFFFFF, true);
+        g.drawString(mc.font, line, MARGIN, MARGIN, 0xFFFFFFFF, true);
     }
 }

@@ -2,6 +2,8 @@ package io.github.codingjona.jonacraft.survival.rules;
 
 import io.github.codingjona.jonacraft.survival.JonaCraftSurvival;
 import io.github.codingjona.jonacraft.survival.logic.DamageFloor;
+import io.github.codingjona.jonacraft.survival.logic.HookStatus;
+import io.github.codingjona.jonacraft.survival.logic.HookTable.Mechanic;
 import io.github.codingjona.jonacraft.survival.logic.Hint;
 import io.github.codingjona.jonacraft.survival.logic.MealMemory;
 import io.github.codingjona.jonacraft.survival.logic.PlayerSurvival;
@@ -54,10 +56,28 @@ public final class SurvivalServer {
         int interval = cfg.sampleInterval();
         int now = server.getTickCount();
         for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+            if (p.isSprinting()) {
+                enforceSprint(p); // every tick: the client restarts sprinting each tick while its key is held
+            }
             if (Math.floorMod(now + p.getId(), interval) == 0) {
                 sample(p, interval);
             }
         }
+    }
+
+    /**
+     * Thirst at 2 or less forbids sprinting. The client predicts it (mixin) but the server does not rely on that:
+     * a sprinting player whose state forbids it is stopped here. Returns whether sprinting was stopped.
+     */
+    public static boolean enforceSprint(ServerPlayer p) {
+        if (!p.isSprinting()) {
+            return false;
+        }
+        if (!SurvivalStep.mustStopSprint(SurvivalData.of(p), config, p.isPassenger(), p.getAbilities().mayfly)) {
+            return false;
+        }
+        p.setSprinting(false);
+        return true;
     }
 
     public static DamageFloor.Difficulty difficulty(ServerLevel level) {
@@ -133,12 +153,6 @@ public final class SurvivalServer {
         toggle(p.getAttribute(Attributes.BLOCK_BREAK_SPEED), MINING, s.miningSlowed);
     }
 
-    /** Removes everything this module ever adds to a player (master switch, creative). */
-    public static void clearModifiers(ServerPlayer p) {
-        toggle(p.getAttribute(Attributes.MOVEMENT_SPEED), SLOW, false);
-        toggle(p.getAttribute(Attributes.BLOCK_BREAK_SPEED), MINING, false);
-    }
-
     private static void toggle(AttributeInstance inst, AttributeModifier mod, boolean on) {
         if (inst == null) {
             return;
@@ -159,7 +173,12 @@ public final class SurvivalServer {
         }
         for (Hint h : Hint.values()) {
             if ((bits & h.bit()) != 0) {
-                Component text = Component.translatableWithFallback(h.langKey(), h.english);
+                // Without the client hook for drinking by hand the hint must not teach it (see HookTable).
+                boolean noHand = h == Hint.THIRSTY && !HookStatus.on(Mechanic.HAND_DRINK);
+                Component text = noHand
+                        ? Component.translatableWithFallback(h.langKey() + ".no_hand",
+                                "You are thirsty. Drink a water bottle.")
+                        : Component.translatableWithFallback(h.langKey(), h.english);
                 p.sendSystemMessage(text);
                 p.displayClientMessage(text, true);
             }

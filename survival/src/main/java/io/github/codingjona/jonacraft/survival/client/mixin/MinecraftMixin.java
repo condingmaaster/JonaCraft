@@ -14,7 +14,7 @@ public abstract class MinecraftMixin {
     @Shadow
     private int rightClickDelay;
 
-    @Inject(method = "startUseItem", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "startUseItem", at = @At("HEAD"), cancellable = true, require = 0)
     private void jonacraftSurvival$drink(CallbackInfo ci) {
         if (JonaCraftSurvivalClient.tryDrink((Minecraft) (Object) this)) {
             rightClickDelay = 4; // same repeat delay as vanilla use

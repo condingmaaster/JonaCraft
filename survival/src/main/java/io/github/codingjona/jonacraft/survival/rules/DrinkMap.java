@@ -16,11 +16,16 @@ import net.minecraft.server.packs.resources.ResourceManager;
 
 /**
  * Datapack map of other drinks: {@code data/<namespace>/jonacraft_survival/drinks/*.json} with
- * {@code {"drinks": {"<item id>": {"thirst": 6, "quality": "fresh"}}}}. Files are read in id order; a later entry for
- * the same item replaces an earlier one. Water bottles are handled separately (quality marker).
+ * {@code {"drinks": {"<item id>": {"thirst": 6, "quality": "fresh", "harmless_only": false}}}}. Files are read in id order; a later entry for
+ * the same item replaces an earlier one. {@code harmless_only} (optional, default false) withholds the thirst when the
+ * item has a harmful effect. Water bottles are handled separately (quality marker).
  */
 public final class DrinkMap implements SimpleSynchronousResourceReloadListener {
-    public record Drink(int thirst, WaterQuality quality) {}
+    /**
+     * @param harmlessOnly the drink gives no thirst when the item carries a harmful effect (potion effects, stew
+     *                     effects, food effects of category harmful: poison, harming, weakness, slowness, wither...)
+     */
+    public record Drink(int thirst, WaterQuality quality, boolean harmlessOnly) {}
 
     private static volatile Map<String, Drink> drinks = Map.of();
 
@@ -67,7 +72,8 @@ public final class DrinkMap implements SimpleSynchronousResourceReloadListener {
                 if (ResourceLocation.tryParse(e.getKey()) == null || q == null) {
                     throw new IllegalArgumentException("bad id or quality");
                 }
-                into.put(e.getKey(), new Drink(thirst, q));
+                boolean harmless = o.has("harmless_only") && o.get("harmless_only").getAsBoolean();
+                into.put(e.getKey(), new Drink(thirst, q, harmless));
             } catch (RuntimeException ex) {
                 JonaCraftSurvival.LOG.warn("[jonacraft_survival] {}: bad drink entry {}: {}", source, e.getKey(), ex.toString());
             }

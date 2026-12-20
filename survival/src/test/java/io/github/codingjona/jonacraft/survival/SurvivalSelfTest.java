@@ -6,6 +6,8 @@ import com.google.gson.JsonParser;
 import io.github.codingjona.jonacraft.survival.logic.DamageFloor;
 import io.github.codingjona.jonacraft.survival.logic.DamageFloor.Difficulty;
 import io.github.codingjona.jonacraft.survival.logic.Hint;
+import io.github.codingjona.jonacraft.survival.logic.HookStatus;
+import io.github.codingjona.jonacraft.survival.logic.HookTable;
 import io.github.codingjona.jonacraft.survival.logic.MealMemory;
 import io.github.codingjona.jonacraft.survival.logic.MealMemory.Group;
 import io.github.codingjona.jonacraft.survival.logic.MealMemory.Meal;
@@ -37,6 +39,11 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Stream;
 import net.minecraft.nbt.CompoundTag;
+import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.InsnNode;
+import org.objectweb.asm.tree.MethodInsnNode;
+import org.objectweb.asm.tree.MethodNode;
 
 /**
  * Self-test of the survival logic, config, persistence codec and shipped resources. Plain main class with a check
@@ -59,6 +66,8 @@ public final class SurvivalSelfTest {
         state();
         stamina();
         drinks();
+        hooks();
+        sprintAndCauldron();
         resources();
         System.out.println("SurvivalSelfTest passed: " + checks + " checks");
     }
@@ -460,8 +469,25 @@ public final class SurvivalSelfTest {
         s.body = -5;
         s.sanitize();
         s.tiredness = 90;
-        check(near(SurvivalStep.staminaRegenFactor(s, std, false), 0.5 * 0.8 * 0.8), "thirst x0.5, cold x0.8, tired x0.8");
+        // 0.5 * 0.8 * 0.8 = 0.32 would be below survival's own floor: the contribution stops at 0.5.
+        check(near(SurvivalStep.staminaRegenFactor(s, std, false), SurvivalStep.STAMINA_REGEN_FLOOR),
+                "thirst x0.5, cold x0.8, tired x0.8 = 0.32 -> floor 0.5");
         check(near(SurvivalStep.staminaMaxFactor(s, std, false), 0.8), "exhausted max x0.8");
+        s.thirst = 5;
+        s.body = 0;
+        s.sanitize();
+        s.tiredness = 0;
+        check(near(SurvivalStep.staminaRegenFactor(s, std, false), 0.5), "thirst alone x0.5");
+        s.body = -5;
+        s.sanitize();
+        check(near(SurvivalStep.staminaRegenFactor(s, std, false), 0.5), "thirst + cold 0.4 -> floor 0.5");
+        s.thirst = 20;
+        check(near(SurvivalStep.staminaRegenFactor(s, std, false), 0.8), "cold alone x0.8 (above the floor)");
+        check(SurvivalStep.STAMINA_MAX_FLOOR == 0.6f && SurvivalStep.STAMINA_REGEN_FLOOR == 0.5f,
+                "floors are the ones combat clamps to (StaminaBridge.MIN_REGEN/MIN_MAX)");
+        // The documented worst case: combat's own sprint, shield and low food (1/8) times survival's floor (1/2).
+        check(near(0.5 * 0.5 * 0.5 * SurvivalStep.STAMINA_REGEN_FLOOR, 1.0 / 16), "worst regen 1/16");
+        check(near(0.5 * SurvivalStep.STAMINA_MAX_FLOOR, 0.3), "worst max 0.3 (starving 0.5 x survival 0.6)");
         check(SurvivalStep.staminaRegenFactor(s, std, true) == 1f, "peaceful: none");
         check(SurvivalStep.staminaRegenFactor(s, cfg("rest.stamina_bridge=false"), false) == 1f, "bridge switch");
     }
@@ -471,12 +497,126 @@ public final class SurvivalSelfTest {
         try (Reader r = Files.newBufferedReader(RES.resolve("data/jonacraft_survival/jonacraft_survival/drinks/vanilla.json"))) {
             DrinkMap.parse(JsonParser.parseReader(r), map, "vanilla.json");
         }
+        check(map.get("minecraft:potion").harmlessOnly() && map.get("minecraft:suspicious_stew").harmlessOnly()
+                && !map.get("minecraft:milk_bucket").harmlessOnly(), "potions and stews give no thirst when harmful (data)");
         check(map.get("minecraft:milk_bucket").thirst() == 6 && map.get("minecraft:melon_slice").thirst() == 1
                 && map.get("minecraft:potion").thirst() == 2, "default drinks map");
         DrinkMap.parse(JsonParser.parseString("{\"drinks\":{\"minecraft:a\":{\"thirst\":99,\"quality\":\"murky\"},"
                 + "\"bad id!\":{\"thirst\":1},\"minecraft:b\":{\"thirst\":2,\"quality\":\"lava\"}}}"), map, "test");
         check(map.get("minecraft:a").thirst() == 20 && map.get("minecraft:a").quality() == WaterQuality.MURKY, "clamped entry");
         check(!map.containsKey("bad id!") && !map.containsKey("minecraft:b"), "bad entries skipped");
+    }
+
+    private static void sprintAndCauldron() throws IOException {
+        SurvivalConfig std = cfg("preset=standard");
+        PlayerSurvival s = new PlayerSurvival();
+        s.thirst = 2;
+        SurvivalStep.sample(s, std, null, ctx(20, Difficulty.NORMAL, 20));
+        check(s.sprintBlocked, "thirst 2: sprint blocked");
+        check(SurvivalStep.mustStopSprint(s, std, false, false), "server stops a sprinting player at thirst 2");
+        check(!SurvivalStep.mustStopSprint(s, std, true, false) && !SurvivalStep.mustStopSprint(s, std, false, true),
+                "not while riding, not when able to fly");
+        check(!SurvivalStep.mustStopSprint(s, cfg("thirst.enabled=false"), false, false), "thirst switch off: no stop");
+        s.thirst = 5;
+        SurvivalStep.sample(s, std, null, ctx(20, Difficulty.NORMAL, 20));
+        check(!s.sprintBlocked && !SurvivalStep.mustStopSprint(s, std, false, false), "thirst 5: sprinting allowed");
+        // Cauldron: a level only for a sip that gains thirst.
+        check(!ThirstRules.cauldronGivesThirst(20f, 1000, 0), "full thirst: no level taken");
+        check(!ThirstRules.cauldronGivesThirst(10f, 1010, 1000), "cooldown: no level taken");
+        check(ThirstRules.cauldronGivesThirst(10f, 1020, 1000), "after the cooldown: level taken");
+        check(ThirstRules.cauldronGivesThirst(19f, 1020, 1000), "clamped gain (19 + 2 -> 20) still takes a level");
+    }
+
+    private static void hooks() throws IOException {
+        // Mapping hook -> mechanic.
+        check(HookTable.mechanicsOff(java.util.EnumSet.noneOf(HookTable.Hook.class)).isEmpty(), "no missing hook: nothing off");
+        check(HookTable.mechanicsOff(Set.of(HookTable.Hook.FINISH_USING)).equals(Set.of(HookTable.Mechanic.THIRST)),
+                "completeUsingItem -> thirst off");
+        check(HookTable.mechanicsOff(Set.of(HookTable.Hook.BIOME_TEMPERATURE)).equals(Set.of(HookTable.Mechanic.TEMPERATURE)),
+                "biome accessor -> temperature off");
+        check(HookTable.mechanicsOff(Set.of(HookTable.Hook.EAT)).equals(Set.of(HookTable.Mechanic.FOOD_VARIETY)),
+                "Player.eat -> food variety off");
+        check(HookTable.mechanicsOff(Set.of(HookTable.Hook.BOTTLE_MARK, HookTable.Hook.REGEN)).equals(
+                Set.of(HookTable.Mechanic.WATER_QUALITY, HookTable.Mechanic.REGEN_BLOCK)), "two hooks, two mechanics");
+        Set<String> ids = new TreeSet<>();
+        for (HookTable.Hook h : HookTable.Hook.values()) {
+            check(ids.add(h.id) && h.property().endsWith(h.id), "hook id unique: " + h.id);
+            check(h.missingLine().contains(h.target) && h.missingLine().contains("not applied")
+                    && h.missingLine().contains(h.mechanic.label), "log line names target and mechanic: " + h.id);
+        }
+        // Runtime effect: a missing hook switches the mechanic off through the config, and back on.
+        SurvivalConfig std = cfg("preset=standard");
+        check(std.thirstOn() && std.temperatureOn() && std.foodVarietyOn() && std.regenBlockOn(), "all on by default");
+        HookStatus.setOff(HookTable.mechanicsOff(Set.of(HookTable.Hook.FINISH_USING, HookTable.Hook.EAT)));
+        try {
+            check(!std.thirstOn() && !std.foodVarietyOn() && std.temperatureOn(), "missing hooks switch exactly their mechanics off");
+            PlayerSurvival s = new PlayerSurvival();
+            s.thirst = 1;
+            SurvivalStep.sample(s, std, null, ctx(20, Difficulty.NORMAL, 20));
+            check(!s.regenBlocked && !s.sprintBlocked && s.thirst == 1f, "thirst off: no thirst effects, no drain");
+        } finally {
+            HookStatus.setOff(java.util.EnumSet.noneOf(HookTable.Mechanic.class));
+        }
+        HookStatus.setOff(Set.of(HookTable.Mechanic.REGEN_BLOCK));
+        try {
+            PlayerSurvival s = new PlayerSurvival();
+            s.thirst = 3;
+            SurvivalStep.sample(s, std, null, ctx(20, Difficulty.NORMAL, 20));
+            check(!s.regenBlocked, "regeneration hook missing: regeneration is never reported as blocked");
+        } finally {
+            HookStatus.setOff(java.util.EnumSet.noneOf(HookTable.Mechanic.class));
+        }
+        PlayerSurvival s = new PlayerSurvival();
+        s.thirst = 3;
+        SurvivalStep.sample(s, std, null, ctx(20, Difficulty.NORMAL, 20));
+        check(s.regenBlocked, "regeneration blocked again once the hooks are back");
+        // The plugin's check on synthetic classes: a call of the handler from another method counts, the handler alone does not.
+        ClassNode target = new ClassNode();
+        target.name = "net/minecraft/Target";
+        MethodNode handler = new MethodNode(0, "handler$zzz$" + HookTable.Hook.REGEN.handler, "()V", null, null);
+        handler.instructions.add(new InsnNode(Opcodes.RETURN));
+        target.methods.add(handler);
+        check(!SurvivalMixinPlugin.applied(target, HookTable.Hook.REGEN), "handler merged but never called: missing");
+        MethodNode tick = new MethodNode(0, "tick", "()V", null, null);
+        tick.instructions.add(new MethodInsnNode(Opcodes.INVOKEVIRTUAL, "net/minecraft/Target", handler.name, "()V"));
+        tick.instructions.add(new InsnNode(Opcodes.RETURN));
+        target.methods.add(tick);
+        check(SurvivalMixinPlugin.applied(target, HookTable.Hook.REGEN), "handler called from tick: applied");
+        check(!SurvivalMixinPlugin.applied(target, HookTable.Hook.EAT), "another hook's handler is not confused");
+        ClassNode bottle = new ClassNode();
+        bottle.name = "net/minecraft/Bottle";
+        check(!SurvivalMixinPlugin.applied(bottle, HookTable.Hook.BOTTLE_MARK), "wrap target untouched: missing");
+        bottle.methods.add(new MethodNode(0, "wrapOperation$zjl000$jonacraft_survival$"
+                + HookTable.Hook.BOTTLE_MARK.handler, "()V", null, null));
+        check(SurvivalMixinPlugin.applied(bottle, HookTable.Hook.BOTTLE_MARK), "generated WrapOperation method: applied");
+        ClassNode biome = new ClassNode();
+        biome.name = "net/minecraft/Biome";
+        check(!SurvivalMixinPlugin.applied(biome, HookTable.Hook.BIOME_TEMPERATURE), "accessor not defined: missing");
+        biome.methods.add(new MethodNode(1, HookTable.Hook.BIOME_TEMPERATURE.handler, "()F", null, null));
+        check(SurvivalMixinPlugin.applied(biome, HookTable.Hook.BIOME_TEMPERATURE), "accessor defined: applied");
+        // Sources: every hook has its handler in its mixin class, the configs list the class on the right side, every
+        // injection is optional and the configs are not required.
+        Set<String> checkedMixins = new TreeSet<>();
+        for (HookTable.Hook h : HookTable.Hook.values()) {
+            String dir = h.side == HookTable.Side.CLIENT ? "client/mixin/" : "mixin/";
+            String src = Files.readString(SRC.resolve("io/github/codingjona/jonacraft/survival/" + dir + h.mixin + ".java"));
+            check(src.contains(h.handler), "handler " + h.handler + " in " + h.mixin);
+            String cfgText = Files.readString(RES.resolve(h.side == HookTable.Side.CLIENT
+                    ? "jonacraft_survival.client.mixins.json" : "jonacraft_survival.mixins.json"));
+            check(cfgText.contains("\"" + h.mixin + "\""), h.mixin + " listed in its config");
+            if (!h.defined && checkedMixins.add(h.mixin)) {
+                int annotations = 0;
+                for (String a : List.of("@Inject(", "@WrapOperation(", "@ModifyExpressionValue(", "@ModifyVariable(")) {
+                    annotations += src.split(java.util.regex.Pattern.quote(a), -1).length - 1;
+                }
+                int optional = src.split(java.util.regex.Pattern.quote("require = 0"), -1).length - 1;
+                check(annotations > 0 && annotations == optional, h.mixin + ": every injection has require = 0");
+            }
+        }
+        for (String name : List.of("jonacraft_survival.mixins.json", "jonacraft_survival.client.mixins.json")) {
+            String text = Files.readString(RES.resolve(name));
+            check(text.contains("\"required\": false") && text.contains("\"defaultRequire\": 0"), name + " is optional");
+        }
     }
 
     private static Set<String> keys(Path file) throws IOException {
@@ -497,6 +637,16 @@ public final class SurvivalSelfTest {
         for (Hint h : Hint.values()) {
             check(en.contains(h.langKey()), "lang for " + h.langKey());
         }
+        check(en.contains(Hint.THIRSTY.langKey() + ".no_hand"), "lang for the thirsty hint without hand drinking");
+        // Every key the command code names is in the lang files (feedback is never hard-coded).
+        String commands = Files.readString(SRC.resolve("io/github/codingjona/jonacraft/survival/rules/SurvivalCommands.java"));
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("tr\\(\"([a-z._]+)\"").matcher(commands);
+        int found = 0;
+        while (m.find()) {
+            found++;
+            check(en.contains("command.jonacraft_survival." + m.group(1)), "command lang key " + m.group(1));
+        }
+        check(found >= 20 && !commands.contains("Component.literal"), "command feedback is lang keys only");
         for (Zone z : Zone.values()) {
             check(en.contains("hud.jonacraft_survival.zone." + z.id()), "lang for zone " + z.id());
         }

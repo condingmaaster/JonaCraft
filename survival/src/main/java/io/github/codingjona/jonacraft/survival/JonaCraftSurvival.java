@@ -20,6 +20,7 @@ import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.entity.event.v1.ServerEntityWorldChangeEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
@@ -52,6 +53,8 @@ public final class JonaCraftSurvival implements ModInitializer {
                     + " no HUD, no effects");
             return;
         }
+        // Judge the mixin hooks once the server starts: a missing hook switches its mechanic off with one log line.
+        ServerLifecycleEvents.SERVER_STARTING.register(server -> HookCheck.verify(false));
         ServerTickEvents.END_SERVER_TICK.register(SurvivalServer::tick);
         ServerPlayNetworking.registerGlobalReceiver(SurvivalPayloads.DrinkRequest.TYPE,
                 (payload, context) -> Drinking.onRequest(context.player()));
@@ -75,7 +78,7 @@ public final class JonaCraftSurvival implements ModInitializer {
             SurvivalServer.sync(handler.getPlayer(), s, true);
         });
         ResourceManagerHelper.get(PackType.SERVER_DATA).registerReloadListener(new DrinkMap());
-        CommandRegistrationCallback.EVENT.register((dispatcher, registry, env) -> SurvivalCommands.register(dispatcher));
+        CommandRegistrationCallback.EVENT.register((dispatcher, registry, env) -> SurvivalCommands.register(dispatcher, registry));
         String bridge = "off (rest.stamina_bridge=false)";
         if (cfg.staminaBridge()) {
             if (FabricLoader.getInstance().isModLoaded("jonacraft_core")) {

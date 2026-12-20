@@ -104,7 +104,7 @@ public final class SurvivalStep {
             hint(s, cfg, Hint.COLD, z.cold());
             hint(s, cfg, Hint.VERY_COLD, z.cold() && z.severity() >= 2);
             hint(s, cfg, Hint.HOT, z.hot());
-            hint(s, cfg, Hint.VERY_HOT, z.hot() && z.severity() >= 2);
+            hint(s, cfg, Hint.VERY_HOT, z.hot() && z.severity() >= 2 && cfg.regenBlockOn());
             if (cfg.damage() && z.severity() >= 3) {
                 hint(s, cfg, z.cold() ? Hint.FREEZING : Hint.OVERHEATING, true);
                 s.temperatureDamageTimer += ticks;
@@ -135,7 +135,7 @@ public final class SurvivalStep {
             }
         }
 
-        s.regenBlocked = regenBlocked;
+        s.regenBlocked = regenBlocked && cfg.regenBlockOn();
         s.sprintBlocked = sprintBlocked;
         s.slowed = slowed;
         s.miningSlowed = miningSlowed;
@@ -153,6 +153,22 @@ public final class SurvivalStep {
         return cfg.temperatureOn() && !peaceful && s.zone.cold() ? 0.25f : 0f;
     }
 
+    /**
+     * Survival's own share of the combat stamina regeneration never goes below this, and of the stamina maximum never
+     * below {@link #STAMINA_MAX_FLOOR} (combat clamps the same way; stating it here keeps the promise independent of
+     * combat). Combat's own factors (sprint, shield, low food) multiply on top and are not survival's to limit.
+     */
+    public static final float STAMINA_REGEN_FLOOR = 0.5f;
+    public static final float STAMINA_MAX_FLOOR = 0.6f;
+
+    /**
+     * Sprinting is stopped on the server too: thirst forbids it and the player is neither riding nor able to fly
+     * (the same exceptions as the client's prediction).
+     */
+    public static boolean mustStopSprint(PlayerSurvival s, SurvivalConfig cfg, boolean passenger, boolean mayFly) {
+        return cfg.thirstOn() && s.sprintBlocked && !passenger && !mayFly;
+    }
+
     /** Combat stamina regeneration factor offered through Core (1 = no change). */
     public static float staminaRegenFactor(PlayerSurvival s, SurvivalConfig cfg, boolean peaceful) {
         if (!cfg.enabled() || !cfg.staminaBridge() || peaceful) {
@@ -168,7 +184,7 @@ public final class SurvivalStep {
         if (cfg.restOn()) {
             f *= Tiredness.regenFactor(s.tiredness);
         }
-        return f;
+        return Math.max(STAMINA_REGEN_FLOOR, f);
     }
 
     /** Combat stamina maximum factor offered through Core (1 = no change). */
@@ -176,6 +192,6 @@ public final class SurvivalStep {
         if (!cfg.enabled() || !cfg.staminaBridge() || peaceful || !cfg.restOn()) {
             return 1f;
         }
-        return Tiredness.maxFactor(s.tiredness);
+        return Math.max(STAMINA_MAX_FLOOR, Tiredness.maxFactor(s.tiredness));
     }
 }

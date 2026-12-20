@@ -16,7 +16,7 @@ import org.spongepowered.asm.mixin.injection.At;
 @Mixin(FoodData.class)
 public abstract class FoodDataMixin {
     @ModifyExpressionValue(method = "tick", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/world/entity/player/Player;isHurt()Z"))
+            target = "Lnet/minecraft/world/entity/player/Player;isHurt()Z"), require = 0)
     private boolean jonacraftSurvival$regen(boolean hurt, @Local(argsOnly = true) Player player) {
         return hurt && SurvivalHooks.allowNaturalRegen(player);
     }

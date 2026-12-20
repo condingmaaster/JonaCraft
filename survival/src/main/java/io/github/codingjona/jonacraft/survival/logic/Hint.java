@@ -4,7 +4,7 @@ import java.util.Locale;
 
 /** One-time hints, one bit each in the persisted player state. Shown once per player, ever (until reset). */
 public enum Hint {
-    THIRSTY("You are thirsty. Sneak and use an empty hand on water, or drink a water bottle."),
+    THIRSTY("You are thirsty. Sneak and use water with both hands empty, or drink a water bottle."),
     PARCHED("You are very thirsty and can no longer sprint."),
     DEHYDRATING("You are out of water. Dehydration will hurt you soon."),
     COLD("You are getting cold. Find shelter, light a campfire, wear leather."),

@@ -14,14 +14,14 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 /** Activity measure for thirst/tiredness, and food variety on the vanilla eat path. */
 @Mixin(Player.class)
 public abstract class PlayerMixin {
-    @Inject(method = "causeFoodExhaustion", at = @At("HEAD"))
+    @Inject(method = "causeFoodExhaustion", at = @At("HEAD"), require = 0)
     private void jonacraftSurvival$exhaustion(float amount, CallbackInfo ci) {
         SurvivalHooks.onExhaustion((Player) (Object) this, amount);
     }
 
     @ModifyVariable(method = "eat(Lnet/minecraft/world/level/Level;Lnet/minecraft/world/item/ItemStack;"
             + "Lnet/minecraft/world/food/FoodProperties;)Lnet/minecraft/world/item/ItemStack;",
-            at = @At("HEAD"), argsOnly = true)
+            at = @At("HEAD"), argsOnly = true, require = 0)
     private FoodProperties jonacraftSurvival$variety(FoodProperties props, @Local(argsOnly = true) ItemStack stack) {
         return SurvivalHooks.onEat((Player) (Object) this, stack, props);
     }

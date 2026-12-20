@@ -41,6 +41,11 @@ public final class ThirstRules {
         return quality == WaterQuality.SALTY ? 0 : base;
     }
 
+    /** A cauldron sip is allowed (and takes a level) only when it can give thirst: not full, not within the cooldown. */
+    public static boolean cauldronGivesThirst(float thirst, long now, long lastDrinkTick) {
+        return thirst < MAX && now - lastDrinkTick >= DRINK_COOLDOWN;
+    }
+
     public static float clamp(float thirst) {
         if (!Float.isFinite(thirst)) {
             return MAX;

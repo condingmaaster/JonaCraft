@@ -1,5 +1,6 @@
 {
   "hint.jonacraft_survival.thirsty": "Du hast Durst. Schleiche und benutze mit zwei leeren Händen Wasser oder trink eine Wasserflasche.",
+  "hint.jonacraft_survival.thirsty.no_hand": "Du hast Durst. Trink eine Wasserflasche.",
   "hint.jonacraft_survival.parched": "Du hast großen Durst und kannst nicht mehr sprinten.",
   "hint.jonacraft_survival.dehydrating": "Du hast kein Wasser mehr. Bald schadet dir der Durst.",
   "hint.jonacraft_survival.cold": "Dir wird kalt. Such Schutz, entzünde ein Lagerfeuer, trag Leder.",
@@ -32,5 +33,25 @@
   "death.attack.jonacraft_survival.dehydration": "%1$s ist verdurstet",
   "death.attack.jonacraft_survival.dehydration.player": "%1$s ist im Kampf mit %2$s verdurstet",
   "death.attack.jonacraft_survival.overheating": "%1$s ist an der Hitze gestorben",
-  "death.attack.jonacraft_survival.overheating.player": "%1$s ist im Kampf mit %2$s an der Hitze gestorben"
+  "death.attack.jonacraft_survival.overheating.player": "%1$s ist im Kampf mit %2$s an der Hitze gestorben",
+  "command.jonacraft_survival.config": "Konfiguration: %1$s | Einträge der Getränkeliste: %2$s",
+  "command.jonacraft_survival.show": "%1$s: Durst %2$s/20, Körper %3$s, Zone %4$s, nass %5$s Ticks, Müdigkeit %6$s, Leben %7$s, Regeneration gesperrt %8$s, kein Sprint %9$s, verlangsamt %10$s, Abbau verlangsamt %11$s, gut genährt %12$s, Mahlzeiten %13$s, Hinweise %14$s, Ausdauer-Regeneration x%15$s, Maximum x%16$s",
+  "command.jonacraft_survival.set": "Gesetzt %1$s -> %2$s",
+  "command.jonacraft_survival.set.unknown": "Unbekannter Wert '%s' (thirst, temperature, tiredness)",
+  "command.jonacraft_survival.hints.reset": "Hinweise zurückgesetzt für %s",
+  "command.jonacraft_survival.inspect.inputs": "Eingaben bei %1$s: Biom %2$s, Biomtemperatur %3$s, y %4$s, Himmel sichtbar %5$s, Nacht %6$s, Regen %7$s, schweres Wetter %8$s, nass %9$s, im Wasser %10$s, Wärme %11$s, Lagerfeuer %12$s, Leder %13$s, Metall %14$s, Feuerresistenz %15$s, aktiv %16$s, Wasser %17$s, Wärmesuche Blocklesungen %18$s",
+  "command.jonacraft_survival.inspect.target": "%1$s -> Zone bei Erreichen: %2$s",
+  "command.jonacraft_survival.sim.start": "Simulation bei %1$s, %2$s s (%3$s Proben zu %4$s Ticks), Schwierigkeit %5$s, Start: Durst %6$s, Körper %7$s, Leben %8$s",
+  "command.jonacraft_survival.sim.row": "  t=%1$s s Durst %2$s Körper %3$s Ziel %4$s Zone %5$s Leben %6$s",
+  "command.jonacraft_survival.sim.end": "Simulation Ende: Schadenstreffer %1$s, gesetzte Hinweise: %2$s",
+  "command.jonacraft_survival.drink.nowater": "Kein Wasser bei %s",
+  "command.jonacraft_survival.drink.result": "Trinken bei %1$s: %2$s %3$s Wasser, +%4$s, Durst %5$s -> %6$s, Hunger-Effekt %7$s",
+  "command.jonacraft_survival.floor": "Untergrenze: Schwierigkeit %1$s, Schaden %2$s, Tod auf Schwer %3$s, Start-Leben %4$s, %5$s Dehydrierungstreffer in %6$s s -> Leben %7$s, %8$s",
+  "command.jonacraft_survival.floor.dead": "Leben erreichte 0 (ein echter Spieler würde sterben)",
+  "command.jonacraft_survival.floor.stopped": "gestoppt",
+  "command.jonacraft_survival.hooks.line": "Haken %1$s (%2$s, %3$s): %4$s",
+  "command.jonacraft_survival.hooks.off": "Durch fehlende Haken abgeschaltete Mechaniken: %s",
+  "command.jonacraft_survival.debug.item": "Getränk %1$s: Durst 10.00 -> %2$s (schädlicher Effekt: %3$s)",
+  "command.jonacraft_survival.debug.cauldron": "Kessel bei %1$s: Ergebnis %2$s, Block %3$s -> %4$s, Durst %5$s -> %6$s",
+  "command.jonacraft_survival.debug.sprint": "Sprint bei Durst %1$s: sprintet %2$s -> %3$s (vom Server gestoppt: %4$s)"
 }

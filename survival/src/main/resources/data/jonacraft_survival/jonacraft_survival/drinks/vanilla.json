@@ -22,7 +22,8 @@
     },
     "minecraft:suspicious_stew": {
       "thirst": 3,
-      "quality": "fresh"
+      "quality": "fresh",
+      "harmless_only": true
     },
     "minecraft:melon_slice": {
       "thirst": 1,
@@ -30,7 +31,8 @@
     },
     "minecraft:potion": {
       "thirst": 2,
-      "quality": "fresh"
+      "quality": "fresh",
+      "harmless_only": true
     },
     "jonacraft_terra:glowcap_stew": {
       "thirst": 3,

@@ -1,5 +1,6 @@
 package io.github.codingjona.jonacraft.survival.logic;
 
+import io.github.codingjona.jonacraft.survival.logic.HookTable.Mechanic;
 import java.util.Properties;
 
 /**
@@ -22,17 +23,25 @@ public record SurvivalConfig(
     public static final Preset DEFAULT_PRESET = Preset.GENTLE;
     public static final SurvivalConfig DEFAULTS = parse(new Properties());
 
-    /** Is {@code thirst} on and the module enabled. */
+    /**
+     * Is {@code thirst} on and the module enabled. The three mechanic switches below also read {@link HookStatus}:
+     * a mechanic whose mixin hook is missing is off whatever the file says (see {@code HookCheck}).
+     */
     public boolean thirstOn() {
-        return enabled && thirst;
+        return enabled && thirst && HookStatus.on(Mechanic.THIRST);
     }
 
     public boolean temperatureOn() {
-        return enabled && temperature;
+        return enabled && temperature && HookStatus.on(Mechanic.TEMPERATURE);
     }
 
     public boolean foodVarietyOn() {
-        return enabled && foodVariety;
+        return enabled && foodVariety && HookStatus.on(Mechanic.FOOD_VARIETY);
+    }
+
+    /** Thirst and heat may stop natural healing (needs the {@code FoodData.tick} hook). */
+    public boolean regenBlockOn() {
+        return HookStatus.on(Mechanic.REGEN_BLOCK);
     }
 
     public boolean restOn() {
