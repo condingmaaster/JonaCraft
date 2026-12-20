@@ -52,11 +52,15 @@ public final class BeltShape {
     /** Whether a belt of this shape lies flat on its level (flat or curved). */
     public static boolean level(Shape shape) { return shape == Shape.FLAT || shape == Shape.CURVE_LEFT || shape == Shape.CURVE_RIGHT; }
 
-    /** Whether a flat or curved belt at (x + dx, y + up, z + dz) travels towards (tx, tz). */
-    private static boolean points(Grid grid, int x, int y, int z, int dx, int up, int dz, int tx, int tz, boolean slopeUpOk) {
+    /**
+     * Whether the belt at (x + dx, y + up, z + dz) travelling towards (tx, tz) hands its items to the cell
+     * (x, y, z): a level belt or a descending slope (its low end is on its own level) on the same level, a
+     * climbing slope one down (its high end is one up).
+     */
+    private static boolean points(Grid grid, int x, int y, int z, int dx, int up, int dz, int tx, int tz) {
         Belt belt = grid.belt(x + dx, y + up, z + dz);
         if (belt == null || !belt.faces(tx, tz)) return false;
-        return up == 0 ? level(belt.shape()) : slopeUpOk && belt.shape() == Shape.UP;
+        return up == 0 ? level(belt.shape()) || belt.shape() == Shape.DOWN : belt.shape() == Shape.UP;
     }
 
     /**
@@ -65,12 +69,12 @@ public final class BeltShape {
      * a climbing slope ending at it), else flat. Independent of its current shape and of the build order.
      */
     public static Shape curveFor(Grid grid, int x, int y, int z, int fx, int fz) {
-        if (points(grid, x, y, z, -fx, 0, -fz, fx, fz, false) || points(grid, x, y, z, -fx, -1, -fz, fx, fz, true)) {
+        if (points(grid, x, y, z, -fx, 0, -fz, fx, fz) || points(grid, x, y, z, -fx, -1, -fz, fx, fz)) {
             return Shape.FLAT;
         }
         // Left of (fx, fz) is (fz, -fx), right is (-fz, fx); a feeder there travels towards (-dx, -dz).
-        boolean left = points(grid, x, y, z, fz, 0, -fx, -fz, fx, false);
-        boolean right = points(grid, x, y, z, -fz, 0, fx, fz, -fx, false);
+        boolean left = points(grid, x, y, z, fz, 0, -fx, -fz, fx) || points(grid, x, y, z, fz, -1, -fx, -fz, fx);
+        boolean right = points(grid, x, y, z, -fz, 0, fx, fz, -fx) || points(grid, x, y, z, -fz, -1, fx, fz, -fx);
         if (left == right) return Shape.FLAT;
         return left ? Shape.CURVE_LEFT : Shape.CURVE_RIGHT;
     }
@@ -86,17 +90,23 @@ public final class BeltShape {
         return grid.belt(cx, cy, cz) != null || grid.takes(cx, cy, cz);
     }
 
+    /** Whether the cell holds a level belt that travels across (fx, fz): the top of a slope that turns there. */
+    private static boolean turnsAway(Grid grid, int x, int y, int z, int fx, int fz) {
+        Belt belt = grid.belt(x, y, z);
+        return belt != null && level(belt.shape()) && belt.fx() * fx + belt.fz() * fz == 0;
+    }
+
     /** Whether a belt at (x, y, z) travelling towards (fx, fz) has the reason to climb. */
     public static boolean climbs(Grid grid, int x, int y, int z, int fx, int fz) {
         Shape ahead = same(grid, x, y, z, fx, fz, 1, 1);
-        return (ahead == Shape.FLAT || ahead == Shape.UP) && same(grid, x, y, z, fx, fz, 0, 1) == null
-                && !occupied(grid, x, y, z, fx, fz, 1, 0);
+        boolean top = ahead == Shape.UP || (ahead != null && level(ahead)) || turnsAway(grid, x + fx, y + 1, z + fz, fx, fz);
+        return top && same(grid, x, y, z, fx, fz, 0, 1) == null && !occupied(grid, x, y, z, fx, fz, 1, 0);
     }
 
     /** Whether a belt at (x, y, z) travelling towards (fx, fz) has the reason to descend. */
     public static boolean descends(Grid grid, int x, int y, int z, int fx, int fz) {
         Shape behind = same(grid, x, y, z, fx, fz, -1, 1);
-        return (behind == Shape.FLAT || behind == Shape.DOWN) && !occupied(grid, x, y, z, fx, fz, 0, 1)
+        return (behind == Shape.DOWN || (behind != null && level(behind))) && !occupied(grid, x, y, z, fx, fz, 0, 1)
                 && same(grid, x, y, z, fx, fz, -1, 0) == null;
     }
 
@@ -161,25 +171,39 @@ public final class BeltShape {
      * belt that should have been a curve (or the other way round) is fixed whatever the order was.
      */
     private static void settle(Grid grid, int x, int y, int z, int fx, int fz, boolean placing) {
-        java.util.List<int[]> moved = new java.util.ArrayList<>(4);
+        java.util.List<int[]> moved = new java.util.ArrayList<>(6);
         for (int[] n : NEIGHBOURS) {
             int nx = x + fx * n[0], ny = y + n[1], nz = z + fz * n[0];
             Belt other = grid.belt(nx, ny, nz);
             if (other == null || !other.faces(fx, fz)) continue;
-            if (level(other.shape())) {
-                if (!placing || n[1] != -1 || other.shape() != Shape.FLAT) continue;
-                Shape shape = placed(grid, nx, ny, nz, fx, fz);
-                if (shape == Shape.FLAT) continue;
-                grid.shape(nx, ny, nz, shape);
-                moved.add(new int[]{nx, ny, nz});
-            } else if (!keeps(grid, nx, ny, nz, other)) {
-                grid.shape(nx, ny, nz, curveFor(grid, nx, ny, nz, fx, fz));
-                moved.add(new int[]{nx, ny, nz});
-            }
+            reshapeSlope(grid, nx, ny, nz, other, placing && n[1] == -1, moved);
+        }
+        // Belts one down on the sides that run into this cell: a climbing slope that turns at its top.
+        for (int[] side : SIDES) {
+            if (side[0] * fx + side[1] * fz != 0) continue;
+            int nx = x + side[0], ny = y - 1, nz = z + side[1];
+            Belt other = grid.belt(nx, ny, nz);
+            if (other == null || !other.faces(-side[0], -side[1])) continue;
+            reshapeSlope(grid, nx, ny, nz, other, placing, moved);
         }
         reshapeCurves(grid, x, y, z);
         reshapeAhead(grid, x, y, z, fx, fz);
-        for (int[] cell : moved) reshapeAhead(grid, cell[0], cell[1], cell[2], fx, fz);
+        for (int[] cell : moved) reshapeAhead(grid, cell[0], cell[1], cell[2], cell[3], cell[4]);
+    }
+
+    /** A slope that lost its reason goes level; a level belt one down takes the slope it now has the reason for. */
+    private static void reshapeSlope(Grid grid, int nx, int ny, int nz, Belt other, boolean mayClimb, java.util.List<int[]> moved) {
+        if (level(other.shape())) {
+            if (!mayClimb) return;
+            Shape shape = placed(grid, nx, ny, nz, other.fx(), other.fz());
+            if (shape == other.shape() || level(shape)) return;
+            grid.shape(nx, ny, nz, shape);
+        } else if (!keeps(grid, nx, ny, nz, other)) {
+            grid.shape(nx, ny, nz, curveFor(grid, nx, ny, nz, other.fx(), other.fz()));
+        } else {
+            return;
+        }
+        moved.add(new int[]{nx, ny, nz, other.fx(), other.fz()});
     }
 
     /**

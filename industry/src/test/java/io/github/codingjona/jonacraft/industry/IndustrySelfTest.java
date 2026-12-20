@@ -144,6 +144,7 @@ public final class IndustrySelfTest {
         beltShaping();
         beltCurves();
         beltReshaping();
+        beltSlopeCurves();
         clientDetail();
         rendererDistances();
         System.out.println("IndustrySelfTest passed: " + checks + " checks");
@@ -3132,6 +3133,126 @@ public final class IndustrySelfTest {
         g.belts.put(ShapeGrid.key(0, 0, 0), new BeltShape.Belt(1, 0, BeltShape.Shape.UP));
         BeltShape.afterPlaced(g, 0, 0, 0, 1, 0);
         equal(flat, g.at(1, 1, 0));
+    }
+
+    private static final BeltShape.Shape FL = BeltShape.Shape.FLAT, UPS = BeltShape.Shape.UP, DNS = BeltShape.Shape.DOWN,
+            CL = BeltShape.Shape.CURVE_LEFT, CR = BeltShape.Shape.CURVE_RIGHT;
+
+    /** Every belt of a grid has the shape the stateless rule gives for the belts around it, and joins agree. */
+    private static void slopeRule(ShapeGrid g) {
+        for (Map.Entry<String, BeltShape.Belt> entry : g.belts.entrySet()) {
+            String[] c = entry.getKey().split(",");
+            BeltShape.Belt belt = entry.getValue();
+            equal(BeltShape.placed(g, Integer.parseInt(c[0]), Integer.parseInt(c[1]), Integer.parseInt(c[2]), belt.fx(), belt.fz()),
+                    belt.shape());
+        }
+        curveConsistency(g);
+    }
+
+    /**
+     * Lines with slopes and curves meeting at the foot and the top of a slope, built in every order, in all four
+     * directions and mirrored: each belt {x, y, z, fx, fz, shape}. After every placement and removal each belt has the
+     * shape of the stateless rule; the finished layout has the listed shapes; every belt hands its items to the
+     * next one of its chain (the list order) and rotation joins every such pair both ways.
+     */
+    private static void beltSlopeCurves() {
+        Object[][][] chains = {
+                {{0, 1, 0, 1, 0, FL}, {1, 0, 0, 1, 0, DNS}, {2, 0, 0, 1, 0, FL}},                              // flat, down, flat
+                {{0, 1, 0, 1, 0, FL}, {1, 0, 0, 1, 0, DNS}, {2, 0, 0, 0, 1, CR}, {2, 0, 1, 0, 1, FL}},         // down, right turn at the foot
+                {{0, 1, 0, 1, 0, FL}, {1, 0, 0, 1, 0, DNS}, {2, 0, 0, 0, -1, CL}, {2, 0, -1, 0, -1, FL}},      // down, left turn at the foot
+                {{0, 0, 0, 1, 0, UPS}, {1, 1, 0, 1, 0, FL}, {2, 1, 0, 1, 0, FL}},                              // up, flat
+                {{0, 0, 0, 1, 0, UPS}, {1, 1, 0, 0, -1, CL}, {1, 1, -1, 0, -1, FL}},                           // up, left turn at the top
+                {{0, 0, 0, 1, 0, UPS}, {1, 1, 0, 0, 1, CR}, {1, 1, 1, 0, 1, FL}},                              // up, right turn at the top
+                {{-1, 0, 0, 1, 0, FL}, {0, 0, 0, 1, 0, UPS}, {1, 1, 0, 0, -1, CL}, {1, 1, -1, 0, -1, FL}},     // flat, up, left turn
+                {{0, 1, -1, 0, 1, FL}, {0, 1, 0, 1, 0, CL}, {1, 0, 0, 1, 0, DNS}, {2, 0, 0, 1, 0, FL}},        // curve, then down
+                {{0, 0, -1, 0, 1, FL}, {0, 0, 0, 1, 0, CL}, {1, 0, 0, 1, 0, UPS}, {2, 1, 0, 1, 0, FL}},        // curve, then up
+        };
+        // A side belt feeding the foot or the top of a slope: the belt there is fed from behind and stays straight.
+        Object[][][] merges = {
+                {{0, 1, 0, 1, 0, FL}, {1, 0, 0, 1, 0, DNS}, {2, 0, 0, 1, 0, FL}, {2, 0, -1, 0, 1, FL}},
+                {{0, 0, 0, 1, 0, UPS}, {1, 1, 0, 1, 0, FL}, {1, 1, -1, 0, 1, FL}},
+        };
+        int built = 0;
+        for (boolean merge : new boolean[]{false, true}) {
+            for (Object[][] chain : merge ? merges : chains) {
+                for (int rot = 0; rot < 4; rot++) {
+                    for (boolean mirror : new boolean[]{false, true}) {
+                        int[][] cells = new int[chain.length][];
+                        BeltShape.Shape[] shapes = new BeltShape.Shape[chain.length];
+                        for (int i = 0; i < chain.length; i++) {
+                            int[] v = new int[5];
+                            for (int k = 0; k < 5; k++) v[k] = (Integer) chain[i][k];
+                            for (int r = 0; r < rot; r++) {                     // quarter turn: (x, z) -> (-z, x)
+                                int t = v[0]; v[0] = -v[2]; v[2] = t;
+                                t = v[3]; v[3] = -v[4]; v[4] = t;
+                            }
+                            if (mirror) { v[2] = -v[2]; v[4] = -v[4]; }
+                            cells[i] = v;
+                            BeltShape.Shape sh = (BeltShape.Shape) chain[i][5];
+                            if (mirror) sh = sh == CL ? CR : sh == CR ? CL : sh;
+                            shapes[i] = sh;
+                        }
+                        int[] order = new int[cells.length];
+                        for (int i = 0; i < order.length; i++) order[i] = i;
+                        built += slopeOrders(order, 0, cells, shapes, merge);
+                    }
+                }
+            }
+        }
+        System.out.println("belt slope curves: " + built + " build orders checked");
+        check(built > 1000);
+    }
+
+    private static int slopeOrders(int[] order, int k, int[][] cells, BeltShape.Shape[] shapes, boolean merge) {
+        if (k == order.length) {
+            ShapeGrid g = new ShapeGrid();
+            for (int i : order) {
+                int[] v = cells[i];
+                BeltShape.Shape shape = BeltShape.placed(g, v[0], v[1], v[2], v[3], v[4]);
+                g.belts.put(ShapeGrid.key(v[0], v[1], v[2]), new BeltShape.Belt(v[3], v[4], shape));
+                BeltShape.afterPlaced(g, v[0], v[1], v[2], v[3], v[4]);
+                slopeRule(g);
+            }
+            for (int i = 0; i < cells.length; i++) {
+                equal(shapes[i], g.at(cells[i][0], cells[i][1], cells[i][2]));
+            }
+            // Hand-over along the chain: every belt passes its items to the next one, and rotation joins both ways.
+            int chainLength = merge ? cells.length - 1 : cells.length;
+            for (int i = 0; i + 1 < chainLength; i++) {
+                int[] a = cells[i], b = cells[i + 1];
+                BeltShape.Belt self = g.belt(a[0], a[1], a[2]), next = g.belt(b[0], b[1], b[2]);
+                int[] target = BeltShape.frontTarget(g, a[0], a[1], a[2], self);
+                check(target != null && target[0] == b[0] && target[1] == b[1] && target[2] == b[2]);
+                RotationNetwork.Part pa = BeltShape.part(self.shape(), self.fx(), self.fz());
+                RotationNetwork.Part pb = BeltShape.part(next.shape(), next.fx(), next.fz());
+                check(RotationNetwork.beltsJoin(pa, pb, b[0] - a[0], b[1] - a[1], b[2] - a[2]));
+                check(RotationNetwork.beltsJoin(pb, pa, a[0] - b[0], a[1] - b[1], a[2] - b[2]));
+            }
+            // Taking it apart: in build order, in reverse, and every single belt from the finished layout.
+            for (int mode = 0; mode < 2; mode++) {
+                ShapeGrid h = copyOf(g);
+                for (int n = 0; n < order.length; n++) {
+                    int[] v = cells[order[mode == 0 ? n : order.length - 1 - n]];
+                    h.belts.remove(ShapeGrid.key(v[0], v[1], v[2]));
+                    BeltShape.afterRemoved(h, v[0], v[1], v[2], v[3], v[4]);
+                    slopeRule(h);
+                }
+            }
+            for (int[] v : cells) {
+                ShapeGrid h = copyOf(g);
+                h.belts.remove(ShapeGrid.key(v[0], v[1], v[2]));
+                BeltShape.afterRemoved(h, v[0], v[1], v[2], v[3], v[4]);
+                slopeRule(h);
+            }
+            return 1;
+        }
+        int total = 0;
+        for (int i = k; i < order.length; i++) {
+            int t = order[k]; order[k] = order[i]; order[i] = t;
+            total += slopeOrders(order, k + 1, cells, shapes, merge);
+            t = order[k]; order[k] = order[i]; order[i] = t;
+        }
+        return total;
     }
 
     private static void beltCurves() throws IOException {

@@ -212,7 +212,8 @@ public final class RotationNetwork {
         if (!a.belt() || !b.belt() || Math.abs(dx) + Math.abs(dz) != 1 || Math.abs(dy) > 1) return false;
         // A curve is always flat and joins only the two neighbours it connects: its front and its feeding side.
         if (a.curved() || b.curved()) {
-            if (dy != 0) return false;
+            // Level only, except at the end of a slope (the top of a climb, the foot of a descent).
+            if (dy != 0 && !a.sloped() && !b.sloped()) return false;
             if (a.curved() && !a.curveTouches(dx, dz)) return false;
             if (b.curved() && !b.curveTouches(-dx, -dz)) return false;
             return beltsJoin(a.curved() ? Part.BELT : a, b.curved() ? Part.BELT : b, dx, dy, dz);
