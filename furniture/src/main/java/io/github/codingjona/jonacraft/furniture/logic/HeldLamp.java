@@ -53,6 +53,9 @@ public final class HeldLamp {
         if (!c.lit()) {
             return c;
         }
+        if (stale(c, now)) {
+            return c.out();
+        }
         return new LampCharge(LampFuel.burn(c.fuel(), now, c.since()), false, 0L);
     }
 
@@ -63,6 +66,11 @@ public final class HeldLamp {
     public static LampCharge step(LampCharge c, long now, boolean inHand, boolean eyesUnderWater, boolean enabled) {
         if (!c.lit()) {
             return c;
+        }
+        if (stale(c, now)) {
+            // Not ticked for much longer than a step: it was somewhere nothing burns (chest, ground, cursor). That time
+            // is never charged; the lamp is out and keeps its oil.
+            return c.out();
         }
         if (!inHand || eyesUnderWater || !enabled) {
             return stop(c, now);
@@ -75,6 +83,11 @@ public final class HeldLamp {
             return new LampCharge(fuel, false, 0L);
         }
         return new LampCharge(fuel, true, now);
+    }
+
+    /** More than two intervals since the last charge: the item was not ticked in a hand (or anywhere) meanwhile. */
+    public static boolean stale(LampCharge c, long now) {
+        return c.lit() && now >= c.since() && now - c.since() > 2L * LampFuel.CHECK_INTERVAL;
     }
 
     /** Visible bar of the item: 0..13 pixels, at least 1 while there is any oil. */

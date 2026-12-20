@@ -74,7 +74,9 @@ final class OilLamps {
                 return refuse(player, "full");
             }
             Item remainder = stack.getItem().getCraftingRemainingItem();
-            if (remainder != null) {
+            if (player.hasInfiniteMaterials()) {
+                // Creative: the oil is not used up and no bottle is handed out (as with the lamp in the hand).
+            } else if (remainder != null) {
                 player.setItemInHand(hand, ItemUtils.createFilledResult(stack, player, new ItemStack(remainder)));
             } else {
                 stack.consume(1, player);

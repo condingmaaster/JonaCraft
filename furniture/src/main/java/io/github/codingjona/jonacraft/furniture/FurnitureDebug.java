@@ -4,7 +4,19 @@ import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.context.CommandContext;
 import io.github.codingjona.jonacraft.furniture.logic.LampCharge;
 import io.github.codingjona.jonacraft.furniture.logic.LampFuel;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtOps;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.monster.Zombie;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.pathfinder.Path;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -62,14 +74,23 @@ final class FurnitureDebug {
                 it.remove();
             }
         }
-        due.forEach(t -> t.run.run());
+        for (Task t : due) {
+            try {
+                t.run.run();
+            } catch (RuntimeException e) {
+                JonaCraftFurniture.LOGGER.warn("[jonacraft_furniture] TEST FAIL a debug task threw {}", e.toString());
+                failures++;
+            }
+        }
     }
 
     static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(Commands.literal("jonacraft_furniture_debug").requires(s -> s.hasPermission(2))
                 .then(Commands.literal("heldlamp").executes(FurnitureDebug::heldLamp))
                 .then(Commands.literal("placebreak").executes(FurnitureDebug::placeBreak))
-                .then(Commands.literal("carrylight").executes(FurnitureDebug::carryLight)));
+                .then(Commands.literal("carrylight").executes(FurnitureDebug::carryLight))
+                .then(Commands.literal("lampfixes").executes(LampFixDebug::lampFixes))
+                .then(Commands.literal("lightblock").executes(LampFixDebug::lightBlock)));
     }
 
     static void report(CommandSourceStack src, String what, boolean ok, String detail) {
@@ -87,7 +108,7 @@ final class FurnitureDebug {
         src.sendSuccess(() -> Component.literal(text), false);
     }
 
-    private static int summary(CommandSourceStack src, String name) {
+    static int summary(CommandSourceStack src, String name) {
         say(src, "TEST SUMMARY " + name + ": " + checks + " checks, " + failures + " failures");
         int bad = failures;
         failures = 0;
@@ -105,6 +126,50 @@ final class FurnitureDebug {
                 .flatMap(tag -> tag.stream().findFirst()).map(holder -> holder.value()).orElse(null);
     }
 
+    /** Blocks of a box as they were, to put back when a test ends or aborts (block entities are not restored). */
+    static final class Snapshot {
+        private final ServerLevel level;
+        private final Map<BlockPos, BlockState> states = new LinkedHashMap<>();
+
+        Snapshot(ServerLevel level, BlockPos a, BlockPos b) {
+            this.level = level;
+            for (BlockPos p : BlockPos.betweenClosed(a, b)) {
+                states.put(p.immutable(), level.getBlockState(p));
+            }
+        }
+
+        boolean allAir() {
+            return states.values().stream().allMatch(BlockState::isAir);
+        }
+
+        void restore() {
+            states.forEach((p, state) -> level.setBlock(p, state, 2));
+            AABB all = new AABB(states.keySet().iterator().next()).inflate(0);
+            for (BlockPos p : states.keySet()) {
+                all = all.minmax(new AABB(p));
+            }
+            level.getEntitiesOfClass(ItemEntity.class, all.inflate(4)).forEach(ItemEntity::discard);
+        }
+    }
+
+    /** Refuses (and says so) unless the box is all air; returns the snapshot to restore, or null when refused. */
+    static Snapshot requireAir(CommandSourceStack src, String name, BlockPos a, BlockPos b) {
+        Snapshot snapshot = new Snapshot(src.getLevel(), a, b);
+        if (!snapshot.allAir()) {
+            say(src, "REFUSED " + name + ": the test box " + a.toShortString() + " to " + b.toShortString()
+                    + " is not all air; stand in an open flat area. Nothing was changed.");
+            return null;
+        }
+        return snapshot;
+    }
+
+    /** Puts the shared fake player back to nothing: no items, survival, no light entry. */
+    static void cleanFake(FakePlayer fake) {
+        fake.getInventory().clearContent();
+        fake.getAbilities().instabuild = false;
+        HeldLight.disconnect(fake.getUUID());
+    }
+
     static FakePlayer fake(CommandSourceStack src) {
         FakePlayer fake = FakePlayer.get(src.getLevel());
         fake.getInventory().clearContent();
@@ -113,7 +178,32 @@ final class FurnitureDebug {
         return fake;
     }
 
+    /**
+     * The tests set clocks up to 300 ticks in the past; a clock below 0 would be clamped. In a world younger than
+     * that, the run is repeated when it is old enough. Returns true when it was deferred.
+     */
+    static boolean deferUntilAge(CommandSourceStack src, String name, Runnable again) {
+        long age = src.getLevel().getGameTime();
+        if (age >= 600) {
+            return false;
+        }
+        say(src, name + ": the world is only " + age + " ticks old, running again in " + (600 - age) + " ticks");
+        later(src.getLevel(), 600 - age, again);
+        return true;
+    }
+
     private static int heldLamp(CommandContext<CommandSourceStack> ctx) {
+        if (deferUntilAge(ctx.getSource(), "heldlamp", () -> heldLamp(ctx))) {
+            return 1;
+        }
+        try {
+            return heldLampBody(ctx);
+        } finally {
+            cleanFake(FakePlayer.get(ctx.getSource().getLevel()));
+        }
+    }
+
+    private static int heldLampBody(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack src = ctx.getSource();
         ServerLevel level = src.getLevel();
         FakePlayer fake = fake(src);
@@ -245,9 +335,32 @@ final class FurnitureDebug {
     private static int placeBreak(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack src = ctx.getSource();
         ServerLevel level = src.getLevel();
+        BlockPos base = BlockPos.containing(src.getPosition()).offset(3, -1, 3);
+        // The test replaces the block at base and puts things above it: it needs air above, and puts everything back.
+        Snapshot snapshot = requireAir(src, "placebreak", base.offset(-1, 1, -1), base.offset(5, 3, 1));
+        if (snapshot == null) {
+            return 0;
+        }
+        Snapshot ground = new Snapshot(level, base.offset(-1, 0, -1), base.offset(5, 0, 1));
+        try {
+            return placeBreakBody(ctx, base, () -> {
+                snapshot.restore();
+                ground.restore();
+                cleanFake(FakePlayer.get(level));
+            });
+        } catch (RuntimeException e) {
+            snapshot.restore();
+            ground.restore();
+            cleanFake(FakePlayer.get(level));
+            throw e;
+        }
+    }
+
+    private static int placeBreakBody(CommandContext<CommandSourceStack> ctx, BlockPos base, Runnable cleanup) {
+        CommandSourceStack src = ctx.getSource();
+        ServerLevel level = src.getLevel();
         FakePlayer fake = fake(src);
         Item lamp = lampItem();
-        BlockPos base = BlockPos.containing(src.getPosition()).offset(3, -1, 3);
         BlockPos wallSupport = base.offset(2, 1, 0);
         level.setBlock(base, Blocks.STONE.defaultBlockState(), 3);
         level.setBlock(base.above(), Blocks.AIR.defaultBlockState(), 3);
@@ -283,50 +396,53 @@ final class FurnitureDebug {
         // After 60 ticks the standing lamp has burned about 60 and is broken with a pickaxe: it drops unlit with the
         // oil that is left (charged up to now), not stacking; the wall lamp drops with exactly 50000.
         later(level, 60, () -> {
-            OilLampBlockEntity lit = (OilLampBlockEntity) level.getBlockEntity(at);
-            int burning = lit == null ? -1 : lit.fuel();
-            fake.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.IRON_PICKAXE));
-            AABB area = new AABB(base).inflate(8);
-            level.getEntitiesOfClass(ItemEntity.class, area).forEach(ItemEntity::discard);
-            fake.gameMode.destroyBlock(at);
-            fake.gameMode.destroyBlock(wallSupport.east());
-            List<ItemEntity> drops = level.getEntitiesOfClass(ItemEntity.class, area);
-            ItemStack standing = null;
-            ItemStack wall = null;
-            for (ItemEntity e : drops) {
-                int fuel = LampComponents.get(e.getItem()).fuel();
-                if (fuel == 50000) {
-                    wall = e.getItem();
-                } else if (fuel > 0) {
-                    standing = e.getItem();
+            try {
+                OilLampBlockEntity lit = (OilLampBlockEntity) level.getBlockEntity(at);
+                int burning = lit == null ? -1 : lit.fuel();
+                fake.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.IRON_PICKAXE));
+                AABB area = new AABB(base).inflate(8);
+                level.getEntitiesOfClass(ItemEntity.class, area).forEach(ItemEntity::discard);
+                fake.gameMode.destroyBlock(at);
+                fake.gameMode.destroyBlock(wallSupport.east());
+                List<ItemEntity> drops = level.getEntitiesOfClass(ItemEntity.class, area);
+                ItemStack standing = null;
+                ItemStack wall = null;
+                for (ItemEntity e : drops) {
+                    int fuel = LampComponents.get(e.getItem()).fuel();
+                    if (fuel == 50000) {
+                        wall = e.getItem();
+                    } else if (fuel > 0) {
+                        standing = e.getItem();
+                    }
                 }
+                LampCharge sc = standing == null ? null : LampComponents.get(standing);
+                report(src, "break lit lamp: drops unlit with the oil left (30000 minus about 60 burnt), stack of 1",
+                        sc != null && !sc.lit() && sc.fuel() >= 30000 - 70 && sc.fuel() <= 30000 - 50
+                                && standing.getMaxStackSize() == 1,
+                        "dropped=" + sc + " blockEntityBeforeBreak=" + burning + " drops=" + drops.size());
+                LampCharge wc = wall == null ? null : LampComponents.get(wall);
+                report(src, "break wall lamp: drops with exactly its 50000, unlit, stack of 1",
+                        wc != null && !wc.lit() && wc.fuel() == 50000 && wall.getMaxStackSize() == 1, "dropped=" + wc);
+                // An empty lamp drops as a plain lamp that stacks with every other plain lamp.
+                level.setBlock(at, JonaCraftFurniture.BLOCKS.get("oil_lamp").defaultBlockState(), 3);
+                level.getEntitiesOfClass(ItemEntity.class, area).forEach(ItemEntity::discard);
+                fake.gameMode.destroyBlock(at);
+                List<ItemEntity> plain = level.getEntitiesOfClass(ItemEntity.class, area);
+                report(src, "break empty lamp: plain lamp without component",
+                        plain.size() == 1 && !plain.get(0).getItem().has(LampComponents.LAMP_CHARGE)
+                                && plain.get(0).getItem().getMaxStackSize() == 64,
+                        "drops=" + plain.size());
+                level.getEntitiesOfClass(ItemEntity.class, area).forEach(ItemEntity::discard);
+                summary(src, "placebreak");
+            } finally {
+                cleanup.run();
             }
-            LampCharge sc = standing == null ? null : LampComponents.get(standing);
-            report(src, "break lit lamp: drops unlit with the oil left (30000 minus about 60 burnt), stack of 1",
-                    sc != null && !sc.lit() && sc.fuel() >= 30000 - 70 && sc.fuel() <= 30000 - 50
-                            && standing.getMaxStackSize() == 1,
-                    "dropped=" + sc + " blockEntityBeforeBreak=" + burning + " drops=" + drops.size());
-            LampCharge wc = wall == null ? null : LampComponents.get(wall);
-            report(src, "break wall lamp: drops with exactly its 50000, unlit, stack of 1",
-                    wc != null && !wc.lit() && wc.fuel() == 50000 && wall.getMaxStackSize() == 1, "dropped=" + wc);
-            // An empty lamp drops as a plain lamp that stacks with every other plain lamp.
-            level.setBlock(at, JonaCraftFurniture.BLOCKS.get("oil_lamp").defaultBlockState(), 3);
-            level.getEntitiesOfClass(ItemEntity.class, area).forEach(ItemEntity::discard);
-            fake.gameMode.destroyBlock(at);
-            List<ItemEntity> plain = level.getEntitiesOfClass(ItemEntity.class, area);
-            report(src, "break empty lamp: plain lamp without component",
-                    plain.size() == 1 && !plain.get(0).getItem().has(LampComponents.LAMP_CHARGE)
-                            && plain.get(0).getItem().getMaxStackSize() == 64,
-                    "drops=" + plain.size());
-            level.getEntitiesOfClass(ItemEntity.class, area).forEach(ItemEntity::discard);
-            fake.getInventory().clearContent();
-            summary(src, "placebreak");
         });
         return 1;
     }
 
     // ------------------------------------------------------------------ light that follows the carrier
-    private static int countLights(ServerLevel level, BlockPos center, int radius) {
+    static int countLights(ServerLevel level, BlockPos center, int radius) {
         int n = 0;
         for (BlockPos p : BlockPos.betweenClosed(center.offset(-radius, -radius, -radius), center.offset(radius, radius, radius))) {
             if (level.getBlockState(p).is(HeldLight.LIGHT)) {
@@ -361,20 +477,35 @@ final class FurnitureDebug {
             report(src, "server light is active in this run", false, "switched off by config or lambdynlights");
             return summary(src, "carrylight");
         }
-        FakePlayer fake = fake(src);
         BlockPos start = BlockPos.containing(src.getPosition()).offset(12, 0, 12);
-        for (BlockPos p : BlockPos.betweenClosed(start.offset(-24, 0, -3), start.offset(24, 6, 3))) {
-            level.setBlock(p, Blocks.AIR.defaultBlockState(), 2);
+        // The box is only used when it is already air, and put back as it was when the test ends or aborts.
+        Snapshot snapshot = requireAir(src, "carrylight", start.offset(-24, 0, -3), start.offset(24, 6, 3));
+        if (snapshot == null) {
+            return 0;
         }
+        FakePlayer fake = fake(src);
         BlockPos orphan = start.offset(0, 4, 2);
         ItemStack lamp = new ItemStack(lampItem());
         int[] step = {0};
         Vec3 home = Vec3.atBottomCenterOf(start);
         boolean[] disconnected = {false};
+        Runnable finish = () -> {
+            cleanFake(fake);
+            snapshot.restore();
+        };
         Runnable loop = new Runnable() {
             @Override
             public void run() {
                 int n = step[0]++;
+                try {
+                    stepOnce(n);
+                } catch (RuntimeException e) {
+                    finish.run();
+                    throw e;
+                }
+            }
+
+            private void stepOnce(int n) {
                 long now = level.getGameTime();
                 switch (n) {
                     case 0 -> {
@@ -440,14 +571,23 @@ final class FurnitureDebug {
                     case 100 -> {
                         report(src, "back in air: the light is back, exactly one",
                                 countLights(level, start, 16) == 1, "lights=" + countLights(level, start, 16));
+                        ItemStack second = new ItemStack(lampItem());
+                        LampComponents.set(second, new LampCharge(60000, true, now));
+                        fake.setItemInHand(InteractionHand.OFF_HAND, second);
+                    }
+                    case 101 -> {
+                        report(src, "lit lamps in both hands: still exactly one light block and one tracked entry",
+                                countLights(level, start, 16) == 1 && HeldLight.tracked().size() == 1,
+                                "lights=" + countLights(level, start, 16) + " tracked=" + HeldLight.tracked());
+                        fake.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
                         LampComponents.set(lamp, LampComponents.get(lamp).out());
                     }
-                    case 102 -> {
+                    case 103 -> {
                         report(src, "lamp out: the light is gone", countLights(level, start, 16) == 0,
                                 "lights=" + countLights(level, start, 16));
                         LampComponents.set(lamp, new LampCharge(60000, true, now));
                     }
-                    case 106 -> {
+                    case 107 -> {
                         report(src, "lit again: one light", countLights(level, start, 16) == 1,
                                 "lights=" + countLights(level, start, 16));
                         disconnected[0] = true;
@@ -464,8 +604,7 @@ final class FurnitureDebug {
                 if (n < LIGHT_TEST_TICKS) {
                     later(level, 1, this);
                 } else {
-                    // Leftover check: with nobody holding, any light would be removed within 20 ticks.
-                    fake.getInventory().clearContent();
+                    finish.run();
                     summary(src, "carrylight");
                 }
             }
