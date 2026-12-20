@@ -188,7 +188,10 @@ idle (see its `setFlags`/`canUse`). The goal selector's stop pass therefore does
 are disabled, but a flagless idle goal is asked `canUse` again the next evaluation and can restart for a tick; the
 debug command shows it as "running" during a reaction. It does not matter in practice because the mob stays put
 anyway (navigation stopped every tick, speed modifier, velocity zeroed) and the wildlife module pauses its own
-tactics through `postStagger`, which the combat module posts for every reaction. `FarmAnimalGoal`, `DeerGoal` and
+tactics through `postStagger`, which the combat module posts for every reaction. Every `MonsterGoal` (not only the
+zombie's) and the deer, wild wolf and farm goals switch off for the length of that pause (`canUse` and
+`canContinueToUse` are false; a running goal stops cleanly) and resume afterwards; only the zombie keeps its own
+STAGGERED mode, which holds MOVE/LOOK so the vanilla melee goal stays out. `FarmAnimalGoal`, `DeerGoal` and
 `WildWolfGoal` declare MOVE|LOOK normally. `SquidDriftGoal`, `PillagerGoal`, `DrownedRangeGoal`, `VillagerGoal` declare
 no flags at all, so the flags do not stop them; they rely on the same navigation/velocity measures.
 
