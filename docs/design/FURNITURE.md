@@ -168,7 +168,7 @@ The empty-hand rule was chosen over "empty hand toggles both ways" because it is
 
 Cost: no block entity ticker. A lit lamp has one scheduled block tick, every 200 ticks (10 s), or earlier when less oil than that is left. Each check charges `min(now − LastBurn, 200)` game ticks, so the tank lasts exactly 80 minutes of lit time (480 checks per tank, run through in the self-test). Scheduled ticks are saved with the chunk and pause while it is unloaded; game time does not, so the cap means a check after a reload charges at most one interval: time unloaded is never charged, and putting a lamp out right after a reload can over-charge by less than one interval (≤ 10 s). Unlit lamps are never scheduled. The game keeps only one scheduled tick per position and block, so lighting a lamp (or changing it with the data command) first removes a check still pending from an earlier burn and then schedules one for the next tick; otherwise a relit lamp with little oil would burn on past its fuel until the old check (up to 10 s). A lit lamp placed by world generation would never get a check and would burn for ever; nothing generates lamps today, and a structure that does must place them unlit. State changes: `lit` only on lighting or going out (the only light updates), `oil` at most three times per tank (sent to clients only, no neighbour updates, light unchanged). The client gets no block entity data; the model shows the level from the block state.
 
-Not built: flame particles and an ambient sound (the module has no particle or ambient-sound pattern to follow), redstone, hanging lamps, keeping the oil in the item when broken (breaking a lamp loses its oil, like emptying a cauldron), a fill-level tooltip, comparator output.
+Not built: flame particles and an ambient sound (the module has no particle or ambient-sound pattern to follow), redstone, hanging lamps, comparator output. (Breaking a lamp used to lose its oil; since the lamp in the hand the oil stays in the item, see below.)
 
 ### Textures and model
 
@@ -215,11 +215,100 @@ All four runs: no `ERROR` or `Exception` line from any mod. Run 1 has one vanill
 
 - Lighting needs flint and steel or a fire charge (candle rule) instead of an empty hand toggling both ways.
 - No vanilla fallback fuel: without Industry the lamp cannot be lit.
-- Breaking a lamp loses its oil.
+- Breaking a lamp keeps its oil in the item (changed with the lamp in the hand).
 - 20 minutes per bottle, 4 bottles, 3 visible levels, check every 10 s.
 - The standing lamp is a `LanternBlock` subclass (to share Building's lantern rule and switch) and carries an unused `hanging` property.
 - The wall lamp does not need its wall, like the wall shelf (vanilla wall torches pop off).
 - Lamps need a pickaxe to drop, like lanterns.
+
+## Lamp in the hand (branch `agent/furniture-handheld-lamp`)
+
+The oil lamp item can be carried lit, gives light while the owner walks, and keeps its oil when placed or broken. The placed lamp's burn accounting is unchanged (no burning while unloaded, the `OilLamps.onPlace` ordering is untouched).
+
+### Rules
+
+Right-click **into the air** with the lamp in one hand (right-click on a block still places it, as before). Decided by `logic/HeldLamp.decide`, first match wins:
+
+| Other hand | Lamp | Result |
+|---|---|---|
+| a `lamp_oil` item | any | fill one bottle if the whole bottle fits, bottle comes back; otherwise "no room" |
+| flint and steel or fire charge | unlit, has oil, eyes not under water | light (1 durability / the charge is used up) |
+| flint and steel or fire charge | lit | nothing happens (the click is swallowed, it does not put the lamp out) |
+| flint and steel or fire charge | no oil / eyes under water | refused with an action-bar message |
+| anything else or empty | lit | put out (oil kept) |
+| anything else or empty | unlit | hint in the action bar |
+
+All of it is off when `oil_lamp.enabled` or `handheld.enabled` is false (message "switched off"). A stack of several plain lamps gives one lamp out of the stack when it is filled or lit (a charged lamp does not stack).
+
+### The item state
+
+Own data component `jonacraft_furniture:lamp_charge` `{fuel, lit, since}` with codec and stream codec (not `custom_data`): `fuel` in ticks of light (0..96000), `lit`, `since` the game time of the last charge. `since` is the only addition to the planned `{fuel, lit}`: it lets the burn be charged exactly (no up to 199 ticks of rounding either way) from a 200-tick step.
+
+- **Stacking rule:** a lamp with oil or flame carries `max_stack_size = 1`; a lamp with no oil that is not lit carries neither component, so it stacks to 64 with every plain lamp. Lamps already in the owner's world have no component and are unaffected; a lamp that is emptied by hand-burn goes back to plain and restacks.
+- **Burning:** `OilLampItem.inventoryTick` (server only). While the lamp is the main or the off hand item of a player, one step of 200 ticks (the same interval as the placed lamp) is charged when 200 ticks have passed since `since`; nothing is written in between. In any other slot a lit lamp goes out at its next tick, keeps its oil and is charged the time since the last charge (at most 200). Eyes under water put it out. Dropped, in an item frame, on an armour stand or in a container nothing ticks it: no burning, no model flame. A long gap between ticks (it sat in a chest lit) charges at most one interval, as for the placed lamp.
+- **No re-equip animation:** `allowComponentsUpdateAnimation` returns false (Fabric's item extension), so the fuel update every 10 seconds does not replay the raising of the hand.
+- **Bar:** the durability bar shows the oil (13 px, amber `#E8A21C`), visible while there is oil. Tooltip: minutes of light left, "Lit", a one-line hint; English and German.
+- **Placing:** a lit lamp places a lit block with the same oil (the block entity applies the component, `OilLamps.onPlace` is unchanged: the first scheduled check starts the accounting); not lit when the spot is waterlogged. **Breaking:** both lamp blocks' loot tables `copy_components` from the block entity; the lamp always drops **unlit** with the oil left (charged up to the moment of breaking if it burned), as a stack of one; an empty lamp drops as a plain lamp.
+
+### Light while carried (server side, no other mod needed)
+
+One invisible block `jonacraft_furniture:held_lamp_light` per player carrying a lit lamp:
+
+- no shape, no collision, no occlusion, replaceable, destroyed by pistons, no drop, no item, no loot table, lets skylight through. Deliberately **not** an air block (`isAir()` false): the vanilla light block does the same kind of thing, but code that treats air specially (growth, fire, spawning checks) then never meets it by accident. It can be replaced by anything, also by water.
+- placed only into **air** at the eye block, otherwise at the feet block; never replaces another block; nothing in water (eye and feet in water: no light); nothing in solid blocks.
+- **moved** only when the player is 2 or more blocks (squared distance >= 4) from it, and checked at most every **10 ticks** (**20** when the performance profile is `performance`/`low`, read from the object share key `jonacraft_core:performance_profile` once per server start, like the shelf distance). The per-tick cost for a player without a lit lamp is two item checks.
+- **self-cleaning:** on placement the block schedules a tick 20 ticks later. Each tick it keeps itself (and schedules the next) only when a tracked player holds a lit lamp **and** has this block as his light **and** is within 5 blocks; otherwise it removes itself. (The planned radius was 2 blocks, but the light may legitimately trail up to about 3 to 5 blocks behind a sprinting player between two checks, so 2 would remove it too early and flicker.) Scheduled ticks are saved with the chunk, so this also cleans up after a crash, logout, death, dimension change and chunk unload. A disconnect removes the light at once.
+- never forces a chunk to load: positions in unloaded chunks are skipped.
+
+Config in `config/jonacraft_furniture.properties` (keys are added to the file's defaults; an existing file keeps working and uses the defaults for the new keys):
+
+| Key | Default | Meaning |
+|---|---|---|
+| `handheld.enabled` | `true` | the whole feature: use in the air, burning in the hand, server light. Off: lamps can only be placed and lit lamp items go out |
+| `handheld.server_light` | `auto` | `auto`: on, except when the mod `lambdynlights` is loaded in the same JVM (it lights the lamp itself); `on`; `off` |
+| `handheld.light_level` | `13` | 1-15; the block's light, read at start (needs a restart) |
+
+**Known effect:** the carried light is real light, so hostile mobs spawn less in its area (light 13 near the player), exactly as with a torch placed next to him. Other players see it as real light, and it follows with a delay of up to the check interval.
+
+LambDynamicLights: the plan was to also ship a resource file that makes the lit lamp a dynamic light source for that mod. It is **left out**: the mod's documentation (the item file `assets/<namespace>/dynamiclights/item/<name>.json` with `match.items` and `luminance`) could be read, but it does not say how to match a data component value (`lit: true`), and it is the v4 documentation, whose Minecraft 1.21.1 support could not be confirmed. A file matching the item only would light unlit lamps too.
+
+### Client
+
+Two item predicates are registered by the client (`jonacraft_furniture:oil`, thirds 0..1, and `jonacraft_furniture:lit`, 1 only when the stack is rendered for an entity and is lit). `models/item/oil_lamp.json` has six overrides: three oil levels and three lit variants. The variants are generated models (body, oil box, and for lit ones the glowing wick tip and two crossed flame planes, unshaded) so the hand model shows the level and the flame; there is no custom item renderer. The flame planes use `block/oil_lamp_flame_held`, an animated strip (4 frames of 16 x 16, the 5 x 7 texel flame of the block lamp in the same place; frame sequence 0,1,0,2,0,3,2,1 at 3 ticks, `.mcmeta`): a taller and a shorter frame and a slight sway give the flicker. Item model JSON cannot make a face self-lit, so the flame is not full-bright in the hand (only the block lamp's renderer does that). `ItemProperties.register` is deprecated in this Fabric version (compiles with a note); it still works.
+
+Honest quality: the flame frames are derived from the existing flame by shifting the tip one texel and shortening it; judged on an enlarged offline strip only, they read as a slight sway, not a strong flicker. They are placeholder-grade animation.
+
+### Verification
+
+`FurnitureSelfTest` (check counters; paths normalise `\` to `/`): the full hand rule table (every other-hand kind x fuel x lit x water, plus explicit rows so the table cannot drift with the code), charge record, fill, stepping (nothing before 200, exactly 200 after, no negative fuel, out at zero, clock reset, a long gap costs one interval, other slot, water, switched off; a full tank lasts exactly 96000 ticks through the steps; 300 random sequences conserve oil), bar and tooltip numbers, both lamp loot tables copy the block entity components and still drop the lamp, the light block's data (blockstate, empty model, no item, no loot table, names), the item model overrides (six, registered predicates only, thresholds selecting levels 1 to 3, flame faces only in lit variants, textures exist), the animated flame (16 wide, whole frames, valid frame indices), the config keys (defaults, fallbacks, auto switch, clamps, interval per profile, file round trip), and the language keys.
+
+Headless dedicated server (`:candidate:runServer`, all modules, git-ignored `candidate/run`, flat world, port 25711, driven through stdin, zero `ERROR`/`Exception` lines) with the op-level-2 command `/jonacraft_furniture_debug <heldlamp|placebreak|carrylight>`, which drives the real item and block code with a Fabric `FakePlayer` and logs `TEST PASS|FAIL`:
+
+- `heldlamp` (15 checks): plain lamps stack to 64, a charged one does not, a drained one is plain again and equal to a new lamp; filling from `jonacraft_industry:seed_oil` in the off hand gives exactly 24000 fuel, one oil used and the glass bottle returned; flint and steel in the off hand lights (clock = game time, 1 durability); no charge before 200 ticks; after 200 ticks exactly -200 (23800) and the clock moves; the off hand burns too; moved to another slot it goes out with the oil minus the 50 partial ticks and still stacks to 1; an empty other hand puts it out; bar 13 / 7 / 1 / hidden, colour `e8a21c`; no re-equip animation; a stack of 3 lamps gives one filled lamp and leaves 2 plain ones.
+- `placebreak` (5 checks): a lit held lamp with 30000 placed on stone gives a lit block, `oil=1`, block entity fuel 30000; an unlit lamp with 50000 on the east face of stone gives an unlit east wall lamp with `oil=2` and fuel 50000; 60 ticks later, broken with a pickaxe, the standing lamp drops unlit with 29940 (60 burnt) as a stack of one, the wall lamp with exactly 50000, an empty lamp as a plain lamp without component.
+- `carrylight` (11 checks): a FakePlayer holding a lit lamp gets exactly one light block at the eye block, block light 13 measured there; moving 1 block keeps it, moving 7 blocks moves it (one light, old place air); a light placed by hand with no holder is gone by 25 ticks; with eye and feet in stone no light and the stone untouched; in water none; back in air the light returns; lamp out: gone within 2 ticks; lit again: back; the disconnect handler removes it at once. The fake player is not in the player list, so the test calls `HeldLight.update` itself each tick, exactly as the server tick does for real players.
+
+### Not shown
+
+- **Everything on the client**: the flicker, the animated flame in the hand and its look, the oil levels on the hand model, the bar and tooltip drawing, whether the hand model's position is good (it inherits the block model's display transforms), the raise animation really not replaying on fuel updates (the override is verified, the render is not), the swing on a click.
+- How smoothly the light follows a walking player (up to the check interval plus the 2-block threshold behind), and flicker of the light when it moves.
+- Frame rate while walking on a weak GPU and on a phone (a moving light makes the lighting engine and the chunk meshes near the player update every move).
+- Behaviour next to LambDynamicLights (`auto` switches off, but it was not run with that mod), and any other mod that adds a light block of its own.
+- A real player (network, the disconnect event, a death, a dimension change, chunk unload and the saved scheduled tick after a restart); the cleanup by the block's own tick was shown with a light placed by hand.
+- The click paths of a real client (the arm swing, `use` through the real input packet): the use code was called directly.
+- Right-click on a block with oil/flint in the other hand places the lamp (not fill/light), as the plan wanted; an unlit lamp in a stack of several was shown only through the debug command.
+- Saving and loading the component through a world save (the codec is the same one the stream codec and the debug stacks used in memory; a restart with a lamp item in a chest was not run).
+
+### Decisions the owner might reverse
+
+- The component carries a third field `since` (the clock), and a lamp with no oil and no flame carries no component, so old stacks keep stacking.
+- Fire on a lit lamp does nothing (it does not put it out); only a non-fire other hand (or empty) puts it out.
+- Putting out by hand needs a click into the air; a lit lamp in the other slot (not a hand) goes out by itself at the next tick.
+- Using the lamp on a block always places it; the hand rules apply only in the air.
+- Light radius for self-cleaning is 5 blocks (planned 2), default light level 13, check every 10 ticks (20 on performance).
+- The light block is not an air block.
+- Breaking now keeps the oil and drops the lamp unlit (the old behaviour lost it).
+- The carried light also reduces mob spawning near the owner.
 
 ## To check in a client
 
