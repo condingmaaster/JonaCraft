@@ -70,7 +70,10 @@ public final class JonaCraftWildlife implements ModInitializer {
     private static boolean debugLog;
 
     /** Whether {@code debug true} is on: birds then log every landing with its height numbers. */
-    static boolean debugEnabled() { return debugNames || debugLog; }
+    static boolean debugEnabled() { return debugNames; }
+
+    /** Whether monster goals log their tactic mode changes: {@code debug true} or {@code debuglog true}. */
+    static boolean tacticLogEnabled() { return debugNames || debugLog; }
 
     static org.slf4j.Logger logger() { return LOGGER; }
     private static final org.slf4j.Logger LOGGER = org.slf4j.LoggerFactory.getLogger(MOD_ID);
@@ -119,6 +122,7 @@ public final class JonaCraftWildlife implements ModInitializer {
             }
         });
         ServerTickEvents.END_SERVER_TICK.register(server -> {
+            ShieldProbe.tick();
             if (server.getTickCount() % NAME_SYNC_INTERVAL_TICKS == 0) syncNames();
             if (traced != null && server.getTickCount() % TRACE_STEP_TICKS == 0) trace();
             // Second noise source: sprinting players, sampled twice a second (merged per place by the buffer).
@@ -137,6 +141,7 @@ public final class JonaCraftWildlife implements ModInitializer {
             MONSTERS.clear();
             traced = null;
             WildlifeRuntime.reset();
+            ShieldProbe.reset();
             debugNames = false;
             debugLog = false;
         });
@@ -190,6 +195,9 @@ public final class JonaCraftWildlife implements ModInitializer {
                                 .executes(context -> stagger(context.getSource(),
                                         IntegerArgumentType.getInteger(context, "ticks")))))
                         .then(Commands.literal("target").executes(context -> target(context.getSource())))
+                        .then(Commands.literal("shieldfake").then(Commands.argument("raised", BoolArgumentType.bool())
+                                .executes(context -> ShieldProbe.set(context.getSource(),
+                                        BoolArgumentType.getBool(context, "raised")))))
                         .then(Commands.literal("shield").then(Commands.argument("raised", BoolArgumentType.bool())
                                 .executes(context -> shield(context.getSource(),
                                         BoolArgumentType.getBool(context, "raised")))))
@@ -608,22 +616,27 @@ public final class JonaCraftWildlife implements ModInitializer {
     }
 
     /**
-     * Test aid (a headless server has no player who can raise a shield): the non-monster living entities within range
-     * (the stand-in targets of the other test aids) count as holding a raised shield, or stop doing so. Only the
-     * monsters' reading of "is the target blocking" is affected; nothing about damage or the entity itself.
+     * Test aid (a headless server has no player who can raise a shield): the non-monster, non-player living entities
+     * within range (the stand-in targets of the other test aids) count as holding a raised shield, or stop doing so.
+     * Players, including the operator who types the command, are never marked. Only the monsters' reading of "is the
+     * target blocking" is affected (see {@link WildlifeRuntime#blocking}); the flags are weak, dropped when the entity
+     * is removed and cleared when the server stops. {@code shieldfake} uses a real shield instead.
      */
     private static int shield(CommandSourceStack source, boolean raised) {
         Vec3 origin = source.getPosition();
         AABB box = AABB.ofSize(origin, INSPECT_RANGE * 2, INSPECT_RANGE * 2, INSPECT_RANGE * 2);
         int count = 0;
+        int players = 0;
         for (net.minecraft.world.entity.LivingEntity living : source.getLevel().getEntitiesOfClass(
                 net.minecraft.world.entity.LivingEntity.class, box, l -> l.isAlive() && !(l instanceof Monster))) {
-            WildlifeRuntime.testBlocking(living, raised);
-            count++;
+            if (living instanceof net.minecraft.world.entity.player.Player) players++;
+            else if (WildlifeRuntime.testBlocking(living, raised)) count++;
         }
         int total = count;
+        int skipped = players;
         source.sendSuccess(() -> Component.literal("Shield " + (raised ? "raised" : "lowered") + " for " + total
-                + " non-monster entit" + (total == 1 ? "y" : "ies") + " within " + (int) INSPECT_RANGE + " blocks."), false);
+                + " non-monster entit" + (total == 1 ? "y" : "ies") + " within " + (int) INSPECT_RANGE + " blocks; "
+                + skipped + " player(s) left out (players are never marked)."), false);
         return count;
     }
 

@@ -40,6 +40,7 @@ final class PillagerGoal extends MonsterGoal {
     private WrappedGoal crossbowGoal;
     private long backOffs, spreads, strafeTicks;
     private boolean hurt;
+    private final GuardLogic.Budget budget = new GuardLogic.Budget();
 
     PillagerGoal(Pillager pillager) {
         super(pillager, null);
@@ -82,8 +83,14 @@ final class PillagerGoal extends MonsterGoal {
         inRange = standing(target);
         Raider ally = nearestAlly();
         allyDistance = ally == null ? Double.NaN : pillager.distanceTo(ally);
-        hurt = GuardLogic.lowHealth(GuardLogic.Role.PILLAGER, pillager.getHealth(), pillager.getMaxHealth(), hurt);
-        PillagerMove next = RaiderLogic.pillagerMove(move, distance, allyDistance, inRange, hurt);
+        // Never in an active raid (it fights on there). The wider back-off of a badly hurt pillager counts as
+        // avoiding like every other one: after about 5 s of it the budget says commit, and it backs off only as far
+        // as a healthy pillager (5 blocks) for the commit window, so the player can close in.
+        hurt = !pillager.hasActiveRaid()
+                && GuardLogic.lowHealth(GuardLogic.Role.PILLAGER, pillager.getHealth(), pillager.getMaxHealth(), hurt);
+        boolean wide = hurt && budget.mayAvoid(now);
+        PillagerMove next = RaiderLogic.pillagerMove(move, distance, allyDistance, inRange, wide);
+        budget.tick(now, wide && next == PillagerMove.BACK_OFF && distance >= RaiderLogic.KEEP_NEAR);
         if (next != move) {
             if (next == PillagerMove.BACK_OFF) backOffs++;
             if (next == PillagerMove.SPREAD) spreads++;
@@ -130,8 +137,8 @@ final class PillagerGoal extends MonsterGoal {
 
     @Override
     protected String tacticSummary() {
-        return String.format(Locale.ROOT, "move=%s side=%d inRange=%s hurt=%s ally=%s backOffs=%d spreads=%d strafeTicks=%d",
-                move, side, inRange, hurt, allyDistance != allyDistance ? "-" : String.format(Locale.ROOT, "%.1f", allyDistance),
+        return String.format(Locale.ROOT, "move=%s side=%d inRange=%s hurt=%s avoided=%d commits=%d ally=%s backOffs=%d spreads=%d strafeTicks=%d",
+                move, side, inRange, hurt, budget.avoided(), budget.commits(), allyDistance != allyDistance ? "-" : String.format(Locale.ROOT, "%.1f", allyDistance),
                 backOffs, spreads, strafeTicks);
     }
 

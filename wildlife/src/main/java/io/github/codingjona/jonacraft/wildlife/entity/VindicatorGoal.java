@@ -69,6 +69,8 @@ final class VindicatorGoal extends MonsterGoal {
     private long disengageStart;
     private long disengageCooldownUntil;
     private long lastThink = Long.MIN_VALUE;
+    private int lastHurtStamp;
+    private long nextMoveTry;
     private int corneredTicks;
     private long disengages, recoverBeats, hesitations;
     private String lastShield = "-";
@@ -82,11 +84,12 @@ final class VindicatorGoal extends MonsterGoal {
     @Override protected boolean engaged() { return mode != Mode.VANILLA; }
     @Override protected String mode() { return mode.name(); }
     @Override protected boolean hesitatesWithPack() { return true; }
+    @Override protected boolean tacticsOn() { return true; }
 
     /** A hook pause (stumble, stun, knockdown) drops whatever move was half done; nothing resumes mid-way. */
     @Override
     protected void resumed(long now) {
-        if (mode != Mode.VANILLA) end(now, "paused");
+        if (GuardLogic.dropOnResume(true, mode != Mode.VANILLA)) end(now, "paused");
     }
 
     @Override
@@ -138,7 +141,10 @@ final class VindicatorGoal extends MonsterGoal {
             return;
         }
         corneredTicks = 0;
-        if (GuardLogic.lowHealth(GuardLogic.Role.VINDICATOR, vindicator.getHealth(), vindicator.getMaxHealth(), false)) {
+        // Never while the vindicator is part of an active raid (it fights on there), and the cheap checks (health,
+        // cooldown, budget) come before the box query for allies.
+        if (!vindicator.hasActiveRaid() && now >= disengageCooldownUntil && budget.mayAvoid(now)
+                && GuardLogic.lowHealth(GuardLogic.Role.VINDICATOR, vindicator.getHealth(), vindicator.getMaxHealth(), false)) {
             // Only a badly hurt vindicator looks round for allies (a bounded box query, once per decision).
             Raider ally = nearestRaider(GuardLogic.ALLY_SEEK_RANGE);
             boolean alone = ally == null || vindicator.distanceTo(ally) > GuardLogic.ALONE_RANGE;
@@ -150,6 +156,7 @@ final class VindicatorGoal extends MonsterGoal {
                     moveGoal = where;
                     moveStarted = false;
                     disengageStart = now;
+                    lastHurtStamp = vindicator.getLastHurtByMobTimestamp(); // only blows from now on end it
                     disengages++;
                     lastDisengage = ally != null ? "towards ally" : "away";
                     budget.tick(now, true);
@@ -193,7 +200,23 @@ final class VindicatorGoal extends MonsterGoal {
         }
     }
 
+    /** Whether the target hit this vindicator since the last call (the vanilla last-hurt-by data). */
+    private boolean hitByTarget(LivingEntity target) {
+        int stamp = vindicator.getLastHurtByMobTimestamp();
+        if (stamp == lastHurtStamp) return false;
+        lastHurtStamp = stamp;
+        return vindicator.getLastHurtByMob() == target;
+    }
+
     private void thinkDisengage(LivingEntity target, long now, long elapsed) {
+        if (hitByTarget(target)) {
+            // Caught and hit: no more running, it fights back (the budget commit also keeps it from avoiding at once).
+            budget.commit(now);
+            disengageCooldownUntil = now + GuardLogic.DISENGAGE_COOLDOWN_TICKS;
+            lastDisengage = "hit";
+            end(now, "disengage hit");
+            return;
+        }
         corneredTicks = distance <= GuardLogic.CORNERED_DISTANCE ? (int) Math.min(corneredTicks + elapsed, 200) : 0;
         Raider ally = nearestRaider(GuardLogic.REGROUPED_RANGE + 1.0);
         boolean allyNear = ally != null && vindicator.distanceTo(ally) <= GuardLogic.REGROUPED_RANGE;
@@ -303,17 +326,36 @@ final class VindicatorGoal extends MonsterGoal {
                 if (now >= timedUntil) thinkNow(now);
             }
             case RECOVER -> {
-                if (!moveStarted && moveGoal != null) moveStarted = walkTo(moveGoal, 1.0, true, now);
+                if (!moveStarted && moveGoal != null && now >= nextMoveTry) {
+                    Walk walk = walk(moveGoal, 1.0, true, now);
+                    switch (GuardLogic.pathReaction(walk == Walk.STARTED, walk != Walk.REFUSED)) {
+                        case STARTED -> moveStarted = true;
+                        case RETRY_LATER -> nextMoveTry = now + REPATH_TICKS / 2;
+                        case GIVE_UP -> end(now, "no path"); // a granted attempt failed: no retry storm
+                    }
+                }
                 if (now >= timedUntil) thinkNow(now);
             }
             case DISENGAGE -> {
+                if (hitByTarget(target)) thinkNow(now);
                 if (!moveStarted && moveGoal != null) {
-                    moveStarted = walkTo(moveGoal, 1.0, true, now);
+                    if (now < nextMoveTry) return;
+                    Walk walk = walk(moveGoal, 1.0, true, now);
+                    switch (GuardLogic.pathReaction(walk == Walk.STARTED, walk != Walk.REFUSED)) {
+                        case STARTED -> moveStarted = true;
+                        case RETRY_LATER -> nextMoveTry = now + REPATH_TICKS / 2;
+                        case GIVE_UP -> {
+                            disengageCooldownUntil = now + GuardLogic.DISENGAGE_COOLDOWN_TICKS;
+                            lastDisengage = "no path";
+                            end(now, "disengage no path");
+                        }
+                    }
                 } else if (vindicator.getNavigation().isDone() && now >= nextPath
                         && vindicator.distanceTo(target) < GuardLogic.VINDICATOR_DISTANCE - 3.0) {
                     // Caught up with while standing: step away again (budgeted, at most twice a second).
                     Vec3 away = DefaultRandomPos.getPosAway(vindicator, 8, 4, target.position());
-                    if (away != null && walkTo(away, 1.0, true, now)) nextPath = now + REPATH_TICKS * 2;
+                    if (away != null && walk(away, 1.0, true, now) == Walk.STARTED) nextPath = now + REPATH_TICKS * 2;
+                    else nextPath = now + REPATH_TICKS;
                 }
             }
             case FLANK -> flankStep(target, now);

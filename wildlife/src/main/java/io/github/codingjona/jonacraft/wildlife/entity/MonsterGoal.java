@@ -162,6 +162,12 @@ abstract class MonsterGoal extends Goal {
         return end;
     }
 
+    /**
+     * Whether this goal's combat tactics (and with them the recover beat) are switched on. With the switch off the goal
+     * must behave exactly as before the beat existed, so nothing here forces a decision or reacts to a reaction.
+     */
+    protected boolean tacticsOn() { return false; }
+
     /** Whether pack mates of this goal's type hesitate when an ally goes down in a big combat reaction (melee mobs). */
     protected boolean hesitatesWithPack() { return false; }
 
@@ -204,7 +210,7 @@ abstract class MonsterGoal extends Goal {
     private void consider() {
         long now = mob.level().getGameTime();
         observe(now);
-        long beat = WildlifeRuntime.recoverWindowEnd(mob, now);
+        long beat = tacticsOn() ? WildlifeRuntime.recoverWindowEnd(mob, now) : 0;
         if (beat != 0 && beat != beatOffered) {
             beatOffered = beat;
             beatPending = beat;
@@ -237,7 +243,7 @@ abstract class MonsterGoal extends Goal {
         think(now);
         beatPending = 0; // a beat nobody took (no target, mode not fit for it) is dropped, never carried over
         // Debug evidence: with "debug true" every combat mode change is logged with its tactic numbers.
-        if (JonaCraftWildlife.debugEnabled() && mob.getTarget() != null && !before.equals(mode())) {
+        if (JonaCraftWildlife.tacticLogEnabled() && mob.getTarget() != null && !before.equals(mode())) {
             JonaCraftWildlife.logger().info(String.format(Locale.ROOT, "tactic %s %s t=%d %s -> %s dist=%.1f %s",
                     mob.getType().toShortString(), mob.getUUID().toString().substring(0, 8), now, before, mode(),
                     mob.distanceTo(mob.getTarget()), tacticSummary()));

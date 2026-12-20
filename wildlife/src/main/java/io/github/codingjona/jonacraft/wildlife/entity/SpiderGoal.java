@@ -1,6 +1,7 @@
 package io.github.codingjona.jonacraft.wildlife.entity;
 
 import io.github.codingjona.jonacraft.wildlife.AdapterMath;
+import io.github.codingjona.jonacraft.wildlife.GuardLogic;
 import io.github.codingjona.jonacraft.wildlife.TacticsLogic;
 import java.util.Locale;
 import net.minecraft.core.BlockPos;
@@ -103,7 +104,7 @@ final class SpiderGoal extends MonsterGoal {
      */
     @Override
     protected void resumed(long now) {
-        if (mode == Mode.VANILLA) return;
+        if (!GuardLogic.dropOnResume(WildlifeRuntime.spiderTactics(), mode != Mode.VANILLA)) return;
         mode = Mode.VANILLA;
         lurkStart = Long.MIN_VALUE;
         cooldownUntil = now + COOLDOWN_TICKS;
