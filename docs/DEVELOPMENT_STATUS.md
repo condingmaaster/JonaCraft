@@ -109,6 +109,13 @@ The owner played two sessions (about 60 and 28 minutes, client logs without ERRO
 - Coordinator's smoke test on the state after the industry fixes: zero ERROR or Exception lines, 20 of 20 checks, survival and citrine hooks applied.
 - Not seen in a client: everything built after the owner's second session (press feeding, curve, gear, turntable, wider flush coverings, handheld lamp, animal needs, settings screen, survival polish, keys U and I). Not measured: client frame rate (the owner reports about 30 FPS in the Highlands).
 
+## Paused by the owner on 2026-12-20 (to save usage); no work runs until he says so
+- Last commit of the integration branch: the one that adds this note (PR #5, not merged; CI green up to `1561d25`, later commits are key defaults and docs).
+- Done since the night section: mob tactics (shield reaction, retreat, recover beat; tested against stand-ins only), art pass for curve, gear, motor, feed and held lamp, the gear's big wheel model name, curves at the foot and top of slopes, combat keys V (kick), G (grab), R (heavy), Left Alt (dodge).
+- Seen by the owner in his client: the keys U/I were out of reach and C did nothing (both fixed, not yet seen again); the curve did not form after a slope (fixed, not yet seen).
+- Open: owner's check of the slope curve, wider flush coverings, press feeding with two belts, reduction gear, settings screen; inventory draft awaits his answers; frame rate in the Highlands needs an F3+L profile from his client.
+- Unfinished and unmerged: local branch `agent/terra-generation-cost` (cheaper Highlands generation; last commit is a WIP that was never built). Local only: `agent/voicechat-offline-build`.
+
 ## Next gates
 0. Owner's order (2026-12-19): the own interface replaces vanilla completely but is built as nearly the last step; keep interim displays plain. Autonomous shifts continue through the plan and do not wait for client testing.
 1. Inspect latest CI; resolve any failures before adding features. Verify wrapper and TerrainSelfTest across both OSes.
