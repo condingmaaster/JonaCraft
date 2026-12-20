@@ -41,7 +41,7 @@ public final class ClientReactions {
      * about X tips the head backwards (the mob falls on its back); a rotation about Z rolls it sideways.
      */
     public static void applyRotations(LivingEntity entity, PoseStack pose, float ageInTicks) {
-        if (entity.deathTime > 0 || !JonaCraftCombat.config().animReactions()) {
+        if (PLAYBACK.size() == 0 || entity.deathTime > 0 || !JonaCraftCombat.config().animReactions()) {
             return;
         }
         ReactionPlayback.Pose p = PLAYBACK.poseAt(entity.getId(), ageInTicks);

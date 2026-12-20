@@ -13,7 +13,7 @@ public record CombatConfig(boolean enabled, Set<Move> enabledMoves, float stamin
         int heavyMinCharge, int heavyMaxCharge, float heavyUnarmedMultMax, float sweepFraction,
         float minAttackStrength, boolean pvp, boolean grabPlayers, float grabMaxWidth, float grabMaxHeight,
         boolean hud, boolean animThirdPerson, boolean animFirstPerson, Set<Reaction> enabledReactions,
-        boolean animReactions) {
+        boolean animReactions, boolean protectFriendly) {
 
     /** Switchable reactions of hit mobs. */
     public static final Set<Reaction> REACTIONS = EnumSet.of(Reaction.STUMBLE, Reaction.STUN, Reaction.KNOCKDOWN);
@@ -24,7 +24,7 @@ public record CombatConfig(boolean enabled, Set<Move> enabledMoves, float stamin
 
     public static final CombatConfig DEFAULTS = new CombatConfig(true, EnumSet.copyOf(SWITCHABLE), 100f, 0.6f, 20,
             25, 6, 10, 30, 0.5f, 10, 30, 2.0f, 0.5f, 0.9f, false, false, 1.0f, 2.0f, true, true, true,
-            EnumSet.copyOf(REACTIONS), true);
+            EnumSet.copyOf(REACTIONS), true, true);
 
     /** False if the master switch or the switch of this reaction is off (the move then uses the plain stagger). */
     public boolean reactionEnabled(Reaction r) {
@@ -85,7 +85,8 @@ public record CombatConfig(boolean enabled, Set<Move> enabledMoves, float stamin
                 bool(p, "animation.third_person", d.animThirdPerson),
                 bool(p, "animation.first_person", d.animFirstPerson),
                 reactions,
-                bool(p, "animation.reactions", d.animReactions));
+                bool(p, "animation.reactions", d.animReactions),
+                bool(p, "targets.protect_friendly", d.protectFriendly));
     }
 
     public String toFileText() {
@@ -123,6 +124,8 @@ public record CombatConfig(boolean enabled, Set<Move> enabledMoves, float stamin
         b.append("unarmed.grab_players=").append(grabPlayers).append('\n');
         b.append("unarmed.grab_max_width=").append(grabMaxWidth).append('\n');
         b.append("unarmed.grab_max_height=").append(grabMaxHeight).append('\n');
+        b.append("# Own tamed animals, villagers, traders, leashed animals and armour stands are never hit or reacted.\n");
+        b.append("targets.protect_friendly=").append(protectFriendly).append('\n');
         b.append("# Client only.\n");
         b.append("hud.stamina_bar=").append(hud).append('\n');
         b.append("animation.third_person=").append(animThirdPerson).append('\n');

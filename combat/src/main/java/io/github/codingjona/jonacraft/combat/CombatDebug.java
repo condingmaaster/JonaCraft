@@ -3,6 +3,7 @@ package io.github.codingjona.jonacraft.combat;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
+import io.github.codingjona.jonacraft.combat.logic.MoveCatalog;
 import io.github.codingjona.jonacraft.combat.logic.Reaction;
 import io.github.codingjona.jonacraft.combat.logic.Reject;
 import io.github.codingjona.jonacraft.combat.net.CombatPayloads.MoveRequest;
@@ -71,6 +72,12 @@ final class CombatDebug {
         src.sendSuccess(() -> Component.literal(msg), false);
     }
 
+    private static java.util.Properties propsOf(String key, String value) {
+        java.util.Properties p = new java.util.Properties();
+        p.setProperty(key, value);
+        return p;
+    }
+
     private static String armor(LivingEntity t) {
         return String.format(Locale.ROOT, "%.1f", t.getAttributeValue(Attributes.ARMOR));
     }
@@ -119,7 +126,8 @@ final class CombatDebug {
         int id = target.getId();
         say(src, "actor=FakePlayer at " + fmt(fake.position()) + " yaw=-90 pitch=" + String.format(Locale.ROOT, "%.1f", pitch)
                 + " main hand=" + fake.getMainHandItem().getItem() + " stamina=" + CombatServer.stateOf(fake).stamina());
-        say(src, move + " BEFORE " + target.getType().getDescriptionId() + " " + probe(target));
+        say(src, move + " BEFORE " + target.getType().getDescriptionId() + " protectedTarget="
+                + CombatServer.protectedTarget(target) + " " + probe(target));
         switch (move) {
             case "kick", "roundhouse" -> {
                 float yawBefore = faceActor(target, fake);
@@ -148,8 +156,42 @@ final class CombatDebug {
                     CombatServer.debugRemove(fake);
                 });
             }
-            case "throw", "takedown", "throwceiling" -> {
+            case "throw", "takedown", "throwceiling", "throwpane", "throwledge" -> {
                 List<Runnable> restore = new ArrayList<>();
+                if (move.equals("throwpane")) {
+                    // a thin pane wall across the flight path; only 1 of the 6 sample points is used so a sample
+                    // cannot hit it: the swept check has to
+                    CombatServer.configure(CombatServer.config, MoveCatalog.parse(MoveCatalog.bundledDefaults(),
+                            propsOf("move.throw.x_samples", "1")));
+                    int bx = (int) Math.floor(fake.getX() - 0.9);
+                    for (int z = target.blockPosition().getZ() - 3; z <= target.blockPosition().getZ() + 3; z++) {
+                        for (int y = target.blockPosition().getY(); y <= target.blockPosition().getY() + 2; y++) {
+                            net.minecraft.core.BlockPos bp = new net.minecraft.core.BlockPos(bx, y, z);
+                            var old = level.getBlockState(bp);
+                            level.setBlock(bp, net.minecraft.world.level.block.Blocks.GLASS_PANE.defaultBlockState(), 3);
+                            restore.add(() -> level.setBlock(bp, old, 3));
+                        }
+                    }
+                    restore.add(() -> CombatServer.configure(CombatServer.config, MoveCatalog.parse(MoveCatalog.bundledDefaults(), null)));
+                    say(src, "glass pane wall placed at x=" + bx + ", only 1 arc sample point");
+                }
+                if (move.equals("throwledge")) {
+                    // a platform four blocks high under the actor and the target: behind it the ground is 4 below
+                    int top = target.blockPosition().getY() + 4;
+                    for (int x = (int) Math.floor(fake.getX()); x <= target.blockPosition().getX() + 5; x++) {
+                        for (int z = target.blockPosition().getZ() - 3; z <= target.blockPosition().getZ() + 3; z++) {
+                            for (int y = target.blockPosition().getY(); y < top; y++) {
+                                net.minecraft.core.BlockPos bp = new net.minecraft.core.BlockPos(x, y, z);
+                                var old = level.getBlockState(bp);
+                                level.setBlock(bp, net.minecraft.world.level.block.Blocks.STONE.defaultBlockState(), 3);
+                                restore.add(() -> level.setBlock(bp, old, 3));
+                            }
+                        }
+                    }
+                    target.teleportTo(target.getX(), top, target.getZ());
+                    fake.moveTo(target.getX() - 1.6, top, target.getZ(), -90f, 0f);
+                    say(src, "platform built, actor and target now stand at y=" + top + ", the ground behind is 4 blocks lower");
+                }
                 if (move.equals("throwceiling")) {
                     // a ceiling two blocks above the floor over the whole area: the arc cannot fly
                     int y = target.blockPosition().getY() + 2;
@@ -246,12 +288,85 @@ final class CombatDebug {
                     CombatServer.debugRemove(fake);
                 });
             }
+            case "hold6" -> {
+                // a mob held by a grab for 6 ticks: how many packets and wildlife calls does that cost?
+                CombatServer.debugRemove(fake);
+                int s0 = Reactions.syncs;
+                int w0 = Reactions.wildlifeCalls();
+                for (int k = 0; k < 6; k++) {
+                    final int kk = k;
+                    later(now + k, () -> Reactions.hold(target, level.getGameTime()));
+                }
+                later(now + 8, () -> say(src, "hold6: held 6 ticks -> messages composed " + (Reactions.syncs - s0)
+                        + " (last: " + Reactions.lastSync + "), wildlife stagger calls " + (Reactions.wildlifeCalls() - w0)
+                        + ", " + probe(target)));
+                later(now + 14, () -> say(src, "hold6 AFTER the hold ends: " + probe(target) + " messages composed in all "
+                        + (Reactions.syncs - s0)));
+            }
+            case "rehit" -> {
+                // a knocked-down mob that is hit again: one message with the remaining time, the client does not restart
+                CombatServer.debugRemove(fake);
+                int s0 = Reactions.syncs;
+                Reactions.apply(target, Reaction.KNOCKDOWN, 30, now);
+                say(src, "rehit: first knockdown -> messages " + (Reactions.syncs - s0) + " last: " + Reactions.lastSync);
+                later(now + 10, () -> {
+                    int s1 = Reactions.syncs;
+                    var o = Reactions.apply(target, Reaction.KNOCKDOWN, 30, level.getGameTime());
+                    say(src, "rehit: second knockdown at +10 -> " + o + ", messages " + (Reactions.syncs - s1) + " last: "
+                            + Reactions.lastSync + " (remaining time 10 + 30 = 40 on the server, " + probe(target) + ")");
+                });
+                later(now + 12, () -> {
+                    int s1 = Reactions.syncs;
+                    var o = Reactions.apply(target, Reaction.STUMBLE, 12, level.getGameTime());
+                    say(src, "rehit: a stumble during the knockdown -> " + o + ", messages " + (Reactions.syncs - s1));
+                });
+                later(now + 55, () -> say(src, "rehit AFTER: " + probe(target)));
+            }
+            case "tacklemiss" -> {
+                // nothing in reach: the sprint is lost, a third of the stamina stays spent, no self-slow
+                CombatServer.debugSprint(fake, 12);
+                fake.moveTo(target.getX() - 9, target.getY(), target.getZ(), -90f, 0f);
+                float st0 = CombatServer.stateOf(fake).stamina();
+                Reject r = CombatServer.handle(fake, new MoveRequest(MoveRequest.KICK, (byte) 0, id));
+                say(src, "tacklemiss request -> " + r + " move=" + CombatServer.stateOf(fake).move() + " stamina " + st0
+                        + " -> " + CombatServer.stateOf(fake).stamina() + " (cost 35, a third = 11.67) sprinting=" + fake.isSprinting()
+                        + " selfSlow=" + CombatServer.debugTackleSlow(fake));
+                later(now + 3, () -> {
+                    say(src, "tacklemiss +3 selfSlow=" + CombatServer.debugTackleSlow(fake));
+                    CombatServer.debugRemove(fake);
+                });
+            }
+            case "lockout" -> {
+                // kick, then roundhouse and tackle right after the kick ends, then after the shared lockout
+                CombatServer.debugRegister(fake);
+                fake.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.STICK));
+                faceActor(target, fake);
+                Reject a = CombatServer.handle(fake, new MoveRequest(MoveRequest.KICK, (byte) 0, id));
+                say(src, "lockout: snap kick -> " + a + " (ends after 6 ticks, own cooldown 10, lockout 12)");
+                later(now + 6, () -> {
+                    fake.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+                    Reject b = CombatServer.handle(fake, new MoveRequest(MoveRequest.KICK, (byte) 0, id));
+                    CombatServer.debugSprint(fake, 12);
+                    Reject c = CombatServer.handle(fake, new MoveRequest(MoveRequest.KICK, (byte) 0, id));
+                    say(src, "lockout: +6 roundhouse -> " + b + ", tackle -> " + c + ", dodge -> "
+                            + CombatServer.handle(fake, new MoveRequest(MoveRequest.DODGE, (byte) 1, -1)));
+                });
+                later(now + 17, () -> say(src, "lockout: +17 roundhouse -> "
+                        + CombatServer.handle(fake, new MoveRequest(MoveRequest.KICK, (byte) 0, id))));
+                later(now + 18, () -> {
+                    CombatServer.debugSprint(fake, 12);
+                    say(src, "lockout: +18 (6 + 12) tackle -> " + CombatServer.handle(fake, new MoveRequest(MoveRequest.KICK, (byte) 0, id))
+                            + " move=" + CombatServer.stateOf(fake).move());
+                });
+                later(now + 60, () -> CombatServer.debugRemove(fake));
+            }
             case "tackle" -> {
                 faceActor(target, fake);
                 CombatServer.debugSprint(fake, 12);
                 Reject r = CombatServer.handle(fake, new MoveRequest(MoveRequest.KICK, (byte) 0, id));
                 say(src, "tackle request (kick key while sprinting) -> " + r + " move=" + CombatServer.stateOf(fake).move()
-                        + " stamina=" + CombatServer.stateOf(fake).stamina() + " sprinting after=" + fake.isSprinting());
+                        + " stamina=" + CombatServer.stateOf(fake).stamina() + " sprinting after=" + fake.isSprinting()
+                        + " selfSlow=" + CombatServer.debugTackleSlow(fake));
                 for (int k : new int[] {1, 4, 10, 20}) {
                     later(now + k, () -> say(src, "tackle +" + k + " " + probe(target)));
                 }
@@ -284,7 +399,7 @@ final class CombatDebug {
                         + " calls=" + CombatServer.wildlife.calls() + " " + probe(target));
             }
             default -> {
-                say(src, "unknown move '" + move + "' (kick, roundhouse, throw, throwceiling, takedown, tackle, reject, dodge, heavy, stagger, stumble, stun, knockdown)");
+                say(src, "unknown move '" + move + "' (kick, roundhouse, throw, throwceiling, throwpane, throwledge, takedown, tackle, tacklemiss, lockout, hold6, rehit, reject, dodge, heavy, stagger, stumble, stun, knockdown)");
                 CombatServer.debugRemove(fake);
                 return 0;
             }

@@ -142,7 +142,8 @@ public final class CombatSelfTest {
                 long after = t0 + spec.total();
                 Reject cd = s.request(m, after, false, true);
                 check(spec.cooldown() == 0 || cd == Reject.COOLDOWN, m + " cooldown after recovery " + cd);
-                check(s.request(m, after + spec.cooldown(), false, true) == Reject.OK || s.stamina() < spec.cost(),
+                check(s.request(m, after + Math.max(spec.cooldown(), Math.round(spec.x("lockout", 0))), false, true) == Reject.OK
+                        || s.stamina() < spec.cost(),
                         m + " available after cooldown");
             }
         }
@@ -156,7 +157,26 @@ public final class CombatSelfTest {
         s.request(Move.KICK, 0, false, true);
         MoveSpec k = defaults().get(Move.KICK);
         check(s.request(Move.KICK, k.total(), false, true) == Reject.COOLDOWN, "kick cooldown after recovery");
-        check(s.request(Move.ROUNDHOUSE, k.total(), false, true) == Reject.OK, "roundhouse is not blocked by the kick cooldown");
+        check(s.request(Move.ROUNDHOUSE, k.total(), false, true) == Reject.COOLDOWN, "roundhouse right after a kick is locked out");
+        check(s.request(Move.TACKLE, k.total(), false, true) == Reject.COOLDOWN, "tackle right after a kick is locked out");
+        int lock = Math.round(k.x("lockout", 0));
+        check(lock >= 8 && lock <= 20 && k.cooldown() < 20, "shared lockout is short: " + lock);
+        check(s.request(Move.ROUNDHOUSE, k.total() + lock, false, true) == Reject.OK, "roundhouse after the lockout");
+        CombatState d = fresh();
+        d.request(Move.KICK, 0, false, true);
+        check(d.request(Move.DODGE, k.total(), false, true) == Reject.OK, "dodge is not locked out after a kick");
+        CombatState tk = fresh();
+        tk.request(Move.TACKLE, 0, false, true);
+        MoveSpec tks = defaults().get(Move.TACKLE);
+        check(tk.request(Move.KICK, tks.total(), false, true) == Reject.COOLDOWN, "kick right after a tackle is locked out");
+        check(tk.request(Move.KICK, tks.total() + lock, false, true) == Reject.OK, "kick after the tackle lockout");
+        CombatState rf = fresh();
+        rf.request(Move.TACKLE, 0, false, true);
+        float spent = rf.stamina();
+        rf.refund(defaults().get(Move.TACKLE).cost() * 2f / 3f);
+        check(Math.abs(rf.stamina() - (spent + 35f * 2f / 3f)) < 1e-4, "tackle whiff refund");
+        rf.refund(1000f);
+        check(rf.stamina() == rf.staminaMax(), "refund never exceeds the maximum");
     }
 
     private static void stamina() {
@@ -543,6 +563,18 @@ public final class CombatSelfTest {
         check(pb.poseAt(5, 112f).downDegrees() == ReactionPose.DOWN_DEGREES && pb.has(5), "lying down mid-reaction");
         check(pb.poseAt(5, 130f) == null && !pb.has(5), "entry ends with its duration");
         pb.start(6, Reaction.STUN, 15, 0f, 1);
+        // hit again while lying down: the same curve goes on, only its end moves (no new ease-in)
+        ReactionPlayback again = new ReactionPlayback();
+        again.start(1, Reaction.KNOCKDOWN, 30, 100f, 1);
+        float mid = again.poseAt(1, 112f).downDegrees();
+        again.start(1, Reaction.KNOCKDOWN, 30, 112f, 13);
+        check(again.poseAt(1, 112f).downDegrees() == mid && mid == ReactionPose.DOWN_DEGREES, "a second knockdown does not restart the ease-in");
+        check(again.has(1) && again.poseAt(1, 135f) != null && again.poseAt(1, 135f).downDegrees() == ReactionPose.DOWN_DEGREES,
+                "the second knockdown lengthens the first (42 ticks in all)");
+        check(again.poseAt(1, 142.5f) == null, "and ends after the extended duration");
+        again.start(2, Reaction.STUN, 15, 0f, 1);
+        again.start(2, Reaction.KNOCKDOWN, 30, 5f, 6);
+        check(again.poseAt(2, 6f).downDegrees() < ReactionPose.DOWN_DEGREES, "another kind starts its own curve");
         check(pb.poseAt(6, 3f).downDegrees() == 0f, "stun does not lie down");
         pb.start(6, Reaction.NONE, 0, 4f, 2);
         check(!pb.has(6), "NONE ends the reaction at once");
@@ -552,6 +584,10 @@ public final class CombatSelfTest {
         pb.prune(11 + 30 + ReactionPlayback.GRACE);
         check(!pb.has(7), "prune drops a reaction nobody rendered (lost end message, unloaded entity)");
 
+        check(CombatConfig.DEFAULTS.protectFriendly(), "friendly targets are protected by default");
+        Properties friendly = new Properties();
+        friendly.setProperty("targets.protect_friendly", "false");
+        check(!CombatConfig.parse(friendly).protectFriendly(), "protect_friendly switch");
         Properties off = new Properties();
         off.setProperty("reactions.knockdown", "false");
         off.setProperty("animation.reactions", "false");

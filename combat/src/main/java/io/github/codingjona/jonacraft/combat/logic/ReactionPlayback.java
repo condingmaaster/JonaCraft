@@ -25,6 +25,14 @@ public final class ReactionPlayback {
             entries.remove(id);
             return;
         }
+        Entry old = entries.get(id);
+        if (old != null && old.reaction == reaction && startAge - old.start < old.total) {
+            // the same reaction is still playing (the mob was hit again): keep the curve, only move its end
+            int newTotal = (int) Math.ceil(Math.max(0f, startAge - old.start)) + total;
+            entries.put(id, new Entry(reaction, old.start, Math.min(Math.max(old.total, newTotal), ReactionBook.MAX_TICKS),
+                    old.created));
+            return;
+        }
         entries.put(id, new Entry(reaction, startAge, Math.min(total, ReactionBook.MAX_TICKS), clientTick));
     }
 
