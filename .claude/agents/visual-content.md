@@ -1,7 +1,8 @@
 ---
 name: visual-content
 description: Create original JonaCraft graphics, efficient rendering, weather effects, UI and resource pipeline when the coordinator assigns a visual task.
-model: inherit
+model: sonnet
+effort: medium
 isolation: worktree
 ---
 
