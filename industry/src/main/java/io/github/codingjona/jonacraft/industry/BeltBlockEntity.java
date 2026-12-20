@@ -156,9 +156,12 @@ public final class BeltBlockEntity extends BlockEntity implements RotationReceiv
         BlockPos target = BeltBlock.frontTarget(level, pos, state);
         ItemStack front = track.front();
         Direction face = facing.getOpposite();
-        if (target != null && ItemTransfer.insert(level, target, face, front, true)
-                && ItemTransfer.insert(level, target, face, front, false)) {
-            track.removeFront();
+        // The front item first; when the target refuses it, the first item behind it that the target takes
+        // (a machine that needs two kinds of items, one of them full). The others keep their order.
+        int index = target == null ? -1 : TransportRules.handOnIndex(track.itemsFrontFirst(),
+                item -> ItemTransfer.insert(level, target, face, item, true));
+        if (index >= 0 && ItemTransfer.insert(level, target, face, track.itemAt(index), false)) {
+            track.removeAt(index);
             blocked = false;
             dirty = true;
             setChanged();

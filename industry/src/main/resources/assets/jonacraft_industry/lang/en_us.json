@@ -110,5 +110,8 @@
   "tooltip.jonacraft_industry.creative_motor.use": "Right-click: 4 / 8 / 16 / 32 / off; sneak + right-click: backwards. Drives shafts on its two ends",
   "message.jonacraft_industry.creative_motor.power": "Creative motor: power %s",
   "message.jonacraft_industry.creative_motor.off": "Creative motor: off",
-  "status.jonacraft_industry.belts.none": "no belts"
+  "status.jonacraft_industry.belts.none": "no belts",
+  "tooltip.jonacraft_industry.screw_press.bottle": "Uses 1 glass bottle per seed oil; the empty bottle comes back when the oil is used (torches, lamps). Seeds and bottles go in on any side but the bottom, sorted by kind",
+  "gui.jonacraft_industry.screw_press.bottle": "Glass bottles",
+  "gui.jonacraft_industry.screw_press.bottle_hint": "Uses 1 glass bottle per seed oil. Seeds and bottles may come in from any side but the bottom"
 }

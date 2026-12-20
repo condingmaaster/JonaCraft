@@ -100,8 +100,29 @@ public final class TransportRules {
 
     /** The first allowed slot that holds anything; -1 when there is nothing to take. */
     public static int extractSlot(SlotView view) {
+        return extractSlot(view, slot -> true);
+    }
+
+    /**
+     * The first allowed slot that holds anything the receiver of the item would take right now
+     * ({@code wanted} is asked per slot); -1 when there is nothing to take that could be delivered. A chute
+     * uses this so that a container with mixed items never gives it one that its target refuses, which
+     * would block everything behind it.
+     */
+    public static int extractSlot(SlotView view, java.util.function.IntPredicate wanted) {
         for (int slot = 0; slot < view.size(); slot++) {
-            if (view.allowed(slot) && !view.empty(slot) && view.count(slot) > 0) return slot;
+            if (view.allowed(slot) && !view.empty(slot) && view.count(slot) > 0 && wanted.test(slot)) return slot;
+        }
+        return -1;
+    }
+
+    /**
+     * Index of the item a belt should hand on: 0 (the front item) when it is taken, otherwise the first item
+     * behind it that is, otherwise -1. The items behind keep their order.
+     */
+    public static <T> int handOnIndex(java.util.List<T> frontFirst, java.util.function.Predicate<T> taken) {
+        for (int i = 0; i < frontFirst.size(); i++) {
+            if (taken.test(frontFirst.get(i))) return i;
         }
         return -1;
     }

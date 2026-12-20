@@ -58,7 +58,11 @@ public final class ChuteBlockEntity extends BlockEntity implements WorldlyContai
             if (!chute.held.isEmpty()) return;   // something put in more than one item: one per interval
         }
         // Empty now: take the next item from above, which then waits one interval before it falls on.
-        ItemStack taken = ItemTransfer.extract(level, pos.above(), Direction.DOWN, false);
+        // Only an item the target below would take right now: a container with mixed items never gives the chute
+        // one that its target refuses (a full input slot, say), which would block everything behind it.
+        BlockPos below = target(pos, state);
+        ItemStack taken = ItemTransfer.extract(level, pos.above(), Direction.DOWN, false,
+                one -> ItemTransfer.insert(level, below, Direction.UP, one, true));
         if (!taken.isEmpty()) {
             chute.held = taken;
             chute.moved(now);

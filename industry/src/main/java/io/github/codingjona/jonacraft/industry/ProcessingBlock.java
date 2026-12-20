@@ -111,6 +111,10 @@ public abstract class ProcessingBlock extends BaseEntityBlock implements Rotatio
         for (String line : new String[]{"crank", "open", "shaft", "sides"}) {
             tooltip.add(Component.translatable(machine().key("tooltip", line)).withStyle(ChatFormatting.GRAY));
         }
+        // The press says it plainly: one bottle goes into every bottle of oil (it is not lost, it is the oil's bottle).
+        if (machine().usesVessels()) {
+            tooltip.add(Component.translatable(machine().key("tooltip", "bottle")).withStyle(ChatFormatting.GRAY));
+        }
     }
 
     @Override protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean moved) {
