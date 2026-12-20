@@ -33,6 +33,10 @@ final class IndustrySettings {
         belts.put("min", 1);
         belts.put("max", 64);
         maps.add(belts);
+        Map<String, Object> bypass = entry("industry.belt_bypass_items", "belt.bypass_items", "int", "4");
+        bypass.put("min", 1);
+        bypass.put("max", 4);
+        maps.add(bypass);
         add(maps);
     }
 

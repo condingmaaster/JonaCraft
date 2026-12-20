@@ -18,6 +18,7 @@ public final class WildlifeSelfTest {
 
     public static void main(String[] args) {
         needs();
+        try { deerFoodTag(); } catch (Exception exception) { throw new AssertionError(exception); }
         memory();
         decisions();
         retry();
@@ -4093,6 +4094,18 @@ public final class WildlifeSelfTest {
         for (long now = 0; now < 200; now++) if (!TacticsLogic.mayAct(false, now, 40 + 20)) active++;
         check(active == 60);
         for (int ticks = -5; ticks < 100; ticks++) check(TacticsLogic.clampPause(ticks) <= TacticsLogic.MAX_HOOK_PAUSE_TICKS);
+    }
+
+    /** The deer food tag keeps today's food (apple, sweet berries), adds nothing else and never replaces. */
+    private static void deerFoodTag() throws Exception {
+        try (java.io.InputStream in = WildlifeSelfTest.class.getResourceAsStream("/data/jonacraft_wildlife/tags/item/deer_food.json")) {
+            check(in != null);
+            String text = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            check(text.contains("\"replace\": false"));
+            check(text.contains("\"minecraft:apple\"") && text.contains("\"minecraft:sweet_berries\""));
+            check(text.split("\"minecraft:", -1).length == 3);      // exactly those two entries
+            check(!text.contains("wheat"));
+        }
     }
 
     private static void check(boolean value) {

@@ -172,8 +172,13 @@ public class DeerEntity extends Animal {
         return motherCache;
     }
 
+    /** Item tag {@code jonacraft_wildlife:deer_food}: apple and sweet berries here; other modules may add entries. */
+    static final net.minecraft.tags.TagKey<net.minecraft.world.item.Item> DEER_FOOD = net.minecraft.tags.TagKey.create(
+            net.minecraft.core.registries.Registries.ITEM,
+            net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("jonacraft_wildlife", "deer_food"));
+
     static boolean isDeerFood(ItemStack stack) {
-        return stack.is(Items.APPLE) || stack.is(Items.SWEET_BERRIES);
+        return stack.is(DEER_FOOD);
     }
 
     // Created lazily: the UUID and the saved needs are only final after the entity data was read.

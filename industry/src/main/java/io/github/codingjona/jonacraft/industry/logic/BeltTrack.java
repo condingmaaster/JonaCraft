@@ -110,20 +110,6 @@ public final class BeltTrack<T> {
         return moved;
     }
 
-    /**
-     * How many items count as the head of the segment: those within one {@link #GAP} of the front edge
-     * (position {@code LENGTH - GAP} or more). Only these may be handed on out of order; with the gap rule
-     * that is the front item and, once it has closed up, the one right behind it.
-     */
-    public int headCount() {
-        int count = 0;
-        for (Entry<T> entry : entries) {
-            if (entry.position < LENGTH - GAP) break;
-            count++;
-        }
-        return count;
-    }
-
     /** The item at the front edge, waiting to leave; null when the front item has not arrived yet. */
     public T front() {
         if (entries.isEmpty()) return null;

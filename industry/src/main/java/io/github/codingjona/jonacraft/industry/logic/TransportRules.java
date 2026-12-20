@@ -116,21 +116,34 @@ public final class TransportRules {
         return -1;
     }
 
+    /** Default of {@code belt.bypass_items}: every item on the delivering segment may be handed on. */
+    public static final int BYPASS_DEFAULT = BeltTrack.MAX_ITEMS;
+
+    /** The config value clamped into 1..{@link BeltTrack#MAX_ITEMS}; null or nonsense is the default. */
+    public static int bypassReach(String text) {
+        if (text == null) return BYPASS_DEFAULT;
+        try {
+            return Math.max(1, Math.min(BeltTrack.MAX_ITEMS, Integer.parseInt(text.trim())));
+        } catch (NumberFormatException exception) {
+            return BYPASS_DEFAULT;
+        }
+    }
+
     /**
      * Index of the item a belt should hand on: 0 (the front item) when it is taken, otherwise the first item
      * behind it that is, otherwise -1. The items behind keep their order.
      */
     public static <T> int handOnIndex(java.util.List<T> frontFirst, java.util.function.Predicate<T> taken) {
-        return handOnIndex(frontFirst, taken, frontFirst.size());
+        return handOnIndex(frontFirst, taken, BeltTrack.MAX_ITEMS);
     }
 
     /**
      * Like {@link #handOnIndex(java.util.List, java.util.function.Predicate)}, but only among the first
-     * {@code head} items (the ones that reached the head of the segment, {@link BeltTrack#headCount}): an item
-     * far back never leaves before the one in front of it.
+     * {@code reach} items (config {@code belt.bypass_items}, {@link #BYPASS_DEFAULT} = every item of a segment;
+     * 1 = strict order). Among those the front-most accepted item goes first.
      */
-    public static <T> int handOnIndex(java.util.List<T> frontFirst, java.util.function.Predicate<T> taken, int head) {
-        for (int i = 0; i < Math.min(head, frontFirst.size()); i++) {
+    public static <T> int handOnIndex(java.util.List<T> frontFirst, java.util.function.Predicate<T> taken, int reach) {
+        for (int i = 0; i < Math.min(reach, frontFirst.size()); i++) {
             if (taken.test(frontFirst.get(i))) return i;
         }
         return -1;

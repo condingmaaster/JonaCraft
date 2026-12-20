@@ -155,11 +155,11 @@ public final class BeltBlockEntity extends BlockEntity implements RotationReceiv
         Direction facing = state.getValue(BeltBlock.FACING);
         BlockPos target = BeltBlock.frontTarget(level, pos, state);
         Direction face = facing.getOpposite();
-        // The front item first; when the target refuses it, the first item of the head of the segment behind it
-        // that the target takes (a machine that needs two kinds of items, one of them full). An item further
-        // back never overtakes; the others keep their order.
+        // The front item first; when the target refuses it, the front-most item behind it that the target takes
+        // (a machine that needs two kinds of items, one of them full), among the first belt.bypass_items items.
+        // The others keep their order.
         int index = target == null ? -1 : TransportRules.handOnIndex(track.itemsFrontFirst(),
-                item -> ItemTransfer.insert(level, target, face, item, true), track.headCount());
+                item -> ItemTransfer.insert(level, target, face, item, true), IndustryConfig.beltBypassItems());
         if (index >= 0 && ItemTransfer.insert(level, target, face, track.itemAt(index), false)) {
             track.removeAt(index);
             blocked = false;
