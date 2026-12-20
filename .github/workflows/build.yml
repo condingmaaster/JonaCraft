@@ -20,6 +20,10 @@ jobs:
           distribution: temurin
           java-version: "21"
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          # Pull request runs may write the dependency cache too; without it every run downloads
+          # everything again and Maven Central answers with 429 (too many requests).
+          cache-read-only: false
       - name: Compile and run tests (Linux)
         if: runner.os == 'Linux'
         run: ./gradlew --no-daemon check build
