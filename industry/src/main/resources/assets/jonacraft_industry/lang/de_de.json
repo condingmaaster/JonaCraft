@@ -125,5 +125,10 @@
   "status.jonacraft_industry.too_slow.gear.short": "Kraft %s, braucht %s",
   "message.jonacraft_industry.power_gauge.reading.gear": "Leistung %s, Kraft %s bei Getriebestufe %s (%s Drehung/Tick, %s U/min) - %s Quelle(n), %s Maschine(n) mit je etwa %s, %s Band/Bänder brauchen %s Leistung zusammen",
   "message.jonacraft_industry.power_gauge.unmet.gear": "Zu wenig: eine Maschine an dieser Strecke braucht Kraft %s, bekommt aber Kraft %s (Getriebestufe %s)",
-  "tooltip.jonacraft_industry.hand_mill.turntable": "Eine laufende Mühle trägt alles, was oben darauf steht, um ihre Achse (Mobs, Gegenstände und dich), eine Umdrehung in 4 Sekunden; schleiche, um stehen zu bleiben"
+  "tooltip.jonacraft_industry.hand_mill.turntable": "Eine laufende Mühle trägt alles, was oben darauf steht, um ihre Achse (Mobs, Gegenstände und dich), eine Umdrehung in 4 Sekunden; schleiche, um stehen zu bleiben",
+  "item.jonacraft_industry.animal_feed": "Tierfutter",
+  "tooltip.jonacraft_industry.press_cake": "Futter für Kühe, Schafe, Ziegen, Schweine und Hühner; Kompost; brennt 7,5 Sekunden im Ofen",
+  "tooltip.jonacraft_industry.press_cake.2": "Für dich nicht essbar; mit Mehl wird daraus Tierfutter",
+  "tooltip.jonacraft_industry.animal_feed": "Futter für alle Nutztiere: Kühe, Schafe, Ziegen, Schweine und Hühner",
+  "tooltip.jonacraft_industry.animal_feed.2": "Aus Presskuchen und Mehl; für dich nicht essbar"
 }

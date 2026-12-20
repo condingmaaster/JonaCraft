@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "jonacraft_industry:press_cake",
+      "required": false
+    }
+  ]
+}

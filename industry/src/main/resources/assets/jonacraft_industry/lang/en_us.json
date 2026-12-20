@@ -125,5 +125,10 @@
   "status.jonacraft_industry.too_slow.gear.short": "Force %s, needs %s",
   "message.jonacraft_industry.power_gauge.reading.gear": "Power %s, force %s at gear stage %s (%s rotation/tick, %s rpm) - %s source(s), %s machine(s) at about %s each, %s belt(s) using %s power in total",
   "message.jonacraft_industry.power_gauge.unmet.gear": "Not enough: a machine on this line needs force %s but gets force %s (gear stage %s)",
-  "tooltip.jonacraft_industry.hand_mill.turntable": "A running mill carries what stands on top of it round its axis (mobs, items and you), one turn in 4 seconds; sneak to stay put"
+  "tooltip.jonacraft_industry.hand_mill.turntable": "A running mill carries what stands on top of it round its axis (mobs, items and you), one turn in 4 seconds; sneak to stay put",
+  "item.jonacraft_industry.animal_feed": "Animal Feed",
+  "tooltip.jonacraft_industry.press_cake": "Feed for cows, sheep, goats, pigs and chickens; compost; burns for 7.5 seconds in a furnace",
+  "tooltip.jonacraft_industry.press_cake.2": "Not edible for you; with flour it makes animal feed",
+  "tooltip.jonacraft_industry.animal_feed": "Food for every farm animal: cows, sheep, goats, pigs and chickens",
+  "tooltip.jonacraft_industry.animal_feed.2": "Made from press cake and flour; not edible for you"
 }

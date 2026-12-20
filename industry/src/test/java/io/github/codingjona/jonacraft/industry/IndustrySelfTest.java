@@ -18,6 +18,7 @@ import io.github.codingjona.jonacraft.industry.logic.MillRecipes;
 import io.github.codingjona.jonacraft.industry.logic.MillSlots;
 import io.github.codingjona.jonacraft.industry.logic.MillState;
 import io.github.codingjona.jonacraft.industry.logic.PowerGauge;
+import io.github.codingjona.jonacraft.industry.logic.PressCakeUses;
 import io.github.codingjona.jonacraft.industry.logic.RotationIntake;
 import io.github.codingjona.jonacraft.industry.logic.RotationNetwork;
 import io.github.codingjona.jonacraft.industry.logic.SpinMotion;
@@ -142,6 +143,7 @@ public final class IndustrySelfTest {
         beltSlopes();
         beltShaping();
         beltCurves();
+        beltReshaping();
         clientDetail();
         rendererDistances();
         System.out.println("IndustrySelfTest passed: " + checks + " checks");
@@ -153,6 +155,7 @@ public final class IndustrySelfTest {
     private static final String BOTTLE = "minecraft:glass_bottle";
     private static final String SEED_OIL = IndustryIds.id(IndustryIds.SEED_OIL);
     private static final String PRESS_CAKE = IndustryIds.id(IndustryIds.PRESS_CAKE);
+    private static final String ANIMAL_FEED = IndustryIds.id(IndustryIds.ANIMAL_FEED);
     /** The press's table with real stack sizes: seed oil stacks to 16 like honey, bottles to 64. */
     private static final MillRecipes PRESS = new MillRecipes(MillRecipes.pressingDefaults().all().stream().toList(),
             id -> id.equals(SEED_OIL) ? 16 : 64);
@@ -265,14 +268,52 @@ public final class IndustrySelfTest {
         featureCondition(torch, IndustryIds.FEATURE_PRESS);
         featureCondition(object(json(DATA + "recipe/screw_press.json")), IndustryIds.FEATURE_PRESS);
         featureCondition(object(json(DATA + "recipe/power_gauge.json")), IndustryIds.FEATURE_GAUGE);
-        // Press cake feeds the farm animals that eat seeds or wheat, and composts.
-        for (String tag : new String[]{"cow_food", "sheep_food", "goat_food", "pig_food"}) {
+        // Press cake feeds the farm animals (cow, sheep, goat, pig, chicken), composts and burns; the animal feed
+        // from cake and flour is in the same tags. Tags never replace the vanilla entries.
+        equal(5, PressCakeUses.CAKE_FOOD_TAGS.size());
+        for (String tag : PressCakeUses.CAKE_FOOD_TAGS) {
             Map<String, Object> file = object(json("data/minecraft/tags/item/" + tag + ".json"));
             equal(false, file.get("replace"));
             check(list(file.get("values")).contains(PRESS_CAKE));
+            if (PressCakeUses.FEED_FOOD_TAGS.contains(tag)) check(list(file.get("values")).contains(ANIMAL_FEED));
         }
+        // The deer's food is fixed in code in the wildlife module; the entry waits in the tag they will read,
+        // optional so that neither module needs the other.
+        String[] deerTag = PressCakeUses.DEER_FOOD_TAG.split(":");
+        Map<String, Object> deerFile = object(json("data/" + deerTag[0] + "/tags/item/" + deerTag[1] + ".json"));
+        equal(false, deerFile.get("replace"));
+        Map<String, Object> deerEntry = object(list(deerFile.get("values")).get(0));
+        equal(PRESS_CAKE, deerEntry.get("id"));
+        equal(false, deerEntry.get("required"));
+        // Fuel: a stick burns 100 ticks, press cake 150; composting stays at 65 percent.
+        equal(100, PressCakeUses.STICK_FUEL_TICKS);
+        equal(150, PressCakeUses.CAKE_FUEL_TICKS);
+        check(PressCakeUses.CAKE_FUEL_TICKS > PressCakeUses.STICK_FUEL_TICKS && PressCakeUses.CAKE_FUEL_TICKS < 2 * PressCakeUses.STICK_FUEL_TICKS);
+        equal(0.65f, PressCakeUses.CAKE_COMPOST_CHANCE, 0.0f);
+        // Animal feed: one press cake and one flour make two, only with the press switched on; not food for people.
+        Map<String, Object> feed = object(json(DATA + "recipe/animal_feed.json"));
+        equal("minecraft:crafting_shapeless", feed.get("type"));
+        featureCondition(feed, IndustryIds.FEATURE_PRESS);
+        List<Object> feedIngredients = list(feed.get("ingredients"));
+        equal(2, feedIngredients.size());
+        check(feedIngredients.contains(Map.of("item", PRESS_CAKE)));
+        check(feedIngredients.contains(Map.of("item", IndustryIds.id(IndustryIds.FLOUR))));
+        equal(ANIMAL_FEED, object(feed.get("result")).get("id"));
+        equal((double) PressCakeUses.FEED_PER_CRAFT, object(feed.get("result")).get("count"));
+        for (String lang : new String[]{"en_us", "de_de"}) {
+            Map<String, Object> texts = object(json(ASSETS + "lang/" + lang + ".json"));
+            for (String key : new String[]{"item.%s.animal_feed", "tooltip.%s.press_cake", "tooltip.%s.press_cake.2",
+                    "tooltip.%s.animal_feed", "tooltip.%s.animal_feed.2"}) {
+                check(texts.containsKey(String.format(key, IndustryIds.MOD_ID)));
+            }
+        }
+        // The press cake tooltip names its uses (animals, compost, fuel), the German one too.
+        String cakeTip = (String) object(json(ASSETS + "lang/en_us.json")).get("tooltip." + IndustryIds.MOD_ID + ".press_cake");
+        check(cakeTip.contains("chickens") && cakeTip.contains("compost") && cakeTip.contains("furnace") && cakeTip.contains("7.5"));
+        String cakeTipDe = (String) object(json(ASSETS + "lang/de_de.json")).get("tooltip." + IndustryIds.MOD_ID + ".press_cake");
+        check(cakeTipDe.contains("Hühner") && cakeTipDe.contains("Kompost") && cakeTipDe.contains("Ofen") && cakeTipDe.contains("7,5"));
         check(IndustryIds.ITEMS.contains(IndustryIds.SEED_OIL) && IndustryIds.ITEMS.contains(IndustryIds.PRESS_CAKE));
-        for (String item : new String[]{IndustryIds.SEED_OIL, IndustryIds.PRESS_CAKE}) {
+        for (String item : new String[]{IndustryIds.SEED_OIL, IndustryIds.PRESS_CAKE, IndustryIds.ANIMAL_FEED}) {
             png(ASSETS + "textures/item/" + item + ".png", 16, 16);
             equal(IndustryIds.id("item/" + item), object(object(json(ASSETS + "models/item/" + item + ".json")).get("textures")).get("layer0"));
         }
@@ -2664,7 +2705,7 @@ public final class IndustrySelfTest {
         List<String> segment = new ArrayList<>();
         for (int tick = 0; tick < ticks; tick++) {
             while (segment.size() < BeltTrack.MAX_ITEMS && !queue.isEmpty()) segment.add(queue.remove(0));
-            int index = bypass ? TransportRules.handOnIndex(segment, rig::accepts) : (segment.isEmpty() || !rig.accepts(segment.get(0)) ? -1 : 0);
+            int index = bypass ? TransportRules.handOnIndex(segment, rig::accepts, 2) : (segment.isEmpty() || !rig.accepts(segment.get(0)) ? -1 : 0);
             if (index >= 0) {
                 check(rig.give(segment.remove(index)));
             }
@@ -2704,6 +2745,28 @@ public final class IndustrySelfTest {
         equal(2, TransportRules.handOnIndex(mixed, x -> x.equals("c")));
         equal(-1, TransportRules.handOnIndex(mixed, x -> x.equals("z")));
         equal(-1, TransportRules.handOnIndex(List.<String>of(), x -> true));
+        // Only the head of the segment may be handed on out of order: the first `head` items.
+        equal(1, TransportRules.handOnIndex(mixed, x -> x.equals("b"), 2));
+        equal(-1, TransportRules.handOnIndex(mixed, x -> x.equals("c"), 2));
+        equal(-1, TransportRules.handOnIndex(mixed, x -> true, 0));
+        equal(0, TransportRules.handOnIndex(mixed, x -> true, 99));
+        // The head of a real segment: items within one gap of the front edge; far back never counts.
+        BeltTrack<String> head = new BeltTrack<>();
+        equal(0, head.headCount());
+        check(head.insert("far", 400));
+        equal(0, head.headCount());                     // nothing near the front edge yet
+        check(head.insert("closeUp", 750));             // one gap from the edge: head
+        equal(1, head.headCount());
+        check(head.insert("front", 1000));
+        equal(2, head.headCount());
+        check(head.insert("third", 150));
+        equal(2, head.headCount());                     // the item at 400 is not head, nor the one at 150
+        equal("front", head.entries().get(0).item());
+        // A closed-up queue moves to 1000, 750, 500, 250: two items are the head, whatever the belt carries.
+        BeltTrack<String> closed = new BeltTrack<>();
+        for (int i = 0; i < 4; i++) check(closed.insert("q" + i, 250 * (i + 1)));
+        for (int i = 0; i < 100; i++) closed.step(BeltTrack.FAST);
+        equal(2, closed.headCount());
         // BeltTrack: taking one from the middle keeps the order of the others and loses nothing.
         BeltTrack<String> track = new BeltTrack<>();
         for (int i = 0; i < 4; i++) check(track.insert("item" + i, 900 - i * BeltTrack.GAP));
@@ -2789,16 +2852,22 @@ public final class IndustrySelfTest {
             equal(36, queue.size());                 // 16 seeds and 20 bottles still on the belt
             equal(100, rig.seedsIn + rig.bottlesIn + queue.size());
         }
-        // The bypass does help when the other kind is within the head segment: 66 seeds, then 2 bottles.
+        // The bypass does help when the other kind is within the head (the first two items): 65 seeds, then 2 bottles.
         rig = new PressRig();
-        List<String> close = items(WHEAT_SEEDS, 66, BOTTLE, 2);
+        List<String> close = items(WHEAT_SEEDS, 65, BOTTLE, 2);
         beltFeed(rig, close, 4000, false);
         equal(0, rig.batches);                        // without it: stuck behind the 65th seed
         rig = new PressRig();
-        close = items(WHEAT_SEEDS, 66, BOTTLE, 2);
+        close = items(WHEAT_SEEDS, 65, BOTTLE, 2);
         beltFeed(rig, close, 4000, true);
         equal(2, rig.batches);
         equal(0, close.size() + rig.press.vesselCount());
+        // An item further back never overtakes: 66 seeds, then 2 bottles; the bottles are behind the head.
+        rig = new PressRig();
+        close = items(WHEAT_SEEDS, 66, BOTTLE, 2);
+        beltFeed(rig, close, 4000, true);
+        equal(0, rig.batches);
+        equal(68, rig.seedsIn + rig.bottlesIn + close.size());      // nothing lost, nothing overtook
         // An interleaved belt (four seeds, then a bottle, repeated) never blocks, with the bypass.
         rig = new PressRig();
         List<String> pattern = new ArrayList<>();
@@ -2931,6 +3000,123 @@ public final class IndustrySelfTest {
         Map<String, BeltShape.Shape> map = new HashMap<>();
         for (int i = 0; i < pairs.length; i += 2) map.put((String) pairs[i], (BeltShape.Shape) pairs[i + 1]);
         return map;
+    }
+
+    /** What every level belt of a flat layout must be: the stateless rule {@link BeltShape#curveFor}. */
+    private static void reshapedAsRule(ShapeGrid g) {
+        for (Map.Entry<String, BeltShape.Belt> entry : g.belts.entrySet()) {
+            String[] c = entry.getKey().split(",");
+            BeltShape.Belt belt = entry.getValue();
+            equal(BeltShape.curveFor(g, Integer.parseInt(c[0]), Integer.parseInt(c[1]), Integer.parseInt(c[2]), belt.fx(), belt.fz()),
+                    belt.shape());
+        }
+        curveConsistency(g);
+    }
+
+    private static ShapeGrid copyOf(ShapeGrid g) {
+        ShapeGrid copy = new ShapeGrid();
+        copy.belts.putAll(g.belts);
+        return copy;
+    }
+
+    private static int curvesSeen;
+    private static int removalsChecked;
+
+    /** Builds the layout in every order, checking the shapes after each placement; then removes it in every order. */
+    private static void everyBuildAndTearDown(int[][] layout) {
+        int n = layout.length;
+        int[] order = new int[n];
+        for (int i = 0; i < n; i++) order[i] = i;
+        buildOrders(order, 0, layout);
+    }
+
+    private static void buildOrders(int[] order, int k, int[][] layout) {
+        if (k == order.length) {
+            ShapeGrid g = new ShapeGrid();
+            for (int i : order) {
+                placeAt(g, layout[i][0], layout[i][1], layout[i][2], layout[i][3]);
+                reshapedAsRule(g);
+            }
+            for (BeltShape.Belt belt : g.belts.values()) if (belt.shape() != BeltShape.Shape.FLAT) curvesSeen++;
+            tearDown(g);
+            return;
+        }
+        for (int i = k; i < order.length; i++) {
+            int t = order[k]; order[k] = order[i]; order[i] = t;
+            buildOrders(order, k + 1, layout);
+            t = order[k]; order[k] = order[i]; order[i] = t;
+        }
+    }
+
+    /** Removes the belts of a built layout in every order; after each removal every shape follows the rule. */
+    private static void tearDown(ShapeGrid g) {
+        if (g.belts.isEmpty()) return;
+        for (String key : new ArrayList<>(g.belts.keySet())) {
+            ShapeGrid next = copyOf(g);
+            String[] c = key.split(",");
+            removeAt(next, Integer.parseInt(c[0]), Integer.parseInt(c[2]));
+            reshapedAsRule(next);
+            removalsChecked++;
+            tearDown(next);
+        }
+    }
+
+    /**
+     * Placing and removing belts reshapes the curves around them in every order: layouts of belts (an L, an S, a T,
+     * a loop of four, a straight line through a former corner, two corners in a row) are built in every order and
+     * then taken apart in every order; after every single step each belt has exactly the shape the stateless rule
+     * gives for the belts that point into it. Then a climbing slope ending at a belt, which only the cell in front
+     * of the slope sees.
+     */
+    private static void beltReshaping() {
+        BeltShape.Shape flat = BeltShape.Shape.FLAT, right = BeltShape.Shape.CURVE_RIGHT;
+        int[][][] layouts = {
+                {{0, 0, 1, 0}, {1, 0, 1, 0}, {2, 0, 0, 1}, {2, 1, 0, 1}, {2, 2, 0, 1}},                 // L
+                {{0, 0, 1, 0}, {1, 0, 0, 1}, {1, 1, 1, 0}, {2, 1, 1, 0}},                               // S
+                {{0, 0, 1, 0}, {2, 0, -1, 0}, {1, 0, 0, 1}, {1, 1, 0, 1}},                              // T
+                {{0, 0, 1, 0}, {1, 0, 0, 1}, {1, 1, -1, 0}, {0, 1, 0, -1}},                             // loop of four
+                {{0, 0, 1, 0}, {1, 0, 1, 0}, {2, 0, 1, 0}, {3, 0, 1, 0}, {2, -1, 0, 1}},                // line through a former corner
+                {{0, 0, 1, 0}, {1, 0, 0, 1}, {1, 1, 0, 1}, {1, 2, 1, 0}, {2, 2, 0, -1}},                // two corners in a row
+                {{1, 0, 0, 1}, {1, 1, 0, 1}, {0, 1, 1, 0}, {2, 1, -1, 0}, {1, 2, 0, 1}},                // a plus: feeders on both sides and behind
+        };
+        for (int[][] layout : layouts) everyBuildAndTearDown(layout);
+        System.out.println("belt reshaping: " + curvesSeen + " curves in finished layouts, " + removalsChecked + " removals checked");
+        check(curvesSeen > 100);
+        check(removalsChecked > 1000);
+
+        // The L, step by step: placing a belt behind the corner straightens it, removing that belt or the feeder
+        // changes it back, and placing the feeder again after removing the one behind brings the curve back.
+        ShapeGrid g = new ShapeGrid();
+        placeAt(g, 0, 0, 1, 0);
+        placeAt(g, 1, 0, 1, 0);
+        placeAt(g, 2, 0, 0, 1);
+        equal(right, g.at(2, 0, 0));
+        placeAt(g, 2, -1, 0, 1);                                // behind the corner, travelling south into it
+        equal(flat, g.at(2, 0, 0));
+        placeAt(g, 3, 0, 1, 0);                                 // the line goes on through the former corner
+        equal(flat, g.at(2, 0, 0));
+        removeAt(g, 2, -1);
+        equal(right, g.at(2, 0, 0));
+        removeAt(g, 1, 0);                                       // the feeder goes: straight again
+        equal(flat, g.at(2, 0, 0));
+        placeAt(g, 1, 0, 1, 0);                                  // and back
+        equal(right, g.at(2, 0, 0));
+
+        // A climbing slope that ends at a belt feeds it from behind: while it does, a side feeder makes no curve;
+        // when the slope is removed the belt turns into the curve its side feeder gives it.
+        g = new ShapeGrid();
+        g.belts.put(ShapeGrid.key(1, 1, 0), new BeltShape.Belt(1, 0, flat));
+        g.belts.put(ShapeGrid.key(0, 0, 0), new BeltShape.Belt(1, 0, BeltShape.Shape.UP));
+        g.belts.put(ShapeGrid.key(1, 1, 1), new BeltShape.Belt(0, -1, flat));
+        equal(flat, BeltShape.curveFor(g, 1, 1, 0, 1, 0));
+        g.belts.remove(ShapeGrid.key(0, 0, 0));
+        BeltShape.afterRemoved(g, 0, 0, 0, 1, 0);
+        equal(right, g.at(1, 1, 0));
+        // The same from the other side: a level belt is placed under the climbing slope's end and the slope's end
+        // belt (a curve now) is seen by a placed belt in front of the slope: the curve straightens.
+        g.belts.put(ShapeGrid.key(0, 0, 0), new BeltShape.Belt(1, 0, BeltShape.Shape.UP));
+        BeltShape.afterPlaced(g, 0, 0, 0, 1, 0);
+        equal(flat, g.at(1, 1, 0));
     }
 
     private static void beltCurves() throws IOException {
@@ -3800,7 +3986,33 @@ public final class IndustrySelfTest {
         TurntableRule.Carry middle = TurntableRule.carry(ax, az, ax, az, 0.0f, 4.5);
         equal((float) ax, (float) middle.x(), 0.0f);
         equal((float) az, (float) middle.z(), 0.0f);
-        equal(0.375, TurntableRule.RADIUS);
+        // Sync: the shown step is capped at the fastest turning speed; a change between speeds is sent at most
+// once per interval, starting and stopping at once, nothing when unchanged.
+equal(0, TurntableRule.shownStep(-1));
+equal(1, TurntableRule.shownStep(1));
+equal(2, TurntableRule.shownStep(4));
+check(!TurntableRule.syncNow(2, 2, 1000));
+check(TurntableRule.syncNow(1, 0, 0));
+check(TurntableRule.syncNow(0, 2, 0));
+check(!TurntableRule.syncNow(2, 1, TurntableRule.SYNC_INTERVAL - 1));
+check(TurntableRule.syncNow(2, 1, TurntableRule.SYNC_INTERVAL));
+for (int[] pattern : new int[][]{{1, 2}, {1, 2, 3, 4}, {4, 8 > MillState.MAX_SPEED ? MillState.MAX_SPEED : 8}, {3, 4}}) {
+    int sent = 0;
+    long last = Long.MIN_VALUE / 2;
+    int syncs = 0;
+    for (long tick = 0; tick < 200; tick++) {
+        int shown = TurntableRule.shownStep(pattern[(int) (tick % pattern.length)]);
+        if (TurntableRule.syncNow(shown, sent, tick - last)) {
+            sent = shown;
+            last = tick;
+            syncs++;
+        }
+    }
+    // The first start, then at most one change per interval; a power that wobbles only above the cap sends only the start.
+    check(syncs <= 1 + 200 / TurntableRule.SYNC_INTERVAL);
+    if (pattern[0] >= 2 && pattern[1] >= 2) equal(1, syncs);
+}
+equal(0.375, TurntableRule.RADIUS);
         check(TurntableRule.carry(ax, az, ax + TurntableRule.RADIUS, az, 0.0f, 4.5) != null);
         check(TurntableRule.carry(ax, az, ax + TurntableRule.RADIUS + 1.0e-6, az, 0.0f, 4.5) == null);
         check(TurntableRule.carry(ax, az, ax, az - 0.5, 0.0f, 4.5) == null);

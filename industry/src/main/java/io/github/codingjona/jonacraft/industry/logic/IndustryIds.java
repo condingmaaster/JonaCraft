@@ -51,8 +51,10 @@ public final class IndustryIds {
     public static final String SEED_OIL = "seed_oil";
     /** What is left of the seeds after pressing: animal feed and compost. */
     public static final String PRESS_CAKE = "press_cake";
+    /** Press cake and flour, made into feed that every farm animal accepts. */
+    public static final String ANIMAL_FEED = "animal_feed";
     public static final List<String> ITEMS = List.of(IRON_CONCENTRATE, COPPER_CONCENTRATE, GOLD_CONCENTRATE, FLOUR, SAWDUST, DOUGH,
-            SEED_OIL, PRESS_CAKE);
+            SEED_OIL, PRESS_CAKE, ANIMAL_FEED);
     /** Food recipes that use flour (file names under data/jonacraft_industry/recipe/). */
     public static final List<String> FLOUR_RECIPES = List.of("bread_from_flour", "dough", "bread_from_smelting_dough",
             "bread_from_smoking_dough", "bread_from_campfire_cooking_dough", "cake_from_flour", "cookie_from_flour",
