@@ -71,5 +71,6 @@ Kept here so nothing gets lost between shifts. "Built" means merged into the int
 | Running hand mill as a turntable that carries and turns mobs and players (the owner liked the accidental skeleton spin) | queued for the industry worker after the corner piece and the gear |
 | Customisable inventory: slots from bags, belt and clothing instead of a fixed 36, free quick bar, sorting; more real-life features and character freedom | design draft `docs/design/INVENTORY.md` first, not started |
 | Animals in combat must not get voices they do not have (a skeleton was heard growling) | being checked by the combat worker |
+| Combat moves against players (multiplayer): today off (`pvp.enabled=false`); wanted later: follows the server's PvP rule, a thrown or grabbed player can break free (jump, move or counter-grab within 1.5 s), no forced camera, protection against being locked down, creative and spectator never targets | draft only, not started; single-player comes first |
 | Interface replacing vanilla completely | by the owner's order nearly the last step |
 | Voice chat module buildable in the cloud | blocked: upstream API is All Rights Reserved; stubs kept local, not published |
