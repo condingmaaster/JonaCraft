@@ -71,6 +71,9 @@ final class LampFixDebug {
     static int lampFixes(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack src = ctx.getSource();
         ServerLevel level = src.getLevel();
+        if (FurnitureDebug.deferUntilAge(src, "lampfixes", () -> lampFixes(ctx))) {
+            return 1;
+        }
         BlockPos origin = BlockPos.containing(src.getPosition()).offset(10, 0, -10);
         Snapshot snapshot = requireAir(src, "lampfixes", origin.offset(-4, 0, -4), origin.offset(4, 4, 6));
         if (snapshot == null) {
@@ -310,6 +313,7 @@ final class LampFixDebug {
     private static Path path(ServerLevel level, BlockPos from, BlockPos to) {
         Zombie zombie = EntityType.ZOMBIE.create(level);
         zombie.moveTo(from.getX() + 0.5, from.getY(), from.getZ() + 0.5, 0f, 0f);
+        zombie.setOnGround(true); // navigation only plans for a mob that stands
         return zombie.getNavigation().createPath(to, 0);
     }
 
@@ -393,9 +397,11 @@ final class LampFixDebug {
 
         later(level, 12, () -> {
             try {
-                boolean head = level.getBlockState(piston.east()).is(Blocks.PISTON_HEAD);
-                report(src, "piston pushing into a light block: it is destroyed, the piston head stands there, no light left",
-                        head && !level.getBlockState(piston.east()).is(HeldLight.LIGHT), "state=" + level.getBlockState(piston.east()));
+                BlockState there = level.getBlockEntity(piston.east()) instanceof net.minecraft.world.level.block.piston.PistonMovingBlockEntity moving
+                        ? moving.getMovedState() : level.getBlockState(piston.east());
+                boolean head = there.is(Blocks.PISTON_HEAD);
+                report(src, "piston pushing into a light block: it is destroyed, the piston head (or its moving block) is what is there, no light left",
+                        head && !level.getBlockState(piston.east()).is(HeldLight.LIGHT), "state=" + level.getBlockState(piston.east()) + " moved=" + there);
                 report(src, "flowing water takes the light block's place: water there, no light left in the cell",
                         !level.getFluidState(cell).isEmpty() && !level.getBlockState(cell).is(HeldLight.LIGHT),
                         "state=" + level.getBlockState(cell) + " fluid=" + level.getFluidState(cell));

@@ -178,7 +178,24 @@ final class FurnitureDebug {
         return fake;
     }
 
+    /**
+     * The tests set clocks up to 300 ticks in the past; a clock below 0 would be clamped. In a world younger than
+     * that, the run is repeated when it is old enough. Returns true when it was deferred.
+     */
+    static boolean deferUntilAge(CommandSourceStack src, String name, Runnable again) {
+        long age = src.getLevel().getGameTime();
+        if (age >= 600) {
+            return false;
+        }
+        say(src, name + ": the world is only " + age + " ticks old, running again in " + (600 - age) + " ticks");
+        later(src.getLevel(), 600 - age, again);
+        return true;
+    }
+
     private static int heldLamp(CommandContext<CommandSourceStack> ctx) {
+        if (deferUntilAge(ctx.getSource(), "heldlamp", () -> heldLamp(ctx))) {
+            return 1;
+        }
         try {
             return heldLampBody(ctx);
         } finally {
