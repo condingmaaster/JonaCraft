@@ -40,6 +40,8 @@ public final class CombatState {
     private boolean autoThrown;
 
     private final Map<String, Long> cooldownUntil = new HashMap<>();
+    /** Moves with {@code x_lockout} (kick, roundhouse, tackle) share one short lockout after each of them. */
+    private long strikeLockoutUntil = NEVER;
 
     private int comboStep;
     private long lastComboTick = NEVER;
@@ -71,6 +73,7 @@ public final class CombatState {
         activated = false;
         charging = false;
         cooldownUntil.clear();
+        strikeLockoutUntil = NEVER;
         comboStep = 0;
         lastComboTick = NEVER;
         shieldUp = false;
@@ -173,7 +176,8 @@ public final class CombatState {
             if (phase(now) != Phase.IDLE) {
                 return Reject.BUSY;
             }
-            if (cooldownUntil.getOrDefault(spec.group(), NEVER) > now) {
+            if (cooldownUntil.getOrDefault(spec.group(), NEVER) > now
+                    || (spec.x("lockout", 0) > 0 && strikeLockoutUntil > now)) {
                 return Reject.COOLDOWN;
             }
         }
@@ -185,6 +189,11 @@ public final class CombatState {
         return Reject.OK;
     }
 
+    /** Gives back stamina that a move spent but did not use (a tackle that hit nothing). Never above the maximum. */
+    public void refund(float amount) {
+        stamina = Math.min(config.staminaMax(), stamina + Math.max(0f, amount));
+    }
+
     private void begin(MoveSpec spec, long now) {
         move = spec.move();
         activeStart = now + spec.windup();
@@ -192,6 +201,10 @@ public final class CombatState {
         end = activeEnd + spec.recovery();
         activated = false;
         cooldownUntil.put(spec.group(), end + spec.cooldown());
+        float lock = spec.x("lockout", 0);
+        if (lock > 0) {
+            strikeLockoutUntil = end + Math.round(lock);
+        }
     }
 
     /** Starts charging the heavy attack. Stamina is checked now but spent on release. */

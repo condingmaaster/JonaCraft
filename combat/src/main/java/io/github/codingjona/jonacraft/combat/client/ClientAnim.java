@@ -76,7 +76,7 @@ public final class ClientAnim {
      * forward lean is a negative rotation about X (a positive one tips the head backwards).
      */
     public static void applyRoot(Entity entity, PoseStack pose, float ageInTicks) {
-        if (!(entity instanceof Player) || !JonaCraftCombat.config().animThirdPerson()) {
+        if (PLAYBACK.size() == 0 || !(entity instanceof Player) || !JonaCraftCombat.config().animThirdPerson()) {
             return;
         }
         float[] p = PLAYBACK.poseAt(entity.getId(), ageInTicks);

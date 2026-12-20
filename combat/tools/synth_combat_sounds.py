@@ -116,7 +116,7 @@ def kick_swing():
 def kick_hit(variant):
     """A hard knock: short low thump, a cloth/leather slap and a tiny click."""
     f0 = 150 if variant == 0 else 128
-    thump = decay_sine(0.2, f0, 70, 0.045) * 1.0
+    thump = decay_sine(0.2, f0, f0 * 0.7, 0.04)
     slap = lowpass(noise(int(0.12 * RATE)), 2400) * env(int(0.12 * RATE), 0.001, 0.02) * 0.55
     click = highpass(noise(int(0.012 * RATE)), 3000) * env(int(0.012 * RATE), 0.0005, 0.003) * 0.4
     return mix(thump, slap, click)
@@ -125,7 +125,7 @@ def kick_hit(variant):
 def heavy_hit(variant):
     """A heavy blow: deep boom, a crack and a short metallic clank (the armour giving way)."""
     f0 = 95 if variant == 0 else 80
-    boom = decay_sine(0.45, f0, 42, 0.13)
+    boom = decay_sine(0.3, f0, f0 * 0.72, 0.07)
     crack = highpass(noise(int(0.08 * RATE)), 1800) * env(int(0.08 * RATE), 0.001, 0.015) * 0.7
     t = t_axis(0.3)
     clank = (np.sin(2 * math.pi * 1180 * t) * 0.5 + np.sin(2 * math.pi * 1670 * t) * 0.35
@@ -135,7 +135,7 @@ def heavy_hit(variant):
 
 def tackle_hit():
     """A body slam: a dull low thud with a soft rustle of cloth on top."""
-    thud = decay_sine(0.3, 105, 52, 0.09)
+    thud = decay_sine(0.25, 105, 78, 0.06)
     rustle = lowpass(noise(int(0.25 * RATE)), 1500) * env(int(0.25 * RATE), 0.03, 0.07) * 0.5
     return mix(thud, rustle)
 
@@ -154,8 +154,8 @@ def throw_whoosh():
 def land(variant):
     """The opponent hits the ground: a heavy dull thud and a puff of dust."""
     f0 = 78 if variant == 0 else 66
-    thud = decay_sine(0.4, f0, 40, 0.1)
-    dust = lowpass(noise(int(0.35 * RATE)), 900) * env(int(0.35 * RATE), 0.01, 0.09) * 0.6
+    thud = decay_sine(0.25, f0, f0 * 0.7, 0.055)
+    dust = lowpass(noise(int(0.2 * RATE)), 900) * env(int(0.2 * RATE), 0.008, 0.05) * 0.6
     return mix(thud, dust)
 
 

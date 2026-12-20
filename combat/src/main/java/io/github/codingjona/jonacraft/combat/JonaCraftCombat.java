@@ -18,6 +18,7 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
+import net.fabricmc.fabric.api.networking.v1.EntityTrackingEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.loader.api.FabricLoader;
@@ -67,8 +68,15 @@ public final class JonaCraftCombat implements ModInitializer {
         });
         ServerEntityEvents.ENTITY_LOAD.register((entity, world) -> Reactions.onLoad(entity));
         ServerEntityEvents.ENTITY_UNLOAD.register((entity, world) -> Reactions.onUnload(entity));
-        ServerLifecycleEvents.SERVER_STOPPING.register(server -> Reactions.releaseAll());
-        ServerLifecycleEvents.SERVER_STOPPED.register(server -> Reactions.releaseAll());
+        ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
+            Reactions.releaseAll();
+            CombatServer.clearAll();
+        });
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+            Reactions.releaseAll();
+            CombatServer.clearAll();
+        });
+        EntityTrackingEvents.START_TRACKING.register((entity, player) -> Reactions.onStartTracking(entity, player));
         ServerLivingEntityEvents.ALLOW_DAMAGE.register(CombatServer::allowDamage);
         AttackEntityCallback.EVENT.register((player, level, hand, entity, hit) ->
                 CombatServer.onAttack(player, level, hand, entity));

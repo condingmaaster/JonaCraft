@@ -78,6 +78,13 @@ final class Reactions {
     static int sweeps;
     /** Reaction messages composed, and packets actually sent to tracking players (0 on a server without players). */
     static int syncs;
+    /** States sent to players that started tracking a mob during its reaction. */
+    static int lateJoins;
+    /** The last composed message (debug evidence: kind and remaining ticks). */
+    static String lastSync = "";
+    static int wildlifeCalls() {
+        return CombatServer.wildlife.calls();
+    }
     static int payloadsSent;
 
     private Reactions() {}
@@ -98,7 +105,16 @@ final class Reactions {
 
     /** Applies a reaction to {@code t} for {@code ticks}. Players (PvP on) only get the plain stagger. */
     static ReactionBook.Outcome apply(LivingEntity t, Reaction r, int ticks, long now) {
-        if (r == Reaction.NONE || ticks <= 0 || t.level().isClientSide() || t.getType().is(CombatServer.GRAB_IMMUNE)) {
+        return apply(t, r, ticks, now, false);
+    }
+
+    /**
+     * @param quiet a reaction that is refreshed every tick (the grab hold): extending it sends nothing and does not
+     *              call the wildlife module again
+     */
+    static ReactionBook.Outcome apply(LivingEntity t, Reaction r, int ticks, long now, boolean quiet) {
+        if (r == Reaction.NONE || ticks <= 0 || t.level().isClientSide() || t.getType().is(CombatServer.GRAB_IMMUNE)
+                || CombatServer.protectedTarget(t)) {
             return ReactionBook.Outcome.IGNORED;
         }
         if (!CombatServer.config.reactionEnabled(r)) {
@@ -115,25 +131,40 @@ final class Reactions {
         if (!(t instanceof Mob mob) || !t.isAlive()) {
             return ReactionBook.Outcome.IGNORED;
         }
+        ReactionBook.Entry before = BOOK.entry(t.getUUID());
+        long untilBefore = before == null ? 0 : before.until();
         ReactionBook.Outcome o = BOOK.apply(t.getUUID(), r, now, ticks);
         if (o == ReactionBook.Outcome.IGNORED) {
             return o;
         }
-        CombatServer.cancelAttacks(t, ticks, now);
-        if (o != ReactionBook.Outcome.EXTENDED) {
-            Live live = LIVE.computeIfAbsent(t.getUUID(), k -> new Live(t));
-            engage(live, mob, r);
-            started++;
+        if (o == ReactionBook.Outcome.EXTENDED) {
+            if (quiet) {
+                CombatServer.keepAttacksCancelled(t, ticks, now);
+                return o;
+            }
+            CombatServer.cancelAttacks(t, ticks, now);
+            ReactionBook.Entry e = BOOK.entry(t.getUUID());
+            if (e != null && e.until() > untilBefore) {
+                sync(t, r, (int) (e.until() - now)); // the client lengthens the running reaction, it does not restart it
+            }
+            return o;
         }
-        sync(t, r, ticks);
+        CombatServer.cancelAttacks(t, ticks, now);
+        Live live = LIVE.computeIfAbsent(t.getUUID(), k -> new Live(t));
+        engage(live, mob, r);
+        started++;
+        ReactionBook.Entry e = BOOK.entry(t.getUUID());
+        sync(t, r, e == null ? ticks : (int) (e.until() - now)); // the remaining time, not the requested one
         return o;
     }
 
     /** The mob is held in a grab: stunned for a few ticks (refreshed every tick) and not slowed to a stop. */
     static void hold(LivingEntity t, long now) {
-        if (apply(t, Reaction.STUN, 4, now) != ReactionBook.Outcome.IGNORED || LIVE.containsKey(t.getUUID())) {
+        ReactionBook.Outcome o = apply(t, Reaction.STUN, 4, now, true);
+        if (LIVE.containsKey(t.getUUID())) {
             HELD.add(t.getUUID());
-        } else if (!(t instanceof net.minecraft.world.entity.Mob)) {
+        } else if (o == ReactionBook.Outcome.IGNORED && !(t instanceof net.minecraft.world.entity.Mob)
+                && !(t instanceof Player) && !CombatServer.protectedTarget(t)) {
             CombatServer.stagger(t, 4, now);
         }
     }
@@ -240,6 +271,7 @@ final class Reactions {
     /** The entity leaves the world (chunk unload, death, removal): its reaction ends with it. */
     static void onUnload(Entity e) {
         UUID id = e.getUUID();
+        HELD.remove(id);
         if (LIVE.containsKey(id) || BOOK.entry(id) != null) {
             release(id);
         }
@@ -302,12 +334,26 @@ final class Reactions {
             return;
         }
         syncs++;
+        lastSync = r + " " + ticks + " ticks";
         CombatPayloads.ReactionState msg = new CombatPayloads.ReactionState(t.getId(), (byte) r.ordinal(), ticks);
         for (ServerPlayer sp : PlayerLookup.tracking(t)) {
             if (sp.connection != null && ServerPlayNetworking.canSend(sp, CombatPayloads.ReactionState.TYPE)) {
                 ServerPlayNetworking.send(sp, msg);
                 payloadsSent++;
             }
+        }
+    }
+
+    /** A player starts tracking {@code e} in the middle of a reaction: it gets the state with the remaining time. */
+    static void onStartTracking(Entity e, ServerPlayer player) {
+        ReactionBook.Entry en = BOOK.entry(e.getUUID());
+        long now = e.level().getGameTime();
+        if (en != null && en.until() > now && player.connection != null
+                && ServerPlayNetworking.canSend(player, CombatPayloads.ReactionState.TYPE)) {
+            ServerPlayNetworking.send(player, new CombatPayloads.ReactionState(e.getId(), (byte) en.reaction().ordinal(),
+                    (int) (en.until() - now)));
+            payloadsSent++;
+            lateJoins++;
         }
     }
 

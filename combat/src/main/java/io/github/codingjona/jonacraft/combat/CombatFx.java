@@ -18,6 +18,7 @@ final class CombatFx {
 
     private CombatFx() {}
 
+    /** Plays at {@code at}. At a mob only impact, cloth and thud sounds: a mob never gets a voice it does not have. */
     static void sound(Entity at, SoundEvent e, float volume, float pitch) {
         at.level().playSound(null, at.getX(), at.getY(), at.getZ(), e, SoundSource.PLAYERS, volume, pitch);
     }

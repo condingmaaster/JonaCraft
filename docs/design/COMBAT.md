@@ -236,18 +236,35 @@ enabled=true                  # master switch
 moves.dodge=true              # per move: dodge, kick, roundhouse, heavy, combo, parry, grab, throw, takedown, tackle
 moves.kick=true
 ...
+reactions.stumble=true        # per reaction: stumble, stun, knockdown (false = plain stagger)
 stamina.max=100
 stamina.regen_per_tick=0.6
-stamina.regen_delay=20
+stamina.regen_delay=20        # ticks after the last spend before stamina regenerates
+combo.window=25               # ticks allowed between two light combo hits
+parry.window=6                # perfect parry: shield raised for at most this many ticks
+parry.lockout=10
+parry.counter_window=30
+parry.counter_bonus=0.5
+heavy.min_charge=10
+heavy.max_charge=30
+heavy.unarmed_mult_max=2.0
+heavy.sweep_fraction=0.5
+attack.min_strength=0.9       # vanilla attack strength needed for combo steps and heavy release
 pvp.enabled=false             # moves never hit players unless true
 unarmed.grab_players=false    # needs pvp.enabled too
+unarmed.grab_max_width=1.0
+unarmed.grab_max_height=2.0
+targets.protect_friendly=true # own tamed animals, villagers, traders, leashed mobs, armour stands are never targets
 hud.stamina_bar=true          # client
 animation.third_person=true   # client
 animation.first_person=true   # client
-reactions.stumble=true        # per reaction: stumble, stun, knockdown (false = plain stagger)
 animation.reactions=true      # client: lay knocked-down mobs down, sway stumble/stun
 move.<id>.<field>=<value>     # optional overrides of moves.properties (windup, active, recovery, cooldown, cost, ...)
 ```
+
+Friendly targets (`targets.protect_friendly`, default on): kick, heavy (also its sweep), tackle, grab and every
+reaction skip tamed animals (wolves, cats, parrots, tamed horses), villagers and wandering traders, leashed mobs and
+armour stands. Hostile mobs, neutral wild animals and (PvP on) players are targets as before.
 
 Fairness rules
 1. Every move costs stamina and has recovery; recovery blocks every other move.
@@ -345,7 +362,7 @@ works against players, **any** heavy hit disables a raised shield (`disableShiel
   attack is cancelled — removed at the `RETURN` of `Player.attack`, and at end of tick as a fallback.
 - **Animation conflicts** with other model mods (e.g. emote mods) — our mixin only writes while a move is active.
 - Open: should stamina replace part of the sprint mechanic? (V1: no.) Should parry also deflect arrows? (V1: no.)
-- Open: knockdown render pose for mobs (needs a renderer hook) and break-fall for players.
+- Open: break-fall for players. (The knockdown render pose for mobs is done, see §8 and §14.)
 - Open: owner decision on default keys (Left Alt may be used by OS window managers on Linux).
 
 ## 13. Implementation status (0.1.0-alpha.1)
@@ -361,7 +378,7 @@ works against players, **any** heavy hit disables a raised shield (`disableShiel
   modifier removed at end of tick, perfect parry and dodge i-frames in `ServerLivingEntityEvents.ALLOW_DAMAGE`,
   stagger (slowness + attacks of the staggered mob cancelled in `ALLOW_DAMAGE`), grab hold / throw with landing impact
   / takedown, reset on respawn and dimension change, stamina sync.
-- Client: 4 key mappings (Left Alt dodge, V kick, R heavy hold, G grab/throw), request sending, stamina bar under the
+- Client: 4 key mappings (Left Alt dodge, Z kick/tackle, R heavy hold, Y grab/throw; first prototype: V and G), request sending, stamina bar under the
   crosshair (only when not full or after a refusal), move playback for every tracked player.
 - Mixins (client only, `jonacraft_combat.client.mixins.json`, refmap generated and validated by the Mixin AP):
   - `HumanoidModel.setupAnim(Lnet/minecraft/world/entity/LivingEntity;FFFFF)V` @ `TAIL`
@@ -371,9 +388,11 @@ works against players, **any** heavy hit disables a raised shield (`disableShiel
     @ `INVOKE PoseStack.pushPose()V ordinal 0, shift AFTER` (intermediary `class_759.method_3228`).
   - Common (`jonacraft_combat.mixins.json`): `Player.attack(Lnet/minecraft/world/entity/Entity;)V` @ `RETURN`
     (intermediary `class_1657.method_7324`) — removes the combo damage modifier right after the hit.
-- Debug command `/jonacraft_combat test <kick|roundhouse|throw|takedown|reject|dodge|heavy|stagger> <target>`
-  (permission 2): runs the real request handler with a Fabric `FakePlayer` actor placed 1.6 blocks west of the
-  target; `stagger` applies a 60-tick stagger directly.
+- Debug command `/jonacraft_combat test <kick|roundhouse|heavy|tackle|tacklemiss|lockout|throw|throwceiling|throwpane|
+  throwledge|takedown|reject|dodge|stagger|stumble|stun|knockdown|hold6|rehit> <target>` (permission 2): runs the real
+  request handler with a Fabric `FakePlayer` actor placed 1.6 blocks west of the target; `stagger` and the three
+  reaction names apply directly, `hold6` and `rehit` count the reaction messages, `throwpane`/`throwledge` build a
+  glass-pane wall or a 4-block platform and restore the blocks afterwards.
 - Languages: `en_us.json` and `de_de.json` (same key set, checked by the self-test).
 
 ### Deviations from the draft
@@ -383,7 +402,7 @@ works against players, **any** heavy hit disables a raised shield (`disableShiel
   speed 1.1→0.8 (the `hurt()` call already adds vanilla's 0.4 knockback). With 1.5 a zombie flew ~8 blocks.
 - Stagger and grab immunity share one tag, `jonacraft_combat:grab_immune` (bosses, golems, ravager, …).
 - Not implemented yet: stamina regen reduction while charging is "no regen" (as designed) but there is no sprint
-  cost; parry against projectiles; mob knockdown render pose; break-fall; client-side dodge prediction.
+  cost; parry against projectiles; break-fall; client-side dodge prediction.
 
 ### Evidence
 - `./gradlew --no-daemon :combat:check :combat:build`: BUILD SUCCESSFUL, `CombatSelfTest passed: 138056 checks`
@@ -465,10 +484,10 @@ wind-up / active / recovery (the active tick is when the hit lands).
 
 | Move | Input | Timing | Damage | Knockback | Reaction on the mob | What the mob visibly does | What the player visibly does | Sound |
 |---|---|---|---|---|---|---|---|---|
-| Kick (weapon in hand) | Z | 2 / 2 / 2, cooldown 10 (own group) | 2.0 | 0.1 (the 0.4 of `hurt()` is cancelled) | stumble 12 | is turned 140° away (body, head, yaw), sways, hardly moves (0.2 blocks) | snap kick: knee chamber, lean back at the hips, leg whips out and back; first person: short dip | swing + knock, sweep arc |
+| Kick (weapon in hand) | Z | 2 / 2 / 2, cooldown 10 (own group), shared 12-tick lockout with roundhouse and tackle | 2.0 | 0.1 (the 0.4 of `hurt()` is cancelled) | stumble 12 | is turned 140° away (body, head, yaw), sways, hardly moves (0.2 blocks) | snap kick: knee chamber, lean back at the hips, leg whips out and back; first person: short dip | swing + knock, sweep arc |
 | Roundhouse (empty hand) | Z | 4 / 2 / 6, cooldown 20 | 3.0 | 0.15 | stumble 15 | turned 155° away, sways | torso winds, leg swings out and around | same, lower pitch |
 | Heavy | R hold, release | charge 10-30, 0 / 3 / 14, cooldown 10 | AD × 1.0-1.75 (unarmed ×2.0) | 0.5 total | stun 15 at full charge (unarmed hook 20 always); armour -50 % for 100 ticks, armour pieces take 2.4-6 extra durability damage | stands dazed and sways; armour value halves for 5 s | body wound up while charging, unwinds through the hit (hips turn, lean in) | heavy hit (boom, crack, clank), crit sparks scaled with the charge |
-| Tackle | Z while sprinting for 10 ticks | 0 / 2 / 14, cooldown 40 | 1.0 | 0.5 forward + 0.25 up | knockdown 30 | is thrown about 3 blocks, lies on its back for 1.5 s, dust when it lands | leans in at the hips with both arms forward, loses sprint, 50 % slower for the 14 recovery ticks | tackle hit, landing thud |
+| Tackle | Z while sprinting for 10 ticks | 0 / 2 / 14, cooldown 40, 12-tick lockout shared with the kicks; a tackle that hits nothing keeps only a third of its stamina cost and has no self-slow | 1.0 | 0.5 forward + 0.25 up | knockdown 30 | is thrown about 3 blocks, lies on its back for 1.5 s, dust when it lands | leans in at the hips with both arms forward, loses sprint, 50 % slower for the 14 recovery ticks | tackle hit, landing thud |
 | Grab | Y (empty hand) | 2 / 6 / 4, cooldown 30 | - | pulls the mob in front | stun while held | pinned in front of the player | arms forward, torso leaning in | vanilla weak hit |
 | Hip throw | Y again or hold timeout | 4 / 2 / 10 | 4.0 on landing | arc: up 0.55, lands 2 blocks behind the player | stun in the air, knockdown 30 on landing | hoisted beside the shoulder, flies over the hip, lands behind and lies there; blocked arc: slammed down in place | hips pivot towards the opponent, deep bend at the launch tick, pulling arms; first person: pull across and down | throw whoosh, landing thud |
 | Takedown | Z while holding | 3 / 2 / 12 | 3.0 | slammed down in place | knockdown 30 | goes down where it stands | bends forward over the opponent | slam, landing thud |
@@ -512,3 +531,35 @@ Controls screen, whether the zombie reads the turn-away as intended in real figh
 6. F5: look at the hip pivot and the tackle lean; check legs and arms do not snap; second player on LAN if possible.
 7. Sounds: kick, heavy, tackle and thud fit next to vanilla loudness (or say which to rework).
 
+### Follow-up fixes (branch `agent/combat-moves-fixes`)
+- Reaction messages are sent only when a reaction starts or is replaced, and carry the *remaining* ticks; a reaction
+  that is only extended (a knocked-down mob hit again) sends one message with the new remaining time and the client
+  lengthens the running curve instead of restarting its ease-in. The grab hold refreshes its stun quietly (no packet,
+  no wildlife call per tick). A player who starts tracking a mob mid-reaction gets the state with the remaining time.
+- Heavy sword sweeps use the quiet hurt (no extra 0.4 knockback). A blocked hip throw slams with the takedown's damage
+  (3.0), not the throw's (4.0). The throw arc is also checked along its whole path in steps of at most half the
+  entity's width, and needs ground within 3 blocks below the landing spot, otherwise it is a slam.
+- Static lists (thrown, finishers, staggered, actors, held) are emptied when the server stops; held bookkeeping is
+  released on grab end, reset, forget and unload.
+- Sound at mobs (owner report: a skeleton "growled"): the module plays only four sounds at a target mob's position
+  (kick hit, heavy hit, tackle hit, landing thud) plus vanilla hurt sounds from `hurt()`; nothing else is voiced and
+  wildlife plays no monster sound (it only plays `GENERIC_EAT` for wolves). The likeliest culprits were the first
+  versions of the landing thud and the heavy boom, 0.4-0.5 s tones gliding down to 40 Hz with limiter harmonics, which
+  can read as a groan. They are now 0.25-0.34 s knocks with a 30 % glide (see `combat/SOUND_SOURCES.md`). Not verified
+  by ear.
+
+
+Headless evidence of the follow-up (flat world, FakePlayer actor, zombie unless noted; no client, so `sent` stays 0):
+- Held for 6 ticks: 1 message composed (`STUN 4 ticks`) and 1 wildlife stagger call (before: one of each per tick);
+  a second knockdown on a lying mob (`rehit`): outcome EXTENDED, one message with the remaining time (30 ticks left at
+  +10), a stumble during the knockdown sends nothing.
+- Tamed wolf (`protectedTarget=true`): kick accepted but moved 0.000 blocks, no reaction; villager: grab -> NO_TARGET;
+  zombie: kicked as before.
+- Throw arc: glass-pane wall with only one sample point -> `SLAM (swept path blocked between flight ticks 2 and 3 of
+  16)`; 4-block platform edge -> `SLAM (no ground within 3 blocks below the landing spot)`.
+- Tackle that hits nothing: stamina 100 -> 88.33 (a third of 35 stays spent), sprint off, no self-slow; a hit tackle
+  keeps the self-slow.
+- Lockout: after a snap kick, +6 roundhouse -> COOLDOWN, tackle -> COOLDOWN, dodge -> OK; +17 roundhouse -> COOLDOWN;
+  +18 tackle -> OK.
+- Not shown: the packet on start-tracking (needs a connected player), the client side of the extended curve (pure
+  test only), static lists after a real world switch.

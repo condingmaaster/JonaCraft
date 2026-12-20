@@ -139,8 +139,33 @@ public final class CombatServer {
     static void forget(ServerPlayer p) {
         Actor a = ACTORS.remove(p.getUUID());
         if (a != null) {
+            releaseHeld(a);
             removeModifiers(a);
         }
+    }
+
+    /** The actor lets go of its grabbed mob (the mob is no longer held by the reaction layer). */
+    private static void releaseHeld(Actor a) {
+        if (a.held != null) {
+            Reactions.unhold(a.held);
+            a.held = null;
+        }
+    }
+
+    /**
+     * Server stopping or stopped: every static list and map is emptied so entities of a closed (single-player) world
+     * are never acted on in the next one. Reactions are released first by {@link Reactions#releaseAll}.
+     */
+    static void clearAll() {
+        for (Actor a : ACTORS.values()) {
+            releaseHeld(a);
+            removeModifiers(a);
+        }
+        ACTORS.clear();
+        DEBUG_ACTORS.clear();
+        STAGGERED.clear();
+        THROWN.clear();
+        FINISHERS.clear();
     }
 
     static void reset(ServerPlayer p) {
@@ -148,7 +173,7 @@ public final class CombatServer {
         boolean posed = a.state.charging() || a.state.move() != Move.NONE;
         removeModifiers(a);
         a.state.reset();
-        a.held = null;
+        releaseHeld(a);
         a.lastSentStamina = -1;
         if (posed) {
             broadcast(p, Move.NONE, 0, (byte) 0); // viewers must not keep a charge or move pose
@@ -313,7 +338,7 @@ public final class CombatServer {
             }
             holdGrabbed(a, now);
             if (before != Move.NONE && a.state.move() == Move.NONE && a.held != null) {
-                a.held = null; // grab recovered without a throw
+                releaseHeld(a); // grab recovered without a throw
             }
             sendStamina(a, false);
         }
@@ -355,8 +380,7 @@ public final class CombatServer {
             return;
         }
         if (!t.isAlive() || t.level() != a.player.level() || t.distanceTo(a.player) > 4) {
-            Reactions.unhold(t);
-            a.held = null;
+            releaseHeld(a);
             return;
         }
         CombatState.Phase ph = a.state.phase(now);
@@ -438,7 +462,7 @@ public final class CombatServer {
                 LivingEntity t = a.held;
                 if (t == null || !grabbable(p, t) || !t.isAlive()
                         || reachTo(p, t) > spec.reach() + 0.5) {
-                    a.held = null;
+                    releaseHeld(a);
                     sound(p, SoundEvents.PLAYER_ATTACK_NODAMAGE, 0.6f, 1.2f);
                 } else {
                     Reactions.hold(t, now);
@@ -447,17 +471,15 @@ public final class CombatServer {
             }
             case THROW -> {
                 LivingEntity t = a.held;
-                a.held = null;
+                releaseHeld(a);
                 if (t != null && t.isAlive()) {
-                    Reactions.unhold(t);
-                    hipThrow(p, t, spec, spec.damage() * a.state.consumeCounter(now), now);
+                    hipThrow(p, t, spec, a.state.consumeCounter(now), now);
                 }
             }
             case TAKEDOWN -> {
                 LivingEntity t = a.held;
-                a.held = null;
+                releaseHeld(a);
                 if (t != null && t.isAlive()) {
-                    Reactions.unhold(t);
                     slam(p, t, spec, spec.damage() * a.state.consumeCounter(now), now);
                 }
             }
@@ -505,7 +527,7 @@ public final class CombatServer {
                         o.getX() - p.getX(), o.getZ() - p.getZ(), p.hasLineOfSight(o))) {
                     continue;
                 }
-                o.hurt(src, attackDamage(p, o, src) * a.state.heavyMultiplier(false) * sweep);
+                hurtQuiet(o, src, attackDamage(p, o, src) * a.state.heavyMultiplier(false) * sweep);
                 push(p, o, 0.6f);
             }
             if (p.level() instanceof ServerLevel sl) {
@@ -522,7 +544,8 @@ public final class CombatServer {
      * Before launching the arc is sampled for collisions and the landing chunk checked; if anything blocks it
      * (a low ceiling, a wall, an unloaded chunk, the world border) the opponent is slammed down in place instead.
      */
-    private static void hipThrow(ServerPlayer p, LivingEntity t, MoveSpec spec, float damage, long now) {
+    private static void hipThrow(ServerPlayer p, LivingEntity t, MoveSpec spec, float counter, long now) {
+        float damage = spec.damage() * counter;
         double drop = Math.max(0, Math.min(1.5, t.getY() - p.getY()));
         ThrowArc.Plan plan = ThrowArc.plan(t.getX(), t.getZ(), p.getX(), p.getZ(), p.getYRot(),
                 spec.x("behind", 2f), spec.lift(), spec.knockback(), drop);
@@ -530,7 +553,8 @@ public final class CombatServer {
         if (blocked != null) {
             slams++;
             lastThrow = "SLAM (" + blocked + ")";
-            slam(p, t, catalog.get(Move.TAKEDOWN), damage, now);
+            MoveSpec down = catalog.get(Move.TAKEDOWN); // a blocked throw is a takedown, with the takedown's damage
+            slam(p, t, down, down.damage() * counter, now);
             return;
         }
         arcThrows++;
@@ -544,7 +568,15 @@ public final class CombatServer {
         CombatFx.sound(p, CombatSounds.THROW_WHOOSH, 0.9f, 1f);
     }
 
-    /** Null if the planned arc is free, otherwise why it is not. Samples {@code samples} points with noCollision. */
+    /** How far below the landing spot there must be ground, in blocks. */
+    static final double GROUND_WITHIN = 3.0;
+
+    /**
+     * Null if the planned arc is free, otherwise why it is not. Checks the landing chunk and world border, then
+     * {@code samples} points of the arc, then the whole swept path in steps no larger than half the entity's width
+     * (so a thin wall or a glass pane between two sample points is not missed), then the landing box itself and that
+     * there is ground within {@link #GROUND_WITHIN} blocks below it (no throwing someone off a ledge).
+     */
     private static String arcBlocked(Level level, LivingEntity t, ThrowArc.Plan plan, int samples) {
         BlockPos land = BlockPos.containing(plan.landX(), t.getY(), plan.landZ());
         if (!level.hasChunkAt(land)) {
@@ -561,6 +593,29 @@ public final class CombatServer {
             if (!level.noCollision(t, box.move(o[0], o[1], o[2]))) {
                 return "blocked at flight tick " + tick + " of " + n;
             }
+        }
+        double stepMax = Math.max(0.1, t.getBbWidth() / 2.0);
+        double[] prev = ThrowArc.offset(plan, 0);
+        for (int tick = 1; tick <= n - 1; tick++) {
+            double[] cur = ThrowArc.offset(plan, tick);
+            double len = Math.sqrt(Math.pow(cur[0] - prev[0], 2) + Math.pow(cur[1] - prev[1], 2) + Math.pow(cur[2] - prev[2], 2));
+            int parts = Math.max(1, (int) Math.ceil(len / stepMax));
+            for (int k = 1; k <= parts; k++) {
+                double f = k / (double) parts;
+                if (!level.noCollision(t, box.move(prev[0] + (cur[0] - prev[0]) * f, prev[1] + (cur[1] - prev[1]) * f,
+                        prev[2] + (cur[2] - prev[2]) * f))) {
+                    return "swept path blocked between flight ticks " + (tick - 1) + " and " + tick + " of " + n;
+                }
+            }
+            prev = cur;
+        }
+        double[] end = ThrowArc.offset(plan, n);
+        AABB landBox = box.move(end[0], Math.min(0, end[1]) + 0.001, end[2]);
+        if (!level.noCollision(t, landBox)) {
+            return "landing spot is blocked";
+        }
+        if (level.noCollision(t, landBox.expandTowards(0, -GROUND_WITHIN, 0))) {
+            return "no ground within " + (int) GROUND_WITHIN + " blocks below the landing spot";
         }
         return null;
     }
@@ -582,15 +637,19 @@ public final class CombatServer {
         ServerPlayer p = a.player;
         p.setSprinting(false);
         a.sprintTicks = 0;
-        AttributeInstance speed = p.getAttribute(Attributes.MOVEMENT_SPEED);
-        if (speed != null && !creative(p)) {
-            speed.removeModifier(TACKLE_SLOW);
-            speed.addTransientModifier(new AttributeModifier(TACKLE_SLOW, -spec.x("self_slow", 0.5f),
-                    AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
-            a.tackleSlow = true;
-        }
         LivingEntity t = findTarget(p, spec.reach(), a.targetHint, false);
-        if (t == null) {
+        if (t != null) {
+            AttributeInstance speed = p.getAttribute(Attributes.MOVEMENT_SPEED);
+            if (speed != null && !creative(p)) {
+                speed.removeModifier(TACKLE_SLOW);
+                speed.addTransientModifier(new AttributeModifier(TACKLE_SLOW, -spec.x("self_slow", 0.5f),
+                        AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
+                a.tackleSlow = true;
+            }
+        } else {
+            // a tackle that hits nothing: the sprint is still lost, but only a third of the stamina stays spent and
+            // there is no self-slow
+            a.state.refund(spec.cost() * 2f / 3f);
             CombatFx.sound(p, CombatSounds.KICK_SWING, 0.9f, 0.6f);
             return;
         }
@@ -706,6 +765,11 @@ public final class CombatServer {
         cancelAttacks(t, ticks, now);
     }
 
+    /** Refresh of a running cancel (the grab hold): only the end time moves, no wildlife call. */
+    static void keepAttacksCancelled(LivingEntity t, int ticks, long now) {
+        STAGGERED.merge(t.getUUID(), now + ticks, Math::max);
+    }
+
     /** The melee blows of {@code t} are cancelled for {@code ticks} (and the wildlife module pauses its tactics). */
     static void cancelAttacks(LivingEntity t, int ticks, long now) {
         STAGGERED.merge(t.getUUID(), now + ticks, Math::max);
@@ -818,7 +882,28 @@ public final class CombatServer {
     private static List<LivingEntity> candidates(ServerPlayer p, double reach) {
         AABB box = p.getBoundingBox().inflate(reach + 1.0);
         return p.level().getEntitiesOfClass(LivingEntity.class, box,
-                e -> e != p && e.isAlive() && !e.isSpectator() && (!(e instanceof Player) || config.pvp()));
+                e -> e != p && e.isAlive() && !e.isSpectator() && (!(e instanceof Player) || config.pvp())
+                        && !protectedTarget(e));
+    }
+
+    /**
+     * Friendly entities no move may target or react: tamed animals (wolves, cats, parrots, horses, ...), villagers
+     * and wandering traders, leashed mobs and armour stands. Hostile mobs, neutral wild animals and (PvP on) players
+     * are not protected. Switch: {@code targets.protect_friendly}.
+     */
+    static boolean protectedTarget(LivingEntity e) {
+        if (!config.protectFriendly()) {
+            return false;
+        }
+        if (e instanceof net.minecraft.world.entity.TamableAnimal ta && ta.isTame()) {
+            return true;
+        }
+        if (e instanceof net.minecraft.world.entity.animal.horse.AbstractHorse h && h.isTamed()) {
+            return true;
+        }
+        return e instanceof net.minecraft.world.entity.npc.AbstractVillager
+                || e instanceof net.minecraft.world.entity.decoration.ArmorStand
+                || (e instanceof net.minecraft.world.entity.Mob m && m.isLeashed());
     }
 
     static double reachTo(ServerPlayer p, LivingEntity e) {
@@ -828,7 +913,7 @@ public final class CombatServer {
     }
 
     private static boolean valid(ServerPlayer p, LivingEntity e, double reach, boolean grab) {
-        if (e == p || !e.isAlive() || e.isRemoved() || e.level() != p.level()) {
+        if (e == p || !e.isAlive() || e.isRemoved() || e.level() != p.level() || protectedTarget(e)) {
             return false;
         }
         if (e instanceof Player && !(config.pvp() && (!grab || config.grabPlayers()))) {
@@ -954,6 +1039,12 @@ public final class CombatServer {
     static void debugRegister(ServerPlayer fake) {
         DEBUG_ACTORS.add(fake.getUUID());
         ACTORS.put(fake.getUUID(), new Actor(fake, new CombatState(config, catalog)));
+    }
+
+    /** Debug hook: whether the actor currently carries the tackle self-slow. */
+    static boolean debugTackleSlow(ServerPlayer p) {
+        AttributeInstance speed = p.getAttribute(Attributes.MOVEMENT_SPEED);
+        return speed != null && speed.hasModifier(TACKLE_SLOW);
     }
 
     /** Debug hook: the fake actor has been sprinting for {@code ticks}. */
