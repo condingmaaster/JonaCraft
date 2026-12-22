@@ -58,6 +58,11 @@ public final class TerraDebugCommand {
                         .executes(context -> streams(context, 256))
                         .then(Commands.argument("radius", IntegerArgumentType.integer(16, MAX_RADIUS))
                                 .executes(context -> streams(context, IntegerArgumentType.getInteger(context, "radius")))))
+                .then(Commands.literal("plandigest")
+                        .executes(context -> planDigest(context, 1024))
+                        .then(Commands.argument("radius", IntegerArgumentType.integer(16, TUNE_MAX_RADIUS))
+                                .executes(context -> planDigest(context,
+                                        IntegerArgumentType.getInteger(context, "radius")))))
                 .then(Commands.literal("heights")
                         .executes(context -> heights(context, 256))
                         .then(Commands.argument("points", IntegerArgumentType.integer(1, MAX_POINTS))
@@ -192,6 +197,57 @@ public final class TerraDebugCommand {
             return null;
         }
         return StreamCache.of(level, generator, config.params(generator.getSeaLevel()));
+    }
+
+    /**
+     * Proof of unchanged plans: one 64-bit digest over every stream that has a column in the square of
+     * {@code radius} blocks around the caller (spring, end, counts and every column in planning order, in the
+     * fixed cell order of {@link StreamCache#streamsIn}). Two builds that plan the same streams print the same
+     * digest. Cells not cached yet are planned, within a 20 s budget (said if it ran out).
+     */
+    private static int planDigest(CommandContext<CommandSourceStack> context, int radius) {
+        StreamCache cache = cache(context);
+        if (cache == null) return 0;
+        BlockPos at = BlockPos.containing(context.getSource().getPosition());
+        long start = System.nanoTime();
+        StreamCache.Found found = cache.streamsIn(at.getX() - radius, at.getZ() - radius,
+                at.getX() + radius, at.getZ() + radius, start + TUNE_BUDGET_NANOS);
+        long digest = 0x9E3779B97F4A7C15L;
+        long columns = 0;
+        for (StreamPlanner.Stream stream : found.streams()) {
+            digest = mixDigest(digest, stream.springX(), stream.springY(), stream.springZ(), stream.end().ordinal(),
+                    stream.centre(), stream.tarns(), stream.notches());
+            // The centre line is in flow order; the side, tarn and pond columns after it are a set (their order
+            // may differ between two server starts), so they are mixed with a sum.
+            long others = 0;
+            for (int i = 0; i < stream.columns().size(); i++) {
+                StreamPlanner.Column column = stream.columns().get(i);
+                if (i < stream.centre()) {
+                    digest = mixDigest(digest, column.x(), column.z(), column.water(), column.floor(), 0, 0, 0);
+                } else {
+                    others += mixDigest(0x1234567L, column.x(), column.z(), column.water(), column.floor(), 0, 0, 0);
+                }
+                columns++;
+            }
+            digest = mixDigest(digest, others, 0, 0, 0, 0, 0, 0);
+        }
+        String line = String.format("plandigest: %016x over %d streams, %d columns (radius %d around %d %d)%s;"
+                        + " %.1f s", digest, found.streams().size(), columns, radius, at.getX(), at.getZ(),
+                found.complete() ? "" : " INCOMPLETE (planning budget used up)", (System.nanoTime() - start) / 1e9);
+        io.github.codingjona.jonacraft.terra.fabric.JonaCraftTerra.LOGGER.info(line);
+        say(context, line);
+        return found.streams().size();
+    }
+
+    private static long mixDigest(long state, long a, long b, long c, long d, long e, long f, long g) {
+        long[] values = {a, b, c, d, e, f, g};
+        for (long value : values) {
+            state = (state ^ value) * 0x9E3779B97F4A7C15L;
+            state ^= state >>> 29;
+            state *= 0xBF58476D1CE4E5B9L;
+            state ^= state >>> 32;
+        }
+        return state;
     }
 
     private static int heights(CommandContext<CommandSourceStack> context, int points) {
@@ -392,9 +448,9 @@ public final class TerraDebugCommand {
                 + " largest drop %s", ends, tarns, notches, describe(longest), describe(deepest)));
         long plans = cache.plans.get(), chunks = cache.chunks.get(), streamPlans = cache.streamPlans.get();
         say(context, String.format("streams cost: %d spring cells planned, %.3f ms each; %d chunks written,"
-                        + " %.3f ms per chunk (planning included)", plans,
+                        + " %.3f ms per chunk (planning included); %d cells found being planned by another thread", plans,
                 plans == 0 ? 0.0 : cache.planNanos.get() / 1e6 / plans, chunks,
-                chunks == 0 ? 0.0 : cache.chunkNanos.get() / 1e6 / chunks));
+                chunks == 0 ? 0.0 : cache.chunkNanos.get() / 1e6 / chunks, cache.sharedCells()));
         say(context, String.format("streams profile: %d plans gave a stream (%.0f lattice points each), %d did not"
                         + " (%.1f points each); %d noise samples for %d lattice lookups (%.0f %% computed),"
                         + " %.1f density evaluations per sample", streamPlans,

@@ -22,6 +22,8 @@ import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
  */
 public final class TerraMixinPlugin implements IMixinConfigPlugin {
     public static final String HOOK_PROPERTY = "jonacraft_terra.afterCarversHook";
+    /** {@code -Djonacraft.terra.aquiferSkip=false} leaves the aquifer shortcut ({@code NoiseBasedAquiferMixin}) off. */
+    public static final String AQUIFER_SKIP_PROPERTY = "jonacraft.terra.aquiferSkip";
     private static final String MIXIN = "ChunkStatusTasksMixin";
     private static final String HANDLER = "jonacraftTerra$afterCarvers";
     private static final Logger LOGGER = LoggerFactory.getLogger("jonacraft_terra");
@@ -36,6 +38,11 @@ public final class TerraMixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+        // The aquifer shortcut gives vanilla's own answers faster; this switch exists to prove that (A/B runs) and
+        // as a way out if another mod changes the aquifer.
+        if (mixinClassName.endsWith(".NoiseBasedAquiferMixin")) {
+            return !"false".equals(System.getProperty(AQUIFER_SKIP_PROPERTY));
+        }
         return true;
     }
 

@@ -56,5 +56,7 @@ abstract class PlacedFeatureMixin {
         String name = nanos > ledger.featureMax(module)
                 ? feature.unwrapKey().map(key -> key.location().toString()).orElse(null) : null;
         ledger.recordFeature(module, nanos, name);
+        ledger.recordFeatureStat(feature, () -> feature.unwrapKey().map(key -> key.location().toString()).orElse("?"),
+                nanos);
     }
 }
