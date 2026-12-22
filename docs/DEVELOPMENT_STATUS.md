@@ -123,3 +123,9 @@ The owner played two sessions (about 60 and 28 minutes, client logs without ERRO
 3. Implement Terra world preset and connect preview to actual terrain/biome generation only after integration tests; inspect fixed seeds and generation-order seams. Add original three forest assets and bounded Climate/hydrology tests.
 4. Then Wildlife wolf needs/memory, Industry mechanical mill and one optional Atmosphere effect; combine and test in a disposable world. No new dimension, horror, vehicle or human-NPC simulation.
 5. Reference laptop 45 FPS / 20 TPS and <=5 GB distribution remain unmeasured; execute docs/VERIFICATION.md before a release. Continue roadmap only after evidence-based gates.
+
+## Solo shift 2026-12-22 (branch agent/solo-shift-1, based on agent/core-dev-candidate-3 at d52e36b; nothing merged to main)
+Owner lifted the pause of 2026-12-20: one single session, no sub-agents, works fully on its own and decides alone.
+- Merged agent/terra-generation-cost (shared cold stream cells, per-feature perf lines, plan digest fix, and the earlier "WIP untested" aquifer-skip mixin). `./gradlew check build` green (StreamSelfTest 3858762, WildlifeSelfTest 1339822 and all other self-tests passed).
+- Headless two-world comparison (seed 12345, 256-chunk region, disposable run folder), skip on vs `-Djonacraft.terra.aquiferSkip=false`: 0 mod blocks differ in every comparison; vanilla-only differences (sculk, ores, some water) are 131396 on-vs-off against 122064 (on, run 1 vs 2) and 125004 (off, run 1 vs 2), i.e. the same size as run-to-run noise of vanilla generation. So no sign that the mixin changes output, but this test cannot prove exactness. Decor time unchanged (21.4 vs 21.3 ms/chunk), the mixin targets the noise fill, whose cost was not measured separately.
+- Decision (made alone): keep the mixin in the branch with its off switch; it is not proven faster. Open: measure fill time on/off before relying on it.
