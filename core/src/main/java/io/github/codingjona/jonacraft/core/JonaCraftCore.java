@@ -2,6 +2,7 @@ package io.github.codingjona.jonacraft.core;
 
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
@@ -72,8 +73,13 @@ public final class JonaCraftCore implements ModInitializer {
             scheduler = null;
             worldState = null;
         });
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> GuideBook.giveOnce(handler.getPlayer()));
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
                 dispatcher.register(Commands.literal("jonacraft")
+                        .then(Commands.literal("guide").executes(context -> {
+                            GuideBook.give(context.getSource().getPlayerOrException());
+                            return 1;
+                        }))
                         .then(Commands.literal("diagnostics").executes(context -> {
                             var current = scheduler();
                             if (current.isEmpty()) {

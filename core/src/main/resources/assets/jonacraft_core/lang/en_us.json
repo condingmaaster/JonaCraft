@@ -14,5 +14,12 @@
   "jonacraft_core.setting.profile": "Performance profile",
   "jonacraft_core.setting.profile.value.performance": "Performance",
   "jonacraft_core.setting.profile.value.balanced": "Balanced",
-  "jonacraft_core.setting.profile.value.ultra": "Ultra"
+  "jonacraft_core.setting.profile.value.ultra": "Ultra",
+  "jonacraft_core.guide.page.1": "JonaCraft guide. This book is given once; /jonacraft guide gives a new one. Everything here is an early development build and may change.",
+  "jonacraft_core.guide.page.2": "World: the Highlands world type has real mountains, valleys with streams, and the maple, redwood, larch and alder woods. Look for the alder floodplain in valley floors.",
+  "jonacraft_core.guide.page.3": "Wood: maple, redwood, larch and alder each give logs, planks, stairs, slabs, doors, signs and more. Logs go on the saw bench for extra planks.",
+  "jonacraft_core.guide.page.4": "Machines: the hand mill works with a crank; sneak with empty hands to open its screen. Water wheels turn shafts; a power gauge shows what a line has. The screw press needs power 6. Chutes and belts carry items.",
+  "jonacraft_core.guide.page.5": "Combat: Left Alt plus a direction dodges, V kicks or tackles while sprinting, G grabs and throws with empty hands, hold R for a heavy hit. Keys can be changed in the controls menu.",
+  "jonacraft_core.guide.page.6": "Survival: you get thirsty. Sneak at water with both hands empty, or drink a water bottle. Cold, heat, eating the same food and long waking also matter. Default preset: Gentle.",
+  "jonacraft_core.guide.page.7": "Settings: Mod Menu (if installed) opens the JonaCraft settings. /jonacraft profile shows the performance profile (performance, balanced, ultra). Weak machine? Set profile=performance."
 }

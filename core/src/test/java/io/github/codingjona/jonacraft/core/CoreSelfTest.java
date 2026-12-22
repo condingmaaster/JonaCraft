@@ -25,6 +25,7 @@ public final class CoreSelfTest {
         scopedSeeds();
         profiles();
         perfLedger();
+        guidePages();
         System.out.println("CoreSelfTest passed: " + checks + " checks");
     }
 
@@ -434,6 +435,21 @@ public final class CoreSelfTest {
         if (!java.util.Objects.equals(expected, actual))
             throw new AssertionError("Expected " + expected + ", got " + actual);
         checks++;
+    }
+
+    private static void guidePages() throws Exception {
+        var keys = GuidePages.pageKeys();
+        check(keys.size() == GuidePages.COUNT);
+        check(keys.stream().distinct().count() == keys.size());
+        for (String lang : new String[] {"en_us", "de_de"}) {
+            var file = java.nio.file.Path.of("src/main/resources/assets/jonacraft_core/lang/" + lang + ".json");
+            var json = com.google.gson.JsonParser.parseString(java.nio.file.Files.readString(file)).getAsJsonObject();
+            for (String key : keys) {
+                check(json.has(key));
+                int length = json.get(key).getAsString().length();
+                check(length > 20 && length <= GuidePages.MAX_PAGE_CHARS);
+            }
+        }
     }
 
     @FunctionalInterface interface Throwing { void run() throws Exception; }
