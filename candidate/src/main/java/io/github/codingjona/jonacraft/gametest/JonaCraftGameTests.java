@@ -168,4 +168,34 @@ public final class JonaCraftGameTests implements FabricGameTest {
             helper.succeed();
         });
     }
+
+    /** Saw bench and hand mill on motors: logs become planks, raw iron becomes twice the concentrate. */
+    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 900)
+    public void sawBenchAndMillProcess(GameTestHelper helper) {
+        BlockPos saw = new BlockPos(2, 2, 2);
+        BlockPos mill = new BlockPos(2, 2, 6);
+        helper.setBlock(saw, JonaCraftIndustry.SAW_BENCH.defaultBlockState());
+        helper.setBlock(saw.east(), JonaCraftIndustry.CREATIVE_MOTOR.defaultBlockState());
+        helper.setBlock(mill, JonaCraftIndustry.HAND_MILL.defaultBlockState());
+        helper.setBlock(mill.east(), JonaCraftIndustry.CREATIVE_MOTOR.defaultBlockState());
+        var sawEntity = (ProcessingBlockEntity) helper.getBlockEntity(saw);
+        var millEntity = (ProcessingBlockEntity) helper.getBlockEntity(mill);
+        for (int i = 0; i < 2; i++) {
+            helper.assertTrue(sawEntity.receive(new ItemStack(Items.OAK_LOG), Direction.UP, false), "log accepted");
+            helper.assertTrue(millEntity.receive(new ItemStack(Items.RAW_IRON), Direction.UP, false), "raw iron accepted");
+        }
+        helper.succeedWhen(() -> {
+            int planks = 0, concentrate = 0;
+            for (int slot = 0; slot < sawEntity.getContainerSize(); slot++) {
+                ItemStack stack = sawEntity.getItem(slot);
+                if (stack.is(Items.OAK_PLANKS)) planks += stack.getCount();
+            }
+            for (int slot = 0; slot < millEntity.getContainerSize(); slot++) {
+                ItemStack stack = millEntity.getItem(slot);
+                if (stack.is(JonaCraftIndustry.IRON_CONCENTRATE)) concentrate += stack.getCount();
+            }
+            helper.assertTrue(planks >= 8, "2 logs give at least 8 planks, found " + planks);
+            helper.assertTrue(concentrate == 4, "2 raw iron give 4 concentrate, found " + concentrate);
+        });
+    }
 }
