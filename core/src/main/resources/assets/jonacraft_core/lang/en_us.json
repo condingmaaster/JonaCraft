@@ -27,5 +27,7 @@
   "jonacraft_core.season.autumn": "Autumn",
   "jonacraft_core.season.winter": "Winter",
   "jonacraft_core.season.now": "Season: %s, day %s of %s",
-  "jonacraft_core.season.off": "Seasons are switched off (config/jonacraft/seasons.properties)"
+  "jonacraft_core.season.off": "Seasons are switched off (config/jonacraft/seasons.properties)",
+  "jonacraft_core.setting.seasons.enabled": "Seasons",
+  "jonacraft_core.setting.seasons.days": "Days per season"
 }

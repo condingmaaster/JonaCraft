@@ -348,4 +348,17 @@ public final class JonaCraftGameTests implements FabricGameTest {
             });
         });
     }
+
+    /** Every module's published settings parse into the registry of the settings screen without a warning. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void publishedSettingsAreValid(GameTestHelper helper) {
+        Object shared = net.fabricmc.loader.api.FabricLoader.getInstance().getObjectShare()
+                .get(io.github.codingjona.jonacraft.core.settings.SettingsShare.KEY);
+        var registry = io.github.codingjona.jonacraft.core.settings.SettingsRegistry.fromShared(shared);
+        helper.assertTrue(registry.warnings().isEmpty(), "settings warnings: " + registry.warnings());
+        helper.assertTrue(registry.get("seasons.enabled") != null && registry.get("seasons.days") != null, "season settings are listed");
+        helper.assertTrue(registry.get("core.profile") != null, "the profile setting is listed");
+        helper.assertTrue(registry.all().size() >= 10, "settings of several modules, found " + registry.all().size());
+        helper.succeed();
+    }
 }

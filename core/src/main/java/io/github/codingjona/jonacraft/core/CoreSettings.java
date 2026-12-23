@@ -45,8 +45,27 @@ final class CoreSettings {
             profile.put("file", "jonacraft/core.properties");
             profile.put("key", PerformanceProfile.CONFIG_KEY);
             list.add(0, profile);                // Core's group comes first
+            list.add(1, seasonSetting("seasons.enabled", "boolean", "true", "enabled", null));
+            Map<String, Object> days = seasonSetting("seasons.days", "int", "8", "days_per_season", "seasons.enabled");
+            days.put("min", (double) Seasons.MIN_DAYS);
+            days.put("max", (double) Seasons.MAX_DAYS);
+            list.add(2, days);
         } catch (RuntimeException e) {
             JonaCraftCore.LOGGER.warn("JonaCraft settings: could not publish Core's settings: {}", e.toString());
         }
+    }
+
+    private static Map<String, Object> seasonSetting(String id, String type, String def, String key, String dependsOn) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", id);
+        m.put("module", JonaCraftCore.MOD_ID);
+        m.put("label", "jonacraft_core.setting." + id);
+        m.put("type", type);
+        m.put("default", def);
+        m.put("restart", true);
+        if (dependsOn != null) m.put("dependsOn", dependsOn);
+        m.put("file", "jonacraft/seasons.properties");
+        m.put("key", key);
+        return m;
     }
 }
