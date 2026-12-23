@@ -198,4 +198,26 @@ public final class JonaCraftGameTests implements FabricGameTest {
             helper.assertTrue(concentrate == 4, "2 raw iron give 4 concentrate, found " + concentrate);
         });
     }
+
+    /** The crop growth hook is woven in: the same wheat field is faster at midsummer than at midwinter. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void cropsGrowWithTheSeason(GameTestHelper helper) throws Exception {
+        var level = helper.getLevel();
+        long before = level.getDayTime();
+        var method = net.minecraft.world.level.block.CropBlock.class.getDeclaredMethod("getGrowthSpeed",
+                net.minecraft.world.level.block.Block.class, net.minecraft.world.level.BlockGetter.class, BlockPos.class);
+        method.setAccessible(true);
+        BlockPos pos = helper.absolutePos(new BlockPos(2, 2, 2));
+        helper.setBlock(new BlockPos(2, 1, 2), Blocks.FARMLAND);
+        try {
+            level.setDayTime(12L * 24000L);   // midsummer with 8 days per season (the default)
+            float summer = (Float) method.invoke(null, Blocks.WHEAT, level, pos);
+            level.setDayTime(28L * 24000L);   // midwinter
+            float winter = (Float) method.invoke(null, Blocks.WHEAT, level, pos);
+            helper.assertTrue(summer > winter * 2.0f, "summer " + summer + " against winter " + winter);
+        } finally {
+            level.setDayTime(before);
+        }
+        helper.succeed();
+    }
 }

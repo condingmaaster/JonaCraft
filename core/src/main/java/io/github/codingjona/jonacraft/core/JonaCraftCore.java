@@ -53,6 +53,10 @@ public final class JonaCraftCore implements ModInitializer {
         FabricLoader.getInstance().getObjectShare().put(PerformanceProfile.SHARE_KEY, profile.id());
         LOGGER.info("JonaCraft performance profile: {}", profile.id());
         CoreSettings.publish();
+        SeasonClock.configure(SeasonsConfig.load(FabricLoader.getInstance().getConfigDir()
+                .resolve("jonacraft").resolve("seasons.properties")));
+        LOGGER.info("JonaCraft seasons: {}, {} days per season", SeasonClock.config().enabled() ? "on" : "off",
+                SeasonClock.config().daysPerSeason());
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {
             CAPABILITIES.freeze();
             scheduler = new TickScheduler(selected, e -> LOGGER.error("JonaCraft scheduled task failed", e));
@@ -76,6 +80,20 @@ public final class JonaCraftCore implements ModInitializer {
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> GuideBook.giveOnce(handler.getPlayer()));
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
                 dispatcher.register(Commands.literal("jonacraft")
+                        .then(Commands.literal("season").executes(context -> {
+                            var level = context.getSource().getLevel();
+                            if (!SeasonClock.active(level)) {
+                                context.getSource().sendSuccess(() -> Component.translatable("jonacraft_core.season.off"), false);
+                                return 1;
+                            }
+                            var seasons = SeasonClock.config();
+                            long time = level.getDayTime();
+                            Component name = Component.translatable("jonacraft_core.season."
+                                    + Seasons.season(time, seasons.daysPerSeason()).name().toLowerCase(java.util.Locale.ROOT));
+                            context.getSource().sendSuccess(() -> Component.translatable("jonacraft_core.season.now", name,
+                                    Seasons.dayInSeason(time, seasons.daysPerSeason()), seasons.daysPerSeason()), false);
+                            return 1;
+                        }))
                         .then(Commands.literal("guide").executes(context -> {
                             GuideBook.give(context.getSource().getPlayerOrException());
                             return 1;

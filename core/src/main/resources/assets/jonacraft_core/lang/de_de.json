@@ -20,6 +20,12 @@
   "jonacraft_core.guide.page.3": "Holz: Ahorn, Mammutbaum, Lärche und Erle liefern Stämme, Bretter, Treppen, Stufen, Türen, Schilder und mehr. Auf der Sägebank geben Stämme mehr Bretter.",
   "jonacraft_core.guide.page.4": "Maschinen: Die Handmühle läuft mit Kurbel; Schleichen mit leeren Händen öffnet ihren Bildschirm. Wasserräder drehen Wellen; der Kraftmesser zeigt, was eine Leitung hat. Die Schneckenpresse braucht Kraft 6. Rutschen und Bänder fördern Items.",
   "jonacraft_core.guide.page.5": "Kampf: Linke Alt-Taste plus Richtung weicht aus, V tritt oder rammt im Sprint, G greift und wirft mit leeren Händen, R halten für den schweren Schlag. Tasten lassen sich im Steuerungsmenü ändern.",
-  "jonacraft_core.guide.page.6": "Überleben: Du bekommst Durst. Schleich am Wasser mit leeren Händen oder trink eine Wasserflasche. Kälte, Hitze, immer dasselbe Essen und langes Wachsein zählen auch. Standard: Sanft.",
-  "jonacraft_core.guide.page.7": "Einstellungen: Mod Menu (falls installiert) öffnet die JonaCraft-Einstellungen. /jonacraft profile zeigt das Leistungsprofil (performance, balanced, ultra). Schwacher Rechner? Setze profile=performance."
+  "jonacraft_core.guide.page.6": "Überleben: Du bekommst Durst; trink eine Wasserflasche oder schleich mit leeren Händen ans Wasser. Kälte, Hitze, einseitiges Essen und langes Wachsein zählen auch. Jahreszeiten (/jonacraft season) ändern Wärme und Ernte: Winter ist kalt und langsam.",
+  "jonacraft_core.guide.page.7": "Einstellungen: Mod Menu (falls installiert) öffnet die JonaCraft-Einstellungen. /jonacraft profile zeigt das Leistungsprofil (performance, balanced, ultra). Schwacher Rechner? Setze profile=performance.",
+  "jonacraft_core.season.spring": "Frühling",
+  "jonacraft_core.season.summer": "Sommer",
+  "jonacraft_core.season.autumn": "Herbst",
+  "jonacraft_core.season.winter": "Winter",
+  "jonacraft_core.season.now": "Jahreszeit: %s, Tag %s von %s",
+  "jonacraft_core.season.off": "Jahreszeiten sind ausgeschaltet (config/jonacraft/seasons.properties)"
 }

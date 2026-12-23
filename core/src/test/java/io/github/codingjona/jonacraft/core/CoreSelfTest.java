@@ -26,6 +26,7 @@ public final class CoreSelfTest {
         profiles();
         perfLedger();
         guidePages();
+        seasons();
         System.out.println("CoreSelfTest passed: " + checks + " checks");
     }
 
@@ -435,6 +436,56 @@ public final class CoreSelfTest {
         if (!java.util.Objects.equals(expected, actual))
             throw new AssertionError("Expected " + expected + ", got " + actual);
         checks++;
+    }
+
+    private static void seasons() {
+        int d = 8;
+        long day = Seasons.TICKS_PER_DAY;
+        check(Seasons.season(0, d) == Seasons.Season.SPRING);
+        check(Seasons.season(8 * day, d) == Seasons.Season.SUMMER);
+        check(Seasons.season(16 * day, d) == Seasons.Season.AUTUMN);
+        check(Seasons.season(24 * day, d) == Seasons.Season.WINTER);
+        check(Seasons.season(32 * day, d) == Seasons.Season.SPRING);
+        check(Seasons.dayInSeason(0, d) == 1 && Seasons.dayInSeason(8 * day - 1, d) == 8 && Seasons.dayInSeason(8 * day, d) == 1);
+        check(Seasons.season(-5, d) == Seasons.Season.SPRING);
+        // Midsummer is warmest and fastest, midwinter coldest and slowest, the middle of spring is neutral.
+        double summer = Seasons.temperatureOffset(12 * day, d);
+        double winter = Seasons.temperatureOffset(28 * day, d);
+        check(Math.abs(summer - Seasons.TEMPERATURE_AMPLITUDE) < 1e-9 && Math.abs(winter + Seasons.TEMPERATURE_AMPLITUDE) < 1e-9);
+        check(Math.abs(Seasons.temperatureOffset(4 * day, d)) < 1e-9);
+        check(Math.abs(Seasons.growthFactor(12 * day, d) - 1.45) < 1e-9 && Math.abs(Seasons.growthFactor(28 * day, d) - 0.55) < 1e-9);
+        // Smooth: no step larger than a small fraction of the amplitude between neighbouring ticks, any year length.
+        for (int days : new int[] {1, 2, 5, 8, 64}) {
+            double last = Seasons.temperatureOffset(0, days);
+            for (long t = 1000; t < 6L * Seasons.yearLength(days) * day; t += 1000) {
+                double now = Seasons.temperatureOffset(t, days);
+                check(Math.abs(now - last) < 0.05 && Math.abs(now) <= Seasons.TEMPERATURE_AMPLITUDE + 1e-9);
+                double growth = Seasons.growthFactor(t, days);
+                check(growth >= 0.55 - 1e-9 && growth <= 1.45 + 1e-9);
+                last = now;
+            }
+        }
+        // The year repeats exactly.
+        check(Math.abs(Seasons.temperatureOffset(5 * day, d) - Seasons.temperatureOffset(37 * day, d)) < 1e-9);
+        // Config: defaults, clamping, nonsense.
+        var props = new java.util.Properties();
+        check(SeasonsConfig.parse(props).equals(SeasonsConfig.defaults()));
+        props.setProperty("days_per_season", "1000");
+        check(SeasonsConfig.parse(props).daysPerSeason() == Seasons.MAX_DAYS);
+        props.setProperty("days_per_season", "0");
+        check(SeasonsConfig.parse(props).daysPerSeason() == Seasons.MIN_DAYS);
+        props.setProperty("days_per_season", "seven");
+        props.setProperty("enabled", "false");
+        check(SeasonsConfig.parse(props).daysPerSeason() == Seasons.DEFAULT_DAYS && !SeasonsConfig.parse(props).enabled());
+        for (String lang : new String[] {"en_us", "de_de"}) {
+            String text;
+            try {
+                text = java.nio.file.Files.readString(java.nio.file.Path.of("src/main/resources/assets/jonacraft_core/lang/" + lang + ".json"));
+            } catch (java.io.IOException e) {
+                throw new AssertionError(e);
+            }
+            for (String key : new String[] {"spring", "summer", "autumn", "winter", "now", "off"}) check(text.contains("jonacraft_core.season." + key));
+        }
     }
 
     private static void guidePages() throws Exception {
