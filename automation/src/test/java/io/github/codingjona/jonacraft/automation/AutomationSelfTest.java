@@ -96,6 +96,7 @@ public final class AutomationSelfTest {
         Map<String, Long> nested = new HashMap<>();
         check(run("let a = 3\nif a > 1 then if a > 2 then $x = 1 end end\nif a > 5 then $y = 1 else $y = 2 end", new TestHost(), nested).error() == null
                 && nested.get("$x") == 1 && nested.get("$y") == 2);
+        check(run("$n = $n + 1\nout(\"north\", 7)", new TestHost(), new HashMap<>()).error() == null);
         // Unset names read as 0, comments and blank lines are ignored.
         check(value("unknown + 1") == 1);
     }

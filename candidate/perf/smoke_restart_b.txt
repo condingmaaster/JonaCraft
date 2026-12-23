@@ -5,5 +5,7 @@ data get block 1 250 0 Mill
 data get block 10 -58 10 Mill
 data get block 0 250 0
 execute as @e[type=!player] run data get entity @s id
+data get block 40 -58 40
+data get block 42 -58 40
 tick query
 stop

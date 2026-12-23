@@ -812,7 +812,7 @@ public final class StreamSelfTest {
         }
         check(twice == 0, "every cold cell is planned once in total, not once per asking thread: " + twice + " twice");
         check(computed == keysAsked, "cells planned: " + computed + " of " + keysAsked + " asked for");
-        check(cells.inFlight() == 0, "no claim is left behind");
+        check(settled(cells), "no claim is left behind");
         check(cells.shared() > 0, "threads found cells being planned by others: " + cells.shared());
         check(computingThreads.contains("cells-helper"), "helper threads take part in a cold list");
         helpers.shutdownNow();
@@ -832,13 +832,20 @@ public final class StreamSelfTest {
         } catch (IllegalStateException e) {
             thrown = true;
         }
-        check(thrown && fragile.inFlight() == 0, "a failing cell reports to its asker and leaves no claim");
+        check(thrown && settled(fragile), "a failing cell reports to its asker and leaves no claim");
         check(fragile.get(7L) == 7, "the next ask plans it again");
         attempts.set(0);
         flaky.clear();
         List<Integer> values = fragile.getAll(new long[] {1, 2, 3}, () -> Runnable::run, 0, 12);
-        check(values.equals(List.of(1, 2, 3)) && fragile.inFlight() == 0,
+        check(values.equals(List.of(1, 2, 3)) && settled(fragile),
                 "a list survives one failing cell (planned again by the thread that asked): " + values);
+    }
+
+    /** True once no claim is left; a helper thread publishes a value a moment before it drops its claim. */
+    private static boolean settled(CooperativeCells<?> cells) {
+        long deadline = System.nanoTime() + 5_000_000_000L;
+        while (cells.inFlight() != 0 && System.nanoTime() < deadline) Thread.onSpinWait();
+        return cells.inFlight() == 0;
     }
 
     private static void check(boolean value, String what) {
