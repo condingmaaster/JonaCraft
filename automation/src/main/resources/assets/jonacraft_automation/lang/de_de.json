@@ -1,0 +1,10 @@
+{
+  "block.jonacraft_automation.controller": "Programmierbare Steuerung",
+  "tooltip.jonacraft_automation.controller": "Führt etwa zweimal pro Sekunde ein kleines Skript aus: liest Redstone und Behälter, steuert Redstone und verschiebt Items",
+  "tooltip.jonacraft_automation.controller.2": "Mit Buch und Feder (oder einem beschriebenen Buch) benutzen, um sie zu programmieren; mit leerer Hand zeigt sie den letzten Lauf",
+  "message.jonacraft_automation.programmed": "Steuerung programmiert",
+  "message.jonacraft_automation.rejected": "Steuerung behält ihr altes Skript: %s",
+  "message.jonacraft_automation.empty": "Steuerung: noch kein Skript (Buch und Feder auf sie benutzen)",
+  "message.jonacraft_automation.status": "Steuerung: letzter Lauf brauchte %s von %s Schritten",
+  "message.jonacraft_automation.error": "Steuerung Fehler: %s"
+}

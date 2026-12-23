@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "jonacraft_automation",
+  "version": "${version}",
+  "name": "JonaCraft Automation",
+  "description": "Programmable controller: a small sandboxed script language with an instruction budget that reads redstone and containers and drives redstone and item moves. Development prototype.",
+  "authors": ["JonaCraft contributors"],
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["io.github.codingjona.jonacraft.automation.JonaCraftAutomation"]
+  },
+  "depends": {
+    "fabricloader": ">=0.16.14",
+    "minecraft": "1.21.1",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}

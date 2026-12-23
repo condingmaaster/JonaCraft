@@ -1,0 +1,7 @@
+{
+  "parent": "minecraft:block/cube_column",
+  "textures": {
+    "end": "jonacraft_automation:block/controller_top",
+    "side": "jonacraft_automation:block/controller_side"
+  }
+}

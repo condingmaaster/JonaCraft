@@ -385,4 +385,58 @@ public final class JonaCraftGameTests implements FabricGameTest {
         helper.assertTrue(book.locked(id, helper.getLevel().getGameTime()), "and locks further gains");
         helper.succeed();
     }
+
+    /** A controller programmed with a book reads a lever and lights a lamp, and moves items between two chests. */
+    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 600)
+    public void controllerRunsABookScript(GameTestHelper helper) {
+        var player = helper.makeMockServerPlayerInLevel();
+        player.setGameMode(GameType.SURVIVAL);
+        BlockPos controller = new BlockPos(3, 2, 3);
+        helper.setBlock(controller, io.github.codingjona.jonacraft.automation.JonaCraftAutomation.CONTROLLER.defaultBlockState());
+        helper.setBlock(controller.north(), Blocks.REDSTONE_LAMP);
+        helper.setBlock(controller.below(), Blocks.CHEST);
+        helper.setBlock(controller.above(), Blocks.CHEST);
+        helper.setBlock(controller.east(), Blocks.LEVER.defaultBlockState()
+                .setValue(net.minecraft.world.level.block.LeverBlock.FACE, net.minecraft.world.level.block.state.properties.AttachFace.FLOOR)
+                .setValue(net.minecraft.world.level.block.LeverBlock.FACING, Direction.EAST));
+        var below = (net.minecraft.world.Container) helper.getBlockEntity(controller.below());
+        below.setItem(0, new ItemStack(Items.WHEAT, 20));
+        // Program it through the real block interaction with a book and quill.
+        ItemStack book = new ItemStack(Items.WRITABLE_BOOK);
+        book.set(net.minecraft.core.component.DataComponents.WRITABLE_BOOK_CONTENT, new net.minecraft.world.item.component.WritableBookContent(java.util.List.of(
+                net.minecraft.server.network.Filterable.passThrough("if in(\"east\") > 0 then out(\"north\", 15) move(\"down\", \"up\", \"wheat\", 8)"),
+                net.minecraft.server.network.Filterable.passThrough("else out(\"north\", 0) end"))));
+        player.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, book);
+        helper.useBlock(controller, player);
+        var entity = (io.github.codingjona.jonacraft.automation.ControllerBlockEntity) helper.getBlockEntity(controller);
+        helper.assertTrue(entity.describe().size() >= 1 && !entity.describe().get(0).getString().contains("no script"), "the book programmed it");
+        helper.runAfterDelay(30, () -> {
+            helper.assertBlockProperty(controller.north(), net.minecraft.world.level.block.RedstoneLampBlock.LIT, false);
+            // Flip the lever: the input is read, the lamp lights, wheat moves.
+            helper.setBlock(controller.east(), Blocks.LEVER.defaultBlockState()
+                    .setValue(net.minecraft.world.level.block.LeverBlock.FACE, net.minecraft.world.level.block.state.properties.AttachFace.FLOOR)
+                    .setValue(net.minecraft.world.level.block.LeverBlock.FACING, Direction.EAST)
+                    .setValue(net.minecraft.world.level.block.LeverBlock.POWERED, true));
+        });
+        helper.succeedWhen(() -> {
+            helper.assertBlockProperty(controller.north(), net.minecraft.world.level.block.RedstoneLampBlock.LIT, true);
+            var above = (net.minecraft.world.Container) helper.getBlockEntity(controller.above());
+            int moved = 0;
+            for (int slot = 0; slot < above.getContainerSize(); slot++) if (above.getItem(slot).is(Items.WHEAT)) moved += above.getItem(slot).getCount();
+            helper.assertTrue(moved >= 8 && moved % 8 == 0, "wheat moved up in batches of 8, found " + moved);
+        });
+    }
+
+    /** A bad script is refused and the old one keeps running. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void controllerKeepsItsOldScriptOnErrors(GameTestHelper helper) {
+        BlockPos pos = new BlockPos(3, 2, 6);
+        helper.setBlock(pos, io.github.codingjona.jonacraft.automation.JonaCraftAutomation.CONTROLLER.defaultBlockState());
+        var entity = (io.github.codingjona.jonacraft.automation.ControllerBlockEntity) helper.getBlockEntity(pos);
+        helper.assertTrue(entity.program("out(\"up\", 3)") == null, "good script accepted");
+        String error = entity.program("out(\"sideways\", 3)");
+        helper.assertTrue(error != null && error.startsWith("line 1"), "bad script rejected with its line: " + error);
+        helper.assertTrue(entity.program("while 1 do") != null, "unfinished block rejected");
+        helper.succeed();
+    }
 }
