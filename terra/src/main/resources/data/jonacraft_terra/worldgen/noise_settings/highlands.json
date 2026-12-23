@@ -25,7 +25,7 @@
       "y_scale": 0.5
     },
     "continents": "jonacraft_terra:highlands/continents",
-    "depth": "jonacraft_terra:highlands/depth",
+    "depth": "jonacraft_terra:highlands/depth_climate",
     "erosion": "jonacraft_terra:highlands/erosion",
     "final_density": {
       "type": "minecraft:min",
