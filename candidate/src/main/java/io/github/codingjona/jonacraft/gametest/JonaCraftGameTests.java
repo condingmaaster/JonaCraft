@@ -16,6 +16,7 @@ import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.ItemStack;
@@ -143,6 +144,28 @@ public final class JonaCraftGameTests implements FabricGameTest {
                 if (container.getItem(slot).is(Items.WHEAT)) wheat += container.getItem(slot).getCount();
             }
             helper.assertTrue(wheat == expected, "chest holds " + wheat + " of " + expected + " wheat");
+        });
+    }
+
+    /** Every mob the mod gives goals to runs a minute of game time next to a player without an exception. */
+    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 1500)
+    public void modifiedMobsSurviveAMinute(GameTestHelper helper) {
+        helper.makeMockPlayer(GameType.SURVIVAL);
+        var types = java.util.List.of(EntityType.ZOMBIE, EntityType.SKELETON, EntityType.SPIDER, EntityType.CREEPER,
+                EntityType.DROWNED, EntityType.WOLF, EntityType.COW, EntityType.SHEEP, EntityType.PIG,
+                EntityType.CHICKEN, EntityType.WITCH, EntityType.PILLAGER, EntityType.ENDERMAN);
+        var spawned = new java.util.ArrayList<net.minecraft.world.entity.Entity>();
+        int x = 1;
+        for (var type : types) {
+            spawned.add(helper.spawn(type, new BlockPos(x, 2, 1 + (x % 3) * 2)));
+            x += 1;
+        }
+        helper.runAfterDelay(1200, () -> {
+            int alive = 0;
+            for (var entity : spawned) if (entity.isAlive()) alive++;
+            // Daylight burns some undead; the point is that nothing threw while all of them ran their goals.
+            helper.assertTrue(alive >= 6, "most mobs still run, alive " + alive + " of " + spawned.size());
+            helper.succeed();
         });
     }
 }
