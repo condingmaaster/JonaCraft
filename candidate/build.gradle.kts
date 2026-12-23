@@ -18,6 +18,27 @@ dependencies {
 java {
     toolchain.languageVersion.set(JavaLanguageVersion.of(21))
 }
+// In-game tests (dev only): ./gradlew :candidate:runGametest starts a headless server with the tests of
+// src/main/java and writes a JUnit report to build/gametest/junit.xml; the exit code is non-zero on a failure.
+loom {
+    runs {
+        create("gametest") {
+            inherit(getByName("server"))
+            name("Game Test")
+            vmArg("-Dfabric-api.gametest")
+            vmArg("-Dfabric-api.gametest.report-file=${layout.buildDirectory.get().asFile}/gametest/junit.xml")
+            runDir("build/gametest/run")
+        }
+    }
+}
+tasks.register("prepareGametestRun") {
+    doLast {
+        val run = layout.buildDirectory.dir("gametest/run").get().asFile
+        run.mkdirs()
+        File(run, "eula.txt").writeText("eula=true\n")
+    }
+}
+tasks.matching { it.name == "runGametest" }.configureEach { dependsOn("prepareGametestRun") }
 // Lets a headless smoke test feed console commands to the dedicated server.
 tasks.named<JavaExec>("runServer") {
     standardInput = System.`in`

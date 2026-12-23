@@ -1,0 +1,117 @@
+package io.github.codingjona.jonacraft.gametest;
+
+import io.github.codingjona.jonacraft.core.GuideBook;
+import io.github.codingjona.jonacraft.core.GuidePages;
+import io.github.codingjona.jonacraft.industry.JonaCraftIndustry;
+import io.github.codingjona.jonacraft.industry.WindRotorBlock;
+import io.github.codingjona.jonacraft.industry.WindRotorBlockEntity;
+import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
+import io.github.codingjona.jonacraft.industry.ProcessingBlockEntity;
+import net.minecraft.core.BlockPos;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.Direction;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Blocks;
+
+/** In-game tests run on a real headless server: {@code ./gradlew :candidate:runGametest}. */
+public final class JonaCraftGameTests implements FabricGameTest {
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void blockPlaces(GameTestHelper helper) {
+        BlockPos pos = new BlockPos(1, 2, 1);
+        helper.setBlock(pos, Blocks.STONE);
+        helper.assertBlockPresent(Blocks.STONE, pos);
+        helper.succeed();
+    }
+
+    /** The guide is handed out once per player, with every page, and a second time only on request. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void guideBookOncePerPlayer(GameTestHelper helper) {
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        helper.assertTrue(GuideBook.giveOnce(player), "first join gives the guide");
+        helper.assertTrue(!GuideBook.giveOnce(player), "second join does not");
+        int books = 0;
+        for (ItemStack stack : player.getInventory().items) {
+            if (stack.is(Items.WRITTEN_BOOK)) {
+                books += stack.getCount();
+                var content = stack.get(DataComponents.WRITTEN_BOOK_CONTENT);
+                helper.assertTrue(content != null && content.pages().size() == GuidePages.COUNT, "all pages are in the book");
+            }
+        }
+        helper.assertTrue(books == 1, "exactly one guide in the inventory, found " + books);
+        GuideBook.give(player);
+        int after = 0;
+        for (ItemStack stack : player.getInventory().items) if (stack.is(Items.WRITTEN_BOOK)) after += stack.getCount();
+        helper.assertTrue(after == 2, "the command gives another one");
+        helper.succeed();
+    }
+
+    /** Near the ground there is no wind: the rotor measures 0 and sends nothing. */
+    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 100)
+    public void windRotorIsCalmNearTheGround(GameTestHelper helper) {
+        BlockPos pos = new BlockPos(2, 2, 2);
+        helper.setBlock(pos, JonaCraftIndustry.WIND_ROTOR.defaultBlockState()
+                .setValue(WindRotorBlock.AXIS, Direction.Axis.X));
+        helper.runAfterDelay(45, () -> {
+            var entity = helper.getBlockEntity(pos);
+            helper.assertTrue(entity instanceof WindRotorBlockEntity, "block entity exists");
+            var rotor = (WindRotorBlockEntity) entity;
+            helper.assertTrue(rotor.wind() == 0 && rotor.power() == 0, "calm near the ground");
+            helper.succeed();
+        });
+    }
+
+    /** High up under open sky the same block measures wind and power. */
+    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 100)
+    public void windRotorTurnsHighUp(GameTestHelper helper) {
+        BlockPos pos = new BlockPos(2, 300, 2);
+        helper.setBlock(pos, JonaCraftIndustry.WIND_ROTOR.defaultBlockState()
+                .setValue(WindRotorBlock.AXIS, Direction.Axis.X));
+        helper.runAfterDelay(45, () -> {
+            var rotor = (WindRotorBlockEntity) helper.getBlockEntity(pos);
+            helper.assertTrue(rotor.wind() >= 5, "wind high up, measured " + rotor.wind());
+            helper.assertTrue(rotor.power() == rotor.wind(), "free blades give the full wind, power " + rotor.power());
+            helper.succeed();
+        });
+    }
+
+    /** Every recipe of the plate and wind rotor work exists after datapack loading (a typo would drop it). */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void plateAndRotorRecipesAreLoaded(GameTestHelper helper) {
+        var manager = helper.getLevel().getRecipeManager();
+        String[] names = {"pressing/iron_plate", "pressing/copper_plate", "pressing/gold_plate", "wind_rotor",
+                "bucket_from_plates", "hopper_from_plates", "cauldron_from_plates", "rail_from_plates",
+                "shears_from_plates", "lightning_rod_from_plates", "spyglass_from_plates", "powered_rail_from_plates",
+                "clock_from_plates"};
+        for (String name : names) {
+            var id = ResourceLocation.fromNamespaceAndPath("jonacraft_industry", name);
+            helper.assertTrue(manager.byKey(id).isPresent(), "recipe " + name + " is loaded");
+        }
+        helper.succeed();
+    }
+
+    /** A screw press on a motor, fed ingots the way a hopper feeds it, turns them into plates. */
+    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 900)
+    public void screwPressMakesPlates(GameTestHelper helper) {
+        BlockPos press = new BlockPos(2, 2, 2);
+        helper.setBlock(press, JonaCraftIndustry.SCREW_PRESS.defaultBlockState());
+        helper.setBlock(press.east(), JonaCraftIndustry.CREATIVE_MOTOR.defaultBlockState());
+        var entity = (ProcessingBlockEntity) helper.getBlockEntity(press);
+        for (int i = 0; i < 4; i++) {
+            helper.assertTrue(entity.receive(new ItemStack(Items.IRON_INGOT), Direction.UP, false), "ingot " + i + " accepted");
+        }
+        helper.succeedWhen(() -> {
+            int plates = 0;
+            for (int slot = 0; slot < entity.getContainerSize(); slot++) {
+                ItemStack stack = entity.getItem(slot);
+                if (stack.is(JonaCraftIndustry.IRON_PLATE)) plates += stack.getCount();
+            }
+            helper.assertTrue(plates == 6, "4 ingots give 6 plates, found " + plates);
+        });
+    }
+}

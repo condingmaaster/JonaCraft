@@ -30,6 +30,9 @@ jobs:
       - name: Compile and run tests (Windows)
         if: runner.os == 'Windows'
         run: .\gradlew.bat --no-daemon check build
+      - name: In-game tests (headless server, Linux)
+        if: runner.os == 'Linux'
+        run: ./gradlew --no-daemon :candidate:runGametest
       - uses: actions/upload-artifact@v4
         with:
           name: jonacraft-foundation-alpha-${{ matrix.os }}
