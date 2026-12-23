@@ -151,5 +151,17 @@
   "tooltip.jonacraft_industry.wind_rotor.2": "Braucht freien Himmel und Platz um die Flügel; Regen und Sturm helfen",
   "message.jonacraft_industry.wind_rotor.calm": "Windrotor: hier weht kein Wind (braucht freien Himmel und etwas Höhe)",
   "message.jonacraft_industry.wind_rotor.blocked": "Windrotor: Flügel blockiert, %s von %s Feldern frei",
-  "message.jonacraft_industry.wind_rotor.power": "Windrotor: Kraft %s (Wind %s, %s von %s Feldern frei)"
+  "message.jonacraft_industry.wind_rotor.power": "Windrotor: Kraft %s (Wind %s, %s von %s Feldern frei)",
+  "block.jonacraft_industry.generator": "Generator",
+  "block.jonacraft_industry.electric_motor": "Elektromotor",
+  "block.jonacraft_industry.copper_cable": "Kupferkabel",
+  "tooltip.jonacraft_industry.generator": "Wandelt die empfangene Drehung in Energie für angeschlossene Kabel um",
+  "tooltip.jonacraft_industry.generator.2": "Eine Energieeinheit pro Sekunde je Punkt Drehkraft; Benutzen mit leerer Hand zeigt das Netz",
+  "tooltip.jonacraft_industry.electric_motor": "Wandelt Energie aus Kabeln entlang seiner Achse zurück in Drehung (3 von 4 Einheiten, der Rest ist Wärme)",
+  "tooltip.jonacraft_industry.electric_motor.2": "Will 8 Energieeinheiten pro Sekunde, die 6 Kraft ergeben: genug für eine Schneckenpresse",
+  "tooltip.jonacraft_industry.copper_cable": "Verbindet Generatoren und Motoren; wächst einen Arm zu jedem Nachbarteil",
+  "tooltip.jonacraft_industry.copper_cable.2": "Trägt beliebig viel über beliebige Entfernung in einem Netz bis 128 Teilen",
+  "message.jonacraft_industry.generator.status": "Generator: macht %s pro Sekunde, Netz-Angebot %s, %s Motoren, %s Kabel",
+  "message.jonacraft_industry.generator.too_large": "Generator: Dieses Netz ist zu groß zum Auswerten (über 128 Teile)",
+  "message.jonacraft_industry.electric_motor.status": "Elektromotor: bekommt %s von %s Energie pro Sekunde, liefert Kraft %s"
 }

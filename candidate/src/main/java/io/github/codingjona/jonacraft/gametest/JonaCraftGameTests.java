@@ -274,4 +274,48 @@ public final class JonaCraftGameTests implements FabricGameTest {
         helper.assertTrue(skills.xp(combat) == 5, "a zombie (20 health) gives 5 combat xp, got " + skills.xp(combat));
         helper.succeed();
     }
+
+    /** Rotation to energy and back: motor, generator, three cables, electric motor and a press that needs 6 power. */
+    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 1200)
+    public void electricLineDrivesAPress(GameTestHelper helper) {
+        BlockPos start = new BlockPos(1, 2, 8);
+        helper.setBlock(start, JonaCraftIndustry.CREATIVE_MOTOR.defaultBlockState()
+                .setValue(CreativeMotorBlock.AXIS, Direction.Axis.X));
+        // Cables first, the parts after them: a cable learns of a neighbour placed later through updateShape.
+        for (int i = 2; i <= 4; i++) helper.setBlock(start.east(i), JonaCraftIndustry.COPPER_CABLE.defaultBlockState());
+        helper.setBlock(start.east(1), JonaCraftIndustry.GENERATOR.defaultBlockState()
+                .setValue(io.github.codingjona.jonacraft.industry.GeneratorBlock.AXIS, Direction.Axis.X));
+        helper.setBlock(start.east(5), JonaCraftIndustry.ELECTRIC_MOTOR.defaultBlockState()
+                .setValue(io.github.codingjona.jonacraft.industry.ElectricMotorBlock.AXIS, Direction.Axis.X));
+        BlockPos press = start.east(6);
+        helper.setBlock(press, JonaCraftIndustry.SCREW_PRESS.defaultBlockState());
+        // The cable next to the generator grew an arm towards it.
+        helper.assertTrue(helper.getBlockState(start.east(2)).getValue(
+                io.github.codingjona.jonacraft.industry.CableBlock.arm(Direction.WEST)), "cable connects to the generator");
+        var entity = (ProcessingBlockEntity) helper.getBlockEntity(press);
+        for (int i = 0; i < 2; i++) entity.receive(new ItemStack(Items.COPPER_INGOT), Direction.UP, false);
+        helper.succeedWhen(() -> {
+            int plates = 0;
+            for (int slot = 0; slot < entity.getContainerSize(); slot++) {
+                ItemStack stack = entity.getItem(slot);
+                if (stack.is(JonaCraftIndustry.COPPER_PLATE)) plates += stack.getCount();
+            }
+            helper.assertTrue(plates == 3, "2 copper ingots give 3 plates through the electric line, found " + plates);
+        });
+    }
+
+    /** Without a generator in the network the motor never gets energy and the press stays idle. */
+    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 200)
+    public void motorWithoutGeneratorStaysIdle(GameTestHelper helper) {
+        BlockPos start = new BlockPos(1, 2, 10);
+        helper.setBlock(start, JonaCraftIndustry.COPPER_CABLE.defaultBlockState());
+        helper.setBlock(start.east(), JonaCraftIndustry.ELECTRIC_MOTOR.defaultBlockState()
+                .setValue(io.github.codingjona.jonacraft.industry.ElectricMotorBlock.AXIS, Direction.Axis.X));
+        helper.runAfterDelay(120, () -> {
+            var motor = (io.github.codingjona.jonacraft.industry.ElectricMotorBlockEntity) helper.getBlockEntity(start.east());
+            long now = helper.getLevel().getGameTime();
+            helper.assertTrue(motor.energy(now) == 0 && motor.power(now) == 0, "no generator, no energy");
+            helper.succeed();
+        });
+    }
 }

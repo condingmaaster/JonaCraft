@@ -32,6 +32,11 @@ public final class IndustryIds {
     public static final String REDUCTION_GEAR = "reduction_gear";
     /** Rotor with four blades in the wind: a rotation source that gives more power the higher it stands (see WindRule). */
     public static final String WIND_ROTOR = "wind_rotor";
+    /** The low-voltage network: generator (rotation to energy), copper cable and electric motor (energy to rotation). */
+    public static final String GENERATOR = "generator";
+    public static final String ELECTRIC_MOTOR = "electric_motor";
+    public static final String COPPER_CABLE = "copper_cable";
+    public static final List<String> ELECTRIC_BLOCKS = List.of(GENERATOR, ELECTRIC_MOTOR, COPPER_CABLE);
 
     /** Paths registered as blocks (each also has a block item and a block entity of the same path). */
     public static final List<String> BLOCKS = List.of(HAND_MILL, SHAFT, WATER_WHEEL, SAW_BENCH, GEARBOX, SCREW_PRESS, POWER_GAUGE, CHUTE, BELT, REDUCTION_GEAR, WIND_ROTOR);

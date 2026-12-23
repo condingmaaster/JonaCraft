@@ -151,5 +151,17 @@
   "tooltip.jonacraft_industry.wind_rotor.2": "Needs open sky and free space around the blades; rain and storms help",
   "message.jonacraft_industry.wind_rotor.calm": "Wind rotor: no wind here (needs open sky and some height)",
   "message.jonacraft_industry.wind_rotor.blocked": "Wind rotor: blades blocked, %s of %s cells free",
-  "message.jonacraft_industry.wind_rotor.power": "Wind rotor: power %s (wind %s, %s of %s cells free)"
+  "message.jonacraft_industry.wind_rotor.power": "Wind rotor: power %s (wind %s, %s of %s cells free)",
+  "block.jonacraft_industry.generator": "Generator",
+  "block.jonacraft_industry.electric_motor": "Electric Motor",
+  "block.jonacraft_industry.copper_cable": "Copper Cable",
+  "tooltip.jonacraft_industry.generator": "Turns the rotation it receives into energy for connected cables",
+  "tooltip.jonacraft_industry.generator.2": "One unit of energy per second for each point of rotation power; empty-hand use shows the network",
+  "tooltip.jonacraft_industry.electric_motor": "Turns energy from cables back into rotation along its axis (3 of 4 units, the rest is heat)",
+  "tooltip.jonacraft_industry.electric_motor.2": "Wants 8 energy units per second, which give 6 power: enough for a screw press",
+  "tooltip.jonacraft_industry.copper_cable": "Joins generators and motors; grows an arm to every neighbouring part",
+  "tooltip.jonacraft_industry.copper_cable.2": "Carries any amount over any distance within a network of up to 128 parts",
+  "message.jonacraft_industry.generator.status": "Generator: makes %s per second, network supply %s, %s motors, %s cables",
+  "message.jonacraft_industry.generator.too_large": "Generator: this network is too large to evaluate (over 128 parts)",
+  "message.jonacraft_industry.electric_motor.status": "Electric motor: gets %s of %s energy per second, gives power %s"
 }

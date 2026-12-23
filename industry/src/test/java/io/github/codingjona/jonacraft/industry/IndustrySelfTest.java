@@ -2,6 +2,7 @@ package io.github.codingjona.jonacraft.industry;
 
 import io.github.codingjona.jonacraft.industry.logic.BeltCurve;
 import io.github.codingjona.jonacraft.industry.logic.WindRule;
+import io.github.codingjona.jonacraft.industry.logic.ElectricNet;
 import io.github.codingjona.jonacraft.industry.logic.BeltShape;
 import io.github.codingjona.jonacraft.industry.logic.BeltTrack;
 import io.github.codingjona.jonacraft.industry.logic.ClientDetail;
@@ -128,6 +129,7 @@ public final class IndustrySelfTest {
         pressRecipes();
         pressRecipeFiles();
         windRule();
+        electricNet();
         pressVesselConservation();
         pressThresholdsAndStatus();
         machineStatusTexts();
@@ -208,6 +210,69 @@ public final class IndustrySelfTest {
             return;
         }
         throw new AssertionError("Expected IllegalArgumentException");
+    }
+
+    private static void electricNet() throws IOException {
+        // Water-filling split: never more than asked, never more than the supply, all asked when the supply covers it.
+        java.util.Random random = new java.util.Random(4711);
+        for (int round = 0; round < 20_000; round++) {
+            int n = 1 + random.nextInt(6);
+            int[] demands = new int[n];
+            int total = 0;
+            for (int i = 0; i < n; i++) {
+                demands[i] = random.nextInt(12);
+                total += demands[i];
+            }
+            int supply = random.nextInt(60) - 5;
+            int turn = random.nextInt(1000) - 100;
+            int[] grants = ElectricNet.share(supply, demands, turn);
+            int sum = 0;
+            for (int i = 0; i < n; i++) {
+                check(grants[i] >= 0 && grants[i] <= demands[i]);
+                sum += grants[i];
+            }
+            check(sum <= Math.max(0, supply));
+            if (supply >= total) check(sum == total);
+            else check(sum == Math.max(0, supply));   // short supply is handed out completely
+            // Fair: someone left short never has two units fewer than another consumer that is also short.
+            for (int a = 0; a < n; a++) {
+                for (int b = 0; b < n; b++) {
+                    if (grants[a] < demands[a] && grants[b] < demands[b]) check(Math.abs(grants[a] - grants[b]) <= 1);
+                }
+            }
+        }
+        equal(6, ElectricNet.motorPower(8));
+        equal(0, ElectricNet.motorPower(-3));
+        check(ElectricNet.motorPower(7) <= 7 && ElectricNet.motorPower(1) == 0);
+        // The remainder rotates: 3 units for 2 equal motors favour the first on even turns and the second on odd ones.
+        int[] a = ElectricNet.share(3, new int[]{8, 8}, 0);
+        int[] b = ElectricNet.share(3, new int[]{8, 8}, 1);
+        check(a[0] == 2 && a[1] == 1 && b[0] == 1 && b[1] == 2);
+        // Resources of the three electric blocks.
+        Map<String, Object> en = object(json(ASSETS + "lang/en_us.json"));
+        Map<String, Object> de = object(json(ASSETS + "lang/de_de.json"));
+        Map<String, Object> pickaxe = object(json("data/minecraft/tags/block/mineable/pickaxe.json"));
+        for (String block : IndustryIds.ELECTRIC_BLOCKS) {
+            check(en.containsKey("block." + IndustryIds.MOD_ID + "." + block) && de.containsKey("block." + IndustryIds.MOD_ID + "." + block));
+            check(en.containsKey("tooltip." + IndustryIds.MOD_ID + "." + block) && en.containsKey("tooltip." + IndustryIds.MOD_ID + "." + block + ".2"));
+            check(list(pickaxe.get("values")).contains(IndustryIds.id(block)));
+            check(exists(ASSETS + "blockstates/" + block + ".json"));
+            model(ASSETS + "models/item/" + block + ".json");
+            check(json(DATA + "loot_table/blocks/" + block + ".json").toString().contains(IndustryIds.id(block)));
+            Map<String, Object> recipe = object(json(DATA + "recipe/" + block + ".json"));
+            equal(IndustryIds.id(block), object(recipe.get("result")).get("id"));
+            shapedRecipe(recipe);
+            featureCondition(recipe, IndustryIds.FEATURE_PRESS);
+        }
+        for (String texture : new String[]{"generator_side", "generator_end", "electric_motor_side", "electric_motor_end", "copper_cable"}) {
+            png16(ASSETS + "textures/block/" + texture + ".png");
+        }
+        for (String part : new String[]{"core", "down", "up", "north", "south", "east", "west"}) {
+            model(ASSETS + "models/block/copper_cable_" + part + ".json");
+        }
+        // Every cable arm has a multipart rule, the core always applies.
+        List<Object> multipart = list(object(json(ASSETS + "blockstates/copper_cable.json")).get("multipart"));
+        equal(7, multipart.size());
     }
 
     private static void windRule() {

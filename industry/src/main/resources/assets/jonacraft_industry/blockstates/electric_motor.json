@@ -1,0 +1,16 @@
+{
+  "variants": {
+    "axis=y": {
+      "model": "jonacraft_industry:block/electric_motor"
+    },
+    "axis=z": {
+      "model": "jonacraft_industry:block/electric_motor",
+      "x": 90
+    },
+    "axis=x": {
+      "model": "jonacraft_industry:block/electric_motor",
+      "x": 90,
+      "y": 90
+    }
+  }
+}
