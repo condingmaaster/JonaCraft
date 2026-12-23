@@ -3,7 +3,7 @@
   "id": "jonacraft_ascension",
   "version": "${version}",
   "name": "JonaCraft Ascension",
-  "description": "Skills that grow with use: gathering, farming and combat. Development prototype; every level gives a small, permanent bonus.",
+  "description": "Skills that grow with use: gathering, farming, combat and endurance. Development prototype; every level gives a small, permanent bonus.",
   "authors": ["JonaCraft contributors"],
   "license": "MIT",
   "environment": "*",

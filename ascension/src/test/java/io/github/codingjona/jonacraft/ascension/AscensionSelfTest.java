@@ -44,6 +44,9 @@ public final class AscensionSelfTest {
                 && SkillCurve.combatXp(1f) == 1 && SkillCurve.combatXp(1000f) == 20);
         check(Math.abs(SkillCurve.breakSpeedBonus(20) - 0.30) < 1e-9 && Math.abs(SkillCurve.damageBonus(20) - 0.20) < 1e-9
                 && Math.abs(SkillCurve.extraCropChance(20) - 0.40) < 1e-9);
+        check(SkillCurve.enduranceXp(0) == 0 && SkillCurve.enduranceXp(-5) == 0 && SkillCurve.enduranceXp(9_999) == 0
+                && SkillCurve.enduranceXp(10_000) == 1 && SkillCurve.enduranceXp(35_000) == 3 && SkillCurve.enduranceXp(5_000_000) == 0);
+        check(Math.abs(SkillCurve.speedBonus(20) - 0.10) < 1e-9 && SkillCurve.speedBonus(-1) == 0);
         check(SkillCurve.breakSpeedBonus(-3) == 0 && SkillCurve.breakSpeedBonus(500) == SkillCurve.breakSpeedBonus(20));
     }
 

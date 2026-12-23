@@ -6,6 +6,7 @@ import io.github.codingjona.jonacraft.ascension.logic.Skill;
 import io.github.codingjona.jonacraft.ascension.logic.SkillCurve;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.entity.event.v1.ServerEntityCombatEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.commands.Commands;
@@ -32,6 +33,21 @@ import java.util.List;
 public final class AscensionServer {
     private AscensionServer() {}
 
+    private static final int ENDURANCE_PERIOD = 200;
+    private static final java.util.Map<java.util.UUID, Integer> lastSprint = new java.util.HashMap<>();
+
+    /** Gives endurance experience for the distance sprinted since the last look (statistic in centimetres). */
+    public static void trackEndurance(ServerPlayer player) {
+        if (inCreativeMode(player) || player.isSpectator()) return;
+        int now = player.getStats().getValue(net.minecraft.stats.Stats.CUSTOM.get(net.minecraft.stats.Stats.SPRINT_ONE_CM));
+        Integer before = lastSprint.put(player.getUUID(), now);
+        if (before == null) return;                         // first look after joining: only remember
+        int xp = SkillCurve.enduranceXp((long) now - before);
+        // Fractions below one point are not lost: the next look measures from the same start again.
+        if (xp > 0) award(player, Skill.ENDURANCE, xp);
+        else lastSprint.put(player.getUUID(), before);
+    }
+
     public static void register() {
         AscensionData.register();
         PlayerBlockBreakEvents.AFTER.register((level, player, pos, state, blockEntity) -> {
@@ -44,6 +60,11 @@ public final class AscensionServer {
                 award(p, Skill.COMBAT, SkillCurve.combatXp(killed.getMaxHealth()));
             }
         });
+        ServerTickEvents.END_SERVER_TICK.register(server -> {
+            if (server.getTickCount() % ENDURANCE_PERIOD != 0) return;
+            for (ServerPlayer player : server.getPlayerList().getPlayers()) trackEndurance(player);
+        });
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> lastSprint.remove(handler.getPlayer().getUUID()));
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> applyBonuses(handler.getPlayer()));
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
                 dispatcher.register(Commands.literal("jonacraft").then(Commands.literal("skills").executes(context -> {
@@ -93,6 +114,7 @@ public final class AscensionServer {
         setBonus(player, Attributes.BLOCK_BREAK_SPEED, Skill.GATHERING,
                 SkillCurve.breakSpeedBonus(skills.level(Skill.GATHERING)));
         setBonus(player, Attributes.ATTACK_DAMAGE, Skill.COMBAT, SkillCurve.damageBonus(skills.level(Skill.COMBAT)));
+        setBonus(player, Attributes.MOVEMENT_SPEED, Skill.ENDURANCE, SkillCurve.speedBonus(skills.level(Skill.ENDURANCE)));
     }
 
     private static void setBonus(ServerPlayer player, Holder<Attribute> attribute, Skill skill, double bonus) {

@@ -7,7 +7,7 @@ Zum Starten: die dreizehn JARs aus der Zip in `mods/` (mit Fabric API für 1.21.
 ## Kurz-Check, 10 Minuten
 1. Beim ersten Beitritt liegt ein Buch „JonaCraft Guide“ im Inventar (`/jonacraft guide` gibt ein neues). Passen die neun Seiten, ist etwas unverständlich?
 2. `/jonacraft season` zeigt die Jahreszeit. Einstellungen: Mod Menu, Einträge „Jahreszeiten“ und „Tage pro Jahreszeit“ (Neustart nötig).
-3. `/jonacraft skills` zeigt Sammeln, Ackerbau, Kampf. Stein mit Spitzhacke abbauen, reifen Weizen ernten, Monster töten: kommt die Meldung bei einem Stufenaufstieg?
+3. `/jonacraft skills` zeigt Sammeln, Ackerbau, Kampf, Ausdauer (Sprinten). Stein mit Spitzhacke abbauen, reifen Weizen ernten, Monster töten: kommt die Meldung bei einem Stufenaufstieg?
 
 ## Maschinen
 - **Eisen-, Kupfer-, Goldplatte:** in der Schneckenpresse aus Barren (2 → 3). Brauchen Kraft 6. Damit gibt es neun neue Rezepte (Eimer, Trichter, Kessel, Schienen, Schere, Blitzableiter, Fernrohr, Antriebsschienen, Uhr).

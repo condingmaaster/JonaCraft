@@ -466,4 +466,25 @@ public final class JonaCraftGameTests implements FabricGameTest {
             }
         });
     }
+
+    /** Sprinting far gives endurance experience and a small speed bonus. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void sprintingBuildsEndurance(GameTestHelper helper) {
+        var player = helper.makeMockServerPlayerInLevel();
+        player.setGameMode(GameType.SURVIVAL);
+        var skills = io.github.codingjona.jonacraft.ascension.rules.AscensionData.of(player);
+        var endurance = io.github.codingjona.jonacraft.ascension.logic.Skill.ENDURANCE;
+        io.github.codingjona.jonacraft.ascension.rules.AscensionServer.trackEndurance(player);      // first look: only remembers
+        helper.assertTrue(skills.xp(endurance) == 0, "nothing at the first look");
+        player.awardStat(net.minecraft.stats.Stats.SPRINT_ONE_CM, 25_000);                            // 250 blocks
+        io.github.codingjona.jonacraft.ascension.rules.AscensionServer.trackEndurance(player);
+        helper.assertTrue(skills.xp(endurance) == 2, "250 blocks give 2 xp, got " + skills.xp(endurance));
+        player.awardStat(net.minecraft.stats.Stats.SPRINT_ONE_CM, 500_000);
+        io.github.codingjona.jonacraft.ascension.rules.AscensionServer.trackEndurance(player);
+        helper.assertTrue(skills.level(endurance) == 1, "level 1 after 52 xp");
+        var bonus = player.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED)
+                .getModifier(ResourceLocation.fromNamespaceAndPath("jonacraft_ascension", "endurance"));
+        helper.assertTrue(bonus != null && Math.abs(bonus.amount() - 0.005) < 1e-9, "level 1 gives +0.5 % speed");
+        helper.succeed();
+    }
 }

@@ -12,6 +12,9 @@ public final class SkillCurve {
     public static final double BREAK_SPEED_PER_LEVEL = 0.015;
     public static final double DAMAGE_PER_LEVEL = 0.01;
     public static final double EXTRA_CROP_CHANCE_PER_LEVEL = 0.02;
+    public static final double SPEED_PER_LEVEL = 0.005;
+    /** One experience point per this many centimetres run at a sprint (100 blocks). */
+    public static final int SPRINT_CM_PER_XP = 10_000;
 
     private SkillCurve() {}
 
@@ -50,6 +53,14 @@ public final class SkillCurve {
     public static double breakSpeedBonus(int level) { return BREAK_SPEED_PER_LEVEL * clamp(level); }
 
     public static double damageBonus(int level) { return DAMAGE_PER_LEVEL * clamp(level); }
+
+    public static double speedBonus(int level) { return SPEED_PER_LEVEL * clamp(level); }
+
+    /** Experience for a sprinted distance in centimetres (negative or absurd jumps give nothing). */
+    public static int enduranceXp(long sprintedCm) {
+        if (sprintedCm <= 0 || sprintedCm > 1_000_000L) return 0;
+        return (int) (sprintedCm / SPRINT_CM_PER_XP);
+    }
 
     public static double extraCropChance(int level) { return EXTRA_CROP_CHANCE_PER_LEVEL * clamp(level); }
 
