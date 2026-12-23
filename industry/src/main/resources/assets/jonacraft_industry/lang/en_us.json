@@ -136,5 +136,14 @@
   "tooltip.jonacraft_industry.press_cake": "Feed for cows, sheep, goats, pigs and chickens; compost; burns for 7.5 seconds in a furnace",
   "tooltip.jonacraft_industry.press_cake.2": "Not edible for you; with flour it makes animal feed",
   "tooltip.jonacraft_industry.animal_feed": "Food for every farm animal: cows, sheep, goats, pigs and chickens",
-  "tooltip.jonacraft_industry.animal_feed.2": "Made from press cake and flour; not edible for you"
+  "tooltip.jonacraft_industry.animal_feed.2": "Made from press cake and flour; not edible for you",
+  "item.jonacraft_industry.iron_plate": "Iron Plate",
+  "tooltip.jonacraft_industry.iron_plate": "Pressed in the screw press from iron ingots: 2 ingots give 3 plates",
+  "tooltip.jonacraft_industry.iron_plate.2": "Used in place of ingots for buckets, hoppers, cauldrons, rails and shears",
+  "item.jonacraft_industry.copper_plate": "Copper Plate",
+  "tooltip.jonacraft_industry.copper_plate": "Pressed in the screw press from copper ingots: 2 ingots give 3 plates",
+  "tooltip.jonacraft_industry.copper_plate.2": "Used in place of ingots for lightning rods and spyglasses",
+  "item.jonacraft_industry.gold_plate": "Gold Plate",
+  "tooltip.jonacraft_industry.gold_plate": "Pressed in the screw press from gold ingots: 2 ingots give 3 plates",
+  "tooltip.jonacraft_industry.gold_plate.2": "Used in place of ingots for powered rails and clocks"
 }

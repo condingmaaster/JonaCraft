@@ -1,0 +1,24 @@
+{
+  "fabric:load_conditions": [
+    {
+      "condition": "jonacraft_industry:feature_enabled",
+      "feature": "press"
+    }
+  ],
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "P P",
+    "P P",
+    "PPP"
+  ],
+  "key": {
+    "P": {
+      "item": "jonacraft_industry:iron_plate"
+    }
+  },
+  "result": {
+    "id": "minecraft:cauldron",
+    "count": 1
+  }
+}

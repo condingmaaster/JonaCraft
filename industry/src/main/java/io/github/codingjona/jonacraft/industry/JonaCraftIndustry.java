@@ -179,6 +179,9 @@ public final class JonaCraftIndustry implements ModInitializer {
     public static final Item PRESS_CAKE = new TooltipItem(new Item.Properties(), IndustryIds.PRESS_CAKE);
     /** Press cake and flour: food every farm animal accepts (see {@link PressCakeUses}); not edible. */
     public static final Item ANIMAL_FEED = new TooltipItem(new Item.Properties(), IndustryIds.ANIMAL_FEED);
+    public static final Item IRON_PLATE = new TooltipItem(new Item.Properties(), IndustryIds.IRON_PLATE);
+    public static final Item COPPER_PLATE = new TooltipItem(new Item.Properties(), IndustryIds.COPPER_PLATE);
+    public static final Item GOLD_PLATE = new TooltipItem(new Item.Properties(), IndustryIds.GOLD_PLATE);
     public static final Block POWER_GAUGE = new PowerGaugeBlock(BlockBehaviour.Properties.of()
             .mapColor(MapColor.WOOD)
             .strength(1.5f, 3.0f)
@@ -273,6 +276,9 @@ public final class JonaCraftIndustry implements ModInitializer {
         Registry.register(BuiltInRegistries.MENU, id(IndustryIds.SCREW_PRESS), SCREW_PRESS_MENU);
         Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.SEED_OIL), SEED_OIL);
         Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.PRESS_CAKE), PRESS_CAKE);
+        Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.IRON_PLATE), IRON_PLATE);
+        Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.COPPER_PLATE), COPPER_PLATE);
+        Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.GOLD_PLATE), GOLD_PLATE);
         Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.POWER_GAUGE), POWER_GAUGE);
         Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.POWER_GAUGE), POWER_GAUGE_ITEM);
         Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id(IndustryIds.POWER_GAUGE), POWER_GAUGE_ENTITY);
@@ -317,6 +323,9 @@ public final class JonaCraftIndustry implements ModInitializer {
                         entries.accept(SEED_OIL);
                         entries.accept(PRESS_CAKE);
                         entries.accept(ANIMAL_FEED);
+                        entries.accept(IRON_PLATE);
+                        entries.accept(COPPER_PLATE);
+                        entries.accept(GOLD_PLATE);
                     }
                 });
 

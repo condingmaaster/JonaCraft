@@ -53,8 +53,12 @@ public final class IndustryIds {
     public static final String PRESS_CAKE = "press_cake";
     /** Press cake and flour, made into feed that every farm animal accepts. */
     public static final String ANIMAL_FEED = "animal_feed";
+    /** Pressed metal sheets: the screw press turns 2 ingots into 3 plates, and plate recipes cost the same count as the ingot recipes. */
+    public static final String IRON_PLATE = "iron_plate";
+    public static final String COPPER_PLATE = "copper_plate";
+    public static final String GOLD_PLATE = "gold_plate";
     public static final List<String> ITEMS = List.of(IRON_CONCENTRATE, COPPER_CONCENTRATE, GOLD_CONCENTRATE, FLOUR, SAWDUST, DOUGH,
-            SEED_OIL, PRESS_CAKE, ANIMAL_FEED);
+            SEED_OIL, PRESS_CAKE, ANIMAL_FEED, IRON_PLATE, COPPER_PLATE, GOLD_PLATE);
     /** Food recipes that use flour (file names under data/jonacraft_industry/recipe/). */
     public static final List<String> FLOUR_RECIPES = List.of("bread_from_flour", "dough", "bread_from_smelting_dough",
             "bread_from_smoking_dough", "bread_from_campfire_cooking_dough", "cake_from_flour", "cookie_from_flour",

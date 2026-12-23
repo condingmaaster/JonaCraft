@@ -238,6 +238,38 @@ public final class IndustrySelfTest {
             table.add(new MillRecipes.Recipe("minecraft:" + row[0], SEED_OIL, 1, work, PRESS_CAKE,
                     Integer.parseInt(row[2]), MillRecipes.ALWAYS, Integer.parseInt(row[1]), BOTTLE));
         }
+        // Metal plates: 2 ingots give 3 plates, no vessel and no by-product.
+        for (String metal : new String[]{"iron", "copper", "gold"}) {
+            String path = DATA + "recipe/pressing/" + metal + "_plate.json";
+            listed.add(path);
+            Map<String, Object> recipe = object(json(path));
+            equal(IndustryIds.id(IndustryIds.PRESSING), recipe.get("type"));
+            equal("minecraft:" + metal + "_ingot", object(recipe.get("ingredient")).get("item"));
+            equal(2.0, recipe.get("ingredient_count"));
+            equal(IndustryIds.id(metal + "_plate"), object(recipe.get("result")).get("id"));
+            equal(3.0, object(recipe.get("result")).get("count"));
+            check(!recipe.containsKey("vessel") && !recipe.containsKey("secondary"));
+            check(((Number) recipe.get("work")).intValue() > 0);
+            featureCondition(recipe, IndustryIds.FEATURE_PRESS);
+            check(IndustryIds.ITEMS.contains(metal + "_plate"));
+        }
+        // Plate crafting recipes: only own plates, gated by the press switch, each result is a vanilla item.
+        for (String name : new String[]{"bucket", "hopper", "cauldron", "rail", "shears", "lightning_rod", "spyglass",
+                "powered_rail", "clock"}) {
+            Map<String, Object> recipe = object(json(DATA + "recipe/" + name + "_from_plates.json"));
+            equal("minecraft:crafting_shaped", recipe.get("type"));
+            featureCondition(recipe, IndustryIds.FEATURE_PRESS);
+            check(object(recipe.get("result")).get("id").toString().startsWith("minecraft:"));
+            boolean plate = false;
+            for (Object ingredient : object(recipe.get("key")).values()) {
+                String item = (String) object(ingredient).get("item");
+                if (item.startsWith(IndustryIds.MOD_ID + ":")) {
+                    check(IndustryIds.ITEMS.contains(item.substring(IndustryIds.MOD_ID.length() + 1)));
+                    plate = true;
+                }
+            }
+            check(plate);
+        }
         MillRecipes shipped = new MillRecipes(table, id -> id.equals(SEED_OIL) ? 16 : 64);
         equal(PRESS.find(WHEAT_SEEDS).orElseThrow(), shipped.find(WHEAT_SEEDS).orElseThrow());
         check(shipped.isVessel(BOTTLE));

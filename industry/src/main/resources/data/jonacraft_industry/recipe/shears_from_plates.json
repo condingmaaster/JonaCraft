@@ -1,0 +1,23 @@
+{
+  "fabric:load_conditions": [
+    {
+      "condition": "jonacraft_industry:feature_enabled",
+      "feature": "press"
+    }
+  ],
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    " P",
+    "P "
+  ],
+  "key": {
+    "P": {
+      "item": "jonacraft_industry:iron_plate"
+    }
+  },
+  "result": {
+    "id": "minecraft:shears",
+    "count": 1
+  }
+}
