@@ -439,4 +439,31 @@ public final class JonaCraftGameTests implements FabricGameTest {
         helper.assertTrue(entity.program("while 1 do") != null, "unfinished block rejected");
         helper.succeed();
     }
+
+    /** A harvester on a motor reaps ripe wheat in front of it, replants, and fills the chest above. */
+    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 1200)
+    public void harvesterReapsAndReplants(GameTestHelper helper) {
+        BlockPos machine = new BlockPos(2, 2, 8);
+        helper.setBlock(machine, JonaCraftIndustry.HARVESTER.defaultBlockState()
+                .setValue(io.github.codingjona.jonacraft.industry.HarvesterBlock.FACING, Direction.NORTH));
+        helper.setBlock(machine.east(), JonaCraftIndustry.CREATIVE_MOTOR.defaultBlockState()
+                .setValue(CreativeMotorBlock.AXIS, Direction.Axis.X));
+        helper.setBlock(machine.above(), Blocks.CHEST);
+        var ripe = Blocks.WHEAT.defaultBlockState().setValue(net.minecraft.world.level.block.CropBlock.AGE, 7);
+        for (int x = 0; x <= 4; x++) {
+            helper.setBlock(new BlockPos(x, 1, 5), Blocks.FARMLAND);
+            helper.setBlock(new BlockPos(x, 2, 5), ripe);
+        }
+        var chest = (net.minecraft.world.Container) helper.getBlockEntity(machine.above());
+        helper.succeedWhen(() -> {
+            int wheat = 0;
+            for (int slot = 0; slot < chest.getContainerSize(); slot++) if (chest.getItem(slot).is(Items.WHEAT)) wheat += chest.getItem(slot).getCount();
+            helper.assertTrue(wheat >= 5, "all five plants were harvested, wheat in the chest: " + wheat);
+            for (int x = 0; x <= 4; x++) {
+                var state = helper.getBlockState(new BlockPos(x, 2, 5));
+                helper.assertTrue(state.is(Blocks.WHEAT) && state.getValue(net.minecraft.world.level.block.CropBlock.AGE) < 7,
+                        "plant " + x + " was replanted, found " + state);
+            }
+        });
+    }
 }

@@ -13,6 +13,7 @@ Zum Starten: die dreizehn JARs aus der Zip in `mods/` (mit Fabric API für 1.21.
 - **Eisen-, Kupfer-, Goldplatte:** in der Schneckenpresse aus Barren (2 → 3). Brauchen Kraft 6. Damit gibt es neun neue Rezepte (Eimer, Trichter, Kessel, Schienen, Schere, Blitzableiter, Fernrohr, Antriebsschienen, Uhr).
 - **Windrotor:** Bretter + Eisenplatten + Welle. Auf einem hohen Berg aufstellen, Welle oder Maschine an eine Seite der Achse. Rechtsklick mit leerer Hand: Kraft, Wind, freie Felder. Drehen sich die Flügel? Sieht das Modell brauchbar aus (ist ein Platzhalter)?
 - **Strom:** Generator (an eine Wellenleitung), Kupferkabel (wächst Arme zu Nachbarn), Elektromotor, Batterie. Rechtsklick zeigt Werte. Ein Elektromotor mit 8 Einheiten treibt eine Schneckenpresse. Schau, ob die Kabel gut aussehen und die Texte verständlich sind.
+- **Mechanischer Ernter:** Eisenplatten, Eisenhacke, Bretter, Welle. Kraft 4 über eine Welle an der Seite; erntet und pflanzt neu im 5x5-Feld drei Blöcke vor sich (Weizen, Karotten, Kartoffeln, Rote Bete). Kiste darüber oder darunter fängt die Ernte auf.
 - **Programmierbare Steuerung** (Redstone-Reiter): Buch und Feder auf den Block benutzen. Beispiel für Seite 1: `if in("north") > 0 then out("up", 15) else out("up", 0) end`. Fehler werden mit Zeilennummer gemeldet.
 
 ## Tiere

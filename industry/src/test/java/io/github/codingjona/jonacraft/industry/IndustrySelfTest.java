@@ -2,6 +2,7 @@ package io.github.codingjona.jonacraft.industry;
 
 import io.github.codingjona.jonacraft.industry.logic.BeltCurve;
 import io.github.codingjona.jonacraft.industry.logic.WindRule;
+import io.github.codingjona.jonacraft.industry.logic.HarvestRule;
 import io.github.codingjona.jonacraft.industry.logic.ElectricNet;
 import io.github.codingjona.jonacraft.industry.logic.BeltShape;
 import io.github.codingjona.jonacraft.industry.logic.BeltTrack;
@@ -130,6 +131,7 @@ public final class IndustrySelfTest {
         pressRecipeFiles();
         windRule();
         electricNet();
+        harvestRule();
         pressVesselConservation();
         pressThresholdsAndStatus();
         machineStatusTexts();
@@ -210,6 +212,32 @@ public final class IndustrySelfTest {
             return;
         }
         throw new AssertionError("Expected IllegalArgumentException");
+    }
+
+    private static void harvestRule() {
+        equal(0, HarvestRule.period(0));
+        equal(0, HarvestRule.period(HarvestRule.MIN_POWER - 1));
+        equal(HarvestRule.SLOW_PERIOD, HarvestRule.period(4));
+        equal(HarvestRule.SLOW_PERIOD, HarvestRule.period(7));
+        equal(40, HarvestRule.period(8));
+        equal(HarvestRule.MIN_PERIOD, HarvestRule.period(16));
+        equal(HarvestRule.MIN_PERIOD, HarvestRule.period(64));
+        int last = Integer.MAX_VALUE;
+        for (int power = HarvestRule.MIN_POWER; power <= 64; power++) {
+            int period = HarvestRule.period(power);
+            check(period <= last && period >= HarvestRule.MIN_PERIOD && period <= HarvestRule.SLOW_PERIOD);
+            last = period;
+        }
+        int[][] cells = HarvestRule.cells();
+        equal(25, cells.length);
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (int[] cell : cells) {
+            check(Math.abs(cell[0]) <= HarvestRule.RADIUS && cell[1] >= HarvestRule.REACH - HarvestRule.RADIUS
+                    && cell[1] <= HarvestRule.REACH + HarvestRule.RADIUS);
+            check(seen.add(cell[0] + "," + cell[1]));
+        }
+        check(IndustryIds.BLOCKS.contains(IndustryIds.HARVESTER) && IndustryIds.AXE_BLOCKS.contains(IndustryIds.HARVESTER)
+                && !IndustryIds.ROTOR_BLOCKS.contains(IndustryIds.HARVESTER));
     }
 
     /** Most the batteries could give in one second. */

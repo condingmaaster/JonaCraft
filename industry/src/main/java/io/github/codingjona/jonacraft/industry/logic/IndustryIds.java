@@ -32,6 +32,8 @@ public final class IndustryIds {
     public static final String REDUCTION_GEAR = "reduction_gear";
     /** Rotor with four blades in the wind: a rotation source that gives more power the higher it stands (see WindRule). */
     public static final String WIND_ROTOR = "wind_rotor";
+    /** Rotation consumer that harvests and replants ripe crops in front of it. */
+    public static final String HARVESTER = "harvester";
     /** The low-voltage network: generator (rotation to energy), copper cable and electric motor (energy to rotation). */
     public static final String GENERATOR = "generator";
     public static final String ELECTRIC_MOTOR = "electric_motor";
@@ -40,9 +42,9 @@ public final class IndustryIds {
     public static final List<String> ELECTRIC_BLOCKS = List.of(GENERATOR, ELECTRIC_MOTOR, COPPER_CABLE, BATTERY);
 
     /** Paths registered as blocks (each also has a block item and a block entity of the same path). */
-    public static final List<String> BLOCKS = List.of(HAND_MILL, SHAFT, WATER_WHEEL, SAW_BENCH, GEARBOX, SCREW_PRESS, POWER_GAUGE, CHUTE, BELT, REDUCTION_GEAR, WIND_ROTOR);
+    public static final List<String> BLOCKS = List.of(HAND_MILL, SHAFT, WATER_WHEEL, SAW_BENCH, GEARBOX, SCREW_PRESS, POWER_GAUGE, CHUTE, BELT, REDUCTION_GEAR, WIND_ROTOR, HARVESTER);
     /** Wooden blocks: mined with an axe; all others in {@link #BLOCKS} need a pickaxe. */
-    public static final List<String> AXE_BLOCKS = List.of(SHAFT, WATER_WHEEL, SAW_BENCH, GEARBOX, SCREW_PRESS, POWER_GAUGE, CHUTE, BELT, REDUCTION_GEAR, WIND_ROTOR);
+    public static final List<String> AXE_BLOCKS = List.of(SHAFT, WATER_WHEEL, SAW_BENCH, GEARBOX, SCREW_PRESS, POWER_GAUGE, CHUTE, BELT, REDUCTION_GEAR, WIND_ROTOR, HARVESTER);
     /** Blocks whose model is split into a static part and a "_rotor" model turned by the renderer. */
     public static final List<String> ROTOR_BLOCKS = List.of(HAND_MILL, SHAFT, WATER_WHEEL, SAW_BENCH, GEARBOX, SCREW_PRESS, POWER_GAUGE, REDUCTION_GEAR, WIND_ROTOR);
     /** Processing machines: blocks with the shared slots, screen, hopper faces and shaft input. */

@@ -167,5 +167,10 @@
   "block.jonacraft_industry.battery": "Batterie",
   "tooltip.jonacraft_industry.battery": "Speichert Überschuss ihres Netzes und gibt ihn ab, wenn die Generatoren nicht reichen",
   "tooltip.jonacraft_industry.battery.2": "Fasst 2400 Einheiten und lädt oder entlädt 16 pro Sekunde; Benutzen mit leerer Hand zeigt die Ladung",
-  "message.jonacraft_industry.battery.status": "Batterie: %s von %s Energieeinheiten"
+  "message.jonacraft_industry.battery.status": "Batterie: %s von %s Energieeinheiten",
+  "block.jonacraft_industry.harvester": "Mechanischer Ernter",
+  "tooltip.jonacraft_industry.harvester": "Erntet reife Pflanzen im 5x5-Feld drei Blöcke vor ihm und pflanzt sie aus ihren eigenen Samen neu",
+  "tooltip.jonacraft_industry.harvester.2": "Braucht 4 Kraft von einer Welle an seiner Seite; die Ernte geht in einen Behälter darüber oder darunter, sonst auf den Boden",
+  "message.jonacraft_industry.harvester.slow": "Ernter: Kraft %s, braucht %s",
+  "message.jonacraft_industry.harvester.running": "Ernter: Kraft %s, ein Durchgang alle %s s, %s Pflanzen geerntet"
 }

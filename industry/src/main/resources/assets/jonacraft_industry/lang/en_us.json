@@ -167,5 +167,10 @@
   "block.jonacraft_industry.battery": "Battery",
   "tooltip.jonacraft_industry.battery": "Stores surplus energy of its network and gives it back when the generators fall short",
   "tooltip.jonacraft_industry.battery.2": "Holds 2400 units and charges or discharges 16 per second; empty-hand use shows the charge",
-  "message.jonacraft_industry.battery.status": "Battery: %s of %s energy units"
+  "message.jonacraft_industry.battery.status": "Battery: %s of %s energy units",
+  "block.jonacraft_industry.harvester": "Mechanical Harvester",
+  "tooltip.jonacraft_industry.harvester": "Harvests ripe crops in the 5 x 5 square three blocks in front of it and replants them from their own seeds",
+  "tooltip.jonacraft_industry.harvester.2": "Needs 4 power from a shaft at its side; drops go into a container above or below, or onto the ground",
+  "message.jonacraft_industry.harvester.slow": "Harvester: power %s, needs %s",
+  "message.jonacraft_industry.harvester.running": "Harvester: power %s, one cycle every %s s, %s crops harvested"
 }

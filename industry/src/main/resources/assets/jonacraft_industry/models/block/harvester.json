@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/orientable",
+  "textures": {
+    "front": "jonacraft_industry:block/harvester_front",
+    "side": "jonacraft_industry:block/harvester_side",
+    "top": "jonacraft_industry:block/harvester_top"
+  }
+}

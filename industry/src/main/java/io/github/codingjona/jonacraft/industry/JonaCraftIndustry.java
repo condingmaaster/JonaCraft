@@ -206,6 +206,11 @@ public final class JonaCraftIndustry implements ModInitializer {
     public static final Item WIND_ROTOR_ITEM = new BlockItem(WIND_ROTOR, new Item.Properties());
     public static final BlockEntityType<WindRotorBlockEntity> WIND_ROTOR_ENTITY =
             BlockEntityType.Builder.of(WindRotorBlockEntity::new, WIND_ROTOR).build(null);
+    public static final Block HARVESTER = new HarvesterBlock(BlockBehaviour.Properties.of()
+            .mapColor(MapColor.WOOD).strength(2.0f, 3.0f).sound(SoundType.WOOD));
+    public static final Item HARVESTER_ITEM = new BlockItem(HARVESTER, new Item.Properties());
+    public static final BlockEntityType<HarvesterBlockEntity> HARVESTER_ENTITY =
+            BlockEntityType.Builder.of(HarvesterBlockEntity::new, HARVESTER).build(null);
     public static final Block GENERATOR = new GeneratorBlock(BlockBehaviour.Properties.of()
             .mapColor(MapColor.METAL).strength(3.0f, 6.0f).sound(SoundType.METAL).requiresCorrectToolForDrops());
     public static final Item GENERATOR_ITEM = new BlockItem(GENERATOR, new Item.Properties());
@@ -315,6 +320,9 @@ public final class JonaCraftIndustry implements ModInitializer {
         Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.BELT), BELT);
         Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.BELT), BELT_ITEM);
         Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id(IndustryIds.BELT), BELT_ENTITY);
+        Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.HARVESTER), HARVESTER);
+        Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.HARVESTER), HARVESTER_ITEM);
+        Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id(IndustryIds.HARVESTER), HARVESTER_ENTITY);
         Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.GENERATOR), GENERATOR);
         Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.GENERATOR), GENERATOR_ITEM);
         Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id(IndustryIds.GENERATOR), GENERATOR_ENTITY);
@@ -351,6 +359,7 @@ public final class JonaCraftIndustry implements ModInitializer {
                     if (IndustryConfig.features().chute()) entries.accept(CHUTE_ITEM);
                     if (IndustryConfig.features().belt()) entries.accept(BELT_ITEM);
                     entries.accept(WIND_ROTOR_ITEM);
+                    entries.accept(HARVESTER_ITEM);
                     entries.accept(COPPER_CABLE_ITEM);
                     entries.accept(GENERATOR_ITEM);
                     entries.accept(ELECTRIC_MOTOR_ITEM);
