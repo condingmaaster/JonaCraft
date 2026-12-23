@@ -1,0 +1,9 @@
+wait 25
+forceload add 0 0 40 40
+wait 5
+data get block 1 250 0 Mill
+data get block 10 -58 10 Mill
+data get block 0 250 0
+execute as @e[type=!player] run data get entity @s id
+tick query
+stop

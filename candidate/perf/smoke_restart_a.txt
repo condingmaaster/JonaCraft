@@ -1,0 +1,23 @@
+wait 20
+forceload add 0 0 40 40
+wait 5
+setblock 0 250 0 jonacraft_industry:wind_rotor[axis=x]
+setblock 1 250 0 jonacraft_industry:screw_press
+data merge block 1 250 0 {Mill:{schema:3,inputId:"minecraft:iron_ingot",inputCount:8}}
+setblock 10 -58 10 jonacraft_industry:saw_bench
+setblock 11 -58 10 jonacraft_industry:creative_motor
+data merge block 10 -58 10 {Mill:{schema:3,inputId:"minecraft:oak_log",inputCount:8}}
+setblock 20 -58 20 jonacraft_industry:hand_mill
+data merge block 20 -58 20 {Mill:{schema:3,inputId:"minecraft:wheat",inputCount:4}}
+summon minecraft:wolf 30 -58 30
+summon minecraft:zombie 32 -58 30
+summon minecraft:cow 34 -58 34
+summon minecraft:skeleton 36 -58 30
+summon jonacraft_wildlife:deer 38 -58 34
+wait 60
+data get block 1 250 0 Mill
+data get block 10 -58 10 Mill
+tick query
+save-all flush
+wait 3
+stop
