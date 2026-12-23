@@ -73,6 +73,8 @@ public final class TrustHooks {
     /** Share of the usual flight distance this animal keeps from this player (1 without any trust). */
     public static double radiusFactor(LivingEntity animal, Player player) {
         if (type == null || !wild(animal)) return 1.0;
-        return TrustBook.radiusFactor(book(animal).trust(player.getUUID().toString(), animal.level().getGameTime()));
+        TrustBook book = animal.getAttached(type);   // no attachment is created for animals nobody has fed
+        return book == null ? 1.0
+                : TrustBook.radiusFactor(book.trust(player.getUUID().toString(), animal.level().getGameTime()));
     }
 }
