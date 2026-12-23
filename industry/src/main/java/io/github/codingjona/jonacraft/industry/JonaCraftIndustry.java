@@ -197,6 +197,15 @@ public final class JonaCraftIndustry implements ModInitializer {
             .strength(2.0f, 6.0f)
             .sound(SoundType.METAL)
             .noLootTable());
+    /** Wind-driven rotation source (see {@link WindRotorBlock}); crafted from planks, iron plates and a shaft. */
+    public static final Block WIND_ROTOR = new WindRotorBlock(BlockBehaviour.Properties.of()
+            .mapColor(MapColor.WOOD)
+            .strength(2.0f, 3.0f)
+            .sound(SoundType.WOOD)
+            .noOcclusion());
+    public static final Item WIND_ROTOR_ITEM = new BlockItem(WIND_ROTOR, new Item.Properties());
+    public static final BlockEntityType<WindRotorBlockEntity> WIND_ROTOR_ENTITY =
+            BlockEntityType.Builder.of(WindRotorBlockEntity::new, WIND_ROTOR).build(null);
     public static final Item CREATIVE_MOTOR_ITEM = new BlockItem(CREATIVE_MOTOR, new Item.Properties());
     public static final BlockEntityType<CreativeMotorBlockEntity> CREATIVE_MOTOR_ENTITY =
             BlockEntityType.Builder.of(CreativeMotorBlockEntity::new, CREATIVE_MOTOR).build(null);
@@ -288,6 +297,9 @@ public final class JonaCraftIndustry implements ModInitializer {
         Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.BELT), BELT);
         Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.BELT), BELT_ITEM);
         Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id(IndustryIds.BELT), BELT_ENTITY);
+        Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.WIND_ROTOR), WIND_ROTOR);
+        Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.WIND_ROTOR), WIND_ROTOR_ITEM);
+        Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id(IndustryIds.WIND_ROTOR), WIND_ROTOR_ENTITY);
         Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.CREATIVE_MOTOR), CREATIVE_MOTOR);
         Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.CREATIVE_MOTOR), CREATIVE_MOTOR_ITEM);
         Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id(IndustryIds.CREATIVE_MOTOR), CREATIVE_MOTOR_ENTITY);
@@ -309,6 +321,7 @@ public final class JonaCraftIndustry implements ModInitializer {
                     entries.accept(WATER_WHEEL_ITEM);
                     if (IndustryConfig.features().chute()) entries.accept(CHUTE_ITEM);
                     if (IndustryConfig.features().belt()) entries.accept(BELT_ITEM);
+                    entries.accept(WIND_ROTOR_ITEM);
                     entries.accept(CREATIVE_MOTOR_ITEM);
                 });
         ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.INGREDIENTS)

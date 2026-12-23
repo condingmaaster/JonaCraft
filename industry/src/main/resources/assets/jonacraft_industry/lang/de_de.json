@@ -145,5 +145,11 @@
   "tooltip.jonacraft_industry.copper_plate.2": "Ersetzt Barren bei Blitzableitern und Fernrohren",
   "item.jonacraft_industry.gold_plate": "Goldplatte",
   "tooltip.jonacraft_industry.gold_plate": "Aus Goldbarren in der Schneckenpresse gepresst: 2 Barren ergeben 3 Platten",
-  "tooltip.jonacraft_industry.gold_plate.2": "Ersetzt Barren bei Antriebsschienen und Uhren"
+  "tooltip.jonacraft_industry.gold_plate.2": "Ersetzt Barren bei Antriebsschienen und Uhren",
+  "block.jonacraft_industry.wind_rotor": "Windrotor",
+  "tooltip.jonacraft_industry.wind_rotor": "Dreht sich im Wind und treibt eine Wellenleitung an: je höher, desto mehr Kraft",
+  "tooltip.jonacraft_industry.wind_rotor.2": "Braucht freien Himmel und Platz um die Flügel; Regen und Sturm helfen",
+  "message.jonacraft_industry.wind_rotor.calm": "Windrotor: hier weht kein Wind (braucht freien Himmel und etwas Höhe)",
+  "message.jonacraft_industry.wind_rotor.blocked": "Windrotor: Flügel blockiert, %s von %s Feldern frei",
+  "message.jonacraft_industry.wind_rotor.power": "Windrotor: Kraft %s (Wind %s, %s von %s Feldern frei)"
 }

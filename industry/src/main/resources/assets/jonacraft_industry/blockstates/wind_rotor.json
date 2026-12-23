@@ -1,0 +1,13 @@
+{
+  "variants": {
+    "axis=z": {
+      "model": "jonacraft_industry:block/wind_rotor",
+      "x": 90
+    },
+    "axis=x": {
+      "model": "jonacraft_industry:block/wind_rotor",
+      "x": 90,
+      "y": 90
+    }
+  }
+}

@@ -9,6 +9,8 @@ import io.github.codingjona.jonacraft.industry.PowerGaugeBlock;
 import io.github.codingjona.jonacraft.industry.PowerGaugeBlockEntity;
 import io.github.codingjona.jonacraft.industry.ReductionGearBlock;
 import io.github.codingjona.jonacraft.industry.ShaftBlock;
+import io.github.codingjona.jonacraft.industry.WindRotorBlock;
+import io.github.codingjona.jonacraft.industry.WindRotorBlockEntity;
 import io.github.codingjona.jonacraft.industry.ShaftBlockEntity;
 import io.github.codingjona.jonacraft.industry.WaterWheelBlock;
 import io.github.codingjona.jonacraft.industry.WaterWheelBlockEntity;
@@ -69,6 +71,9 @@ public final class JonaCraftIndustryClient implements ClientModInitializer {
             for (String block : IndustryIds.ROTOR_BLOCKS) context.addModels(rotorModel(block));
             context.addModels(bigRotorModel(IndustryIds.REDUCTION_GEAR));
         });
+        BlockEntityRenderers.register(JonaCraftIndustry.WIND_ROTOR_ENTITY, context ->
+                new RotatingPartRenderer<>(rotorModel(IndustryIds.WIND_ROTOR), JonaCraftIndustryClient::aimWindRotor,
+                        IndustryConfig.clientDetail().wheelDistance()));
         BlockEntityRenderers.register(JonaCraftIndustry.HAND_MILL_ENTITY, context ->
                 new RotatingPartRenderer<>(rotorModel(IndustryIds.HAND_MILL), JonaCraftIndustryClient::aimMill));
         BlockEntityRenderers.register(JonaCraftIndustry.SHAFT_ENTITY, context ->
@@ -91,6 +96,18 @@ public final class JonaCraftIndustryClient implements ClientModInitializer {
         BlockEntityRenderers.register(JonaCraftIndustry.WATER_WHEEL_ENTITY, context ->
                 new RotatingPartRenderer<>(rotorModel(IndustryIds.WATER_WHEEL), JonaCraftIndustryClient::aimWheel,
                         IndustryConfig.clientDetail().wheelDistance()));
+    }
+
+    /** The rotor model lies along Y like a shaft; the state rotation lays it along the block's horizontal axis. */
+    private static boolean aimWindRotor(WindRotorBlockEntity rotor, float partialTick, RotatingPartRenderer.Turn turn) {
+        BlockState state = rotor.getBlockState();
+        if (!state.hasProperty(WindRotorBlock.AXIS) || rotor.getLevel() == null) return false;
+        SpinMotion motion = rotor.motion();
+        motion.advance(rotor.getLevel().getGameTime());
+        turn.degrees = motion.angle(partialTick);
+        turn.stateX = 90.0f;
+        turn.stateY = state.getValue(WindRotorBlock.AXIS) == Direction.Axis.X ? 90.0f : 0.0f;
+        return true;
     }
 
     /** Runner stone and crank: clockwise seen from above, around the vertical axis through the block centre. */

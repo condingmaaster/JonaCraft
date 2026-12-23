@@ -1,0 +1,30 @@
+{
+  "fabric:load_conditions": [
+    {
+      "condition": "jonacraft_industry:feature_enabled",
+      "feature": "press"
+    }
+  ],
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "PIP",
+    "ISI",
+    "PIP"
+  ],
+  "key": {
+    "P": {
+      "tag": "minecraft:planks"
+    },
+    "I": {
+      "item": "jonacraft_industry:iron_plate"
+    },
+    "S": {
+      "item": "jonacraft_industry:shaft"
+    }
+  },
+  "result": {
+    "id": "jonacraft_industry:wind_rotor",
+    "count": 1
+  }
+}

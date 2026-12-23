@@ -1,6 +1,7 @@
 package io.github.codingjona.jonacraft.industry;
 
 import io.github.codingjona.jonacraft.industry.logic.BeltCurve;
+import io.github.codingjona.jonacraft.industry.logic.WindRule;
 import io.github.codingjona.jonacraft.industry.logic.BeltShape;
 import io.github.codingjona.jonacraft.industry.logic.BeltTrack;
 import io.github.codingjona.jonacraft.industry.logic.ClientDetail;
@@ -126,6 +127,7 @@ public final class IndustrySelfTest {
         sawdustPileResources();
         pressRecipes();
         pressRecipeFiles();
+        windRule();
         pressVesselConservation();
         pressThresholdsAndStatus();
         machineStatusTexts();
@@ -206,6 +208,52 @@ public final class IndustrySelfTest {
             return;
         }
         throw new AssertionError("Expected IllegalArgumentException");
+    }
+
+    private static void windRule() {
+        // No sky or too low: calm, whatever else holds.
+        for (int y = -64; y < 400; y += 7) {
+            equal(0, WindRule.wind(y, false, true, true, 12345L, 9L));
+            if (y < 48) equal(0, WindRule.wind(y, true, true, true, 12345L, 9L));
+        }
+        // More height never gives less wind (same weather and gust), and the cap holds.
+        for (int salt = 0; salt < 50; salt++) {
+            for (long time = 0; time < 40_000; time += 997) {
+                int last = 0;
+                for (int y = 48; y < 400; y++) {
+                    int wind = WindRule.wind(y, true, salt % 3 == 0, salt % 7 == 0, time, salt);
+                    check(wind >= last && wind <= WindRule.MAX_POWER);
+                    last = wind;
+                }
+            }
+        }
+        // Gust: -1, 0 or +1, constant within a stretch, and all three values occur.
+        java.util.Set<Integer> seen = new java.util.HashSet<>();
+        for (long time = 0; time < 400_000; time += 2000) {
+            int gust = WindRule.gust(time, 5L);
+            check(gust >= -1 && gust <= 1);
+            equal(gust, WindRule.gust(time + 1999, 5L));
+            seen.add(gust);
+        }
+        equal(3, seen.size());
+        // Weather adds, the press threshold (6) needs a high ridge on a calm day.
+        equal(WindRule.wind(200, true, false, false, 0, 1) + 1, WindRule.wind(200, true, true, false, 0, 1));
+        equal(WindRule.wind(200, true, false, false, 0, 1) + 2, WindRule.wind(200, true, true, true, 0, 1));
+        // Blade plane: free cells scale the wind; hemmed in means off; never more than the wind.
+        equal(0, WindRule.power(0, WindRule.CELLS));
+        equal(0, WindRule.power(8, WindRule.MIN_FREE - 1));
+        equal(8, WindRule.power(8, WindRule.CELLS));
+        for (int wind = 1; wind <= WindRule.MAX_POWER; wind++) {
+            int last = 0;
+            for (int free = 0; free <= WindRule.CELLS + 5; free++) {
+                int power = WindRule.power(wind, free);
+                check(power >= last && power <= wind);
+                if (free >= WindRule.MIN_FREE) check(power >= 1);
+                last = power;
+            }
+        }
+        // The new block's resources: model files, blockstate, recipe with an own plate.
+        check(IndustryIds.BLOCKS.contains(IndustryIds.WIND_ROTOR) && IndustryIds.ROTOR_BLOCKS.contains(IndustryIds.WIND_ROTOR));
     }
 
     /**

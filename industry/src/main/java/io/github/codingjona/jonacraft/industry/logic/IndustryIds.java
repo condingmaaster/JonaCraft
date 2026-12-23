@@ -30,13 +30,15 @@ public final class IndustryIds {
     public static final String BELT = "belt";
     /** Inline reduction gear: a 2:1 gear in a shaft line (slower and stronger on the big side, see GearStage). */
     public static final String REDUCTION_GEAR = "reduction_gear";
+    /** Rotor with four blades in the wind: a rotation source that gives more power the higher it stands (see WindRule). */
+    public static final String WIND_ROTOR = "wind_rotor";
 
     /** Paths registered as blocks (each also has a block item and a block entity of the same path). */
-    public static final List<String> BLOCKS = List.of(HAND_MILL, SHAFT, WATER_WHEEL, SAW_BENCH, GEARBOX, SCREW_PRESS, POWER_GAUGE, CHUTE, BELT, REDUCTION_GEAR);
+    public static final List<String> BLOCKS = List.of(HAND_MILL, SHAFT, WATER_WHEEL, SAW_BENCH, GEARBOX, SCREW_PRESS, POWER_GAUGE, CHUTE, BELT, REDUCTION_GEAR, WIND_ROTOR);
     /** Wooden blocks: mined with an axe; all others in {@link #BLOCKS} need a pickaxe. */
-    public static final List<String> AXE_BLOCKS = List.of(SHAFT, WATER_WHEEL, SAW_BENCH, GEARBOX, SCREW_PRESS, POWER_GAUGE, CHUTE, BELT, REDUCTION_GEAR);
+    public static final List<String> AXE_BLOCKS = List.of(SHAFT, WATER_WHEEL, SAW_BENCH, GEARBOX, SCREW_PRESS, POWER_GAUGE, CHUTE, BELT, REDUCTION_GEAR, WIND_ROTOR);
     /** Blocks whose model is split into a static part and a "_rotor" model turned by the renderer. */
-    public static final List<String> ROTOR_BLOCKS = List.of(HAND_MILL, SHAFT, WATER_WHEEL, SAW_BENCH, GEARBOX, SCREW_PRESS, POWER_GAUGE, REDUCTION_GEAR);
+    public static final List<String> ROTOR_BLOCKS = List.of(HAND_MILL, SHAFT, WATER_WHEEL, SAW_BENCH, GEARBOX, SCREW_PRESS, POWER_GAUGE, REDUCTION_GEAR, WIND_ROTOR);
     /** Processing machines: blocks with the shared slots, screen, hopper faces and shaft input. */
     public static final List<String> MACHINES = List.of(HAND_MILL, SAW_BENCH, SCREW_PRESS);
     /** Paths registered as plain items. */

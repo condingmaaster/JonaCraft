@@ -145,5 +145,11 @@
   "tooltip.jonacraft_industry.copper_plate.2": "Used in place of ingots for lightning rods and spyglasses",
   "item.jonacraft_industry.gold_plate": "Gold Plate",
   "tooltip.jonacraft_industry.gold_plate": "Pressed in the screw press from gold ingots: 2 ingots give 3 plates",
-  "tooltip.jonacraft_industry.gold_plate.2": "Used in place of ingots for powered rails and clocks"
+  "tooltip.jonacraft_industry.gold_plate.2": "Used in place of ingots for powered rails and clocks",
+  "block.jonacraft_industry.wind_rotor": "Wind Rotor",
+  "tooltip.jonacraft_industry.wind_rotor": "Turns in the wind and drives a shaft line: more power the higher it stands",
+  "tooltip.jonacraft_industry.wind_rotor.2": "Needs open sky and free space around the blades; rain and storms help",
+  "message.jonacraft_industry.wind_rotor.calm": "Wind rotor: no wind here (needs open sky and some height)",
+  "message.jonacraft_industry.wind_rotor.blocked": "Wind rotor: blades blocked, %s of %s cells free",
+  "message.jonacraft_industry.wind_rotor.power": "Wind rotor: power %s (wind %s, %s of %s cells free)"
 }
