@@ -212,6 +212,13 @@ public final class IndustrySelfTest {
         throw new AssertionError("Expected IllegalArgumentException");
     }
 
+    /** Most the batteries could give in one second. */
+    private static int drawnLimit(int[] stored) {
+        int sum = 0;
+        for (int charge : stored) sum += Math.min(ElectricNet.BATTERY_RATE, charge);
+        return sum;
+    }
+
     private static void electricNet() throws IOException {
         // Water-filling split: never more than asked, never more than the supply, all asked when the supply covers it.
         java.util.Random random = new java.util.Random(4711);
@@ -248,11 +255,43 @@ public final class IndustrySelfTest {
         int[] a = ElectricNet.share(3, new int[]{8, 8}, 0);
         int[] b = ElectricNet.share(3, new int[]{8, 8}, 1);
         check(a[0] == 2 && a[1] == 1 && b[0] == 1 && b[1] == 2);
-        // Resources of the three electric blocks.
+        // With storage: conservation, rates and capacity, over random networks.
+        for (int round = 0; round < 20_000; round++) {
+            int n = random.nextInt(5);
+            int[] demands = new int[n];
+            int total = 0;
+            for (int i = 0; i < n; i++) {
+                demands[i] = random.nextInt(12);
+                total += demands[i];
+            }
+            int m = random.nextInt(4);
+            int[] stored = new int[m];
+            for (int i = 0; i < m; i++) stored[i] = random.nextInt(ElectricNet.BATTERY_CAPACITY + 1);
+            int supply = random.nextInt(50);
+            ElectricNet.Balance balance = ElectricNet.balance(supply, demands, stored, random.nextInt(500));
+            int granted = 0, charged = 0, drawn = 0;
+            for (int i = 0; i < n; i++) {
+                check(balance.grants()[i] >= 0 && balance.grants()[i] <= demands[i]);
+                granted += balance.grants()[i];
+            }
+            for (int i = 0; i < m; i++) {
+                int delta = balance.batteryDelta()[i];
+                check(Math.abs(delta) <= ElectricNet.BATTERY_RATE);
+                check(stored[i] + delta >= 0 && stored[i] + delta <= ElectricNet.BATTERY_CAPACITY);
+                if (delta > 0) charged += delta; else drawn -= delta;
+            }
+            check(charged == 0 || drawn == 0);
+            check(supply + drawn == granted + charged + balance.surplusLost());
+            if (supply >= total) check(granted == total);
+            else check(granted == supply + drawn);                                    // all of it is handed out
+            if (supply < total) check(drawn <= Math.min(total - supply, drawnLimit(stored)));
+        }
+        // Resources of the electric blocks.
         Map<String, Object> en = object(json(ASSETS + "lang/en_us.json"));
         Map<String, Object> de = object(json(ASSETS + "lang/de_de.json"));
         Map<String, Object> pickaxe = object(json("data/minecraft/tags/block/mineable/pickaxe.json"));
         for (String block : IndustryIds.ELECTRIC_BLOCKS) {
+            if (block.equals(IndustryIds.BATTERY)) check(IndustryIds.ELECTRIC_BLOCKS.size() == 4);
             check(en.containsKey("block." + IndustryIds.MOD_ID + "." + block) && de.containsKey("block." + IndustryIds.MOD_ID + "." + block));
             check(en.containsKey("tooltip." + IndustryIds.MOD_ID + "." + block) && en.containsKey("tooltip." + IndustryIds.MOD_ID + "." + block + ".2"));
             check(list(pickaxe.get("values")).contains(IndustryIds.id(block)));
@@ -264,7 +303,7 @@ public final class IndustrySelfTest {
             shapedRecipe(recipe);
             featureCondition(recipe, IndustryIds.FEATURE_PRESS);
         }
-        for (String texture : new String[]{"generator_side", "generator_end", "electric_motor_side", "electric_motor_end", "copper_cable"}) {
+        for (String texture : new String[]{"generator_side", "generator_end", "electric_motor_side", "electric_motor_end", "copper_cable", "battery_side", "battery_top"}) {
             png16(ASSETS + "textures/block/" + texture + ".png");
         }
         for (String part : new String[]{"core", "down", "up", "north", "south", "east", "west"}) {

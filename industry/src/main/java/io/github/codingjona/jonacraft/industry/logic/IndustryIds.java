@@ -36,7 +36,8 @@ public final class IndustryIds {
     public static final String GENERATOR = "generator";
     public static final String ELECTRIC_MOTOR = "electric_motor";
     public static final String COPPER_CABLE = "copper_cable";
-    public static final List<String> ELECTRIC_BLOCKS = List.of(GENERATOR, ELECTRIC_MOTOR, COPPER_CABLE);
+    public static final String BATTERY = "battery";
+    public static final List<String> ELECTRIC_BLOCKS = List.of(GENERATOR, ELECTRIC_MOTOR, COPPER_CABLE, BATTERY);
 
     /** Paths registered as blocks (each also has a block item and a block entity of the same path). */
     public static final List<String> BLOCKS = List.of(HAND_MILL, SHAFT, WATER_WHEEL, SAW_BENCH, GEARBOX, SCREW_PRESS, POWER_GAUGE, CHUTE, BELT, REDUCTION_GEAR, WIND_ROTOR);

@@ -71,7 +71,7 @@ public final class GeneratorBlock extends Block implements EntityBlock, Rotation
             Component text = generator.supply() < 0
                     ? Component.translatable(base + "too_large")
                     : Component.translatable(base + "status", generator.produced(), generator.supply(), generator.motors(),
-                            generator.cables());
+                            generator.cables(), generator.batteries(), generator.charge());
             player.displayClientMessage(text, true);
         }
         return InteractionResult.sidedSuccess(level.isClientSide);

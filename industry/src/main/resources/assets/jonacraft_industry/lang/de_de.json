@@ -161,7 +161,11 @@
   "tooltip.jonacraft_industry.electric_motor.2": "Will 8 Energieeinheiten pro Sekunde, die 6 Kraft ergeben: genug für eine Schneckenpresse",
   "tooltip.jonacraft_industry.copper_cable": "Verbindet Generatoren und Motoren; wächst einen Arm zu jedem Nachbarteil",
   "tooltip.jonacraft_industry.copper_cable.2": "Trägt beliebig viel über beliebige Entfernung in einem Netz bis 128 Teilen",
-  "message.jonacraft_industry.generator.status": "Generator: macht %s pro Sekunde, Netz-Angebot %s, %s Motoren, %s Kabel",
+  "message.jonacraft_industry.generator.status": "Generator: macht %s pro Sekunde, Netz-Angebot %s, %s Motoren, %s Kabel, %s Batterien mit %s",
   "message.jonacraft_industry.generator.too_large": "Generator: Dieses Netz ist zu groß zum Auswerten (über 128 Teile)",
-  "message.jonacraft_industry.electric_motor.status": "Elektromotor: bekommt %s von %s Energie pro Sekunde, liefert Kraft %s"
+  "message.jonacraft_industry.electric_motor.status": "Elektromotor: bekommt %s von %s Energie pro Sekunde, liefert Kraft %s",
+  "block.jonacraft_industry.battery": "Batterie",
+  "tooltip.jonacraft_industry.battery": "Speichert Überschuss ihres Netzes und gibt ihn ab, wenn die Generatoren nicht reichen",
+  "tooltip.jonacraft_industry.battery.2": "Fasst 2400 Einheiten und lädt oder entlädt 16 pro Sekunde; Benutzen mit leerer Hand zeigt die Ladung",
+  "message.jonacraft_industry.battery.status": "Batterie: %s von %s Energieeinheiten"
 }

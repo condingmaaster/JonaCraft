@@ -161,7 +161,11 @@
   "tooltip.jonacraft_industry.electric_motor.2": "Wants 8 energy units per second, which give 6 power: enough for a screw press",
   "tooltip.jonacraft_industry.copper_cable": "Joins generators and motors; grows an arm to every neighbouring part",
   "tooltip.jonacraft_industry.copper_cable.2": "Carries any amount over any distance within a network of up to 128 parts",
-  "message.jonacraft_industry.generator.status": "Generator: makes %s per second, network supply %s, %s motors, %s cables",
+  "message.jonacraft_industry.generator.status": "Generator: makes %s per second, network supply %s, %s motors, %s cables, %s batteries holding %s",
   "message.jonacraft_industry.generator.too_large": "Generator: this network is too large to evaluate (over 128 parts)",
-  "message.jonacraft_industry.electric_motor.status": "Electric motor: gets %s of %s energy per second, gives power %s"
+  "message.jonacraft_industry.electric_motor.status": "Electric motor: gets %s of %s energy per second, gives power %s",
+  "block.jonacraft_industry.battery": "Battery",
+  "tooltip.jonacraft_industry.battery": "Stores surplus energy of its network and gives it back when the generators fall short",
+  "tooltip.jonacraft_industry.battery.2": "Holds 2400 units and charges or discharges 16 per second; empty-hand use shows the charge",
+  "message.jonacraft_industry.battery.status": "Battery: %s of %s energy units"
 }

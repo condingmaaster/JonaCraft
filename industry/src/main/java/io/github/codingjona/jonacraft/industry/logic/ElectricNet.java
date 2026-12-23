@@ -55,4 +55,49 @@ public final class ElectricNet {
         }
         return grants;
     }
+
+    /** Capacity of one battery in energy units: 8 units per second for five minutes. */
+    public static final int BATTERY_CAPACITY = 2400;
+    /** How much one battery charges or discharges per second. */
+    public static final int BATTERY_RATE = 16;
+
+    /** Result of {@link #balance}: grants per consumer and the change of each battery's charge. */
+    public record Balance(int[] grants, int[] batteryDelta, int surplusLost) {}
+
+    /**
+     * One second of the network with storage. Generators first serve the consumers; a surplus charges the batteries
+     * (fairly, each up to its rate and free capacity), a shortfall is drawn from them (fairly, up to rate and charge)
+     * and then shared like supply. What no battery can take is lost. Conservation: supply + drawn = granted +
+     * charged + lost, always.
+     */
+    public static Balance balance(int supply, int[] demands, int[] stored, int turn) {
+        int total = 0;
+        for (int demand : demands) total += demand;
+        int[] delta = new int[stored.length];
+        int effective = Math.max(0, supply);
+        int lost = 0;
+        if (effective >= total) {
+            int surplus = effective - total;
+            int[] room = new int[stored.length];
+            for (int i = 0; i < stored.length; i++) room[i] = Math.min(BATTERY_RATE, Math.max(0, BATTERY_CAPACITY - stored[i]));
+            int[] charged = share(surplus, room, turn);
+            int taken = 0;
+            for (int i = 0; i < stored.length; i++) {
+                delta[i] = charged[i];
+                taken += charged[i];
+            }
+            lost = surplus - taken;
+            return new Balance(share(total, demands, turn), delta, lost);
+        }
+        int deficit = total - effective;
+        int[] available = new int[stored.length];
+        for (int i = 0; i < stored.length; i++) available[i] = Math.min(BATTERY_RATE, Math.max(0, stored[i]));
+        int[] drawn = share(deficit, available, turn);
+        int sum = 0;
+        for (int i = 0; i < stored.length; i++) {
+            delta[i] = -drawn[i];
+            sum += drawn[i];
+        }
+        return new Balance(share(effective + sum, demands, turn), delta, 0);
+    }
 }

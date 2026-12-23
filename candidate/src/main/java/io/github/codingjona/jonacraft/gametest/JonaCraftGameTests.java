@@ -318,4 +318,34 @@ public final class JonaCraftGameTests implements FabricGameTest {
             helper.succeed();
         });
     }
+
+    /** A battery charges from surplus and then keeps the motor running after the source is gone. */
+    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 1500)
+    public void batteryBridgesAGap(GameTestHelper helper) {
+        BlockPos start = new BlockPos(1, 2, 12);
+        helper.setBlock(start.east(2), JonaCraftIndustry.COPPER_CABLE.defaultBlockState());
+        helper.setBlock(start.east(3), JonaCraftIndustry.COPPER_CABLE.defaultBlockState());
+        helper.setBlock(start.east(4), JonaCraftIndustry.COPPER_CABLE.defaultBlockState());
+        helper.setBlock(start, JonaCraftIndustry.CREATIVE_MOTOR.defaultBlockState()
+                .setValue(CreativeMotorBlock.AXIS, Direction.Axis.X));
+        helper.setBlock(start.east(1), JonaCraftIndustry.GENERATOR.defaultBlockState()
+                .setValue(io.github.codingjona.jonacraft.industry.GeneratorBlock.AXIS, Direction.Axis.X));
+        helper.setBlock(start.above().east(3), JonaCraftIndustry.BATTERY.defaultBlockState());
+        var battery = (io.github.codingjona.jonacraft.industry.BatteryBlockEntity) helper.getBlockEntity(start.above().east(3));
+        // Phase 1 (no motor yet): the surplus of 8 per second charges the battery; then the source goes away and a motor appears.
+        helper.runAfterDelay(100, () -> {
+            helper.assertTrue(battery.stored() >= 16, "battery charged from surplus, holds " + battery.stored());
+            helper.setBlock(start, Blocks.AIR);
+            helper.setBlock(start.east(5), JonaCraftIndustry.ELECTRIC_MOTOR.defaultBlockState()
+                    .setValue(io.github.codingjona.jonacraft.industry.ElectricMotorBlock.AXIS, Direction.Axis.X));
+            final int before = battery.stored();
+            helper.runAfterDelay(100, () -> {
+                var motor = (io.github.codingjona.jonacraft.industry.ElectricMotorBlockEntity) helper.getBlockEntity(start.east(5));
+                long now = helper.getLevel().getGameTime();
+                helper.assertTrue(battery.stored() < before, "battery was drawn down: " + before + " -> " + battery.stored());
+                helper.assertTrue(motor.energy(now) > 0, "motor still gets energy without a source");
+                helper.succeed();
+            });
+        });
+    }
 }

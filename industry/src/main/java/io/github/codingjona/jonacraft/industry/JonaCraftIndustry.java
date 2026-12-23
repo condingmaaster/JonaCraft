@@ -216,6 +216,11 @@ public final class JonaCraftIndustry implements ModInitializer {
     public static final Item ELECTRIC_MOTOR_ITEM = new BlockItem(ELECTRIC_MOTOR, new Item.Properties());
     public static final BlockEntityType<ElectricMotorBlockEntity> ELECTRIC_MOTOR_ENTITY =
             BlockEntityType.Builder.of(ElectricMotorBlockEntity::new, ELECTRIC_MOTOR).build(null);
+    public static final Block BATTERY = new BatteryBlock(BlockBehaviour.Properties.of()
+            .mapColor(MapColor.METAL).strength(3.0f, 6.0f).sound(SoundType.METAL).requiresCorrectToolForDrops());
+    public static final Item BATTERY_ITEM = new BlockItem(BATTERY, new Item.Properties());
+    public static final BlockEntityType<BatteryBlockEntity> BATTERY_ENTITY =
+            BlockEntityType.Builder.of(BatteryBlockEntity::new, BATTERY).build(null);
     public static final Block COPPER_CABLE = new CableBlock(BlockBehaviour.Properties.of()
             .mapColor(MapColor.COLOR_ORANGE).strength(0.8f, 3.0f).sound(SoundType.COPPER).noOcclusion());
     public static final Item COPPER_CABLE_ITEM = new BlockItem(COPPER_CABLE, new Item.Properties());
@@ -316,6 +321,9 @@ public final class JonaCraftIndustry implements ModInitializer {
         Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.ELECTRIC_MOTOR), ELECTRIC_MOTOR);
         Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.ELECTRIC_MOTOR), ELECTRIC_MOTOR_ITEM);
         Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id(IndustryIds.ELECTRIC_MOTOR), ELECTRIC_MOTOR_ENTITY);
+        Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.BATTERY), BATTERY);
+        Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.BATTERY), BATTERY_ITEM);
+        Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id(IndustryIds.BATTERY), BATTERY_ENTITY);
         Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.COPPER_CABLE), COPPER_CABLE);
         Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.COPPER_CABLE), COPPER_CABLE_ITEM);
         Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.WIND_ROTOR), WIND_ROTOR);
@@ -346,6 +354,7 @@ public final class JonaCraftIndustry implements ModInitializer {
                     entries.accept(COPPER_CABLE_ITEM);
                     entries.accept(GENERATOR_ITEM);
                     entries.accept(ELECTRIC_MOTOR_ITEM);
+                    entries.accept(BATTERY_ITEM);
                     entries.accept(CREATIVE_MOTOR_ITEM);
                 });
         ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.INGREDIENTS)

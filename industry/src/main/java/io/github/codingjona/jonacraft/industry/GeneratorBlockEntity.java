@@ -17,6 +17,8 @@ public final class GeneratorBlockEntity extends BlockEntity implements RotationR
     private int supply;
     private int motors;
     private int cables;
+    private int batteries;
+    private int charge;
 
     public GeneratorBlockEntity(BlockPos pos, BlockState state) {
         super(JonaCraftIndustry.GENERATOR_ENTITY, pos, state);
@@ -33,7 +35,9 @@ public final class GeneratorBlockEntity extends BlockEntity implements RotationR
     /** Energy units per second this generator makes (its rotation power). */
     public int produced() { return produced; }
 
-    void networkSummary(int supply, int motors, int cables) {
+    void networkSummary(int supply, int motors, int cables, int batteries, int charge) {
+        this.batteries = batteries;
+        this.charge = charge;
         this.supply = supply;
         this.motors = motors;
         this.cables = cables;
@@ -43,4 +47,6 @@ public final class GeneratorBlockEntity extends BlockEntity implements RotationR
     public int supply() { return supply; }
     public int motors() { return motors; }
     public int cables() { return cables; }
+    public int batteries() { return batteries; }
+    public int charge() { return charge; }
 }
