@@ -6,6 +6,9 @@ import io.github.codingjona.jonacraft.industry.JonaCraftIndustry;
 import io.github.codingjona.jonacraft.industry.WindRotorBlock;
 import io.github.codingjona.jonacraft.industry.WindRotorBlockEntity;
 import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
+import io.github.codingjona.jonacraft.industry.BeltBlock;
+import io.github.codingjona.jonacraft.industry.BeltBlockEntity;
+import io.github.codingjona.jonacraft.industry.CreativeMotorBlock;
 import io.github.codingjona.jonacraft.industry.ProcessingBlockEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
@@ -112,6 +115,34 @@ public final class JonaCraftGameTests implements FabricGameTest {
                 if (stack.is(JonaCraftIndustry.IRON_PLATE)) plates += stack.getCount();
             }
             helper.assertTrue(plates == 6, "4 ingots give 6 plates, found " + plates);
+        });
+    }
+
+    /** Items put on a driven belt line arrive in the chest at its end, none lost, none made. */
+    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 900)
+    public void beltLineDeliversEveryItem(GameTestHelper helper) {
+        BlockPos start = new BlockPos(2, 2, 5);
+        helper.setBlock(start.west(), JonaCraftIndustry.CREATIVE_MOTOR.defaultBlockState()
+                .setValue(CreativeMotorBlock.AXIS, Direction.Axis.X));
+        for (int i = 0; i < 4; i++) {
+            helper.setBlock(start.east(i), JonaCraftIndustry.BELT.defaultBlockState().setValue(BeltBlock.FACING, Direction.EAST));
+        }
+        BlockPos chest = start.east(4);
+        helper.setBlock(chest, Blocks.CHEST);
+        var belt = (BeltBlockEntity) helper.getBlockEntity(start);
+        int sent = 0;
+        for (int i = 0; i < 12; i++) {
+            if (belt.receive(new ItemStack(Items.WHEAT), Direction.UP, false)) sent++;
+        }
+        helper.assertTrue(sent > 0, "the first belt takes items");
+        final int expected = sent;
+        helper.succeedWhen(() -> {
+            var container = (net.minecraft.world.Container) helper.getBlockEntity(chest);
+            int wheat = 0;
+            for (int slot = 0; slot < container.getContainerSize(); slot++) {
+                if (container.getItem(slot).is(Items.WHEAT)) wheat += container.getItem(slot).getCount();
+            }
+            helper.assertTrue(wheat == expected, "chest holds " + wheat + " of " + expected + " wheat");
         });
     }
 }
