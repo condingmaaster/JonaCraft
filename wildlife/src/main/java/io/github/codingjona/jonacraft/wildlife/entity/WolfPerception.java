@@ -34,7 +34,8 @@ final class WolfPerception {
 
     static float threatLevel(Wolf wolf, Player player) {
         return player == null ? 0f
-                : AdapterMath.threatFromDistance(wolf.distanceTo(player), THREAT_RADIUS, player.isShiftKeyDown());
+                : AdapterMath.threatFromDistance(wolf.distanceTo(player), THREAT_RADIUS * TrustHooks.radiusFactor(wolf, player),
+                        player.isShiftKeyDown());
     }
 
     /** Nearest dropped wolf food (vanilla wolf_food item tag via Wolf.isFood) around a point. */

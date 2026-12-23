@@ -89,6 +89,7 @@ public final class JonaCraftWildlife implements ModInitializer {
         WildlifeRuntime.loadConfig();
         WildlifeSettings.publish();
         WildWolfGoal.registerState();
+        TrustHooks.register();
         FarmAnimalGoal.registerState();
         RaidDebug.register();
         ServerEntityEvents.ENTITY_LOAD.register((entity, level) -> {

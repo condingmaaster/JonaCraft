@@ -18,6 +18,7 @@ public final class WildlifeSelfTest {
 
     public static void main(String[] args) {
         needs();
+        trustBook();
         try { deerFoodTag(); } catch (Exception exception) { throw new AssertionError(exception); }
         memory();
         decisions();
@@ -4426,6 +4427,63 @@ public final class WildlifeSelfTest {
             check(text.split("\"minecraft:", -1).length == 3);      // exactly those two entries
             check(!text.contains("wheat"));
         }
+    }
+
+    private static void trustBook() {
+        TrustBook book = new TrustBook();
+        check(book.trust("a", 0) == 0 && !book.locked("a", 0));
+        check(book.feed("a", 0) && book.trust("a", 0) == 10);
+        check(!book.feed("a", TrustBook.FEED_COOLDOWN - 1) && book.trust("a", TrustBook.FEED_COOLDOWN - 1) == 10);   // cooldown
+        long now = 0;
+        int steps = 1;
+        while (book.trust("a", now) < TrustBook.MAX_TRUST) {
+            now += TrustBook.FEED_COOLDOWN;
+            int before = book.trust("a", now);
+            check(book.feed("a", now));
+            int after = book.trust("a", now);
+            check(after - before == Math.min(TrustBook.gain(before), TrustBook.MAX_TRUST - before));
+            steps++;
+            check(steps < 60);
+        }
+        check(book.trust("a", now) == TrustBook.MAX_TRUST);
+        // Fades by one per game day without contact, never below 0.
+        check(book.trust("a", now + 3 * TrustBook.DECAY_TICKS) == TrustBook.MAX_TRUST - 3);
+        check(book.trust("a", now + 500 * TrustBook.DECAY_TICKS) == 0);
+        // Harm wipes it out and locks gains for three days.
+        book.harm("a", now);
+        check(book.trust("a", now) == 0 && book.locked("a", now) && !book.feed("a", now + TrustBook.HARM_LOCK - 1));
+        check(!book.locked("a", now + TrustBook.HARM_LOCK) && book.feed("a", now + TrustBook.HARM_LOCK));
+        // Flight distance shrinks with trust, never below a fifth.
+        check(TrustBook.radiusFactor(0) == 1.0 && Math.abs(TrustBook.radiusFactor(100) - 0.2) < 1e-9);
+        double last = 2;
+        for (int trust = -5; trust <= 120; trust++) {
+            double factor = TrustBook.radiusFactor(trust);
+            check(factor <= last + 1e-12 && factor >= 0.2 - 1e-12 && factor <= 1.0 + 1e-12);
+            last = factor;
+        }
+        // At most four players are remembered; the least trusted is forgotten, the newest is kept.
+        TrustBook many = new TrustBook();
+        for (int i = 0; i < 6; i++) {
+            for (int k = 0; k <= i; k++) many.feed("p" + i, k * TrustBook.FEED_COOLDOWN);   // p5 gets the most
+        }
+        int known = 0;
+        for (int i = 0; i < 6; i++) if (many.trust("p" + i, 6 * TrustBook.FEED_COOLDOWN) > 0) known++;
+        check(known == TrustBook.MAX_ENTRIES && many.trust("p5", 6 * TrustBook.FEED_COOLDOWN) > 0);
+        // Save and load round-trip, and bad data is cut down.
+        TrustBook copy = TrustBook.fromTag(book.toTag());
+        check(copy.trust("a", now + TrustBook.HARM_LOCK) == book.trust("a", now + TrustBook.HARM_LOCK));
+        net.minecraft.nbt.CompoundTag bad = new net.minecraft.nbt.CompoundTag();
+        net.minecraft.nbt.ListTag list = new net.minecraft.nbt.ListTag();
+        for (int i = 0; i < 20; i++) {
+            net.minecraft.nbt.CompoundTag item = new net.minecraft.nbt.CompoundTag();
+            item.putString("p", i % 5 == 0 ? "" : "x" + i);
+            item.putInt("t", 9999);
+            list.add(item);
+        }
+        bad.put("trust", list);
+        TrustBook cut = TrustBook.fromTag(bad);
+        check(cut.trust("x1", 0) == TrustBook.MAX_TRUST && cut.trust("x2", 0) == TrustBook.MAX_TRUST && cut.trust("x5", 0) == 0);
+        check(TrustBook.fromTag(new net.minecraft.nbt.CompoundTag()).trust("z", 0) == 0);
     }
 
     private static void check(boolean value) {

@@ -361,4 +361,28 @@ public final class JonaCraftGameTests implements FabricGameTest {
         helper.assertTrue(registry.all().size() >= 10, "settings of several modules, found " + registry.all().size());
         helper.succeed();
     }
+
+    /** Feeding a wild wolf raises trust and shrinks its flight distance; hurting it wipes the trust out. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void wildWolfTrustsThoseWhoFeedIt(GameTestHelper helper) {
+        var player = helper.makeMockServerPlayerInLevel();
+        player.setGameMode(GameType.SURVIVAL);
+        var wolf = helper.spawn(EntityType.WOLF, new BlockPos(3, 2, 3));
+        String id = player.getUUID().toString();
+        var book = io.github.codingjona.jonacraft.wildlife.entity.TrustHooks.book(wolf);
+        double before = io.github.codingjona.jonacraft.wildlife.entity.TrustHooks.radiusFactor(wolf, player);
+        helper.assertTrue(before == 1.0, "no trust at first, factor " + before);
+        player.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, new ItemStack(Items.BEEF, 3));
+        var result = net.fabricmc.fabric.api.event.player.UseEntityCallback.EVENT.invoker().interact(player,
+                helper.getLevel(), net.minecraft.world.InteractionHand.MAIN_HAND, wolf, null);
+        helper.assertTrue(result == net.minecraft.world.InteractionResult.SUCCESS, "feeding is handled, got " + result);
+        helper.assertTrue(book.trust(id, helper.getLevel().getGameTime()) == 10, "one feeding gives 10 trust");
+        helper.assertTrue(player.getMainHandItem().getCount() == 2, "one meat is used up");
+        double after = io.github.codingjona.jonacraft.wildlife.entity.TrustHooks.radiusFactor(wolf, player);
+        helper.assertTrue(after < before && Math.abs(after - 0.92) < 1e-9, "flight distance shrinks, factor " + after);
+        wolf.hurt(helper.getLevel().damageSources().playerAttack(player), 1f);
+        helper.assertTrue(book.trust(id, helper.getLevel().getGameTime()) == 0, "hurting the wolf wipes out the trust");
+        helper.assertTrue(book.locked(id, helper.getLevel().getGameTime()), "and locks further gains");
+        helper.succeed();
+    }
 }
