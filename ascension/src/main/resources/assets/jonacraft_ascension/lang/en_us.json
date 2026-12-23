@@ -1,0 +1,7 @@
+{
+  "skill.jonacraft_ascension.gathering": "Gathering",
+  "skill.jonacraft_ascension.farming": "Farming",
+  "skill.jonacraft_ascension.combat": "Combat",
+  "message.jonacraft_ascension.level_up": "%s is now level %s",
+  "message.jonacraft_ascension.skill_line": "%s: level %s (%s XP, %s to the next level)"
+}

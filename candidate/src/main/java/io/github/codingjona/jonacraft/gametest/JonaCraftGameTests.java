@@ -220,4 +220,58 @@ public final class JonaCraftGameTests implements FabricGameTest {
         }
         helper.succeed();
     }
+
+    /** Experience lifts levels, levels set the permanent attribute bonuses, and the data is saved like any player data. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void skillsGrowAndGiveBonuses(GameTestHelper helper) {
+        var player = helper.makeMockServerPlayerInLevel();
+        var skills = io.github.codingjona.jonacraft.ascension.rules.AscensionData.of(player);
+        helper.assertTrue(skills.level(io.github.codingjona.jonacraft.ascension.logic.Skill.COMBAT) == 0, "starts at level 0");
+        io.github.codingjona.jonacraft.ascension.rules.AscensionServer.award(player,
+                io.github.codingjona.jonacraft.ascension.logic.Skill.COMBAT, 750);
+        io.github.codingjona.jonacraft.ascension.rules.AscensionServer.award(player,
+                io.github.codingjona.jonacraft.ascension.logic.Skill.GATHERING, 2750);
+        helper.assertTrue(skills.level(io.github.codingjona.jonacraft.ascension.logic.Skill.COMBAT) == 5, "750 xp is combat level 5");
+        var id = ResourceLocation.fromNamespaceAndPath("jonacraft_ascension", "combat");
+        var damage = player.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE).getModifier(id);
+        helper.assertTrue(damage != null && Math.abs(damage.amount() - 0.05) < 1e-9, "combat level 5 gives +5 % damage");
+        var speed = player.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.BLOCK_BREAK_SPEED)
+                .getModifier(ResourceLocation.fromNamespaceAndPath("jonacraft_ascension", "gathering"));
+        helper.assertTrue(speed != null && Math.abs(speed.amount() - 0.15) < 1e-9, "gathering level 10 gives +15 % mining speed");
+        // The saved form round-trips.
+        var copy = io.github.codingjona.jonacraft.ascension.rules.AscensionData.read(
+                io.github.codingjona.jonacraft.ascension.rules.AscensionData.write(skills));
+        helper.assertTrue(copy.xp(io.github.codingjona.jonacraft.ascension.logic.Skill.COMBAT) == 750, "saved and read back");
+        helper.succeed();
+    }
+
+    /** The real events feed the skills: breaking stone and a ripe wheat plant, and killing a zombie. */
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void breakingAndKillingGivesExperience(GameTestHelper helper) {
+        var player = helper.makeMockServerPlayerInLevel();
+        player.setGameMode(GameType.SURVIVAL);
+        var skills = io.github.codingjona.jonacraft.ascension.rules.AscensionData.of(player);
+        var gathering = io.github.codingjona.jonacraft.ascension.logic.Skill.GATHERING;
+        var farming = io.github.codingjona.jonacraft.ascension.logic.Skill.FARMING;
+        var combat = io.github.codingjona.jonacraft.ascension.logic.Skill.COMBAT;
+        player.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, new ItemStack(Items.IRON_PICKAXE));
+        BlockPos stone = new BlockPos(2, 2, 2);
+        helper.setBlock(stone, Blocks.STONE);
+        helper.assertTrue(player.gameMode.destroyBlock(helper.absolutePos(stone)), "stone breaks");
+        helper.assertTrue(skills.xp(gathering) == 2, "stone gives 2 gathering xp, got " + skills.xp(gathering));
+        BlockPos wheat = new BlockPos(4, 2, 2);
+        helper.setBlock(wheat.below(), Blocks.FARMLAND);
+        helper.setBlock(wheat, Blocks.WHEAT.defaultBlockState().setValue(net.minecraft.world.level.block.CropBlock.AGE, 7));
+        helper.assertTrue(player.gameMode.destroyBlock(helper.absolutePos(wheat)), "wheat breaks");
+        helper.assertTrue(skills.xp(farming) == 3, "ripe wheat gives 3 farming xp, got " + skills.xp(farming));
+        BlockPos young = new BlockPos(6, 2, 2);
+        helper.setBlock(young.below(), Blocks.FARMLAND);
+        helper.setBlock(young, Blocks.WHEAT.defaultBlockState().setValue(net.minecraft.world.level.block.CropBlock.AGE, 2));
+        player.gameMode.destroyBlock(helper.absolutePos(young));
+        helper.assertTrue(skills.xp(farming) == 3, "young wheat gives nothing");
+        var zombie = helper.spawn(EntityType.ZOMBIE, new BlockPos(2, 2, 6));
+        zombie.hurt(helper.getLevel().damageSources().playerAttack(player), 1000f);
+        helper.assertTrue(skills.xp(combat) == 5, "a zombie (20 health) gives 5 combat xp, got " + skills.xp(combat));
+        helper.succeed();
+    }
 }
