@@ -29,5 +29,7 @@
   "jonacraft_core.season.now": "Season: %s, day %s of %s",
   "jonacraft_core.season.off": "Seasons are switched off (config/jonacraft/seasons.properties)",
   "jonacraft_core.setting.seasons.enabled": "Seasons",
-  "jonacraft_core.setting.seasons.days": "Days per season"
+  "jonacraft_core.setting.seasons.days": "Days per season",
+  "jonacraft_core.guide.page.8": "Power and metal: the screw press turns 2 ingots into 3 plates (iron, copper, gold) that make buckets, hoppers, rails and more. A wind rotor gives more power the higher it stands. Generators, cables, motors and batteries carry power by wire.",
+  "jonacraft_core.guide.page.9": "More: the mechanical harvester reaps and replants crops. The programmable controller runs a small script from a book and quill. Skills (/jonacraft skills) grow with use. Wild wolves and deer learn to trust you when you feed them."
 }

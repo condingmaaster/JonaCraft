@@ -29,5 +29,7 @@
   "jonacraft_core.season.now": "Jahreszeit: %s, Tag %s von %s",
   "jonacraft_core.season.off": "Jahreszeiten sind ausgeschaltet (config/jonacraft/seasons.properties)",
   "jonacraft_core.setting.seasons.enabled": "Jahreszeiten",
-  "jonacraft_core.setting.seasons.days": "Tage pro Jahreszeit"
+  "jonacraft_core.setting.seasons.days": "Tage pro Jahreszeit",
+  "jonacraft_core.guide.page.8": "Kraft und Metall: Die Schneckenpresse macht aus 2 Barren 3 Platten (Eisen, Kupfer, Gold) für Eimer, Trichter, Schienen und mehr. Ein Windrotor gibt mehr Kraft, je höher er steht. Generatoren, Kabel, Motoren und Batterien tragen Kraft per Leitung.",
+  "jonacraft_core.guide.page.9": "Mehr: Der mechanische Ernter erntet und pflanzt neu. Die programmierbare Steuerung führt ein kleines Skript aus Buch und Feder aus. Fertigkeiten (/jonacraft skills) wachsen durch Benutzen. Wilde Wölfe und Hirsche fassen Vertrauen, wenn du sie fütterst."
 }

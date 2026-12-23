@@ -5,7 +5,7 @@ Stand: Zweig `agent/solo-shift-1` (PR #7). Alles hier ist gebaut und auf einem S
 Zum Starten: die dreizehn JARs aus der Zip in `mods/` (mit Fabric API für 1.21.1), neue Welt, Weltentyp „JonaCraft: Hochland“. Test-Gegenstände findest du im Kreativmenü (Reiter JonaCraft, Zutaten, Redstone).
 
 ## Kurz-Check, 10 Minuten
-1. Beim ersten Beitritt liegt ein Buch „JonaCraft Guide“ im Inventar (`/jonacraft guide` gibt ein neues). Passen die sieben Seiten, ist etwas unverständlich?
+1. Beim ersten Beitritt liegt ein Buch „JonaCraft Guide“ im Inventar (`/jonacraft guide` gibt ein neues). Passen die neun Seiten, ist etwas unverständlich?
 2. `/jonacraft season` zeigt die Jahreszeit. Einstellungen: Mod Menu, Einträge „Jahreszeiten“ und „Tage pro Jahreszeit“ (Neustart nötig).
 3. `/jonacraft skills` zeigt Sammeln, Ackerbau, Kampf. Stein mit Spitzhacke abbauen, reifen Weizen ernten, Monster töten: kommt die Meldung bei einem Stufenaufstieg?
 

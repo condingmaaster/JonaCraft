@@ -5,7 +5,7 @@ import java.util.List;
 
 /** Translation keys of the pages of the in-game guide book (pure, so the pages can be checked without Minecraft). */
 public final class GuidePages {
-    public static final int COUNT = 7;
+    public static final int COUNT = 9;
     /** One written-book page shows about 14 lines of 19 characters; longer text is cut off. */
     public static final int MAX_PAGE_CHARS = 256;
     public static final String TITLE_KEY = "jonacraft_core.guide.title";
