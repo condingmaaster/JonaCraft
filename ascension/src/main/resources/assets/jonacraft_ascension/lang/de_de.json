@@ -1,0 +1,8 @@
+{
+  "skill.jonacraft_ascension.gathering": "Sammeln",
+  "skill.jonacraft_ascension.farming": "Ackerbau",
+  "skill.jonacraft_ascension.combat": "Kampf",
+  "message.jonacraft_ascension.level_up": "%s ist jetzt Stufe %s",
+  "message.jonacraft_ascension.skill_line": "%s: Stufe %s (%s EP, noch %s bis zur nächsten Stufe)",
+  "skill.jonacraft_ascension.endurance": "Ausdauer"
+}

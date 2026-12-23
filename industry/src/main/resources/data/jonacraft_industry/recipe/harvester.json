@@ -1,0 +1,33 @@
+{
+  "fabric:load_conditions": [
+    {
+      "condition": "jonacraft_industry:feature_enabled",
+      "feature": "press"
+    }
+  ],
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "IHI",
+    "PSP",
+    "PPP"
+  ],
+  "key": {
+    "I": {
+      "item": "jonacraft_industry:iron_plate"
+    },
+    "H": {
+      "item": "minecraft:iron_hoe"
+    },
+    "P": {
+      "tag": "minecraft:planks"
+    },
+    "S": {
+      "item": "jonacraft_industry:shaft"
+    }
+  },
+  "result": {
+    "id": "jonacraft_industry:harvester",
+    "count": 1
+  }
+}

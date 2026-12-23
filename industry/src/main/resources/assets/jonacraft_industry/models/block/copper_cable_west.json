@@ -1,0 +1,78 @@
+{
+  "parent": "minecraft:block/block",
+  "ambientocclusion": false,
+  "textures": {
+    "particle": "jonacraft_industry:block/copper_cable",
+    "wire": "jonacraft_industry:block/copper_cable"
+  },
+  "elements": [
+    {
+      "from": [
+        0,
+        6,
+        6
+      ],
+      "to": [
+        6,
+        10,
+        10
+      ],
+      "faces": {
+        "north": {
+          "texture": "#wire",
+          "uv": [
+            0,
+            6,
+            6,
+            10
+          ]
+        },
+        "south": {
+          "texture": "#wire",
+          "uv": [
+            0,
+            6,
+            6,
+            10
+          ]
+        },
+        "east": {
+          "texture": "#wire",
+          "uv": [
+            6,
+            6,
+            10,
+            10
+          ]
+        },
+        "west": {
+          "texture": "#wire",
+          "uv": [
+            6,
+            6,
+            10,
+            10
+          ]
+        },
+        "up": {
+          "texture": "#wire",
+          "uv": [
+            0,
+            6,
+            6,
+            10
+          ]
+        },
+        "down": {
+          "texture": "#wire",
+          "uv": [
+            0,
+            6,
+            6,
+            10
+          ]
+        }
+      }
+    }
+  ]
+}

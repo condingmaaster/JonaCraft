@@ -10,6 +10,8 @@
     "jonacraft_industry:power_gauge",
     "jonacraft_industry:chute",
     "jonacraft_industry:belt",
-    "jonacraft_industry:reduction_gear"
+    "jonacraft_industry:reduction_gear",
+    "jonacraft_industry:wind_rotor",
+    "jonacraft_industry:harvester"
   ]
 }

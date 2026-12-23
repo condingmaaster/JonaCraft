@@ -1,6 +1,9 @@
 package io.github.codingjona.jonacraft.industry;
 
 import io.github.codingjona.jonacraft.industry.logic.BeltCurve;
+import io.github.codingjona.jonacraft.industry.logic.WindRule;
+import io.github.codingjona.jonacraft.industry.logic.HarvestRule;
+import io.github.codingjona.jonacraft.industry.logic.ElectricNet;
 import io.github.codingjona.jonacraft.industry.logic.BeltShape;
 import io.github.codingjona.jonacraft.industry.logic.BeltTrack;
 import io.github.codingjona.jonacraft.industry.logic.ClientDetail;
@@ -126,6 +129,9 @@ public final class IndustrySelfTest {
         sawdustPileResources();
         pressRecipes();
         pressRecipeFiles();
+        windRule();
+        electricNet();
+        harvestRule();
         pressVesselConservation();
         pressThresholdsAndStatus();
         machineStatusTexts();
@@ -208,6 +214,180 @@ public final class IndustrySelfTest {
         throw new AssertionError("Expected IllegalArgumentException");
     }
 
+    private static void harvestRule() {
+        equal(0, HarvestRule.period(0));
+        equal(0, HarvestRule.period(HarvestRule.MIN_POWER - 1));
+        equal(HarvestRule.SLOW_PERIOD, HarvestRule.period(4));
+        equal(HarvestRule.SLOW_PERIOD, HarvestRule.period(7));
+        equal(40, HarvestRule.period(8));
+        equal(HarvestRule.MIN_PERIOD, HarvestRule.period(16));
+        equal(HarvestRule.MIN_PERIOD, HarvestRule.period(64));
+        int last = Integer.MAX_VALUE;
+        for (int power = HarvestRule.MIN_POWER; power <= 64; power++) {
+            int period = HarvestRule.period(power);
+            check(period <= last && period >= HarvestRule.MIN_PERIOD && period <= HarvestRule.SLOW_PERIOD);
+            last = period;
+        }
+        int[][] cells = HarvestRule.cells();
+        equal(25, cells.length);
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (int[] cell : cells) {
+            check(Math.abs(cell[0]) <= HarvestRule.RADIUS && cell[1] >= HarvestRule.REACH - HarvestRule.RADIUS
+                    && cell[1] <= HarvestRule.REACH + HarvestRule.RADIUS);
+            check(seen.add(cell[0] + "," + cell[1]));
+        }
+        check(IndustryIds.BLOCKS.contains(IndustryIds.HARVESTER) && IndustryIds.AXE_BLOCKS.contains(IndustryIds.HARVESTER)
+                && !IndustryIds.ROTOR_BLOCKS.contains(IndustryIds.HARVESTER));
+    }
+
+    /** Most the batteries could give in one second. */
+    private static int drawnLimit(int[] stored) {
+        int sum = 0;
+        for (int charge : stored) sum += Math.min(ElectricNet.BATTERY_RATE, charge);
+        return sum;
+    }
+
+    private static void electricNet() throws IOException {
+        // Water-filling split: never more than asked, never more than the supply, all asked when the supply covers it.
+        java.util.Random random = new java.util.Random(4711);
+        for (int round = 0; round < 20_000; round++) {
+            int n = 1 + random.nextInt(6);
+            int[] demands = new int[n];
+            int total = 0;
+            for (int i = 0; i < n; i++) {
+                demands[i] = random.nextInt(12);
+                total += demands[i];
+            }
+            int supply = random.nextInt(60) - 5;
+            int turn = random.nextInt(1000) - 100;
+            int[] grants = ElectricNet.share(supply, demands, turn);
+            int sum = 0;
+            for (int i = 0; i < n; i++) {
+                check(grants[i] >= 0 && grants[i] <= demands[i]);
+                sum += grants[i];
+            }
+            check(sum <= Math.max(0, supply));
+            if (supply >= total) check(sum == total);
+            else check(sum == Math.max(0, supply));   // short supply is handed out completely
+            // Fair: someone left short never has two units fewer than another consumer that is also short.
+            for (int a = 0; a < n; a++) {
+                for (int b = 0; b < n; b++) {
+                    if (grants[a] < demands[a] && grants[b] < demands[b]) check(Math.abs(grants[a] - grants[b]) <= 1);
+                }
+            }
+        }
+        equal(6, ElectricNet.motorPower(8));
+        equal(0, ElectricNet.motorPower(-3));
+        check(ElectricNet.motorPower(7) <= 7 && ElectricNet.motorPower(1) == 0);
+        // The remainder rotates: 3 units for 2 equal motors favour the first on even turns and the second on odd ones.
+        int[] a = ElectricNet.share(3, new int[]{8, 8}, 0);
+        int[] b = ElectricNet.share(3, new int[]{8, 8}, 1);
+        check(a[0] == 2 && a[1] == 1 && b[0] == 1 && b[1] == 2);
+        // With storage: conservation, rates and capacity, over random networks.
+        for (int round = 0; round < 20_000; round++) {
+            int n = random.nextInt(5);
+            int[] demands = new int[n];
+            int total = 0;
+            for (int i = 0; i < n; i++) {
+                demands[i] = random.nextInt(12);
+                total += demands[i];
+            }
+            int m = random.nextInt(4);
+            int[] stored = new int[m];
+            for (int i = 0; i < m; i++) stored[i] = random.nextInt(ElectricNet.BATTERY_CAPACITY + 1);
+            int supply = random.nextInt(50);
+            ElectricNet.Balance balance = ElectricNet.balance(supply, demands, stored, random.nextInt(500));
+            int granted = 0, charged = 0, drawn = 0;
+            for (int i = 0; i < n; i++) {
+                check(balance.grants()[i] >= 0 && balance.grants()[i] <= demands[i]);
+                granted += balance.grants()[i];
+            }
+            for (int i = 0; i < m; i++) {
+                int delta = balance.batteryDelta()[i];
+                check(Math.abs(delta) <= ElectricNet.BATTERY_RATE);
+                check(stored[i] + delta >= 0 && stored[i] + delta <= ElectricNet.BATTERY_CAPACITY);
+                if (delta > 0) charged += delta; else drawn -= delta;
+            }
+            check(charged == 0 || drawn == 0);
+            check(supply + drawn == granted + charged + balance.surplusLost());
+            if (supply >= total) check(granted == total);
+            else check(granted == supply + drawn);                                    // all of it is handed out
+            if (supply < total) check(drawn <= Math.min(total - supply, drawnLimit(stored)));
+        }
+        // Resources of the electric blocks.
+        Map<String, Object> en = object(json(ASSETS + "lang/en_us.json"));
+        Map<String, Object> de = object(json(ASSETS + "lang/de_de.json"));
+        Map<String, Object> pickaxe = object(json("data/minecraft/tags/block/mineable/pickaxe.json"));
+        for (String block : IndustryIds.ELECTRIC_BLOCKS) {
+            if (block.equals(IndustryIds.BATTERY)) check(IndustryIds.ELECTRIC_BLOCKS.size() == 4);
+            check(en.containsKey("block." + IndustryIds.MOD_ID + "." + block) && de.containsKey("block." + IndustryIds.MOD_ID + "." + block));
+            check(en.containsKey("tooltip." + IndustryIds.MOD_ID + "." + block) && en.containsKey("tooltip." + IndustryIds.MOD_ID + "." + block + ".2"));
+            check(list(pickaxe.get("values")).contains(IndustryIds.id(block)));
+            check(exists(ASSETS + "blockstates/" + block + ".json"));
+            model(ASSETS + "models/item/" + block + ".json");
+            check(json(DATA + "loot_table/blocks/" + block + ".json").toString().contains(IndustryIds.id(block)));
+            Map<String, Object> recipe = object(json(DATA + "recipe/" + block + ".json"));
+            equal(IndustryIds.id(block), object(recipe.get("result")).get("id"));
+            shapedRecipe(recipe);
+            featureCondition(recipe, IndustryIds.FEATURE_PRESS);
+        }
+        for (String texture : new String[]{"generator_side", "generator_end", "electric_motor_side", "electric_motor_end", "copper_cable", "battery_side", "battery_top"}) {
+            png16(ASSETS + "textures/block/" + texture + ".png");
+        }
+        for (String part : new String[]{"core", "down", "up", "north", "south", "east", "west"}) {
+            model(ASSETS + "models/block/copper_cable_" + part + ".json");
+        }
+        // Every cable arm has a multipart rule, the core always applies.
+        List<Object> multipart = list(object(json(ASSETS + "blockstates/copper_cable.json")).get("multipart"));
+        equal(7, multipart.size());
+    }
+
+    private static void windRule() {
+        // No sky or too low: calm, whatever else holds.
+        for (int y = -64; y < 400; y += 7) {
+            equal(0, WindRule.wind(y, false, true, true, 12345L, 9L));
+            if (y < 48) equal(0, WindRule.wind(y, true, true, true, 12345L, 9L));
+        }
+        // More height never gives less wind (same weather and gust), and the cap holds.
+        for (int salt = 0; salt < 50; salt++) {
+            for (long time = 0; time < 40_000; time += 997) {
+                int last = 0;
+                for (int y = 48; y < 400; y++) {
+                    int wind = WindRule.wind(y, true, salt % 3 == 0, salt % 7 == 0, time, salt);
+                    check(wind >= last && wind <= WindRule.MAX_POWER);
+                    last = wind;
+                }
+            }
+        }
+        // Gust: -1, 0 or +1, constant within a stretch, and all three values occur.
+        java.util.Set<Integer> seen = new java.util.HashSet<>();
+        for (long time = 0; time < 400_000; time += 2000) {
+            int gust = WindRule.gust(time, 5L);
+            check(gust >= -1 && gust <= 1);
+            equal(gust, WindRule.gust(time + 1999, 5L));
+            seen.add(gust);
+        }
+        equal(3, seen.size());
+        // Weather adds, the press threshold (6) needs a high ridge on a calm day.
+        equal(WindRule.wind(200, true, false, false, 0, 1) + 1, WindRule.wind(200, true, true, false, 0, 1));
+        equal(WindRule.wind(200, true, false, false, 0, 1) + 2, WindRule.wind(200, true, true, true, 0, 1));
+        // Blade plane: free cells scale the wind; hemmed in means off; never more than the wind.
+        equal(0, WindRule.power(0, WindRule.CELLS));
+        equal(0, WindRule.power(8, WindRule.MIN_FREE - 1));
+        equal(8, WindRule.power(8, WindRule.CELLS));
+        for (int wind = 1; wind <= WindRule.MAX_POWER; wind++) {
+            int last = 0;
+            for (int free = 0; free <= WindRule.CELLS + 5; free++) {
+                int power = WindRule.power(wind, free);
+                check(power >= last && power <= wind);
+                if (free >= WindRule.MIN_FREE) check(power >= 1);
+                last = power;
+            }
+        }
+        // The new block's resources: model files, blockstate, recipe with an own plate.
+        check(IndustryIds.BLOCKS.contains(IndustryIds.WIND_ROTOR) && IndustryIds.ROTOR_BLOCKS.contains(IndustryIds.WIND_ROTOR));
+    }
+
     /**
      * The shipped pressing recipes, the oil's crafting use and the press cake's feed tags. The recipe folder is
      * also walked on disk (when the test runs from a directory), with Windows separators normalised to "/",
@@ -237,6 +417,38 @@ public final class IndustrySelfTest {
             featureCondition(recipe, IndustryIds.FEATURE_PRESS);   // press.enabled=false unloads them too
             table.add(new MillRecipes.Recipe("minecraft:" + row[0], SEED_OIL, 1, work, PRESS_CAKE,
                     Integer.parseInt(row[2]), MillRecipes.ALWAYS, Integer.parseInt(row[1]), BOTTLE));
+        }
+        // Metal plates: 2 ingots give 3 plates, no vessel and no by-product.
+        for (String metal : new String[]{"iron", "copper", "gold"}) {
+            String path = DATA + "recipe/pressing/" + metal + "_plate.json";
+            listed.add(path);
+            Map<String, Object> recipe = object(json(path));
+            equal(IndustryIds.id(IndustryIds.PRESSING), recipe.get("type"));
+            equal("minecraft:" + metal + "_ingot", object(recipe.get("ingredient")).get("item"));
+            equal(2.0, recipe.get("ingredient_count"));
+            equal(IndustryIds.id(metal + "_plate"), object(recipe.get("result")).get("id"));
+            equal(3.0, object(recipe.get("result")).get("count"));
+            check(!recipe.containsKey("vessel") && !recipe.containsKey("secondary"));
+            check(((Number) recipe.get("work")).intValue() > 0);
+            featureCondition(recipe, IndustryIds.FEATURE_PRESS);
+            check(IndustryIds.ITEMS.contains(metal + "_plate"));
+        }
+        // Plate crafting recipes: only own plates, gated by the press switch, each result is a vanilla item.
+        for (String name : new String[]{"bucket", "hopper", "cauldron", "rail", "shears", "lightning_rod", "spyglass",
+                "powered_rail", "clock"}) {
+            Map<String, Object> recipe = object(json(DATA + "recipe/" + name + "_from_plates.json"));
+            equal("minecraft:crafting_shaped", recipe.get("type"));
+            featureCondition(recipe, IndustryIds.FEATURE_PRESS);
+            check(object(recipe.get("result")).get("id").toString().startsWith("minecraft:"));
+            boolean plate = false;
+            for (Object ingredient : object(recipe.get("key")).values()) {
+                String item = (String) object(ingredient).get("item");
+                if (item.startsWith(IndustryIds.MOD_ID + ":")) {
+                    check(IndustryIds.ITEMS.contains(item.substring(IndustryIds.MOD_ID.length() + 1)));
+                    plate = true;
+                }
+            }
+            check(plate);
         }
         MillRecipes shipped = new MillRecipes(table, id -> id.equals(SEED_OIL) ? 16 : 64);
         equal(PRESS.find(WHEAT_SEEDS).orElseThrow(), shipped.find(WHEAT_SEEDS).orElseThrow());

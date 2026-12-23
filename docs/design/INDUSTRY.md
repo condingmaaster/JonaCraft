@@ -644,3 +644,10 @@ Config keys written to the default file: `turntable.enabled=true`, `turntable.ro
 - The mill's cell is no longer walkable in mob route planning (mobs route around it or over its top instead of "through" it).
 - A running AI can turn a mob back, so yaw is only followed while it does not steer; position always follows.
 - Players are carried on their own client only, camera off by default.
+
+## Metal plates and the wind rotor (solo shift 2026-12-22/23)
+Both are development prototypes; the evidence and what was not seen is in `docs/DEVELOPMENT_STATUS.md` (section "Solo shift").
+
+**Metal plates.** `iron_plate`, `copper_plate`, `gold_plate` are plain items. The screw press makes them from ingots with datapack `pressing` recipes (2 ingots give 3 plates, work 240, no vessel, no by-product), switched off with the rest of the press (`press.enabled`). Plate crafting recipes use the vanilla ingot counts, so a player with a press saves a third of the metal: bucket, hopper, cauldron, rail, shears (iron), lightning rod and spyglass (copper), powered rail and clock (gold). Plates are also the entry price of the wind rotor. The 3-for-2 ratio and the recipe list are balance guesses kept in data files.
+
+**Wind rotor** (`jonacraft_industry:wind_rotor`). A rotation source on a horizontal axis, like the creative motor's axle: shafts and machine faces at its two ends connect. The pure `WindRule` gives the power: wind = 1 + one per 32 blocks above y 48 (0 below y 48 and without open sky), +1 in rain, +2 in a storm, gust -1/0/+1 changing about every 100 s and differing per position; the wind is scaled by the free share of the 5x5 plane across the axis (centre excluded, 24 cells; under 12 free the rotor stands still) and capped at 12. The block entity measures once a second (at most 24 block reads) and updates clients only when the numbers change; the blades turn through the shared `RotatingPartRenderer` and `SpinMotion`. In the Highlands a hill gives power 2-3 (hand mill, saw bench), a high ridge 6 and more (screw press). Limits: one fixed axis per rotor, no wind direction, no noise or sound, no wear; blade model and texture are placeholders drawn from code.

@@ -1,0 +1,30 @@
+{
+  "fabric:load_conditions": [
+    {
+      "condition": "jonacraft_industry:feature_enabled",
+      "feature": "press"
+    }
+  ],
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "P P",
+    "PSP",
+    "PRP"
+  ],
+  "key": {
+    "P": {
+      "item": "jonacraft_industry:gold_plate"
+    },
+    "S": {
+      "item": "minecraft:stick"
+    },
+    "R": {
+      "item": "minecraft:redstone"
+    }
+  },
+  "result": {
+    "id": "minecraft:powered_rail",
+    "count": 6
+  }
+}

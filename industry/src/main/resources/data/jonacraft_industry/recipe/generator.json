@@ -1,0 +1,30 @@
+{
+  "fabric:load_conditions": [
+    {
+      "condition": "jonacraft_industry:feature_enabled",
+      "feature": "press"
+    }
+  ],
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "ICI",
+    "CSC",
+    "ICI"
+  ],
+  "key": {
+    "I": {
+      "item": "jonacraft_industry:iron_plate"
+    },
+    "C": {
+      "item": "jonacraft_industry:copper_plate"
+    },
+    "S": {
+      "item": "jonacraft_industry:shaft"
+    }
+  },
+  "result": {
+    "id": "jonacraft_industry:generator",
+    "count": 1
+  }
+}

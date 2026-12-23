@@ -1,0 +1,16 @@
+{
+  "variants": {
+    "axis=y": {
+      "model": "jonacraft_industry:block/generator"
+    },
+    "axis=z": {
+      "model": "jonacraft_industry:block/generator",
+      "x": 90
+    },
+    "axis=x": {
+      "model": "jonacraft_industry:block/generator",
+      "x": 90,
+      "y": 90
+    }
+  }
+}

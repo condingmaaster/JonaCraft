@@ -73,6 +73,22 @@ public final class PerfLedger {
     private final AtomicLongArray featureTotal = new AtomicLongArray(M);
     private final AtomicLongArray featureMax = new AtomicLongArray(M);
     private final String[] featureWorst = new String[M];
+    /** Per placed feature (all modules): placements, nanoseconds and the slowest placement; the key is the feature. */
+    private final java.util.concurrent.ConcurrentHashMap<Object, FeatureStat> featureStats =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    /** How many of the costliest features {@link #describe} lists. */
+    public static final int TOP_FEATURES = 30;
+
+    private static final class FeatureStat {
+        final String name;
+        final java.util.concurrent.atomic.LongAdder count = new java.util.concurrent.atomic.LongAdder();
+        final java.util.concurrent.atomic.LongAdder nanos = new java.util.concurrent.atomic.LongAdder();
+        final java.util.concurrent.atomic.AtomicLong max = new java.util.concurrent.atomic.AtomicLong();
+
+        FeatureStat(String name) {
+            this.name = name;
+        }
+    }
 
     /** Module index for a class: {@code io.github.codingjona.jonacraft.<module>.*}, otherwise {@link #VANILLA}. */
     public static int moduleIndex(String className) {
@@ -157,6 +173,18 @@ public final class PerfLedger {
                 }
             }
         }
+    }
+
+    /**
+     * Any thread: one placed feature, by identity of {@code key} (the name is only asked once, for a new key).
+     * Feeds the per-feature lines of {@link #describe}, which say where decoration time goes.
+     */
+    public void recordFeatureStat(Object key, java.util.function.Supplier<String> name, long nanos) {
+        FeatureStat stat = featureStats.computeIfAbsent(key, k -> new FeatureStat(name.get()));
+        long n = Math.max(0L, nanos);
+        stat.count.increment();
+        stat.nanos.add(n);
+        stat.max.accumulateAndGet(n, Math::max);
     }
 
     /** Name of the module's slowest placement so far, or null. */
@@ -256,6 +284,14 @@ public final class PerfLedger {
                             + " (over %d decorated chunks) max %.3f ms/placement%s", MODULES.get(m), c,
                     featureTotal(m) / (double) Math.max(1, decorated) / 1e6, decorated, featureMax(m) / 1e6,
                     featureWorstName(m) == null ? "" : " (" + featureWorstName(m) + ")"));
+        }
+        List<FeatureStat> top = new ArrayList<>(featureStats.values());
+        top.sort((a, b) -> Long.compare(b.nanos.sum(), a.nanos.sum()));
+        for (FeatureStat stat : top.subList(0, Math.min(TOP_FEATURES, top.size()))) {
+            lines.add(String.format(Locale.ROOT, "perf worldgen feature %s: placements=%d %.3f ms/chunk"
+                            + " (over %d decorated chunks) mean %.4f ms/placement max %.3f", stat.name,
+                    stat.count.sum(), stat.nanos.sum() / (double) Math.max(1, decorated) / 1e6, decorated,
+                    stat.nanos.sum() / (double) Math.max(1, stat.count.sum()) / 1e6, stat.max.get() / 1e6));
         }
         return List.copyOf(lines);
     }

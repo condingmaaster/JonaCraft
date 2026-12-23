@@ -159,6 +159,7 @@ def determinism_script():
           "jonacraft_terra blockdump -1136 -208 -881 47", "wait 10",
           "execute positioned -1000 0 -80 run jonacraft_terra crystals 8",
           "execute positioned -1000 100 -80 run jonacraft_terra streams 256",
+          "execute positioned -1000 100 -80 run jonacraft_terra plandigest 1024",
           "execute positioned -1000 100 -80 run jonacraft_terra streamcheck start 256", "wait 20",
           "jonacraft_terra streamcheck result", "wait 2",
           "forceload remove -1136 -208 -881 47", "mark end", "stop"]

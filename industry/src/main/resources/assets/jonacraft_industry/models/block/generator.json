@@ -1,0 +1,7 @@
+{
+  "parent": "minecraft:block/cube_column",
+  "textures": {
+    "end": "jonacraft_industry:block/generator_end",
+    "side": "jonacraft_industry:block/generator_side"
+  }
+}

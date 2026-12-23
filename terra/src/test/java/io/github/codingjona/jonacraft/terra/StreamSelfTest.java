@@ -120,6 +120,8 @@ public final class StreamSelfTest {
         }
         check(totalDecorations > 100, "scenarios cover bank decoration: " + totalDecorations);
 
+        cooperativeCells();
+
         System.out.println("StreamSelfTest passed: " + checks + " checks, " + streams + " streams (synthetic terrain)");
     }
 
@@ -749,6 +751,101 @@ public final class StreamSelfTest {
         double top = h00 * (1 - fx) + terrain.surface(nx * s + s, nz * s) * fx;
         double bottom = terrain.surface(nx * s, nz * s + s) * (1 - fx) + terrain.surface(nx * s + s, nz * s + s) * fx;
         return (int) Math.floor(top * (1 - fz) + bottom * fz + 0.5);
+    }
+
+    /**
+     * {@link CooperativeCells}, the cold-cell sharing of the stream cache: with eight threads asking for
+     * overlapping windows of 240 keys, every key is computed exactly once in total (the contract: a cold area is
+     * planned once, not once per chunk), every thread gets every value in key order, helpers really share a cold
+     * list, and a failing computation neither loses the value nor blocks the waiting threads.
+     */
+    private static void cooperativeCells() {
+        java.util.concurrent.ConcurrentHashMap<Long, Integer> store = new java.util.concurrent.ConcurrentHashMap<>();
+        java.util.concurrent.atomic.AtomicIntegerArray calls = new java.util.concurrent.atomic.AtomicIntegerArray(1000);
+        java.util.Set<String> computingThreads = java.util.concurrent.ConcurrentHashMap.newKeySet();
+        CooperativeCells<Integer> cells = new CooperativeCells<>(store::get, key -> {
+            calls.incrementAndGet((int) key);
+            computingThreads.add(Thread.currentThread().getName());
+            try {
+                Thread.sleep(1);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            int value = (int) key * 3 + 1;
+            store.put(key, value);
+            return value;
+        });
+        java.util.concurrent.ExecutorService helpers = java.util.concurrent.Executors.newFixedThreadPool(3, task -> {
+            Thread thread = new Thread(task, "cells-helper");
+            thread.setDaemon(true);
+            return thread;
+        });
+        int threads = 8;
+        java.util.concurrent.ExecutorService callers = java.util.concurrent.Executors.newFixedThreadPool(threads);
+        java.util.concurrent.CyclicBarrier start = new java.util.concurrent.CyclicBarrier(threads);
+        List<java.util.concurrent.Future<Boolean>> results = new java.util.ArrayList<>();
+        for (int t = 0; t < threads; t++) {
+            int offset = t * 10;
+            results.add(callers.submit(() -> {
+                long[] keys = new long[240];
+                for (int i = 0; i < keys.length; i++) keys[i] = offset + i;
+                start.await();
+                List<Integer> values = cells.getAll(keys, () -> helpers, 3, 12);
+                boolean ok = values.size() == keys.length;
+                for (int i = 0; ok && i < keys.length; i++) ok = values.get(i) == keys[i] * 3 + 1;
+                return ok;
+            }));
+        }
+        try {
+            for (java.util.concurrent.Future<Boolean> result : results) {
+                check(result.get(60, java.util.concurrent.TimeUnit.SECONDS), "every thread gets every value in key order");
+            }
+        } catch (Exception e) {
+            throw new AssertionError("Stream check failed: cooperative cells: " + e, e);
+        } finally {
+            callers.shutdownNow();
+        }
+        int keysAsked = 70 + 240, computed = 0, twice = 0;
+        for (int key = 0; key < keysAsked; key++) {
+            computed += calls.get(key);
+            if (calls.get(key) > 1) twice++;
+        }
+        check(twice == 0, "every cold cell is planned once in total, not once per asking thread: " + twice + " twice");
+        check(computed == keysAsked, "cells planned: " + computed + " of " + keysAsked + " asked for");
+        check(settled(cells), "no claim is left behind");
+        check(cells.shared() > 0, "threads found cells being planned by others: " + cells.shared());
+        check(computingThreads.contains("cells-helper"), "helper threads take part in a cold list");
+        helpers.shutdownNow();
+
+        // A failing computation: the claiming thread sees the exception, a waiting thread plans the cell itself,
+        // and the next ask succeeds.
+        java.util.concurrent.atomic.AtomicInteger attempts = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.ConcurrentHashMap<Long, Integer> flaky = new java.util.concurrent.ConcurrentHashMap<>();
+        CooperativeCells<Integer> fragile = new CooperativeCells<>(flaky::get, key -> {
+            if (attempts.incrementAndGet() == 1) throw new IllegalStateException("planned badly once");
+            flaky.put(key, (int) key);
+            return (int) key;
+        });
+        boolean thrown = false;
+        try {
+            fragile.get(7L);
+        } catch (IllegalStateException e) {
+            thrown = true;
+        }
+        check(thrown && settled(fragile), "a failing cell reports to its asker and leaves no claim");
+        check(fragile.get(7L) == 7, "the next ask plans it again");
+        attempts.set(0);
+        flaky.clear();
+        List<Integer> values = fragile.getAll(new long[] {1, 2, 3}, () -> Runnable::run, 0, 12);
+        check(values.equals(List.of(1, 2, 3)) && settled(fragile),
+                "a list survives one failing cell (planned again by the thread that asked): " + values);
+    }
+
+    /** True once no claim is left; a helper thread publishes a value a moment before it drops its claim. */
+    private static boolean settled(CooperativeCells<?> cells) {
+        long deadline = System.nanoTime() + 5_000_000_000L;
+        while (cells.inFlight() != 0 && System.nanoTime() < deadline) Thread.onSpinWait();
+        return cells.inFlight() == 0;
     }
 
     private static void check(boolean value, String what) {

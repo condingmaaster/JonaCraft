@@ -12,7 +12,7 @@
     "client": ["io.github.codingjona.jonacraft.core.client.JonaCraftCoreClient"],
     "modmenu": ["io.github.codingjona.jonacraft.core.client.ModMenuEntry"]
   },
-  "mixins": ["jonacraft_core.mixins.json"],
+  "mixins": ["jonacraft_core.mixins.json", "jonacraft_core_seasons.mixins.json"],
   "depends": {
     "fabricloader": ">=0.16.14",
     "minecraft": "1.21.1",

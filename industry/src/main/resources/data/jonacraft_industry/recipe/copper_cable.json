@@ -1,0 +1,22 @@
+{
+  "fabric:load_conditions": [
+    {
+      "condition": "jonacraft_industry:feature_enabled",
+      "feature": "press"
+    }
+  ],
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "CCC"
+  ],
+  "key": {
+    "C": {
+      "item": "jonacraft_industry:copper_plate"
+    }
+  },
+  "result": {
+    "id": "jonacraft_industry:copper_cable",
+    "count": 6
+  }
+}

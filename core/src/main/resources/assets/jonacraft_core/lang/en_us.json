@@ -14,5 +14,22 @@
   "jonacraft_core.setting.profile": "Performance profile",
   "jonacraft_core.setting.profile.value.performance": "Performance",
   "jonacraft_core.setting.profile.value.balanced": "Balanced",
-  "jonacraft_core.setting.profile.value.ultra": "Ultra"
+  "jonacraft_core.setting.profile.value.ultra": "Ultra",
+  "jonacraft_core.guide.page.1": "JonaCraft guide. This book is given once; /jonacraft guide gives a new one. Everything here is an early development build and may change.",
+  "jonacraft_core.guide.page.2": "World: the Highlands world type has real mountains, valleys with streams, and the maple, redwood, larch and alder woods. Look for the alder floodplain in valley floors.",
+  "jonacraft_core.guide.page.3": "Wood: maple, redwood, larch and alder each give logs, planks, stairs, slabs, doors, signs and more. Logs go on the saw bench for extra planks.",
+  "jonacraft_core.guide.page.4": "Machines: the hand mill works with a crank; sneak with empty hands to open its screen. Water wheels turn shafts; a power gauge shows what a line has. The screw press needs power 6. Chutes and belts carry items.",
+  "jonacraft_core.guide.page.5": "Combat: Left Alt plus a direction dodges, V kicks or tackles while sprinting, G grabs and throws with empty hands, hold R for a heavy hit. Keys can be changed in the controls menu.",
+  "jonacraft_core.guide.page.6": "Survival: you get thirsty; drink a water bottle or sneak at water with empty hands. Cold, heat, one-sided food and long waking matter too. Seasons (/jonacraft season) shift warmth and crop growth: winter is cold and slow.",
+  "jonacraft_core.guide.page.7": "Settings: Mod Menu (if installed) opens the JonaCraft settings. /jonacraft profile shows the performance profile (performance, balanced, ultra). Weak machine? Set profile=performance.",
+  "jonacraft_core.season.spring": "Spring",
+  "jonacraft_core.season.summer": "Summer",
+  "jonacraft_core.season.autumn": "Autumn",
+  "jonacraft_core.season.winter": "Winter",
+  "jonacraft_core.season.now": "Season: %s, day %s of %s",
+  "jonacraft_core.season.off": "Seasons are switched off (config/jonacraft/seasons.properties)",
+  "jonacraft_core.setting.seasons.enabled": "Seasons",
+  "jonacraft_core.setting.seasons.days": "Days per season",
+  "jonacraft_core.guide.page.8": "Power and metal: the screw press turns 2 ingots into 3 plates (iron, copper, gold) that make buckets, hoppers, rails and more. A wind rotor gives more power the higher it stands. Generators, cables, motors and batteries carry power by wire.",
+  "jonacraft_core.guide.page.9": "More: the mechanical harvester reaps and replants crops. The programmable controller runs a small script from a book and quill. Skills (/jonacraft skills) grow with use. Wild wolves and deer learn to trust you when you feed them."
 }

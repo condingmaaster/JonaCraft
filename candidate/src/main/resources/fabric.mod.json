@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "jonacraft_gametest",
+  "version": "1.0.0",
+  "name": "JonaCraft game tests",
+  "environment": "*",
+  "license": "MIT",
+  "entrypoints": {
+    "fabric-gametest": ["io.github.codingjona.jonacraft.gametest.JonaCraftGameTests"]
+  },
+  "depends": {"fabricloader": "*", "minecraft": "1.21.1"}
+}

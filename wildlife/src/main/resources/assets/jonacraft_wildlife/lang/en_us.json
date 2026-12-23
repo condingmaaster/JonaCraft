@@ -45,5 +45,6 @@
   "subtitles.jonacraft_wildlife.entity.deer.alarm": "Deer snorts in alarm",
   "subtitles.jonacraft_wildlife.entity.deer.hurt": "Deer hurts",
   "subtitles.jonacraft_wildlife.entity.deer.death": "Deer dies",
-  "subtitles.jonacraft_wildlife.entity.deer.calf": "Fawn bleats"
+  "subtitles.jonacraft_wildlife.entity.deer.calf": "Fawn bleats",
+  "message.jonacraft_wildlife.trust.wary": "The animal eyes you warily and wants nothing from you right now"
 }

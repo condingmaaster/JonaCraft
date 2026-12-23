@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "jonacraft_ascension",
+  "version": "${version}",
+  "name": "JonaCraft Ascension",
+  "description": "Skills that grow with use: gathering, farming, combat and endurance. Development prototype; every level gives a small, permanent bonus.",
+  "authors": ["JonaCraft contributors"],
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["io.github.codingjona.jonacraft.ascension.JonaCraftAscension"]
+  },
+  "depends": {
+    "fabricloader": ">=0.16.14",
+    "minecraft": "1.21.1",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}

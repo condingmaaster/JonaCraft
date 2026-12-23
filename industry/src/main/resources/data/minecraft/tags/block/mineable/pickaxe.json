@@ -2,6 +2,10 @@
   "replace": false,
   "values": [
     "jonacraft_industry:hand_mill",
-    "jonacraft_industry:creative_motor"
+    "jonacraft_industry:creative_motor",
+    "jonacraft_industry:generator",
+    "jonacraft_industry:electric_motor",
+    "jonacraft_industry:copper_cable",
+    "jonacraft_industry:battery"
   ]
 }

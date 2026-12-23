@@ -48,7 +48,8 @@ public final class EnvironmentSampler {
                                 SurvivalConfig cfg, int ticks, boolean sitting, boolean forceScan) {
         BlockPos head = feet.above();
         Holder<Biome> biome = level.getBiome(feet);
-        float temperature = ((BiomeAccessor) (Object) biome.value()).jonacraftSurvival$temperature(feet);
+        float temperature = ((BiomeAccessor) (Object) biome.value()).jonacraftSurvival$temperature(feet)
+                + SeasonBridge.temperatureOffset(level);
         boolean sky = level.canSeeSky(head);
         boolean night = level.isNight();
         boolean rain = level.isRainingAt(head);

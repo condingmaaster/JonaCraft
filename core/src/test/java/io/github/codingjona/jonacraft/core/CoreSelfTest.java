@@ -25,6 +25,8 @@ public final class CoreSelfTest {
         scopedSeeds();
         profiles();
         perfLedger();
+        guidePages();
+        seasons();
         System.out.println("CoreSelfTest passed: " + checks + " checks");
     }
 
@@ -382,8 +384,23 @@ public final class CoreSelfTest {
         check(lines.stream().anyMatch(l -> l.startsWith("perf wildlife: total") && l.contains("path")));
         check(lines.stream().anyMatch(l -> l.startsWith("perf worldgen noise: chunks=2")));
         check(lines.stream().noneMatch(l -> l.startsWith("perf combat")));
+        // Per-feature lines: costliest first, bounded.
+        Object featureA = new Object(), featureB = new Object();
+        PerfLedger perFeature = new PerfLedger(1);
+        for (int filler = 0; filler < PerfLedger.TOP_FEATURES + 5; filler++) {
+            perFeature.recordFeatureStat(new Object(), () -> "minecraft:filler", 10);
+        }
+        perFeature.recordFeatureStat(featureA, () -> "minecraft:small", 1_000);
+        perFeature.recordFeatureStat(featureB, () -> "minecraft:big", 5_000_000);
+        perFeature.recordFeatureStat(featureB, () -> "never asked", 7_000_000);
+        List<String> featureLines = perFeature.describe().stream()
+                .filter(l -> l.startsWith("perf worldgen feature ")).toList();
+        equal(PerfLedger.TOP_FEATURES, featureLines.size());
+        check(featureLines.get(0).startsWith("perf worldgen feature minecraft:big: placements=2 "));
+        check(featureLines.get(0).endsWith("max 7.000"));
+        check(featureLines.stream().anyMatch(l -> l.startsWith("perf worldgen feature minecraft:small:")));
         check(lines.size() <= 1 + PerfLedger.MODULES.size() + PerfLedger.Stage.values().length
-                + PerfLedger.MODULES.size());
+                + PerfLedger.MODULES.size() + PerfLedger.TOP_FEATURES);
         // The tick sample ring is bounded; percentiles stay defined after it wraps.
         PerfLedger wrap = new PerfLedger();
         for (int t = 0; t < PerfLedger.MAX_TICK_SAMPLES + 10; t++) wrap.endTick(t < 10 ? 99_000_000L : 1_000L);
@@ -419,6 +436,71 @@ public final class CoreSelfTest {
         if (!java.util.Objects.equals(expected, actual))
             throw new AssertionError("Expected " + expected + ", got " + actual);
         checks++;
+    }
+
+    private static void seasons() {
+        int d = 8;
+        long day = Seasons.TICKS_PER_DAY;
+        check(Seasons.season(0, d) == Seasons.Season.SPRING);
+        check(Seasons.season(8 * day, d) == Seasons.Season.SUMMER);
+        check(Seasons.season(16 * day, d) == Seasons.Season.AUTUMN);
+        check(Seasons.season(24 * day, d) == Seasons.Season.WINTER);
+        check(Seasons.season(32 * day, d) == Seasons.Season.SPRING);
+        check(Seasons.dayInSeason(0, d) == 1 && Seasons.dayInSeason(8 * day - 1, d) == 8 && Seasons.dayInSeason(8 * day, d) == 1);
+        check(Seasons.season(-5, d) == Seasons.Season.SPRING);
+        // Midsummer is warmest and fastest, midwinter coldest and slowest, the middle of spring is neutral.
+        double summer = Seasons.temperatureOffset(12 * day, d);
+        double winter = Seasons.temperatureOffset(28 * day, d);
+        check(Math.abs(summer - Seasons.TEMPERATURE_AMPLITUDE) < 1e-9 && Math.abs(winter + Seasons.TEMPERATURE_AMPLITUDE) < 1e-9);
+        check(Math.abs(Seasons.temperatureOffset(4 * day, d)) < 1e-9);
+        check(Math.abs(Seasons.growthFactor(12 * day, d) - 1.45) < 1e-9 && Math.abs(Seasons.growthFactor(28 * day, d) - 0.55) < 1e-9);
+        // Smooth: no step larger than a small fraction of the amplitude between neighbouring ticks, any year length.
+        for (int days : new int[] {1, 2, 5, 8, 64}) {
+            double last = Seasons.temperatureOffset(0, days);
+            for (long t = 1000; t < 6L * Seasons.yearLength(days) * day; t += 1000) {
+                double now = Seasons.temperatureOffset(t, days);
+                check(Math.abs(now - last) < 0.05 && Math.abs(now) <= Seasons.TEMPERATURE_AMPLITUDE + 1e-9);
+                double growth = Seasons.growthFactor(t, days);
+                check(growth >= 0.55 - 1e-9 && growth <= 1.45 + 1e-9);
+                last = now;
+            }
+        }
+        // The year repeats exactly.
+        check(Math.abs(Seasons.temperatureOffset(5 * day, d) - Seasons.temperatureOffset(37 * day, d)) < 1e-9);
+        // Config: defaults, clamping, nonsense.
+        var props = new java.util.Properties();
+        check(SeasonsConfig.parse(props).equals(SeasonsConfig.defaults()));
+        props.setProperty("days_per_season", "1000");
+        check(SeasonsConfig.parse(props).daysPerSeason() == Seasons.MAX_DAYS);
+        props.setProperty("days_per_season", "0");
+        check(SeasonsConfig.parse(props).daysPerSeason() == Seasons.MIN_DAYS);
+        props.setProperty("days_per_season", "seven");
+        props.setProperty("enabled", "false");
+        check(SeasonsConfig.parse(props).daysPerSeason() == Seasons.DEFAULT_DAYS && !SeasonsConfig.parse(props).enabled());
+        for (String lang : new String[] {"en_us", "de_de"}) {
+            String text;
+            try {
+                text = java.nio.file.Files.readString(java.nio.file.Path.of("src/main/resources/assets/jonacraft_core/lang/" + lang + ".json"));
+            } catch (java.io.IOException e) {
+                throw new AssertionError(e);
+            }
+            for (String key : new String[] {"spring", "summer", "autumn", "winter", "now", "off"}) check(text.contains("jonacraft_core.season." + key));
+        }
+    }
+
+    private static void guidePages() throws Exception {
+        var keys = GuidePages.pageKeys();
+        check(keys.size() == GuidePages.COUNT);
+        check(keys.stream().distinct().count() == keys.size());
+        for (String lang : new String[] {"en_us", "de_de"}) {
+            var file = java.nio.file.Path.of("src/main/resources/assets/jonacraft_core/lang/" + lang + ".json");
+            var json = com.google.gson.JsonParser.parseString(java.nio.file.Files.readString(file)).getAsJsonObject();
+            for (String key : keys) {
+                check(json.has(key));
+                int length = json.get(key).getAsString().length();
+                check(length > 20 && length <= GuidePages.MAX_PAGE_CHARS);
+            }
+        }
     }
 
     @FunctionalInterface interface Throwing { void run() throws Exception; }

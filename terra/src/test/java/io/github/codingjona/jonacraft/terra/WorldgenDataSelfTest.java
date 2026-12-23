@@ -1854,9 +1854,16 @@ public final class WorldgenDataSelfTest {
             check(vanillaSettings.get(key).equals(settings.get(key)), "noise settings as vanilla: " + key);
         }
         Map<String, Object> router = object(settings.get("noise_router"));
-        for (String key : List.of("continents", "erosion", "ridges", "depth")) {
+        for (String key : List.of("continents", "erosion", "ridges")) {
             check(TerraIds.id("highlands/" + key).equals(router.get(key)), "router uses our " + key);
         }
+        // Biome (climate) depth uses the unboosted offset, terrain depth the boosted one: deep dark stays deep.
+        check(TerraIds.id("highlands/depth_climate").equals(router.get("depth")), "router depth is the climate depth");
+        Map<String, Object> climateDepth = object(load(DATA + "density_function/highlands/depth_climate.json"));
+        Map<String, Object> terrainDepth = object(load(DATA + "density_function/highlands/depth.json"));
+        check(climateDepth.get("argument1").equals(terrainDepth.get("argument1")), "same gradient in both depths");
+        check(TerraIds.id("highlands/offset_vanilla").equals(climateDepth.get("argument2")), "climate depth uses the vanilla offset");
+        check(TerraIds.id("highlands/offset").equals(terrainDepth.get("argument2")), "terrain depth keeps the boosted offset");
         List<String> refs = new ArrayList<>();
         strings(settings, null, refs);
         for (String file : files(DATA + "density_function/highlands/")) {

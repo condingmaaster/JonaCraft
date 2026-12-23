@@ -1,0 +1,18 @@
+{
+  "fabric:load_conditions": [
+    {
+      "condition": "jonacraft_industry:feature_enabled",
+      "feature": "press"
+    }
+  ],
+  "type": "jonacraft_industry:pressing",
+  "ingredient": {
+    "item": "minecraft:gold_ingot"
+  },
+  "ingredient_count": 2,
+  "result": {
+    "id": "jonacraft_industry:gold_plate",
+    "count": 3
+  },
+  "work": 240
+}

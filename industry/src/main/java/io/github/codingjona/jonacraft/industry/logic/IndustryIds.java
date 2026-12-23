@@ -30,13 +30,23 @@ public final class IndustryIds {
     public static final String BELT = "belt";
     /** Inline reduction gear: a 2:1 gear in a shaft line (slower and stronger on the big side, see GearStage). */
     public static final String REDUCTION_GEAR = "reduction_gear";
+    /** Rotor with four blades in the wind: a rotation source that gives more power the higher it stands (see WindRule). */
+    public static final String WIND_ROTOR = "wind_rotor";
+    /** Rotation consumer that harvests and replants ripe crops in front of it. */
+    public static final String HARVESTER = "harvester";
+    /** The low-voltage network: generator (rotation to energy), copper cable and electric motor (energy to rotation). */
+    public static final String GENERATOR = "generator";
+    public static final String ELECTRIC_MOTOR = "electric_motor";
+    public static final String COPPER_CABLE = "copper_cable";
+    public static final String BATTERY = "battery";
+    public static final List<String> ELECTRIC_BLOCKS = List.of(GENERATOR, ELECTRIC_MOTOR, COPPER_CABLE, BATTERY);
 
     /** Paths registered as blocks (each also has a block item and a block entity of the same path). */
-    public static final List<String> BLOCKS = List.of(HAND_MILL, SHAFT, WATER_WHEEL, SAW_BENCH, GEARBOX, SCREW_PRESS, POWER_GAUGE, CHUTE, BELT, REDUCTION_GEAR);
+    public static final List<String> BLOCKS = List.of(HAND_MILL, SHAFT, WATER_WHEEL, SAW_BENCH, GEARBOX, SCREW_PRESS, POWER_GAUGE, CHUTE, BELT, REDUCTION_GEAR, WIND_ROTOR, HARVESTER);
     /** Wooden blocks: mined with an axe; all others in {@link #BLOCKS} need a pickaxe. */
-    public static final List<String> AXE_BLOCKS = List.of(SHAFT, WATER_WHEEL, SAW_BENCH, GEARBOX, SCREW_PRESS, POWER_GAUGE, CHUTE, BELT, REDUCTION_GEAR);
+    public static final List<String> AXE_BLOCKS = List.of(SHAFT, WATER_WHEEL, SAW_BENCH, GEARBOX, SCREW_PRESS, POWER_GAUGE, CHUTE, BELT, REDUCTION_GEAR, WIND_ROTOR, HARVESTER);
     /** Blocks whose model is split into a static part and a "_rotor" model turned by the renderer. */
-    public static final List<String> ROTOR_BLOCKS = List.of(HAND_MILL, SHAFT, WATER_WHEEL, SAW_BENCH, GEARBOX, SCREW_PRESS, POWER_GAUGE, REDUCTION_GEAR);
+    public static final List<String> ROTOR_BLOCKS = List.of(HAND_MILL, SHAFT, WATER_WHEEL, SAW_BENCH, GEARBOX, SCREW_PRESS, POWER_GAUGE, REDUCTION_GEAR, WIND_ROTOR);
     /** Processing machines: blocks with the shared slots, screen, hopper faces and shaft input. */
     public static final List<String> MACHINES = List.of(HAND_MILL, SAW_BENCH, SCREW_PRESS);
     /** Paths registered as plain items. */
@@ -53,8 +63,12 @@ public final class IndustryIds {
     public static final String PRESS_CAKE = "press_cake";
     /** Press cake and flour, made into feed that every farm animal accepts. */
     public static final String ANIMAL_FEED = "animal_feed";
+    /** Pressed metal sheets: the screw press turns 2 ingots into 3 plates, and plate recipes cost the same count as the ingot recipes. */
+    public static final String IRON_PLATE = "iron_plate";
+    public static final String COPPER_PLATE = "copper_plate";
+    public static final String GOLD_PLATE = "gold_plate";
     public static final List<String> ITEMS = List.of(IRON_CONCENTRATE, COPPER_CONCENTRATE, GOLD_CONCENTRATE, FLOUR, SAWDUST, DOUGH,
-            SEED_OIL, PRESS_CAKE, ANIMAL_FEED);
+            SEED_OIL, PRESS_CAKE, ANIMAL_FEED, IRON_PLATE, COPPER_PLATE, GOLD_PLATE);
     /** Food recipes that use flour (file names under data/jonacraft_industry/recipe/). */
     public static final List<String> FLOUR_RECIPES = List.of("bread_from_flour", "dough", "bread_from_smelting_dough",
             "bread_from_smoking_dough", "bread_from_campfire_cooking_dough", "cake_from_flour", "cookie_from_flour",

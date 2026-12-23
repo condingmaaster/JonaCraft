@@ -140,6 +140,11 @@ def density_functions(vanilla, out):
     gradient['to_y'] = top
     gradient['to_value'] = 1.5 - 3.0 * (top - MIN_Y) / 384.0
     files['depth'] = depth
+    # Climate (biome) depth: the same gradient, but with the unboosted offset. Deep dark is picked by depth alone
+    # (>= about 1.1), and the boosted offset would put it 60-200 blocks higher under every tall range (sculk over a
+    # large part of the mountains, 15 ms per chunk of the sculk patch feature); the terrain keeps the boosted depth.
+    files['depth_climate'] = json.loads(json.dumps(depth))
+    files['depth_climate']['argument2'] = P + 'offset_vanilla'
     files['sloped_cheese'] = rename(load(df + 'sloped_cheese.json'), names)
     for name, value in files.items():
         write(out, 'data/%s/worldgen/density_function/highlands/%s.json' % (NS, name), value)
@@ -154,6 +159,7 @@ def noise_settings(vanilla, out, names):
         router[key] = replace_slide(rename(router[key], names))
     for key in ['continents', 'erosion', 'ridges', 'depth']:
         router[key] = names[router[key]]
+    router['depth'] = P + 'depth_climate'
     for key in ['temperature', 'vegetation']:
         assert router[key]['xz_scale'] == 0.25
         router[key]['xz_scale'] = CLIMATE_SCALE

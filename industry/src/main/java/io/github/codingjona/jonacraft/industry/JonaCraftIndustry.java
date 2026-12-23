@@ -179,6 +179,9 @@ public final class JonaCraftIndustry implements ModInitializer {
     public static final Item PRESS_CAKE = new TooltipItem(new Item.Properties(), IndustryIds.PRESS_CAKE);
     /** Press cake and flour: food every farm animal accepts (see {@link PressCakeUses}); not edible. */
     public static final Item ANIMAL_FEED = new TooltipItem(new Item.Properties(), IndustryIds.ANIMAL_FEED);
+    public static final Item IRON_PLATE = new TooltipItem(new Item.Properties(), IndustryIds.IRON_PLATE);
+    public static final Item COPPER_PLATE = new TooltipItem(new Item.Properties(), IndustryIds.COPPER_PLATE);
+    public static final Item GOLD_PLATE = new TooltipItem(new Item.Properties(), IndustryIds.GOLD_PLATE);
     public static final Block POWER_GAUGE = new PowerGaugeBlock(BlockBehaviour.Properties.of()
             .mapColor(MapColor.WOOD)
             .strength(1.5f, 3.0f)
@@ -194,6 +197,38 @@ public final class JonaCraftIndustry implements ModInitializer {
             .strength(2.0f, 6.0f)
             .sound(SoundType.METAL)
             .noLootTable());
+    /** Wind-driven rotation source (see {@link WindRotorBlock}); crafted from planks, iron plates and a shaft. */
+    public static final Block WIND_ROTOR = new WindRotorBlock(BlockBehaviour.Properties.of()
+            .mapColor(MapColor.WOOD)
+            .strength(2.0f, 3.0f)
+            .sound(SoundType.WOOD)
+            .noOcclusion());
+    public static final Item WIND_ROTOR_ITEM = new BlockItem(WIND_ROTOR, new Item.Properties());
+    public static final BlockEntityType<WindRotorBlockEntity> WIND_ROTOR_ENTITY =
+            BlockEntityType.Builder.of(WindRotorBlockEntity::new, WIND_ROTOR).build(null);
+    public static final Block HARVESTER = new HarvesterBlock(BlockBehaviour.Properties.of()
+            .mapColor(MapColor.WOOD).strength(2.0f, 3.0f).sound(SoundType.WOOD));
+    public static final Item HARVESTER_ITEM = new BlockItem(HARVESTER, new Item.Properties());
+    public static final BlockEntityType<HarvesterBlockEntity> HARVESTER_ENTITY =
+            BlockEntityType.Builder.of(HarvesterBlockEntity::new, HARVESTER).build(null);
+    public static final Block GENERATOR = new GeneratorBlock(BlockBehaviour.Properties.of()
+            .mapColor(MapColor.METAL).strength(3.0f, 6.0f).sound(SoundType.METAL).requiresCorrectToolForDrops());
+    public static final Item GENERATOR_ITEM = new BlockItem(GENERATOR, new Item.Properties());
+    public static final BlockEntityType<GeneratorBlockEntity> GENERATOR_ENTITY =
+            BlockEntityType.Builder.of(GeneratorBlockEntity::new, GENERATOR).build(null);
+    public static final Block ELECTRIC_MOTOR = new ElectricMotorBlock(BlockBehaviour.Properties.of()
+            .mapColor(MapColor.METAL).strength(3.0f, 6.0f).sound(SoundType.METAL).requiresCorrectToolForDrops());
+    public static final Item ELECTRIC_MOTOR_ITEM = new BlockItem(ELECTRIC_MOTOR, new Item.Properties());
+    public static final BlockEntityType<ElectricMotorBlockEntity> ELECTRIC_MOTOR_ENTITY =
+            BlockEntityType.Builder.of(ElectricMotorBlockEntity::new, ELECTRIC_MOTOR).build(null);
+    public static final Block BATTERY = new BatteryBlock(BlockBehaviour.Properties.of()
+            .mapColor(MapColor.METAL).strength(3.0f, 6.0f).sound(SoundType.METAL).requiresCorrectToolForDrops());
+    public static final Item BATTERY_ITEM = new BlockItem(BATTERY, new Item.Properties());
+    public static final BlockEntityType<BatteryBlockEntity> BATTERY_ENTITY =
+            BlockEntityType.Builder.of(BatteryBlockEntity::new, BATTERY).build(null);
+    public static final Block COPPER_CABLE = new CableBlock(BlockBehaviour.Properties.of()
+            .mapColor(MapColor.COLOR_ORANGE).strength(0.8f, 3.0f).sound(SoundType.COPPER).noOcclusion());
+    public static final Item COPPER_CABLE_ITEM = new BlockItem(COPPER_CABLE, new Item.Properties());
     public static final Item CREATIVE_MOTOR_ITEM = new BlockItem(CREATIVE_MOTOR, new Item.Properties());
     public static final BlockEntityType<CreativeMotorBlockEntity> CREATIVE_MOTOR_ENTITY =
             BlockEntityType.Builder.of(CreativeMotorBlockEntity::new, CREATIVE_MOTOR).build(null);
@@ -273,6 +308,9 @@ public final class JonaCraftIndustry implements ModInitializer {
         Registry.register(BuiltInRegistries.MENU, id(IndustryIds.SCREW_PRESS), SCREW_PRESS_MENU);
         Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.SEED_OIL), SEED_OIL);
         Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.PRESS_CAKE), PRESS_CAKE);
+        Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.IRON_PLATE), IRON_PLATE);
+        Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.COPPER_PLATE), COPPER_PLATE);
+        Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.GOLD_PLATE), GOLD_PLATE);
         Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.POWER_GAUGE), POWER_GAUGE);
         Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.POWER_GAUGE), POWER_GAUGE_ITEM);
         Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id(IndustryIds.POWER_GAUGE), POWER_GAUGE_ENTITY);
@@ -282,6 +320,23 @@ public final class JonaCraftIndustry implements ModInitializer {
         Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.BELT), BELT);
         Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.BELT), BELT_ITEM);
         Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id(IndustryIds.BELT), BELT_ENTITY);
+        Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.HARVESTER), HARVESTER);
+        Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.HARVESTER), HARVESTER_ITEM);
+        Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id(IndustryIds.HARVESTER), HARVESTER_ENTITY);
+        Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.GENERATOR), GENERATOR);
+        Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.GENERATOR), GENERATOR_ITEM);
+        Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id(IndustryIds.GENERATOR), GENERATOR_ENTITY);
+        Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.ELECTRIC_MOTOR), ELECTRIC_MOTOR);
+        Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.ELECTRIC_MOTOR), ELECTRIC_MOTOR_ITEM);
+        Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id(IndustryIds.ELECTRIC_MOTOR), ELECTRIC_MOTOR_ENTITY);
+        Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.BATTERY), BATTERY);
+        Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.BATTERY), BATTERY_ITEM);
+        Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id(IndustryIds.BATTERY), BATTERY_ENTITY);
+        Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.COPPER_CABLE), COPPER_CABLE);
+        Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.COPPER_CABLE), COPPER_CABLE_ITEM);
+        Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.WIND_ROTOR), WIND_ROTOR);
+        Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.WIND_ROTOR), WIND_ROTOR_ITEM);
+        Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id(IndustryIds.WIND_ROTOR), WIND_ROTOR_ENTITY);
         Registry.register(BuiltInRegistries.BLOCK, id(IndustryIds.CREATIVE_MOTOR), CREATIVE_MOTOR);
         Registry.register(BuiltInRegistries.ITEM, id(IndustryIds.CREATIVE_MOTOR), CREATIVE_MOTOR_ITEM);
         Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id(IndustryIds.CREATIVE_MOTOR), CREATIVE_MOTOR_ENTITY);
@@ -303,6 +358,12 @@ public final class JonaCraftIndustry implements ModInitializer {
                     entries.accept(WATER_WHEEL_ITEM);
                     if (IndustryConfig.features().chute()) entries.accept(CHUTE_ITEM);
                     if (IndustryConfig.features().belt()) entries.accept(BELT_ITEM);
+                    entries.accept(WIND_ROTOR_ITEM);
+                    entries.accept(HARVESTER_ITEM);
+                    entries.accept(COPPER_CABLE_ITEM);
+                    entries.accept(GENERATOR_ITEM);
+                    entries.accept(ELECTRIC_MOTOR_ITEM);
+                    entries.accept(BATTERY_ITEM);
                     entries.accept(CREATIVE_MOTOR_ITEM);
                 });
         ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.INGREDIENTS)
@@ -317,6 +378,9 @@ public final class JonaCraftIndustry implements ModInitializer {
                         entries.accept(SEED_OIL);
                         entries.accept(PRESS_CAKE);
                         entries.accept(ANIMAL_FEED);
+                        entries.accept(IRON_PLATE);
+                        entries.accept(COPPER_PLATE);
+                        entries.accept(GOLD_PLATE);
                     }
                 });
 

@@ -1,0 +1,35 @@
+{
+  "fabric:load_conditions": [
+    {
+      "condition": "fabric:all_mods_loaded",
+      "values": [
+        "jonacraft_industry"
+      ]
+    }
+  ],
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "ICI",
+    "RBR",
+    "ICI"
+  ],
+  "key": {
+    "I": {
+      "item": "jonacraft_industry:iron_plate"
+    },
+    "C": {
+      "item": "jonacraft_industry:copper_plate"
+    },
+    "R": {
+      "item": "minecraft:redstone"
+    },
+    "B": {
+      "item": "minecraft:comparator"
+    }
+  },
+  "result": {
+    "id": "jonacraft_automation:controller",
+    "count": 1
+  }
+}

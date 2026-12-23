@@ -316,7 +316,8 @@ final class DeerGoal extends Goal {
         // A player holding deer food is no threat: the vanilla tempt goal lets the deer follow them instead.
         if (player != null && !player.isSpectator() && player.isAlive()
                 && !DeerEntity.isDeerFood(player.getMainHandItem()) && !DeerEntity.isDeerFood(player.getOffhandItem())) {
-            float t = AdapterMath.threatFromDistance(deer.distanceTo(player), PLAYER_RANGE, player.isShiftKeyDown());
+            float t = AdapterMath.threatFromDistance(deer.distanceTo(player), PLAYER_RANGE * TrustHooks.radiusFactor(deer, player),
+                    player.isShiftKeyDown());
             if (t > threat) {
                 threat = t;
                 seen = player.position();

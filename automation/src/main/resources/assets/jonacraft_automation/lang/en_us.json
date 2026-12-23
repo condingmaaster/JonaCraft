@@ -1,0 +1,10 @@
+{
+  "block.jonacraft_automation.controller": "Programmable Controller",
+  "tooltip.jonacraft_automation.controller": "Runs a small script about twice a second: reads redstone and containers, drives redstone and moves items",
+  "tooltip.jonacraft_automation.controller.2": "Use it with a book and quill (or a written book) to program it; empty-hand use shows the last run",
+  "message.jonacraft_automation.programmed": "Controller programmed",
+  "message.jonacraft_automation.rejected": "Controller kept its old script: %s",
+  "message.jonacraft_automation.empty": "Controller: no script yet (use a book and quill on it)",
+  "message.jonacraft_automation.status": "Controller: last run used %s of %s steps",
+  "message.jonacraft_automation.error": "Controller error: %s"
+}
